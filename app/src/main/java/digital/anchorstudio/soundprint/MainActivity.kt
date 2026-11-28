@@ -1102,9 +1102,20 @@ private fun SoundprintApp(
     var proOpen by remember { mutableStateOf(false) }
     var proFocusFeature by remember { mutableStateOf<String?>(null) }
     var openSongsRecycleBin by remember { mutableStateOf(false) }
+    var addMusicDialogOpen by remember { mutableStateOf(false) }
     var proStatus by remember { mutableStateOf(SoundprintProStatus()) }
     var proMessage by remember { mutableStateOf<String?>(null) }
     val authSessionState by SoundprintSupabase.client.auth.sessionStatus.collectAsState()
+
+    if (addMusicDialogOpen) SoundprintAddMusicDialog(
+        onDismiss = { addMusicDialogOpen = false },
+        onChooseFiles = { addMusicDialogOpen = false; onImportFiles() },
+        onChooseSingle = { addMusicDialogOpen = false; onImportSingle() },
+        onChooseFolder = { addMusicDialogOpen = false; onImportMusic() },
+        onImportLink = { addMusicDialogOpen = false; onImportLink() },
+        onRescan = { addMusicDialogOpen = false; onRescan() }
+    )
+
     fun enforceFreeTierRestrictions() {
         disableProPlaybackOptions(appContext)
         if (selectedPalette != "Amber" && selectedPalette != "Lavender") onPaletteChange("Lavender")
@@ -1419,7 +1430,7 @@ private fun SoundprintApp(
                             onScanWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onScanWatchedFolder() },
                             onOpenTagEditor = { settingsOpen = false; tagEditorOpen = true },
                             onImportMusic = onImportMusic,
-                            onImportFiles = onImportFiles,
+                            onImportFiles = { addMusicDialogOpen = true },
                             onRescan = onRescan,
                             onRemoveSource = onRemoveSource,
                             onBackup = onBackup,
@@ -1443,7 +1454,7 @@ private fun SoundprintApp(
                                 playback = playbackConnection,
                                 libraryTrackCount = libraryTrackCount,
                                 onSettings = { settingsOpen = true },
-                                onImportAudio = onImportFiles,
+                                onImportAudio = { addMusicDialogOpen = true },
                                 onImportSingle = onImportSingle,
                                 onImportLink = onImportLink,
                                 onImportFolder = onImportMusic,
@@ -1463,7 +1474,7 @@ private fun SoundprintApp(
                                 onBack = { selectedTab = 0 }
                             )
                             2 -> SoundprintAlbumsScreen(
-                                libraryManager, playbackConnection, onImportFiles, libraryTrackCount,
+                                libraryManager, playbackConnection, { addMusicDialogOpen = true }, libraryTrackCount,
                                 initialAlbumId = homeAlbumToOpen,
                                 onInitialAlbumConsumed = { homeAlbumToOpen = null }
                             )
@@ -2592,7 +2603,7 @@ private fun AddMusicMenuButton(
     secondary: Boolean = false
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box(modifier = modifier) {
+    Box(modifier) {
         Row(
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(if (secondary) 18.dp else 50.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
@@ -2605,33 +2616,15 @@ private fun AddMusicMenuButton(
             Spacer(Modifier.width(10.dp))
             Text("Add music", color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
-        SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, width = 292.dp) {
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = .09f))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .15f), RoundedCornerShape(20.dp))
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .13f)), contentAlignment = Alignment.Center) {
-                        SoundprintIcon(SoundprintIcons.AddMusic, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Column(Modifier.padding(start = 11.dp)) {
-                        Text("Import music", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                        Text("Your files stay on this device", modifier = Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                SoundprintMenuItem("Choose files (device or Drive)", SoundprintIcons.FileMusic) { expanded = false; onAudioPicker() }
-                SoundprintMenuItem("Import from link", SoundprintIcons.Link) { expanded = false; onLinkImport() }
-                SoundprintMenuItem("Choose a music folder", SoundprintIcons.FolderOpen) { expanded = false; onFolderPicker() }
-                SoundprintMenuItem("Rescan folders", SoundprintIcons.RefreshCw) { expanded = false; onRescan() }
-                Text("Add local tracks without uploading or moving your originals.", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
-            }
-        }
     }
+    if (expanded) SoundprintAddMusicDialog(
+        onDismiss = { expanded = false },
+        onChooseFiles = { expanded = false; onAudioPicker() },
+        onChooseSingle = { expanded = false; onSinglePicker() },
+        onChooseFolder = { expanded = false; onFolderPicker() },
+        onImportLink = { expanded = false; onLinkImport() },
+        onRescan = { expanded = false; onRescan() }
+    )
 }
 
 @Composable
@@ -2738,7 +2731,7 @@ private fun SongsScreen(
     onInitialRecycleBinConsumed: () -> Unit = {}
 ) {
     SoundprintSongsLibraryScreen(
-        library = libraryManager, playback = playback, onImport = onImportFiles, onBack = onBack,
+        library = libraryManager, playback = playback, onImport = { addMusicDialogOpen = true }, onBack = onBack,
         initialRecycleBinOpen = initialRecycleBinOpen, onInitialRecycleBinConsumed = onInitialRecycleBinConsumed
     )
 }
@@ -3050,6 +3043,7 @@ private fun SettingsScreen(
     onOpenTagEditor: () -> Unit
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
+    var addMusicDialogOpen by remember { mutableStateOf(false) }
     fun selectPalette(name: String) {
         if (name == "Amber" || name == "Lavender" || proAccess.entitled) {
             onPaletteChange(name)
