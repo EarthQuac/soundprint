@@ -135,7 +135,7 @@ internal fun TwinSenseScreen(
             subtitle = if (recycleOpen) "${recycleItems.size} songs · kept for 30 days" else "Duplicate audio finder",
             onBack = onBack,
             actionLabel = if (recycleOpen) "Scan" else "Recycle Bin",
-            actionIcon = if (recycleOpen) SoundprintIcons.AudioWaveform else SoundprintIcons.Trash,
+            actionIcon = null,
             onAction = {
                 recycleOpen = !recycleOpen
                 scanError = ""
@@ -324,7 +324,6 @@ private fun TwinSenseScannerSection(
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    SoundprintIcon(SoundprintIcons.AudioWaveform, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("TwinSense", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
@@ -348,17 +347,15 @@ private fun TwinSenseScannerSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SoundprintIcon(SoundprintIcons.CopyCheck, null, Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Basic", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Basic scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     }
-                    Text("Quick file-signature comparison", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
+                    Text("Finds exact copies by comparing file signatures. Fast and lightweight.", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
                     Button(
                         onClick = onBasicScan, enabled = !scanning && songsCount >= 2,
                         modifier = Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
                         if (scanning && !advancedScanning) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                        else SoundprintIcon(SoundprintIcons.CopyCheck, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(if (scanning && !advancedScanning) "Scanning ${progress.percent}%" else if (result != null) "Run again" else "Start scan", fontSize = 11.sp, maxLines = 1)
                     }
@@ -369,20 +366,18 @@ private fun TwinSenseScannerSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SoundprintIcon(SoundprintIcons.AudioWaveform, null, Modifier.size(16.dp), MaterialTheme.colorScheme.primary)
-                        Text("Advanced", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Advanced scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         if (!SoundprintProGate.hasPro || !SoundprintProGate.isResolved) {
                             Text("PRO", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    Text("Audio analysis for deeper matches", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
+                    Text("Compares audio to find similar recordings, even when file details differ.", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
                     OutlinedButton(
                         onClick = onAdvancedScan, enabled = !scanning && songsCount >= 2,
                         modifier = Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
                         if (scanning && advancedScanning) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                        else SoundprintIcon(SoundprintIcons.AudioWaveform, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
                         Text(if (scanning && advancedScanning) "Analysing ${progress.percent}%" else "Advanced scan", fontSize = 11.sp, maxLines = 1)
                     }
@@ -640,7 +635,7 @@ private fun TwinSensePageHeader(
     subtitle: String,
     onBack: () -> Unit,
     actionLabel: String,
-    actionIcon: Int,
+    actionIcon: Int?,
     onAction: () -> Unit
 ) {
     Column {
@@ -661,8 +656,7 @@ private fun TwinSensePageHeader(
                 if (subtitle.isNotBlank()) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                SoundprintIcon(actionIcon, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(5.dp))
+                if (actionIcon != null) { SoundprintIcon(actionIcon, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)) }
                 Text(actionLabel, fontSize = 11.sp, maxLines = 1)
             }
         }
