@@ -150,6 +150,7 @@ private fun soundprintLyricClock(ms: Long): String {
 }
 
 @Composable
+@NonRestartableComposable
 fun SoundprintLyricsPanel(
     trackId: String,
     title: String,
