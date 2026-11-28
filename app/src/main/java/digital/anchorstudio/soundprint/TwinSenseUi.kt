@@ -340,44 +340,78 @@ private fun TwinSenseScannerSection(
                 "Choose how deeply to compare your music. Both scans run locally on this device.",
                 fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Basic scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    Text("Finds exact copies by comparing file signatures. Fast and lightweight.", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
+                    Text("Basic scan", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Finds exact copies by comparing file signatures. Fast and lightweight.",
+                        fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Button(
                         onClick = onBasicScan, enabled = !scanning && songsCount >= 2,
-                        modifier = Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                     ) {
-                        if (scanning && !advancedScanning) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                        Text(if (scanning && !advancedScanning) "Scanning ${progress.percent}%" else if (result != null) "Run again" else "Start scan", fontSize = 11.sp, maxLines = 1)
+                        if (scanning && !advancedScanning) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            if (scanning && !advancedScanning) "Scanning ${progress.percent}%"
+                            else if (result != null) "Run again" else "Start scan",
+                            fontSize = 12.sp, maxLines = 1
+                        )
                     }
                 }
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Advanced scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Advanced scan", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         if (!SoundprintProGate.hasPro || !SoundprintProGate.isResolved) {
-                            Text("PRO", fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
-                    Text("Compares audio to find similar recordings, even when file details differ.", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2)
+                    Text(
+                        "Compares audio to find similar recordings, even when file details differ.",
+                        fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     OutlinedButton(
                         onClick = onAdvancedScan, enabled = !scanning && songsCount >= 2,
-                        modifier = Modifier.fillMaxWidth().height(40.dp), shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                     ) {
-                        if (scanning && advancedScanning) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                        Text(if (scanning && advancedScanning) "Analysing ${progress.percent}%" else "Advanced scan", fontSize = 11.sp, maxLines = 1)
+                        if (scanning && advancedScanning) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            if (scanning && advancedScanning) "Analysing ${progress.percent}%"
+                            else "Advanced scan",
+                            fontSize = 12.sp, maxLines = 1
+                        )
                     }
                 }
             }
