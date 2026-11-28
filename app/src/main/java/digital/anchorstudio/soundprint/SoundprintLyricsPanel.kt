@@ -267,7 +267,13 @@ fun SoundprintLyricsPanel(
         if (!karaokeMode && activeIndex >= 0 && lines.isNotEmpty()) {
             // A leading/trailing spacer gives the first and last lines enough
             // scroll range to stay centred, not just the middle of the list.
-            listState.animateScrollToItem(activeIndex, scrollOffset = -centreScrollOffsetPx)
+            try {
+                listState.animateScrollToItem(activeIndex.coerceIn(0, lines.lastIndex), scrollOffset = -centreScrollOffsetPx)
+            } catch (error: IllegalArgumentException) {
+                // Lines changed while the list was animating; the next tick re-centres.
+            } catch (error: IllegalStateException) {
+                // List was not attached yet (panel scrolled away); nothing to centre.
+            }
         }
     }
 
@@ -577,7 +583,7 @@ fun SoundprintLyricsPanel(
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 16.dp)) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.background.copy(alpha = .72f)).padding(horizontal = 12.dp, vertical = 9.dp),
+                        .background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -601,7 +607,9 @@ fun SoundprintLyricsPanel(
                 if (lines.isNotEmpty() && SoundprintProGate.hasPro) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = lyricsViewportHeight),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = lyricsViewportHeight)
+                            .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.background),
+                        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(lines) { index, line ->
@@ -690,7 +698,7 @@ fun SoundprintLyricsPanel(
                 if (lines.isNotEmpty() && SoundprintProGate.hasPro) {
                     Column(
                         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .72f)).padding(14.dp),
+                            .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -762,7 +770,7 @@ fun SoundprintLyricsPanel(
                     ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "lyrics_sync_preview") {
                         Row(
                             Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .72f)).padding(14.dp),
+                                .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -784,7 +792,7 @@ fun SoundprintLyricsPanel(
         } else {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 16.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.background.copy(alpha = .72f))
+                    .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.background)
                     .padding(horizontal = 16.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

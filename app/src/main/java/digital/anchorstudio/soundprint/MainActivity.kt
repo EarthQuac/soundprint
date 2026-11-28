@@ -293,6 +293,7 @@ class MainActivity : ComponentActivity() {
         val systemSplash = installSplashScreen()
         systemSplash.setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
+        SoundprintCrashReporter.install(applicationContext)
         handleAccountReturnIntent(intent)
         SoundprintSupabase.client.handleDeeplinks(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -300,6 +301,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var showSplash by remember { mutableStateOf(true) }
             Box(Modifier.fillMaxSize()) {
+            SoundprintCrashReportDialog()
             val preferences = remember { getSharedPreferences("soundprint_native_preferences", MODE_PRIVATE) }
             var backgroundActivityEnabled by remember {
                 mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(applicationContext))
@@ -1098,6 +1100,7 @@ private fun SoundprintApp(
         }
     }
     var statsOpen by remember { mutableStateOf(false) }
+    var recapOpen by remember { mutableStateOf(false) }
     var proOpen by remember { mutableStateOf(false) }
     var twinSenseOpen by remember { mutableStateOf(false) }
     var openTwinSenseRecycleBin by remember { mutableStateOf(false) }
@@ -1244,6 +1247,7 @@ private fun SoundprintApp(
             }
             proOpen -> proOpen = false
             twinSenseOpen -> { twinSenseOpen = false; openTwinSenseRecycleBin = false }
+            recapOpen -> recapOpen = false
             statsOpen -> statsOpen = false
             settingsOpen -> settingsOpen = false
             accountOpen -> accountOpen = false
@@ -1285,6 +1289,7 @@ private fun SoundprintApp(
                     tagEditorOpen -> "tag-editor"
                     proOpen -> "pro"
                     twinSenseOpen -> "twinsense"
+                    recapOpen -> "recap"
                     statsOpen -> "stats"
                     settingsOpen -> "settings"
                     accountOpen -> "account"
@@ -1392,7 +1397,8 @@ private fun SoundprintApp(
                             onBack = { twinSenseOpen = false; openTwinSenseRecycleBin = false },
                             initialRecycleBinOpen = openTwinSenseRecycleBin
                         )
-                        "stats" -> ListeningStatsScreen(libraryManager = libraryManager, onBack = { statsOpen = false })
+                        "recap" -> SoundprintRecapScreen(libraryManager = libraryManager, onBack = { recapOpen = false })
+                        "stats" -> ListeningStatsScreen(libraryManager = libraryManager, onBack = { statsOpen = false }, onOpenRecaps = { recapOpen = true })
                         "account" -> SoundprintAccountScreen(
                             onBack = { accountOpen = false },
                             resetToSignInKey = accountReturnToSignInKey
@@ -1535,6 +1541,7 @@ private fun SoundprintApp(
                                     settingsOpen = false
                                     accountOpen = false
                                     statsOpen = false
+                                    recapOpen = false
                                     tagEditorOpen = false
                                     nowPlayingOpen = false
                                     selectedTab = index

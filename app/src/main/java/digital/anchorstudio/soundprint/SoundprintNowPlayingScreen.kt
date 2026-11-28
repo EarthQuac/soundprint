@@ -98,8 +98,8 @@ private val PlayerSurface = Color(0xFF171513)
 private val PlayerSurface2 = Color(0xFF211E1A)
 private val PlayerTextMuted = Color(0xFF9C9792)
 
-private enum class PlayerDiscStyle { VINYL, CD, ARTWORK, NONE }
-private enum class PlayerDiscFinish { CLASSIC, PRISMATIC, MIDNIGHT }
+internal enum class PlayerDiscStyle { VINYL, CD, ARTWORK, NONE }
+internal enum class PlayerDiscFinish { CLASSIC, PRISMATIC, MIDNIGHT }
 
 @Composable
 fun SoundprintNowPlayingScreen(
@@ -405,7 +405,7 @@ fun SoundprintNowPlayingScreen(
                 for (band in 0 until eq.numberOfBands.toInt()) {
                     val frequency = eq.getCenterFreq(band.toShort()) / 1000
                     val bandIndex = when { frequency < 60 -> 0; frequency < 125 -> 1; frequency < 250 -> 2; frequency < 500 -> 3; frequency < 1000 -> 4; frequency < 2000 -> 5; frequency < 4000 -> 6; frequency < 8000 -> 7; frequency < 12000 -> 8; else -> 9 }
-                    val adjustment = eqLevels[bandIndex] + if (frequency < 250) bass else if (frequency > 5000) treble else 0f
+                    val adjustment = (eqLevels.getOrNull(bandIndex) ?: 0f) + if (frequency < 250) bass else if (frequency > 5000) treble else 0f
                     val level = (adjustment * range[1].toFloat()).toInt().coerceIn(range[0].toInt(), range[1].toInt())
                     eq.setBandLevel(band.toShort(), level.toShort())
                 }
@@ -485,23 +485,13 @@ fun SoundprintNowPlayingScreen(
                     ) {
                         if (discStyle == PlayerDiscStyle.NONE) {
                             TrackArtwork(artwork, title, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), seed = trackId)
+                        } else if (discStyle == PlayerDiscStyle.VINYL) {
+                            SoundprintVinylDeck(
+                                artwork = artwork, title = title, trackId = trackId, finish = discFinish,
+                                showArm = tonearm, playing = playing, spin = spin, spinSeconds = spinSpeed,
+                                accent = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxSize()
+                            )
                         } else {
-                            if (discStyle == PlayerDiscStyle.VINYL && tonearm) {
-                                BoxWithConstraints(Modifier.fillMaxSize()) {
-                                    Box(
-                                        Modifier.align(Alignment.TopEnd)
-                                            .padding(end = maxWidth * .15f, top = maxHeight * .08f)
-                                            .width(5.dp).height(maxHeight * .37f)
-                                            .rotate(24f).clip(CircleShape)
-                                            .background(Brush.verticalGradient(listOf(Color(0xFFE4E4E7), Color(0xFFA1A1AA), Color(0xFF3F3F46))))
-                                    )
-                                    Box(
-                                        Modifier.align(Alignment.TopEnd)
-                                            .padding(end = maxWidth * .15f - 5.dp, top = maxHeight * .08f - 6.dp)
-                                            .size(16.dp).background(Color(0xFF52525B), CircleShape)
-                                    )
-                                }
-                            }
                             Box(Modifier.fillMaxWidth(.82f).aspectRatio(1f).clip(CircleShape)
                                 .background(discBrush(discStyle, discFinish))
                                 .then(if (spin && playing) Modifier.rotate(rotation) else Modifier),
@@ -510,9 +500,6 @@ fun SoundprintNowPlayingScreen(
                                 else Box(Modifier.fillMaxWidth(.34f).aspectRatio(1f).clip(CircleShape)
                                     ) {
                                     TrackArtwork(artwork, title, Modifier.fillMaxSize().clip(CircleShape), seed = trackId)
-                                }
-                                if (discStyle == PlayerDiscStyle.VINYL) {
-                                    Box(Modifier.fillMaxSize(.84f))
                                 }
                                 if (discStyle == PlayerDiscStyle.CD) {
                                     Box(Modifier.fillMaxSize())
@@ -772,7 +759,7 @@ fun SoundprintNowPlayingScreen(
                     "AUDIO" to listOf(
                         "Format" to format,
                         "Encoding / codec" to codec,
-                        "Bitrate" to if ((track?.bitrate ?: 0) > 0) "${track!!.bitrate / 1000} kbps" else "Not available",
+                        "Bitrate" to if ((track?.bitrate ?: 0) > 0) "${(track?.bitrate ?: 0) / 1000} kbps" else "Not available",
                         "Sample rate" to if (sampleRate > 0) "${"%.3f".format(java.util.Locale.getDefault(), sampleRate / 1000.0).trimEnd('0').trimEnd('.')} kHz" else "Not available",
                         "Channels" to when (channels) { 1 -> "Mono (1)"; in 2..Int.MAX_VALUE -> "$channels channels"; else -> "Not available" },
                         "File size" to fileSize
@@ -1251,17 +1238,27 @@ private fun SoundprintFloatingDialog(
     }
 }
 
+/** Decodes artwork no larger than [maxEdge] px so huge embedded covers cannot exhaust memory or exceed the draw limit. */
+private fun decodeArtworkSampled(context: android.content.Context, uri: String?, maxEdge: Int = 1024): Bitmap? {
+    if (uri.isNullOrBlank()) return null
+    fun open(): java.io.InputStream? =
+        if (uri.startsWith("/")) java.io.FileInputStream(uri) else context.contentResolver.openInputStream(Uri.parse(uri))
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= maxEdge || bounds.outHeight / (sample * 2) >= maxEdge) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    return open()?.use { BitmapFactory.decodeStream(it, null, options) }
+}
+
 @Composable
 internal fun TrackArtwork(uri: String?, title: String, modifier: Modifier = Modifier, seed: String = title) {
     val context = LocalContext.current
     var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(uri) {
         bitmap = withContext(Dispatchers.IO) {
-            runCatching {
-                if (uri.isNullOrBlank()) null
-                else if (uri.startsWith("/")) BitmapFactory.decodeFile(uri)
-                else context.contentResolver.openInputStream(Uri.parse(uri))?.use(BitmapFactory::decodeStream)
-            }.getOrNull()
+            runCatching { decodeArtworkSampled(context, uri) }.getOrNull()
         }
     }
     val loadedBitmap = bitmap
@@ -1664,7 +1661,7 @@ private fun ArtworkCustomizerDialog(
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Customize artwork", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Customize player", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                             Text("Make the player feel like yours.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
@@ -1674,7 +1671,7 @@ private fun ArtworkCustomizerDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("PLAYER STYLE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         listOf(
-                            PlayerDiscStyle.VINYL to ("Vinyl" to "Classic rotating record"),
+                            PlayerDiscStyle.VINYL to ("Vinyl" to "Turntable with a grooved record"),
                             PlayerDiscStyle.CD to ("CD" to "Iridescent compact disc"),
                             PlayerDiscStyle.ARTWORK to ("Artwork" to "Full circular album art"),
                             PlayerDiscStyle.NONE to ("Album cover" to "Square cover, no disc")
@@ -1714,8 +1711,8 @@ private fun ArtworkCustomizerDialog(
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("MOTION", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        PlayerToggle("Spin while playing", "Pause rotation when playback stops", spin, onChange = onSpin)
+                        Text("TURNTABLE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        PlayerToggle("Spin while playing", "The disc stops turning when you pause", spin, onChange = onSpin)
                         if (spin) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Speed", fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -1734,7 +1731,10 @@ private fun ArtworkCustomizerDialog(
                             PlayerToggle("Turntable arm", "Show the arm on the record", tonearm, onChange = onTonearm)
                         }
                     }
-                    PlayerToggle("Ambient glow", "Soft colour drawn from the album artwork", ambientGlow, onChange = onAmbientGlow)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("BACKGROUND", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        PlayerToggle("Ambient glow", "Soft colour drawn from the album artwork", ambientGlow, onChange = onAmbientGlow)
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
                             onDiscStyle(PlayerDiscStyle.VINYL)

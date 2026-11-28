@@ -109,6 +109,9 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         val args=if(trackId==null) arrayOf(limit.coerceIn(1,10000).toString()) else arrayOf(trackId,limit.coerceIn(1,10000).toString())
         return readableDatabase.rawQuery(sql,args).use { c -> buildList { while(c.moveToNext()) add(readHistoryRow(c)) } }
     }
+    /** Whole history, oldest first, for recaps (history() is capped at 10,000 rows). */
+    fun allHistory():List<LibraryHistoryEvent> =
+        readableDatabase.rawQuery("SELECT * FROM history_events ORDER BY timestamp ASC,id ASC",null).use { c -> buildList { while(c.moveToNext()) add(readHistoryRow(c)) } }
     fun stats():Map<String,LibraryListeningStats> {
         val result=linkedMapOf<String,LibraryListeningStats>()
         readableDatabase.rawQuery("""SELECT track_id,SUM(CASE WHEN event_type='PLAY' THEN 1 ELSE 0 END),
@@ -432,6 +435,7 @@ class MusicLibraryManager(context:Context) {
     fun trackHistory(id:String,limit:Int=100)=state.history(limit,id)
     fun listeningStats()=state.stats()
     fun listeningEvents(limit:Int=10000)=state.history(limit.coerceIn(1,10000))
+    fun allListeningEvents():List<LibraryHistoryEvent> = state.allHistory()
     fun clearListeningHistory() {
         val owner=activeStatsUserId()
         state.clearHistory();repository.tracks().forEach { repository.resetPlayStats(it.id) }

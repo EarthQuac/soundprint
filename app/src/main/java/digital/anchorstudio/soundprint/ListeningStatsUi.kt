@@ -39,7 +39,7 @@ private data class StatsSnapshot(
 )
 
 @Composable
-fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit) {
+fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOpenRecaps:()->Unit={}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var historyEnabled by remember { mutableStateOf(SoundprintListeningPreferences.historyEnabled(context)) }
     DisposableEffect(context) {
@@ -94,6 +94,15 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit) {
                 Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).clickable { resetDialog=true },contentAlignment=Alignment.Center) {
                     SoundprintIcon(SoundprintIcons.RefreshCw,contentDescription="Reset listening statistics",tint=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha=.12f)).clickable { onOpenRecaps() }.padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Listening recaps",fontSize=15.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSurface)
+                    Text("Monthly and yearly recaps you can share as cards.",modifier=Modifier.padding(top=3.dp),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                SoundprintIcon(SoundprintIcons.ChevronRight,contentDescription=null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(20.dp))
             }
         }
         item {
