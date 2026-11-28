@@ -14,6 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,10 +123,10 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
                 verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     if (!pro.entitled) {
-                        TwinSenseArtworkOption("Basic scan", R.drawable.twinsense_basic_scan,
+                        TwinSenseArtworkOption("Basic scan",
                             Modifier.weight(1f), enabled = !scanning && songsCount >= 2) { startScan(false) }
                     }
-                    TwinSenseArtworkOption("Advanced scan", R.drawable.twinsense_advanced_scan,
+                    TwinSenseArtworkOption("Advanced scan",
                         Modifier.weight(1f), enabled = !scanning && songsCount >= 2 && pro.entitled,
                         locked = !pro.entitled) {
                         if (pro.entitled) startScan(true) else SoundprintProGate.require("TwinSense Advanced Scan")
@@ -231,7 +236,6 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
 @Composable
 private fun TwinSenseArtworkOption(
     title: String,
-    image: Int,
     modifier: Modifier = Modifier,
     enabled: Boolean,
     locked: Boolean = false,
@@ -247,7 +251,7 @@ private fun TwinSenseArtworkOption(
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(9.dp))) {
-            Image(painterResource(image), title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            TwinSenseArtwork(advanced = title == "Advanced scan", modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(Color.Transparent, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)))))
             if (locked) {
@@ -326,6 +330,98 @@ private fun TwinSenseComparedTrack(track: MusicTrack, index: Int, onRemove: (Mus
             Spacer(Modifier.width(5.dp))
             Text("Remove ${if (index == 0) "first" else "second"} track", fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+
+@Composable
+private fun TwinSenseArtwork(advanced: Boolean, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val primary = scheme.primary
+    val secondary = scheme.secondary
+    val accent = scheme.tertiary
+    val base = scheme.surface
+    val panel = scheme.surfaceVariant
+    Box(
+        modifier.background(
+            Brush.linearGradient(
+                if (advanced) listOf(base, primary.copy(alpha = 0.22f), panel)
+                else listOf(base, secondary.copy(alpha = 0.16f), panel)
+            )
+        )
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val unit = minOf(w, h)
+            val cx = w * 0.5f
+            val cy = h * 0.49f
+            val ink = scheme.onSurface
+
+            drawCircle(primary.copy(alpha = 0.08f), radius = unit * 0.43f, center = Offset(cx, cy))
+            drawCircle((if (advanced) accent else primary).copy(alpha = 0.13f), radius = unit * 0.34f, center = Offset(cx, cy))
+            drawCircle(ink.copy(alpha = 0.12f), radius = unit * 0.29f, center = Offset(cx, cy),
+                style = Stroke(width = unit * 0.006f))
+            drawCircle((if (advanced) accent else primary).copy(alpha = 0.32f), radius = unit * 0.22f, center = Offset(cx, cy),
+                style = Stroke(width = unit * 0.009f))
+
+            for (i in 0 until 4) {
+                val angle = Math.PI * (i * 0.5 - 0.25)
+                val radius = unit * 0.39f
+                drawCircle(accent.copy(alpha = 0.55f), radius = unit * 0.012f,
+                    center = Offset(cx + kotlin.math.cos(angle).toFloat() * radius, cy + kotlin.math.sin(angle).toFloat() * radius))
+            }
+
+            if (advanced) {
+                drawCircle(secondary.copy(alpha = 0.55f), radius = unit * 0.16f,
+                    center = Offset(cx - unit * 0.10f, cy + unit * 0.015f), style = Stroke(unit * 0.012f))
+                drawCircle(accent.copy(alpha = 0.65f), radius = unit * 0.16f,
+                    center = Offset(cx + unit * 0.10f, cy - unit * 0.015f), style = Stroke(unit * 0.012f))
+                for (i in 0 until 19) {
+                    val t = i / 18f
+                    val x = w * (0.19f + t * 0.62f)
+                    val envelope = 0.22f + 0.78f * kotlin.math.sin(Math.PI * t).toFloat()
+                    val wave = (0.20f + 0.80f * kotlin.math.abs(kotlin.math.sin(i * 1.17))).toFloat()
+                    val barH = unit * 0.20f * envelope * wave
+                    drawLine(if (i % 3 == 0) accent.copy(alpha = 0.92f) else primary.copy(alpha = 0.86f),
+                        Offset(x, cy - barH * 0.5f), Offset(x, cy + barH * 0.5f),
+                        strokeWidth = unit * 0.012f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+                val star = Path().apply {
+                    moveTo(cx, cy - unit * 0.105f)
+                    lineTo(cx + unit * 0.025f, cy - unit * 0.025f)
+                    lineTo(cx + unit * 0.105f, cy)
+                    lineTo(cx + unit * 0.025f, cy + unit * 0.025f)
+                    lineTo(cx, cy + unit * 0.105f)
+                    lineTo(cx - unit * 0.025f, cy + unit * 0.025f)
+                    lineTo(cx - unit * 0.105f, cy)
+                    lineTo(cx - unit * 0.025f, cy - unit * 0.025f)
+                    close()
+                }
+                drawPath(star, accent.copy(alpha = 0.92f))
+                drawCircle(base.copy(alpha = 0.96f), radius = unit * 0.026f, center = Offset(cx, cy))
+            } else {
+                for (i in 0 until 17) {
+                    val t = i / 16f
+                    val x = w * (0.18f + t * 0.64f)
+                    val envelope = 0.18f + 0.82f * kotlin.math.sin(Math.PI * t).toFloat()
+                    val wave = (0.24f + 0.76f * kotlin.math.abs(kotlin.math.sin(i * 0.92 + 0.4))).toFloat()
+                    val barH = unit * 0.28f * envelope * wave
+                    drawLine(if (i % 4 == 0) accent.copy(alpha = 0.95f) else primary.copy(alpha = 0.90f),
+                        Offset(x, cy - barH * 0.5f), Offset(x, cy + barH * 0.5f),
+                        strokeWidth = unit * 0.015f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+                drawCircle(base.copy(alpha = 0.92f), radius = unit * 0.055f, center = Offset(cx, cy))
+                drawCircle(secondary.copy(alpha = 0.95f), radius = unit * 0.032f, center = Offset(cx, cy))
+            }
+
+            for (i in 0 until 9) {
+                val tickH = unit * (0.018f + (i % 3) * 0.008f)
+                drawRoundRect(ink.copy(alpha = 0.18f),
+                    topLeft = Offset(w * (0.34f + i * 0.04f), h * 0.83f - tickH * 0.5f),
+                    size = Size(unit * 0.012f, tickH), cornerRadius = CornerRadius(unit * 0.01f))
+            }
         }
     }
 }
