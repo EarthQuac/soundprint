@@ -110,13 +110,22 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
 
         if (expanded) {
             Column(Modifier.fillMaxWidth().padding(start = 11.dp, end = 11.dp, bottom = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (songsCount < 2) {
+                    Text(
+                        "Add 2 or more songs to your library to use TwinSense.",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!pro.entitled) {
                         TwinSenseScanButton(
                             title = "Basic scan",
                             modifier = Modifier.weight(1f),
-                            available = !scanning && songsCount >= 2,
+                            enabled = !scanning && songsCount >= 2,
                             locked = false,
                             onClick = { startScan(false) }
                         )
@@ -124,7 +133,7 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
                     TwinSenseScanButton(
                         title = "Advanced scan",
                         modifier = Modifier.weight(1f),
-                        available = !scanning && songsCount >= 2 && pro.entitled,
+                        enabled = !scanning && songsCount >= 2,
                         locked = !pro.entitled,
                         onClick = {
                             if (pro.entitled) startScan(true)
@@ -237,52 +246,55 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
 private fun TwinSenseScanButton(
     title: String,
     modifier: Modifier = Modifier,
-    available: Boolean,
+    enabled: Boolean,
     locked: Boolean,
     onClick: () -> Unit
 ) {
     val palette = LocalSoundprintThemeTokens.current
-    val darkTheme = LocalSoundprintDarkTheme.current
-    val active = available && !locked
-    val container = if (active) palette.primary else MaterialTheme.colorScheme.surfaceVariant
-    val content = if (active) palette.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-    val shape = RoundedCornerShape(14.dp)
+    val active = enabled && !locked
+    val disabledContent = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    val container = when {
+        active -> palette.primary
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    }
+    val content = when {
+        active -> palette.onPrimary
+        else -> disabledContent
+    }
+    val shape = RoundedCornerShape(12.dp)
 
     Surface(
         modifier = modifier
-            .heightIn(min = 58.dp)
+            .height(42.dp)
             .clip(shape)
-            .then(
-                if (available || locked) Modifier.clickable(onClick = onClick)
-                else Modifier
-            ),
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
         color = container,
         contentColor = content,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (active) palette.primary else MaterialTheme.colorScheme.outlineVariant
+            if (active) palette.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         )
     ) {
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
                     title,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (locked) {
-                    Text("PRO", fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp, color = content.copy(alpha = 0.78f))
-                } else if (!available && !darkTheme) {
-                    Text("Unavailable", fontSize = 9.sp, color = content.copy(alpha = 0.78f))
+                    Text("PRO", fontSize = 8.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp, color = content.copy(alpha = 0.8f))
                 }
             }
         }
