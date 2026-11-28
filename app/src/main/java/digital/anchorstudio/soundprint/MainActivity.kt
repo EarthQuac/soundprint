@@ -1541,6 +1541,8 @@ private fun SoundprintApp(
                                     statsOpen = false
                                     recapOpen = false
                                     tagEditorOpen = false
+                                    twinSenseOpen = false
+                                    openTwinSenseRecycleBin = false
                                     nowPlayingOpen = false
                                     selectedTab = index
                                 }
