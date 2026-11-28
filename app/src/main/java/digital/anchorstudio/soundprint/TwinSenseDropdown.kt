@@ -116,14 +116,24 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
                 verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     if (!pro.entitled) {
-                        TwinSenseArtworkOption("Basic scan",
-                            Modifier.weight(1f), enabled = !scanning && songsCount >= 2) { startScan(false) }
+                        TwinSenseScanButton(
+                            title = "Basic scan",
+                            modifier = Modifier.weight(1f),
+                            available = !scanning && songsCount >= 2,
+                            locked = false,
+                            onClick = { startScan(false) }
+                        )
                     }
-                    TwinSenseArtworkOption("Advanced scan",
-                        Modifier.weight(1f), enabled = !scanning && songsCount >= 2 && pro.entitled,
-                        locked = !pro.entitled) {
-                        if (pro.entitled) startScan(true) else SoundprintProGate.require("TwinSense Advanced Scan")
-                    }
+                    TwinSenseScanButton(
+                        title = "Advanced scan",
+                        modifier = Modifier.weight(1f),
+                        available = !scanning && songsCount >= 2 && pro.entitled,
+                        locked = !pro.entitled,
+                        onClick = {
+                            if (pro.entitled) startScan(true)
+                            else SoundprintProGate.require("TwinSense Advanced Scan")
+                        }
+                    )
                 }
                 if (scanning) {
                     LinearProgressIndicator(progress = { progress.percent / 100f },
@@ -227,41 +237,58 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
 }
 
 @Composable
-private fun TwinSenseArtworkOption(
+private fun TwinSenseScanButton(
     title: String,
     modifier: Modifier = Modifier,
-    enabled: Boolean,
-    locked: Boolean = false,
+    available: Boolean,
+    locked: Boolean,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(13.dp)
-    Column(
-        modifier.clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
-            .clickable(enabled = enabled || locked, onClick = onClick)
-            .padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+    val palette = LocalSoundprintThemeTokens.current
+    val darkTheme = LocalSoundprintDarkTheme.current
+    val active = available && !locked
+    val container = if (active) palette.primary else MaterialTheme.colorScheme.surfaceVariant
+    val content = if (active) palette.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(14.dp)
+
+    Surface(
+        modifier = modifier
+            .heightIn(min = 58.dp)
+            .clip(shape)
+            .then(
+                if (available || locked) Modifier.clickable(onClick = onClick)
+                else Modifier
+            ),
+        shape = shape,
+        color = container,
+        contentColor = content,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (active) palette.primary else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(9.dp))) {
-            TwinSenseArtwork(advanced = title == "Advanced scan", modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                listOf(Color.Transparent, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)))))
-            if (locked) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.34f)))
-                Box(Modifier.align(Alignment.TopEnd).padding(5.dp)
-                    .clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
-                    .padding(5.dp)) {
-                    ProFeatureBadge(sparkleSize = 15.dp)
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (locked) {
+                    Text("PRO", fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp, color = content.copy(alpha = 0.78f))
+                } else if (!available && !darkTheme) {
+                    Text("Unavailable", fontSize = 9.sp, color = content.copy(alpha = 0.78f))
                 }
-            } else if (!enabled) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.25f)))
             }
         }
-        Text(title, Modifier.fillMaxWidth(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -422,29 +449,32 @@ private fun TwinSenseArtwork(advanced: Boolean, modifier: Modifier = Modifier) {
 
 @Composable
 private fun TwinSenseMark(modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier.clip(RoundedCornerShape(7.dp)).background(
-            Brush.linearGradient(listOf(scheme.primary, scheme.tertiary))
-        ),
-        contentAlignment = Alignment.Center
-    ) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(6.dp)) {
-            val cx = size.width * 0.5f
-            val cy = size.height * 0.5f
-            val r = minOf(size.width, size.height) * 0.48f
-            val star = Path().apply {
-                moveTo(cx, cy - r)
-                lineTo(cx + r * 0.23f, cy - r * 0.23f)
-                lineTo(cx + r, cy)
-                lineTo(cx + r * 0.23f, cy + r * 0.23f)
-                lineTo(cx, cy + r)
-                lineTo(cx - r * 0.23f, cy + r * 0.23f)
-                lineTo(cx - r, cy)
-                lineTo(cx - r * 0.23f, cy - r * 0.23f)
-                close()
-            }
-            drawPath(star, color = scheme.onPrimary)
+    val strokeColor = MaterialTheme.colorScheme.onSurface
+    androidx.compose.foundation.Canvas(modifier.size(28.dp)) {
+        val scale = size.minDimension / 24f
+        val stroke = 2f * scale
+        drawRoundRect(
+            color = strokeColor,
+            topLeft = Offset(3f * scale, 3f * scale),
+            size = Size(18f * scale, 18f * scale),
+            cornerRadius = CornerRadius(5f * scale),
+            style = Stroke(width = stroke)
+        )
+        val bars = listOf(
+            7.5f to 10f, 7.5f to 14f,
+            10.2f to 7.5f, 10.2f to 16.5f,
+            13.8f to 7.5f, 13.8f to 16.5f,
+            16.5f to 10f, 16.5f to 14f
+        )
+        bars.chunked(2).forEach { pair ->
+            val x = pair.first().first * scale
+            drawLine(
+                color = strokeColor,
+                start = Offset(x, pair.first().second * scale),
+                end = Offset(x, pair.last().second * scale),
+                strokeWidth = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
         }
     }
 }
