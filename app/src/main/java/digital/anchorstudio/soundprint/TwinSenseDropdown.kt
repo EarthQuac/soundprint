@@ -249,12 +249,12 @@ private fun TwinSenseArtworkOption(
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(Color.Transparent, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)))))
             if (locked) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.34f)))
                 Box(Modifier.align(Alignment.TopEnd).padding(5.dp)
                     .clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
                     .padding(5.dp)) {
                     ProFeatureBadge(sparkleSize = 15.dp)
                 }
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.34f)))
             } else if (!enabled) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.25f)))
             }
