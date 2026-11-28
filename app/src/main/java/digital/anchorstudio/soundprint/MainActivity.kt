@@ -1468,7 +1468,7 @@ private fun SoundprintApp(
                             )
                             1 -> LibraryScreen(
                                 "Songs", "Your music, all in one place.", SoundprintIcons.EighthNotes,
-                                libraryManager, playbackConnection, onImportFiles,
+                                libraryManager, playbackConnection, { addMusicDialogOpen = true },
                                 initialRecycleBinOpen = openSongsRecycleBin,
                                 onInitialRecycleBinConsumed = { openSongsRecycleBin = false },
                                 onBack = { selectedTab = 0 }
@@ -2731,7 +2731,7 @@ private fun SongsScreen(
     onInitialRecycleBinConsumed: () -> Unit = {}
 ) {
     SoundprintSongsLibraryScreen(
-        library = libraryManager, playback = playback, onImport = { addMusicDialogOpen = true }, onBack = onBack,
+        library = libraryManager, playback = playback, onImport = onImportFiles, onBack = onBack,
         initialRecycleBinOpen = initialRecycleBinOpen, onInitialRecycleBinConsumed = onInitialRecycleBinConsumed
     )
 }
