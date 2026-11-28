@@ -1243,7 +1243,7 @@ private fun SoundprintApp(
                 tagEditorOpen = false
                 settingsOpen = true
             }
-            proOpen -> proOpen = false
+            proOpen -> { proOpen = false; proFocusFeature = null }
             recapOpen -> recapOpen = false
             statsOpen -> statsOpen = false
             settingsOpen -> settingsOpen = false
