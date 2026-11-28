@@ -1457,8 +1457,9 @@ private fun SoundprintApp(
                                 "Songs", "Your music, all in one place.", SoundprintIcons.EighthNotes,
                                 libraryManager, playbackConnection, onImportFiles,
                                 initialRecycleBinOpen = openSongsRecycleBin,
-                                onInitialRecycleBinConsumed = { openSongsRecycleBin = false }
-                            ) { selectedTab = 0 }
+                                onInitialRecycleBinConsumed = { openSongsRecycleBin = false },
+                                onBack = { selectedTab = 0 }
+                            )
                             2 -> SoundprintAlbumsScreen(
                                 libraryManager, playbackConnection, onImportFiles, libraryTrackCount,
                                 initialAlbumId = homeAlbumToOpen,
