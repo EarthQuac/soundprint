@@ -58,7 +58,7 @@ internal data class TwinSenseAudioAnalysisProfile(
         .toString()
 
     companion object {
-        const val ANALYSIS_VERSION = 6
+        const val ANALYSIS_VERSION = 7
 
         fun fromJson(raw: String): TwinSenseAudioAnalysisProfile? = runCatching {
             val json = JSONObject(raw)
