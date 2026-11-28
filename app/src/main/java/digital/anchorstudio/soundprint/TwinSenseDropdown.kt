@@ -293,8 +293,7 @@ private fun TwinSenseScanButton(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (locked) {
-                    Text("PRO", fontSize = 8.sp, fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp, color = content.copy(alpha = 0.8f))
+                    ProFeatureBadge(sparkleSize = 13.dp)
                 }
             }
         }
