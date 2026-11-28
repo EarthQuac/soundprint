@@ -160,8 +160,8 @@ fun SoundprintLyricsPanel(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     seek: (Long) -> Unit,
-    onLyricsChanged: (String) -> Unit = {},
-    onMetadataMatch: (String, String, String, Int) -> Unit = { _, _, _, _ -> }
+    onLyricsChanged: (String) -> Unit,
+    onMetadataMatch: (String, String, String, Int) -> Unit
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val context = LocalContext.current
@@ -280,10 +280,10 @@ fun SoundprintLyricsPanel(
     fun saveLyrics(
         value: String,
         origin: String,
-        foundTitle: String = "",
-        foundArtist: String = "",
-        foundAlbum: String = "",
-        foundYear: Int = 0
+        foundTitle: String,
+        foundArtist: String,
+        foundAlbum: String,
+        foundYear: Int
     ) {
         lyrics = value
         source = origin
@@ -364,7 +364,7 @@ fun SoundprintLyricsPanel(
         syncAnchors = emptyList()
     }
 
-    fun findLyrics(candidate: LyricsLookupCandidate? = null) {
+    fun findLyrics(candidate: LyricsLookupCandidate?) {
         if (loading) return
         loading = true
         error = ""
@@ -424,7 +424,7 @@ fun SoundprintLyricsPanel(
                     repository.fetchWordTimedLyrics(title, artist, album, duration)
                 }
                 if (!enhanced.isNullOrBlank()) {
-                    saveLyrics(enhanced, source.substringBefore(" ·") + " · Word timed", matchedTitle, matchedArtist, matchedAlbum)
+                    saveLyrics(enhanced, source.substringBefore(" ·") + " · Word timed", matchedTitle, matchedArtist, matchedAlbum, 0)
                 }
             } catch (_: Exception) {
                 // Keep line-synced lyrics if the optional word-timing source is unavailable.
@@ -435,7 +435,7 @@ fun SoundprintLyricsPanel(
         }
     }
 
-    fun discoverCandidates(query: String = searchQuery) {
+    fun discoverCandidates(query: String) {
         if (loading) return
         val clean = query.trim()
         if (clean.isBlank()) {
@@ -466,7 +466,7 @@ fun SoundprintLyricsPanel(
             if (imported.isBlank()) {
                 error = "That file is empty or unavailable."
             } else {
-                saveLyrics(imported, "Imported file")
+                saveLyrics(imported, "Imported file", "", "", "", 0)
                 editorOpen = false
                 error = ""
             }
@@ -564,7 +564,7 @@ fun SoundprintLyricsPanel(
                         onClick = {
                             if (draft.isBlank()) error = "Add some lyrics first."
                             else {
-                                saveLyrics(draft, "Edited locally")
+                                saveLyrics(draft, "Edited locally", "", "", "", 0)
                                 editorOpen = false
                                 error = ""
                             }
@@ -813,12 +813,12 @@ fun SoundprintLyricsPanel(
                         shape = CircleShape,
                         textStyle = MaterialTheme.typography.bodySmall,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { discoverCandidates() })
+                        keyboardActions = KeyboardActions(onSearch = { discoverCandidates(searchQuery) })
                     ,
                         colors = soundprintOutlinedFieldColors()
                     )
                     OutlinedButton(
-                        onClick = { discoverCandidates() },
+                        onClick = { discoverCandidates(searchQuery) },
                         enabled = !loading && searchQuery.isNotBlank(),
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
