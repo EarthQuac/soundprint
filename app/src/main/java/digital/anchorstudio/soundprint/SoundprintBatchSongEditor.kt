@@ -1,5 +1,6 @@
 package digital.anchorstudio.soundprint
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -113,6 +114,8 @@ internal fun SoundprintSongsLibraryScreen(
             onInitialRecycleBinConsumed()
         }
     }
+
+    BackHandler(enabled = recycleOpen) { recycleOpen = false }
 
     val visibleTracks = remember(tracks, sortBy, descending) {
         val sorted = when (sortBy) {
