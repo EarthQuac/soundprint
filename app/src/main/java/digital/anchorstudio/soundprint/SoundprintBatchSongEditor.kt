@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,6 +87,7 @@ internal fun SoundprintSongsLibraryScreen(
     var album by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("") }
     var informationTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var confirmRemoveSelected by remember { mutableStateOf(false) }
 
     suspend fun refreshLibrary() {
         val loaded = withContext(Dispatchers.IO) {
@@ -268,14 +271,19 @@ internal fun SoundprintSongsLibraryScreen(
             }
             if (selectedIds.isNotEmpty()) {
                 Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)) {
-                    Row(Modifier.padding(horizontal = 13.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 13.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         SoundprintIcon(SoundprintIcons.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
-                        Text("${selectedIds.size} selected", Modifier.weight(1f).padding(start = 8.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${selectedIds.size} selected", Modifier.padding(start = 8.dp, end = 8.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         TextButton(onClick = {
                             val visible = visibleTracks.map { it.id }.toSet()
                             selectedIds = if (visible.isNotEmpty() && visible.all { it in selectedIds }) selectedIds - visible else selectedIds + visible
                             selectionMode = selectedIds.isNotEmpty()
                         }) { Text(if (visibleTracks.isNotEmpty() && visibleTracks.all { it.id in selectedIds }) "Deselect visible" else "Select visible") }
+                        TextButton(onClick = { val chosen = visibleTracks.filter { it.id in selectedIds }; if (chosen.isNotEmpty()) playback.playTracks(chosen) }) { SoundprintIcon(SoundprintIcons.Play, null, Modifier.size(16.dp)); Text("Play") }
+                        TextButton(onClick = { val chosen = visibleTracks.filter { it.id in selectedIds }; if (chosen.isNotEmpty()) playback.enqueue(chosen, next = true) }) { SoundprintIcon(SoundprintIcons.SkipForward, null, Modifier.size(16.dp)); Text("Play next") }
+                        TextButton(onClick = { val chosen = visibleTracks.filter { it.id in selectedIds }; if (chosen.isNotEmpty()) playback.enqueue(chosen) }) { SoundprintIcon(SoundprintIcons.ListMusic, null, Modifier.size(16.dp)); Text("Queue") }
+                        TextButton(onClick = { val chosen = visibleTracks.filter { it.id in selectedIds }; scope.launch { withContext(Dispatchers.IO) { chosen.forEach { library.toggleFavorite(it.id) } }; refreshLibrary(); status = "Favorites updated" } }) { SoundprintIcon(SoundprintIcons.Heart, null, Modifier.size(16.dp)); Text("Favorite") }
+                        TextButton(onClick = { confirmRemoveSelected = true }) { SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(16.dp)); Text("Remove", color = MaterialTheme.colorScheme.error) }
                         OutlinedButton(onClick = ::openBatchEditor, enabled = !saving, shape = CircleShape) {
                             SoundprintIcon(SoundprintIcons.Pencil, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -430,6 +438,28 @@ internal fun SoundprintSongsLibraryScreen(
         SoundprintTrackInformationDialog(track = track, onDismiss = { informationTrack = null })
     }
 
+    if (confirmRemoveSelected) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveSelected = false },
+            title = { Text("Move " + selectedIds.size + " songs to Recycle Bin?") },
+            text = { Text("Songs can be restored for 30 days. Original audio files on your device will not be deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveSelected = false
+                    val ids = selectedIds.toSet()
+                    scope.launch {
+                        val failed = mutableListOf<String>()
+                        withContext(Dispatchers.IO) { ids.forEach { id -> runCatching { library.moveToRecycleBin(id, "Batch removal from Songs") }.onFailure { failed += id } } }
+                        selectedIds = emptySet()
+                        selectionMode = false
+                        refreshLibrary()
+                        status = if (failed.isEmpty()) "Moved songs to Recycle Bin" else failed.size.toString() + " songs could not be moved"
+                    }
+                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemoveSelected = false }) { Text("Cancel") } }
+        )
+    }
     if (confirmEmptyBin) {
         AlertDialog(
             onDismissRequest = { confirmEmptyBin = false },
