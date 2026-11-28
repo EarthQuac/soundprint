@@ -39,7 +39,7 @@ import kotlin.math.sqrt
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-private const val TWINSENSE_VERSION = 3
+private const val TWINSENSE_VERSION = TwinSenseFingerprint.CURRENT_VERSION
 private const val FEATURE_BANDS = 24
 private const val FFT_SIZE = 4096
 // Keep the local decode bounded while covering a much larger portion of typical songs.
@@ -60,8 +60,10 @@ data class TwinSenseFingerprint(
     val featureBands: Int,
     val compressedFeatures: ByteArray,
     val generatedAt: Long = System.currentTimeMillis(),
-    val version: Int = TWINSENSE_VERSION
-)
+    val version: Int = CURRENT_VERSION
+) {
+    companion object { const val CURRENT_VERSION = 3 }
+}
 
 enum class TwinSenseMatchKind { EXACT_AUDIO, ACOUSTIC, METADATA, ALTERNATIVE }
 
