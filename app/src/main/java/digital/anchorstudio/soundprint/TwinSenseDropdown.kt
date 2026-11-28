@@ -239,7 +239,7 @@ private fun TwinSenseArtworkOption(
         modifier.clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled || locked, onClick = onClick)
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
