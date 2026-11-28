@@ -1100,6 +1100,7 @@ private fun SoundprintApp(
     var statsOpen by remember { mutableStateOf(false) }
     var recapOpen by remember { mutableStateOf(false) }
     var proOpen by remember { mutableStateOf(false) }
+    var proFocusFeature by remember { mutableStateOf<String?>(null) }
     var openSongsRecycleBin by remember { mutableStateOf(false) }
     var proStatus by remember { mutableStateOf(SoundprintProStatus()) }
     var proMessage by remember { mutableStateOf<String?>(null) }
@@ -1344,7 +1345,8 @@ private fun SoundprintApp(
                             onExportMp3 = onExportTaggedMp3
                         )
                         "pro" -> ProScreen(
-                            onBack = { proOpen = false },
+                            onBack = { proOpen = false; proFocusFeature = null },
+                            focusFeature = proFocusFeature,
                             entitled = proStatus.hasPro,
                             founderRemaining = proStatus.founderRemaining,
                             founderCapacity = proStatus.founderCapacity,
@@ -1581,6 +1583,7 @@ private fun SoundprintApp(
             SoundprintUpgradePrompt(
                 feature = feature,
                 onExplore = {
+                    proFocusFeature = feature
                     SoundprintProGate.lockedFeature = null
                     proOpen = true
                 },
