@@ -1100,8 +1100,7 @@ private fun SoundprintApp(
     var statsOpen by remember { mutableStateOf(false) }
     var recapOpen by remember { mutableStateOf(false) }
     var proOpen by remember { mutableStateOf(false) }
-    var twinSenseOpen by remember { mutableStateOf(false) }
-    var openTwinSenseRecycleBin by remember { mutableStateOf(false) }
+    var openSongsRecycleBin by remember { mutableStateOf(false) }
     var proStatus by remember { mutableStateOf(SoundprintProStatus()) }
     var proMessage by remember { mutableStateOf<String?>(null) }
     val authSessionState by SoundprintSupabase.client.auth.sessionStatus.collectAsState()
@@ -1244,7 +1243,6 @@ private fun SoundprintApp(
                 settingsOpen = true
             }
             proOpen -> proOpen = false
-            twinSenseOpen -> { twinSenseOpen = false; openTwinSenseRecycleBin = false }
             recapOpen -> recapOpen = false
             statsOpen -> statsOpen = false
             settingsOpen -> settingsOpen = false
@@ -1286,7 +1284,6 @@ private fun SoundprintApp(
                     nowPlayingOpen -> "now-playing"
                     tagEditorOpen -> "tag-editor"
                     proOpen -> "pro"
-                    twinSenseOpen -> "twinsense"
                     recapOpen -> "recap"
                     statsOpen -> "stats"
                     settingsOpen -> "settings"
@@ -1390,11 +1387,6 @@ private fun SoundprintApp(
                                 }
                             }
                         )
-                        "twinsense" -> TwinSenseScreen(
-                            library = libraryManager,
-                            onBack = { twinSenseOpen = false; openTwinSenseRecycleBin = false },
-                            initialRecycleBinOpen = openTwinSenseRecycleBin
-                        )
                         "recap" -> SoundprintRecapScreen(libraryManager = libraryManager, onBack = { recapOpen = false })
                         "stats" -> ListeningStatsScreen(libraryManager = libraryManager, onBack = { statsOpen = false }, onOpenRecaps = { recapOpen = true })
                         "account" -> SoundprintAccountScreen(
@@ -1410,7 +1402,7 @@ private fun SoundprintApp(
                             onPaletteChange = { name -> if (name == "Amber" || name == "Lavender" || SoundprintProGate.require("$name theme")) onPaletteChange(name) },
                             onBack = { settingsOpen = false },
                             onOpenPro = { settingsOpen = false; proOpen = true },
-                            onOpenRecycleBin = { settingsOpen = false; openTwinSenseRecycleBin = true; twinSenseOpen = true },
+                            onOpenRecycleBin = { settingsOpen = false; selectedTab = 1; openSongsRecycleBin = true },
                             libraryTrackCount = libraryTrackCount,
                             librarySources = librarySources,
                             libraryStatus = libraryStatus,
@@ -1461,7 +1453,12 @@ private fun SoundprintApp(
                                 onOpenTab = { selectedTab = it },
                                 onOpenAlbum = { albumId -> homeAlbumToOpen = albumId; selectedTab = 2 }
                             )
-                            1 -> LibraryScreen("Songs", "Your music, all in one place.", SoundprintIcons.EighthNotes, libraryManager, playbackConnection, onImportFiles, onOpenTwinSense = { twinSenseOpen = true }) { selectedTab = 0 }
+                            1 -> LibraryScreen(
+                                "Songs", "Your music, all in one place.", SoundprintIcons.EighthNotes,
+                                libraryManager, playbackConnection, onImportFiles,
+                                initialRecycleBinOpen = openSongsRecycleBin,
+                                onInitialRecycleBinConsumed = { openSongsRecycleBin = false }
+                            ) { selectedTab = 0 }
                             2 -> SoundprintAlbumsScreen(
                                 libraryManager, playbackConnection, onImportFiles, libraryTrackCount,
                                 initialAlbumId = homeAlbumToOpen,
@@ -1541,8 +1538,6 @@ private fun SoundprintApp(
                                     statsOpen = false
                                     recapOpen = false
                                     tagEditorOpen = false
-                                    twinSenseOpen = false
-                                    openTwinSenseRecycleBin = false
                                     nowPlayingOpen = false
                                     selectedTab = index
                                 }
@@ -2718,11 +2713,12 @@ private fun LibraryScreen(
     libraryManager: MusicLibraryManager,
     playback: SoundprintPlaybackConnection,
     onImportFiles: () -> Unit,
-    onOpenTwinSense: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialRecycleBinOpen: Boolean = false,
+    onInitialRecycleBinConsumed: () -> Unit = {}
 ) {
     when (title) {
-        "Songs" -> SongsScreen(libraryManager, playback, onImportFiles, onOpenTwinSense, onBack)
+        "Songs" -> SongsScreen(libraryManager, playback, onImportFiles, onBack, initialRecycleBinOpen, onInitialRecycleBinConsumed)
         "Albums" -> AlbumsScreen(onBack)
         else -> PlaylistsScreen(onBack)
     }
@@ -2733,10 +2729,14 @@ private fun SongsScreen(
     libraryManager: MusicLibraryManager,
     playback: SoundprintPlaybackConnection,
     onImportFiles: () -> Unit,
-    onOpenTwinSense: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialRecycleBinOpen: Boolean = false,
+    onInitialRecycleBinConsumed: () -> Unit = {}
 ) {
-    SoundprintSongsLibraryScreen(libraryManager, playback, onImportFiles, onOpenTwinSense, onBack)
+    SoundprintSongsLibraryScreen(
+        library = libraryManager, playback = playback, onImport = onImportFiles, onBack = onBack,
+        initialRecycleBinOpen = initialRecycleBinOpen, onInitialRecycleBinConsumed = onInitialRecycleBinConsumed
+    )
 }
 
 @Composable
