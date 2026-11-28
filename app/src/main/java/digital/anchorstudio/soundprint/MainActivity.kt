@@ -293,7 +293,6 @@ class MainActivity : ComponentActivity() {
         val systemSplash = installSplashScreen()
         systemSplash.setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
-        SoundprintCrashReporter.install(applicationContext)
         handleAccountReturnIntent(intent)
         SoundprintSupabase.client.handleDeeplinks(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -301,7 +300,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             var showSplash by remember { mutableStateOf(true) }
             Box(Modifier.fillMaxSize()) {
-            SoundprintCrashReportDialog()
             val preferences = remember { getSharedPreferences("soundprint_native_preferences", MODE_PRIVATE) }
             var backgroundActivityEnabled by remember {
                 mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(applicationContext))
