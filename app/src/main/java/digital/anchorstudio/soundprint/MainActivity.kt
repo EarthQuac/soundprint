@@ -3043,7 +3043,6 @@ private fun SettingsScreen(
     onOpenTagEditor: () -> Unit
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
-    var addMusicDialogOpen by remember { mutableStateOf(false) }
     fun selectPalette(name: String) {
         if (name == "Amber" || name == "Lavender" || proAccess.entitled) {
             onPaletteChange(name)
