@@ -147,3 +147,47 @@ internal fun SoundprintDialog(
         }
     }
 }
+
+
+/** Compact, shared import chooser used by Songs, Albums, Home and Settings. */
+@Composable
+internal fun SoundprintAddMusicDialog(
+    onDismiss: () -> Unit,
+    onChooseFiles: () -> Unit,
+    onChooseSingle: () -> Unit,
+    onChooseFolder: () -> Unit,
+    onImportLink: () -> Unit,
+    onRescan: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 30.dp).widthIn(max = 360.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                .padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SoundprintIcon(SoundprintIcons.AddMusic, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Text("Add music", Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                androidx.compose.material3.IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    SoundprintIcon(SoundprintIcons.X, "Close", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            SoundprintMenuItem("Browse device & Google Drive", SoundprintIcons.FileMusic, onClick = onChooseFiles)
+            SoundprintMenuItem("Choose one audio file", SoundprintIcons.Music2, onClick = onChooseSingle)
+            SoundprintMenuItem("Scan a music folder", SoundprintIcons.FolderOpen, onClick = onChooseFolder)
+            SoundprintMenuItem("Import from link", SoundprintIcons.Link, onClick = onImportLink)
+            SoundprintMenuItem("Rescan saved folders", SoundprintIcons.RefreshCw, onClick = onRescan)
+        }
+    }
+}
