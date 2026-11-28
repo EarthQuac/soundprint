@@ -1,6 +1,13 @@
 import java.io.File
 import java.net.URL
 import java.security.MessageDigest
+import org.gradle.api.tasks.testing.Test
+
+// Robolectric fetches its Android framework runtime independently of Gradle dependencies.
+// Use Maven Central's canonical endpoint to avoid repo1.maven.org runner-side fetch failures.
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+}
 
 plugins {
     id("com.android.application") version "8.13.2" apply false
