@@ -98,7 +98,8 @@ private val freeFeatures = listOf(
 fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: String? = null,
               onClaimFounder: (() -> Unit)? = null,
               founderRemaining: Int = 0, founderCapacity: Int = 100, founderOfferEnabled: Boolean = false, founderMessage: String? = null,
-              signedIn: Boolean = false, onSignIn: (() -> Unit)? = null) {
+              signedIn: Boolean = false, onSignIn: (() -> Unit)? = null,
+              focusFeature: String? = null) {
     Column(Modifier.fillMaxSize()) {
         ProPageHeader(onBack)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
@@ -106,11 +107,13 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
             verticalArrangement = Arrangement.spacedBy(24.dp)) {
             if (entitled) {
                 ProActiveCard(entitlementSource)
+                if (focusFeature?.startsWith("TwinSense", ignoreCase = true) == true) TwinSenseAdvancedSpotlight()
                 if (!signedIn && onSignIn != null) ProSignInButton(onSignIn)
                 ProTutorialSection()
                 ProFeaturesGrid()
             } else {
                 ProHero()
+                if (focusFeature?.startsWith("TwinSense", ignoreCase = true) == true) TwinSenseAdvancedSpotlight()
                 if (!signedIn && onSignIn != null) ProSignInButton(onSignIn)
                 ProFounderOffer(onClaimFounder, founderRemaining, founderCapacity, founderOfferEnabled, founderMessage, signedIn, onSignIn)
                 ProPlans()
@@ -124,6 +127,66 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
                     modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+@Composable
+private fun TwinSenseAdvancedSpotlight() {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(scheme.surface)
+            .border(1.dp, scheme.primary.copy(alpha = 0.48f), RoundedCornerShape(22.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                    .background(scheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                SoundprintIcon(SoundprintIcons.AudioWaveform, null, Modifier.size(20.dp), tint = scheme.primary)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("THE FEATURE YOU SELECTED", fontSize = 9.sp, letterSpacing = 1.2.sp,
+                    fontWeight = FontWeight.Bold, color = scheme.primary)
+                Text("TwinSense Advanced Scan", fontSize = 17.sp, lineHeight = 22.sp,
+                    fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+            }
+            SoundprintProSparkle(Modifier.size(21.dp))
+        }
+        Text(
+            "Go beyond obvious file copies. Advanced Scan decodes your tracks on your device and compares deeper audio characteristics, helping TwinSense surface likely duplicates and alternate versions even when tags do not match.",
+            fontSize = 12.sp, lineHeight = 18.sp, color = scheme.onSurfaceVariant
+        )
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+                .background(scheme.surfaceVariant.copy(alpha = 0.52f))
+                .padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TwinSenseBenefitRow("Audio-level comparison", "Checks harmonic profile, frequency balance, brightness, texture and estimated rhythm.")
+            TwinSenseBenefitRow("Clear match explanations", "Shows confidence and the signals that contributed to each result.")
+            TwinSenseBenefitRow("Review stays in your hands", "Compare both tracks and review alternate versions before moving anything to Recycle Bin.")
+            TwinSenseBenefitRow("Local analysis", "Audio decoding and advanced analysis happen on your device.")
+        }
+        Text(
+            "Basic Scan remains free. Advanced Scan adds the deeper audio-analysis pass; it can take longer because Soundprint analyses the audio itself.",
+            fontSize = 11.sp, lineHeight = 16.sp, color = scheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun TwinSenseBenefitRow(title: String, detail: String) {
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        SoundprintIcon(SoundprintIcons.Check, null, Modifier.padding(top = 1.dp).size(15.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(detail, fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
