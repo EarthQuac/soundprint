@@ -278,7 +278,7 @@ private fun TwinSenseDropdownMatch(match: TwinSenseMatch, onRemove: (MusicTrack)
                 else -> "Possible duplicate"
             }, fontSize = 11.sp, fontWeight = FontWeight.Medium,
                 color = if (match.kind == TwinSenseMatchKind.EXACT_AUDIO) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("$${match.confidence}% confidence", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${match.confidence}% confidence", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TwinSenseComparedTrack(match.first, 0, onRemove)
         TwinSenseComparedTrack(match.second, 1, onRemove)
