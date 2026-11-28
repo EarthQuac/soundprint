@@ -61,8 +61,9 @@ internal fun SoundprintSongsLibraryScreen(
     library: MusicLibraryManager,
     playback: SoundprintPlaybackConnection,
     onImport: () -> Unit,
-    onOpenTwinSense: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialRecycleBinOpen: Boolean = false,
+    onInitialRecycleBinConsumed: () -> Unit = {}
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val scope = rememberCoroutineScope()
@@ -77,7 +78,7 @@ internal fun SoundprintSongsLibraryScreen(
     val songsListState = rememberLazyListState()
     var pendingScrollAnchorId by remember { mutableStateOf<String?>(null) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
-    var recycleOpen by remember { mutableStateOf(false) }
+    var recycleOpen by remember { mutableStateOf(initialRecycleBinOpen) }
     var confirmEmptyBin by remember { mutableStateOf(false) }
     var editorOpen by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -104,6 +105,13 @@ internal fun SoundprintSongsLibraryScreen(
     }
     LaunchedEffect(library) {
         recycleItems = withContext(Dispatchers.IO) { library.recycleBin() }
+    }
+    LaunchedEffect(initialRecycleBinOpen) {
+        if (initialRecycleBinOpen) {
+            recycleOpen = true
+            recycleItems = withContext(Dispatchers.IO) { library.recycleBin() }
+            onInitialRecycleBinConsumed()
+        }
     }
 
     val visibleTracks = remember(tracks, sortBy, descending) {
@@ -151,6 +159,14 @@ internal fun SoundprintSongsLibraryScreen(
                     Text("Songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
                     Text("${tracks.size} songs${if (selectedIds.isNotEmpty()) " · ${selectedIds.size} selected" else ""}",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(
+                    onClick = { recycleOpen = true; scope.launch { recycleItems = withContext(Dispatchers.IO) { library.recycleBin() } } },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp, vertical = 4.dp)
+                ) {
+                    SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Recycle Bin", fontSize = 11.sp, maxLines = 1)
                 }
             }
             Button(
@@ -225,28 +241,10 @@ internal fun SoundprintSongsLibraryScreen(
                     Text(if (descending) "Descending" else "Ascending", fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onOpenTwinSense,
-                    modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(24.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
-                ) {
-                    SoundprintIcon(SoundprintIcons.CopyCheck, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("TwinSense", modifier = Modifier.weight(1f, fill = false), fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-                Button(
-                    onClick = { recycleOpen = true; scope.launch { recycleItems = withContext(Dispatchers.IO) { library.recycleBin() } } },
-                    modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(24.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
-                ) {
-                    SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Recycle Bin", modifier = Modifier.weight(1f, fill = false), fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            TwinSenseDropdown(
+                library = library,
+                onLibraryChanged = { scope.launch { refreshLibrary() } }
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks) },
