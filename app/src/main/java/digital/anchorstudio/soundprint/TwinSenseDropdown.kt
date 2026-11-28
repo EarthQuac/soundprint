@@ -246,8 +246,8 @@ private fun TwinSenseArtworkOption(
             .padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Box(Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(9.dp))) {
-            Image(painterResource(image), title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(9.dp))) {
+            Image(painterResource(image), title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(Color.Transparent, MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)))))
             if (locked) {
