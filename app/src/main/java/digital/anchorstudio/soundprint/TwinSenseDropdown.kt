@@ -1,6 +1,5 @@
 package digital.anchorstudio.soundprint
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,9 +19,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,11 +101,7 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
             Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 13.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                painterResource(R.drawable.twinsense_mark), null,
-                Modifier.size(28.dp).clip(RoundedCornerShape(7.dp)),
-                contentScale = ContentScale.Fit
-            )
+            TwinSenseMark(Modifier.size(28.dp))
             Spacer(Modifier.width(10.dp))
             Text("Find duplicate tracks in your library", Modifier.weight(1f), fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
@@ -422,6 +415,36 @@ private fun TwinSenseArtwork(advanced: Boolean, modifier: Modifier = Modifier) {
                     topLeft = Offset(w * (0.34f + i * 0.04f), h * 0.83f - tickH * 0.5f),
                     size = Size(unit * 0.012f, tickH), cornerRadius = CornerRadius(unit * 0.01f))
             }
+        }
+    }
+}
+
+
+@Composable
+private fun TwinSenseMark(modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier.clip(RoundedCornerShape(7.dp)).background(
+            Brush.linearGradient(listOf(scheme.primary, scheme.tertiary))
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.5f
+            val r = minOf(size.width, size.height) * 0.48f
+            val star = Path().apply {
+                moveTo(cx, cy - r)
+                lineTo(cx + r * 0.23f, cy - r * 0.23f)
+                lineTo(cx + r, cy)
+                lineTo(cx + r * 0.23f, cy + r * 0.23f)
+                lineTo(cx, cy + r)
+                lineTo(cx - r * 0.23f, cy + r * 0.23f)
+                lineTo(cx - r, cy)
+                lineTo(cx - r * 0.23f, cy - r * 0.23f)
+                close()
+            }
+            drawPath(star, color = scheme.onPrimary)
         }
     }
 }
