@@ -125,10 +125,6 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
                         if (pro.entitled) startScan(true) else SoundprintProGate.require("TwinSense Advanced Scan")
                     }
                 }
-                if (songsCount < 2 && !scanning) {
-                    Text("Add at least two tracks to start a scan.", fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 if (scanning) {
                     LinearProgressIndicator(progress = { progress.percent / 100f },
                         Modifier.fillMaxWidth().height(4.dp))
