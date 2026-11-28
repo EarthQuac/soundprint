@@ -75,23 +75,20 @@ jobs:
             echo "SOUNDPRINT_DEBUG_KEY_PASSWORD=$SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Report Android signing fingerprints
-        run: ./gradlew --no-daemon signingReport
-
-      - name: Run library database tests
-        run: ./gradlew --no-daemon testDebugUnitTest
-
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      # One Gradle invocation shares configuration and task graph between tests and APK assembly.
+      - name: Test and build debug APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
 
       - name: Verify debug APK signing certificate
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Build Play release App Bundle
+      - name: Build Play release App Bundle (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
         run: ./gradlew --no-daemon bundleRelease
 
       - name: Upload Play App Bundle
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: soundprint-play-release-aab
@@ -99,28 +96,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: soundprint-plays-debug-apk
+          name: soundprint-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-
-      - name: Upload APK to Appetize
-        id: appetize
-        uses: appetizeio/github-action-appetize@v1.1.0
-        with:
-          apiToken: ${{ secrets.APPETIZE_API_TOKEN }}
-          publicKey: ${{ secrets.APPETIZE_PUBLIC_KEY }}
-          appFile: app/build/outputs/apk/debug/app-debug.apk
-          platform: android
-          note: "Soundprint - ${{ github.sha }}"
-
-      - name: Publish cloud preview link
-        if: success()
-        run: |
-          echo "## Soundprint cloud preview" >> "$GITHUB_STEP_SUMMARY"
-          echo " [Open Soundprint in Appetize](https://appetize.io/app/${{ steps.appetize.outputs.publicKey }})" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Appetize public key: ${{ steps.appetize.outputs.publicKey }}" >> "$GITHUB_STEP_SUMMARY"
