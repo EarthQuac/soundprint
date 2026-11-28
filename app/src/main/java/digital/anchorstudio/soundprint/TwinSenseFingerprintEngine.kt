@@ -39,7 +39,7 @@ import kotlin.math.sqrt
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-private const val TWINSENSE_VERSION = 2
+private const val TWINSENSE_VERSION = 3
 private const val FEATURE_BANDS = 24
 private const val FFT_SIZE = 4096
 // Keep the local decode bounded while covering a much larger portion of typical songs.
@@ -256,8 +256,11 @@ class TwinSenseFingerprintEngine(private val context: Context) {
                 }
             }
             onProgress(100)
-            require(samples.size >= sourceRate / 2) { "The audio decoder returned too little audio to analyse." }
-            return DecodedAudio(samples.toArray(), outputRate.takeIf { it > 0 } ?: sourceRate)
+            val decodedRate = outputRate.takeIf { it > 0 } ?: sourceRate
+            require(samples.size >= decodedRate / 2) {
+                "The audio decoder returned too little PCM audio to analyse."
+            }
+            return DecodedAudio(samples.toArray(), decodedRate)
         } finally {
             runCatching { decoder?.stop() }
             runCatching { decoder?.release() }
@@ -270,22 +273,34 @@ class TwinSenseFingerprintEngine(private val context: Context) {
         data.position(offset)
         data.limit(offset + size)
         val bytesPerSample = when (encoding) {
-            AudioFormat.ENCODING_PCM_FLOAT -> 4
+            AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_32BIT -> 4
+            AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
             AudioFormat.ENCODING_PCM_8BIT -> 1
-            else -> 2
+            AudioFormat.ENCODING_PCM_16BIT -> 2
+            else -> error("TwinSense received an unsupported decoded PCM sample format: $encoding")
         }
-        val frameBytes = bytesPerSample * channels.coerceAtLeast(1)
+        val channelCount = channels.coerceAtLeast(1)
+        val frameBytes = bytesPerSample * channelCount
         while (data.remaining() >= frameBytes && target.size < MAX_PCM_SAMPLES) {
             var sum = 0.0
-            repeat(channels.coerceAtLeast(1)) {
+            repeat(channelCount) {
                 val value = when (encoding) {
                     AudioFormat.ENCODING_PCM_FLOAT -> data.float.toDouble()
                     AudioFormat.ENCODING_PCM_8BIT -> ((data.get().toInt() and 0xff) - 128) / 128.0
-                    else -> data.short.toDouble() / 32768.0
+                    AudioFormat.ENCODING_PCM_16BIT -> data.short.toDouble() / 32768.0
+                    AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+                        val b0 = data.get().toInt() and 0xff
+                        val b1 = data.get().toInt() and 0xff
+                        val b2 = data.get().toInt()
+                        val signed = (b2 shl 16) or (b1 shl 8) or b0
+                        (if (signed and 0x800000 != 0) signed or -0x1000000 else signed) / 8_388_608.0
+                    }
+                    AudioFormat.ENCODING_PCM_32BIT -> data.int.toDouble() / 2_147_483_648.0
+                    else -> error("TwinSense received an unsupported decoded PCM sample format: $encoding")
                 }
                 sum += value.coerceIn(-1.0, 1.0)
             }
-            target.add((sum / channels.coerceAtLeast(1)).toFloat())
+            target.add((sum / channelCount).toFloat())
         }
     }
 
