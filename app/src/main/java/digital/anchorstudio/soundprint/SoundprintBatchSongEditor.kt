@@ -63,6 +63,7 @@ internal fun SoundprintSongsLibraryScreen(
     playback: SoundprintPlaybackConnection,
     onImport: () -> Unit,
     onBack: () -> Unit,
+    twinSenseController: TwinSenseScanController,
     initialRecycleBinOpen: Boolean = false,
     onInitialRecycleBinConsumed: () -> Unit = {}
 ) {
@@ -257,6 +258,7 @@ internal fun SoundprintSongsLibraryScreen(
             }
             TwinSenseDropdown(
                 library = library,
+                controller = twinSenseController,
                 onLibraryChanged = { scope.launch { refreshLibrary() } }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
