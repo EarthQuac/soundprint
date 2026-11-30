@@ -654,18 +654,18 @@ class MainActivity : ComponentActivity() {
                                     val pending = (watchedFolderPendingUris + newlyFound).distinct()
                                     watchedFolderPendingUris = pending
                                     preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
-                                    if (autoAddNewSongs) {
-                                        runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
-                                            { added ->
-                                                libraryStatus = "Folder auto-watch found and auto-added $added new songs."
-                                            },
-                                            { error ->
-                                                libraryStatus = "Auto-add could not import discovered songs: ${error.message ?: "Unknown error"}"
-                                            }
-                                        )
-                                    } else {
-                                        libraryStatus = "${newlyFound.size} new songs found in ${watchedFolderName ?: "your watched folder"}. Add them in Settings or turn on Auto-add."
-                                    }
+                                }
+                                if (autoAddNewSongs && watchedFolderPendingUris.isNotEmpty()) {
+                                    runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
+                                        { added ->
+                                            if (added > 0) libraryStatus = "Folder auto-watch found and auto-added $added new songs."
+                                        },
+                                        { error ->
+                                            libraryStatus = "Auto-add could not import discovered songs: ${error.message ?: "Unknown error"}"
+                                        }
+                                    )
+                                } else if (!autoAddNewSongs && newlyFound.isNotEmpty()) {
+                                    libraryStatus = "${newlyFound.size} new songs found in ${watchedFolderName ?: "your watched folder"}. Add them in Settings or turn on Auto-add."
                                 }
                             },
                             { error ->
