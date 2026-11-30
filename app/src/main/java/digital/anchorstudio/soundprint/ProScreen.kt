@@ -61,7 +61,7 @@ private val proFeatures = listOf(
     ProFeature(SoundprintIcons.Timer, "Sleep controls", "Use enhanced sleep controls and flexible playback timers."),
     ProFeature(SoundprintIcons.Music2, "Synced lyrics & karaoke", "Follow timestamped lyric lines during playback and use karaoke-style synced lyrics. Basic lyrics lookup stays free."),
     ProFeature(SoundprintIcons.Palette, "Exclusive colour palettes", "Personalize Soundprint with six Pro palettes: Blue & white, Emerald, Monochrome, Aurora, Sakura and Vesper. Lavender and Amber remain free."),
-    ProFeature(SoundprintIcons.ListMusic, "Smart playlists & folder auto-watch", "Create rule-based smart playlists and monitor selected music folders so Soundprint can detect newly added tracks."),
+    ProFeature(SoundprintIcons.ListMusic, "Smart playlists, folder auto-watch & auto-add", "Create rule-based smart playlists, monitor selected music folders and automatically add newly discovered songs."),
     ProFeature(SoundprintIcons.ShieldCheck, "TwinSense", "Advanced on-device audio matching helps surface duplicates even when tags differ, explains match confidence, and flags alternate versions for review—not auto-deletion."),
     ProFeature(SoundprintIcons.Waves, "Aura Mode", "Settle into immersive listening with reverb, tonal shaping and slow stereo movement."),
     ProFeature(SoundprintIcons.Image, "Custom artwork", "Add Soundprint cover artwork to songs that do not have embedded artwork.")
@@ -87,7 +87,6 @@ private val freeFeatures = listOf(
     "Look up and read lyrics",
     "Create regular playlists, save favourites and manage your queue",
     "Smart Mixes and everyday music-library tools",
-    "Auto-add newly discovered songs from your watched music folder",
     "Basic duplicate scanning and review",
     "Lavender and Amber colour palettes",
     "Listening history, statistics, and library backup and restore",
