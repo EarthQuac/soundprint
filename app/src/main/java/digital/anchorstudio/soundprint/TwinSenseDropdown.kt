@@ -269,7 +269,7 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, controller: TwinSen
                         }
                         result?.let {
                             val updated = scanner.withoutTracks(it, moved)
-                            result = updated
+                            controller.updateResult(updated)
                             scanner.saveResult(updated)
                         }
                         if (failed.isNotEmpty()) error = "${failed.size} duplicate tracks could not be moved and remain in your library."
