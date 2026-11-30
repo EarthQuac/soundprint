@@ -3378,7 +3378,13 @@ private fun SettingsScreen(
                         replaceQueue = it
                         playbackPrefs.edit().putBoolean("replace_queue_on_play", it).apply()
                     }
-                    SettingsToggleRow("Auto-add newly discovered songs", "Automatically add new audio found by your watched folder", autoAddNewSongs, modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("auto-add"))) {
+                    SettingsToggleRow(
+                        "Auto-add newly discovered songs",
+                        "Automatically add new audio found by your watched folder",
+                        autoAddNewSongs,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("auto-add")),
+                        proFeature = true
+                    ) {
                         onAutoAddNewSongsChange(it)
                     }
                     FolderAutoWatchSettingsRow(
