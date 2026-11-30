@@ -395,7 +395,12 @@ class MainActivity : ComponentActivity() {
                 val scan = withContext(Dispatchers.IO) {
                     libraryRepository.importFiles(pending.map { Uri.parse(it) })
                 }
-                val remaining = watchedFolderPendingUris.filterNot { it in pending.toSet() }
+                val attempted = pending.toSet()
+                val failedUris = scan.errors.mapNotNull { it.uri }.toSet()
+                val remaining = (
+                    watchedFolderPendingUris.filterNot { it in attempted } +
+                        pending.filter { it in failedUris }
+                    ).distinct()
                 watchedFolderPendingUris = remaining
                 preferences.edit().putStringSet("watched_folder_pending_uris", remaining.toSet()).apply()
                 refreshLibraryState()
