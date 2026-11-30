@@ -90,6 +90,17 @@ internal fun SoundprintSongsLibraryScreen(
     var genre by remember { mutableStateOf("") }
     var informationTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var confirmRemoveSelected by remember { mutableStateOf(false) }
+    var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var editTitle by remember { mutableStateOf("") }
+    var editArtist by remember { mutableStateOf("") }
+    var editAlbum by remember { mutableStateOf("") }
+    var editGenre by remember { mutableStateOf("") }
+    var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var artistTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
+    var recycleTrackToConfirm by remember { mutableStateOf<MusicTrack?>(null) }
 
     suspend fun refreshLibrary() {
         val loaded = withContext(Dispatchers.IO) {
@@ -342,26 +353,33 @@ internal fun SoundprintSongsLibraryScreen(
                         }
                         if (!selectionMode) {
                             Text(formatBatchDuration(track.durationMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Box {
-                                androidx.compose.material3.IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                                    SoundprintIcon(SoundprintIcons.EllipsisVertical, "Song options", Modifier.size(19.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                                    DropdownMenuItem(text = { Text("Song information") }, leadingIcon = { SoundprintIcon(SoundprintIcons.Info, null) }, onClick = {
-                                        menuExpanded = false
-                                        informationTrack = track
-                                    })
-                                    DropdownMenuItem(text = { Text("Play next") }, leadingIcon = { SoundprintIcon(SoundprintIcons.Play, null) }, onClick = { menuExpanded = false; playback.enqueue(listOf(track), next = true) })
-                                    DropdownMenuItem(text = { Text("Add to queue") }, leadingIcon = { SoundprintIcon(SoundprintIcons.ListMusic, null) }, onClick = { menuExpanded = false; playback.enqueue(listOf(track)) })
-                                    DropdownMenuItem(text = { Text(if (track.isFavorite) "Remove from favorites" else "Add to favorites") }, leadingIcon = { SoundprintIcon(SoundprintIcons.Heart, null) }, onClick = {
-                                        menuExpanded = false
-                                        scope.launch { withContext(Dispatchers.IO) { library.toggleFavorite(track.id) }; refreshLibrary() }
-                                    })
-                                    DropdownMenuItem(text = { Text("Move to Recycle Bin") }, leadingIcon = { SoundprintIcon(SoundprintIcons.Trash, null) }, onClick = {
-                                        menuExpanded = false
-                                        playback.removeTrackFromQueue(track.id)
-                                        scope.launch { withContext(Dispatchers.IO) { library.moveToRecycleBin(track.id, "Removed from song menu") }; refreshLibrary() }
-                                    })
+                            SoundprintThreeDotMenu(track = track) { action ->
+                                when (action) {
+                                    "Play next" -> playback.enqueue(listOf(track), next = true)
+                                    "Add to queue" -> playback.enqueue(listOf(track))
+                                    "Favorite" -> scope.launch {
+                                        withContext(Dispatchers.IO) { library.toggleFavorite(track.id) }
+                                        refreshLibrary()
+                                    }
+                                    "Playlist" -> scope.launch {
+                                        playlistChoices = withContext(Dispatchers.IO) { library.playlists() }
+                                        newPlaylistName = ""
+                                        playlistTrack = track
+                                    }
+                                    "Edit" -> {
+                                        editTitle = track.title
+                                        editArtist = track.artist
+                                        editAlbum = track.album
+                                        editGenre = track.genre
+                                        editTrack = track
+                                    }
+                                    "Artist" -> scope.launch {
+                                        artistTracks = withContext(Dispatchers.IO) {
+                                            library.allSongs().filter { it.artist.equals(track.artist, ignoreCase = true) }
+                                        }
+                                        artistTrack = track
+                                    }
+                                    "Recycle" -> recycleTrackToConfirm = track
                                 }
                             }
                         }
@@ -435,8 +453,124 @@ internal fun SoundprintSongsLibraryScreen(
         )
     }
 
-    informationTrack?.let { track ->
-        SoundprintTrackInformationDialog(track = track, onDismiss = { informationTrack = null })
+    editTrack?.let { track ->
+        AlertDialog(
+            onDismissRequest = { editTrack = null },
+            title = { Text("Edit song information") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    OutlinedTextField(editTitle, { editTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
+                    OutlinedTextField(editArtist, { editArtist = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Artist") }, singleLine = true)
+                    OutlinedTextField(editAlbum, { editAlbum = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Album") }, singleLine = true)
+                    OutlinedTextField(editGenre, { editGenre = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Genre") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            library.updateSongMetadata(track.id, editTitle, editArtist, editAlbum, editGenre)
+                        }
+                        editTrack = null
+                        refreshLibrary()
+                    }
+                }) { Text("Save changes", fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton(onClick = { editTrack = null }) { Text("Cancel") } }
+        )
+    }
+
+    playlistTrack?.let { track ->
+        AlertDialog(
+            onDismissRequest = { playlistTrack = null },
+            title = { Text("Add to playlist") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (playlistChoices.isEmpty()) {
+                        Text("Create a playlist to add this song.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        playlistChoices.forEach { playlist ->
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, listOf(track.id)) }
+                                        playlistTrack = null
+                                        status = "Added to ${playlist.name}"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                SoundprintIcon(SoundprintIcons.ListMusic, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(playlist.name, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = { newPlaylistName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("New playlist") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newPlaylistName.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { library.createPlaylist(newPlaylistName.trim(), listOf(track.id)) }
+                            playlistTrack = null
+                            status = "Playlist created"
+                        }
+                    }
+                ) { Text("Create and add") }
+            },
+            dismissButton = { TextButton(onClick = { playlistTrack = null }) { Text("Cancel") } }
+        )
+    }
+
+    artistTrack?.let { track ->
+        AlertDialog(
+            onDismissRequest = { artistTrack = null },
+            title = { Text(track.artist.ifBlank { "Unknown artist" }) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${artistTracks.size} songs in your library", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    artistTracks.take(8).forEach { artistSong ->
+                        Text("${artistSong.title} · ${formatBatchDuration(artistSong.durationMs)}", fontSize = 12.sp)
+                    }
+                    if (artistTracks.size > 8) Text("And ${artistTracks.size - 8} more…", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (artistTracks.isNotEmpty()) playback.playTracks(artistTracks)
+                    artistTrack = null
+                }) { Text("Play artist") }
+            },
+            dismissButton = { TextButton(onClick = { artistTrack = null }) { Text("Close") } }
+        )
+    }
+
+    recycleTrackToConfirm?.let { track ->
+        AlertDialog(
+            onDismissRequest = { recycleTrackToConfirm = null },
+            title = { Text("Move song to Recycle Bin?") },
+            text = { Text("${track.title} will be removed from your library and playback queue. You can restore it for 30 days. The original audio file will remain untouched.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    recycleTrackToConfirm = null
+                    playback.removeTrackFromQueue(track.id)
+                    scope.launch {
+                        withContext(Dispatchers.IO) { library.moveToRecycleBin(track.id, "Removed from song menu") }
+                        refreshLibrary()
+                    }
+                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { TextButton(onClick = { recycleTrackToConfirm = null }) { Text("Cancel") } }
+        )
     }
 
     if (confirmRemoveSelected) {
