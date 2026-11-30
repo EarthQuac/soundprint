@@ -1071,6 +1071,7 @@ private fun SoundprintApp(
         )
     }
     val screenScope = rememberCoroutineScope()
+    val twinSenseController = remember { TwinSenseScanController(appContext, libraryManager, screenScope) }
     DisposableEffect(clapScanner, playbackConnection) {
         onDispose {
             clapScanner.close()
@@ -1431,7 +1432,7 @@ private fun SoundprintApp(
                             folderWatchEnabled = folderWatchEnabled,
                             folderWatchLastScan = folderWatchLastScan,
                             autoAddNewSongs = autoAddNewSongs,
-                            onAutoAddNewSongsChange = { enabled -> if (!enabled || SoundprintProGate.require("Folder auto-watch")) onAutoAddNewSongsChange(enabled) },
+                            onAutoAddNewSongsChange = { enabled -> if (!enabled || SoundprintProGate.require("Auto-add newly discovered songs")) onAutoAddNewSongsChange(enabled) },
                             onChooseWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onChooseWatchedFolder() },
                             onToggleFolderWatch = { enabled -> if (!enabled || SoundprintProGate.require("Folder auto-watch")) onToggleFolderWatch(enabled) },
                             onForgetWatchedFolder = onForgetWatchedFolder,
@@ -1479,7 +1480,8 @@ private fun SoundprintApp(
                                 libraryManager, playbackConnection, { addMusicDialogOpen = true },
                                 initialRecycleBinOpen = openSongsRecycleBin,
                                 onInitialRecycleBinConsumed = { openSongsRecycleBin = false },
-                                onBack = { selectedTab = 0 }
+                                onBack = { selectedTab = 0 },
+                                twinSenseController = twinSenseController
                             )
                             2 -> SoundprintAlbumsScreen(
                                 libraryManager, playbackConnection, { addMusicDialogOpen = true }, libraryTrackCount,
@@ -2685,10 +2687,11 @@ private fun LibraryScreen(
     onImportFiles: () -> Unit,
     onBack: () -> Unit,
     initialRecycleBinOpen: Boolean = false,
-    onInitialRecycleBinConsumed: () -> Unit = {}
+    onInitialRecycleBinConsumed: () -> Unit = {},
+    twinSenseController: TwinSenseScanController
 ) {
     when (title) {
-        "Songs" -> SongsScreen(libraryManager, playback, onImportFiles, onBack, initialRecycleBinOpen, onInitialRecycleBinConsumed)
+        "Songs" -> SongsScreen(libraryManager, playback, onImportFiles, onBack, twinSenseController, initialRecycleBinOpen, onInitialRecycleBinConsumed)
         "Albums" -> AlbumsScreen(onBack)
         else -> PlaylistsScreen(onBack)
     }
@@ -2700,12 +2703,13 @@ private fun SongsScreen(
     playback: SoundprintPlaybackConnection,
     onImportFiles: () -> Unit,
     onBack: () -> Unit,
+    twinSenseController: TwinSenseScanController,
     initialRecycleBinOpen: Boolean = false,
     onInitialRecycleBinConsumed: () -> Unit = {}
 ) {
     SoundprintSongsLibraryScreen(
         library = libraryManager, playback = playback, onImport = onImportFiles, onBack = onBack,
-        initialRecycleBinOpen = initialRecycleBinOpen, onInitialRecycleBinConsumed = onInitialRecycleBinConsumed
+        twinSenseController = twinSenseController, initialRecycleBinOpen = initialRecycleBinOpen, onInitialRecycleBinConsumed = onInitialRecycleBinConsumed
     )
 }
 
