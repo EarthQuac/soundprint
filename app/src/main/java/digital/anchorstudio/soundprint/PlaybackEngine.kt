@@ -878,7 +878,9 @@ class SoundprintPlaybackConnection(
         private set
     @Volatile private var closed = false
     private data class PendingPlay(val tracks: List<MusicTrack>, val startIndex: Int, val shuffle: Boolean)
+    private data class PendingEnqueue(val tracks: List<MusicTrack>, val next: Boolean)
     @Volatile private var pendingPlay: PendingPlay? = null
+    private val pendingEnqueues = mutableListOf<PendingEnqueue>()
     private var pauseFadeRunnable: Runnable? = null
     private var pauseFadeBaseVolume = 1f
 
@@ -900,6 +902,10 @@ class SoundprintPlaybackConnection(
                 onConnected(connected)
                 val queued = synchronized(this) { pendingPlay.also { pendingPlay = null } }
                 if (queued != null && !closed) startPlayback(connected, queued)
+                val queuedEnqueues = synchronized(this) {
+                    pendingEnqueues.toList().also { pendingEnqueues.clear() }
+                }
+                if (!closed) queuedEnqueues.forEach { enqueueOn(connected, it) }
             }
         }, executor)
     }
@@ -1069,11 +1075,25 @@ class SoundprintPlaybackConnection(
     fun seekTo(positionMs: Long) { controller?.seekTo(positionMs.coerceAtLeast(0L)) }
 
     fun enqueue(tracks: List<MusicTrack>, next: Boolean = false) {
-        if (tracks.isEmpty()) return
+        if (tracks.isEmpty() || closed) return
+        val request = PendingEnqueue(tracks.toList(), next)
+        val player = controller
+        if (player == null) {
+            synchronized(this) {
+                val connected = controller
+                if (connected == null) {
+                    pendingEnqueues += request
+                    return
+                }
+                enqueueOn(connected, request)
+            }
+        } else enqueueOn(player, request)
+    }
+
+    private fun enqueueOn(player: MediaController, request: PendingEnqueue) {
         val ignoreClips = pausePreferences.getBoolean("ignore_short_tracks", false)
-        val eligibleTracks = tracks.filter { !ignoreClips || it.durationMs >= 30_000L }
+        val eligibleTracks = request.tracks.filter { !ignoreClips || it.durationMs >= 30_000L }
         if (eligibleTracks.isEmpty()) return
-        val player = controller ?: return
         if (player.mediaItemCount == 0) {
             playTracks(eligibleTracks)
             return
@@ -1083,7 +1103,7 @@ class SoundprintPlaybackConnection(
             eligibleTracks.distinctBy { it.id }.filterNot { it.id in queuedIds }
         } else eligibleTracks
         if (queueTracks.isEmpty()) return
-        val insertionIndex = if (next) (player.currentMediaItemIndex + 1).coerceAtLeast(0) else player.mediaItemCount
+        val insertionIndex = if (request.next) (player.currentMediaItemIndex + 1).coerceAtLeast(0) else player.mediaItemCount
         player.addMediaItems(insertionIndex, queueTracks.map(MusicTrack::toSoundprintMediaItem))
     }
 
