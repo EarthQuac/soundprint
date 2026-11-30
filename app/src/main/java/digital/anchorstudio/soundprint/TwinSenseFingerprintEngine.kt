@@ -792,7 +792,19 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
             }
         }
 
-        if (advanced && tracks.isNotEmpty()) {
+        // Advanced acoustic decoding is only useful for tracks that could be compared
+        // by normalized title or filename. Decoding every unique song made Pro slower
+        // than Basic Scan without improving the candidate set.
+        val titleCandidateIds = tracks.groupBy(::normalizedTitle)
+            .filter { (name, group) -> name.isNotBlank() && group.size > 1 }
+            .values.flatten().mapTo(HashSet()) { it.id }
+        val fileCandidateIds = tracks.groupBy(::normalizedFileName)
+            .filter { (name, group) -> name.isNotBlank() && group.size > 1 }
+            .values.flatten().mapTo(HashSet()) { it.id }
+        val audioCandidateIds = titleCandidateIds.apply { addAll(fileCandidateIds) }
+        val audioCandidateTracks = tracks.filter { it.id in audioCandidateIds }
+
+        if (advanced && audioCandidateTracks.isNotEmpty()) {
             completed.set(0)
             nextIndex.set(0)
             val decoderSlots = Semaphore(2)
@@ -814,7 +826,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                                 engine.analyze(track) { decodePercent ->
                                     activeDecodeProgress[track.id] = decodePercent
                                     val partialTracks = activeDecodeProgress.values.sumOf { it.coerceIn(0, 100) / 100.0 }
-                                    val stagePercent = 35 + ((completed.get() + partialTracks) * 65.0 / tracks.size).toInt()
+                                    val stagePercent = 35 + ((completed.get() + partialTracks) * 65.0 / audioCandidateTracks.size).toInt()
                                     onProgress(
                                         TwinSenseScanProgress(
                                             completed.get(), tracks.size, track.title, reused.get(),
@@ -842,23 +854,27 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                     activeDecodeProgress.remove(track.id)
                     val done = completed.incrementAndGet()
                     val partialTracks = activeDecodeProgress.values.sumOf { it.coerceIn(0, 100) / 100.0 }
-                    val stagePercent = if (tracks.isNotEmpty()) {
+                    val stagePercent = if (audioCandidateTracks.isNotEmpty()) {
                         (35 + ((done + partialTracks) * 65.0 / tracks.size).toInt()).coerceIn(35, 100)
                     } else 100
                     onProgress(TwinSenseScanProgress(done, tracks.size, track.title, reused.get(), failedIds.size, stagePercent))
                 }
             }
             coroutineScope {
-                repeat(min(2, tracks.size)) {
+                repeat(min(2, audioCandidateTracks.size)) {
                     launch {
                         while (true) {
                             val index = nextIndex.getAndIncrement()
-                            if (index >= tracks.size) break
-                            analyzeTrack(tracks[index])
+                            if (index >= audioCandidateTracks.size) break
+                            analyzeTrack(audioCandidateTracks[index])
                         }
                     }
                 }
             }
+        }
+
+        if (advanced && audioCandidateTracks.isEmpty()) {
+            onProgress(TwinSenseScanProgress(tracks.size, tracks.size, "", reused.get(), failedIds.size, 100))
         }
 
         val candidates = linkedMapOf<String, Pair<MusicTrack, MusicTrack>>()
