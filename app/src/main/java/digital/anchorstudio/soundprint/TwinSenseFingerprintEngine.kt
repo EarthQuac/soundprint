@@ -779,7 +779,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
             }
         }
 
-        val sampleWorkers = if (advanced) min(6, tracks.size) else min(1, tracks.size)
+        val sampleWorkers = if (advanced) min(3, tracks.size) else min(1, tracks.size)
         coroutineScope {
             repeat(sampleWorkers) {
                 launch {
