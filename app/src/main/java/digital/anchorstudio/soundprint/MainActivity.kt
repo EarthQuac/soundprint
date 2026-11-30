@@ -351,6 +351,9 @@ class MainActivity : ComponentActivity() {
             var folderWatchEnabled by remember { mutableStateOf(preferences.getBoolean("folder_watch_enabled", false)) }
             var folderWatchLastScan by remember { mutableStateOf(preferences.getLong("folder_watch_last_scan", 0L)) }
             var autoAddNewSongs by remember { mutableStateOf(preferences.getBoolean("auto_add_new_songs", false)) }
+            var watchedFolderPendingUris by remember {
+                mutableStateOf(preferences.getStringSet("watched_folder_pending_uris", emptySet()).orEmpty().toList())
+            }
             // Read the shared entitlement state so Founder claims and purchases update
             // the app shell immediately instead of leaving a stale free-tier snapshot.
             val proEntitlementLoaded = SoundprintProGate.isResolved
@@ -385,6 +388,18 @@ class MainActivity : ComponentActivity() {
                 }
                 libraryTrackCount = snapshot.first
                 librarySources = snapshot.second
+            }
+            suspend fun importPendingWatchedFolderSongs(): Int {
+                val pending = watchedFolderPendingUris.distinct()
+                if (pending.isEmpty()) return 0
+                val scan = withContext(Dispatchers.IO) {
+                    libraryRepository.importFiles(pending.map { Uri.parse(it) })
+                }
+                val remaining = watchedFolderPendingUris.filterNot { it in pending.toSet() }
+                watchedFolderPendingUris = remaining
+                preferences.edit().putStringSet("watched_folder_pending_uris", remaining.toSet()).apply()
+                refreshLibraryState()
+                return scan.imported
             }
             fun enqueueMusicImport(label: String, enqueue: () -> Unit) {
                 try {
@@ -630,7 +645,17 @@ class MainActivity : ComponentActivity() {
                                 folderWatchLastScan = System.currentTimeMillis()
                                 preferences.edit().putLong("folder_watch_last_scan", folderWatchLastScan).apply()
                                 refreshLibraryState()
-                                if (scan.imported > 0) libraryStatus = "Folder watch added ${scan.imported} new songs."
+                                if (autoAddNewSongs && scan.imported > 0) {
+                                    libraryStatus = "Folder auto-watch added ${scan.imported} new songs."
+                                } else if (!autoAddNewSongs && scan.discoveredUris.isNotEmpty()) {
+                                    val newlyFound = scan.discoveredUris.filterNot { it in watchedFolderPendingUris }
+                                    if (newlyFound.isNotEmpty()) {
+                                        val pending = (watchedFolderPendingUris + newlyFound).distinct()
+                                        watchedFolderPendingUris = pending
+                                        preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
+                                        libraryStatus = "${newlyFound.size} new songs found in ${watchedFolderName ?: "your watched folder"}. Add them in Settings or turn on Auto-add."
+                                    }
+                                }
                             },
                             { error ->
                                 libraryStatus = "Folder watch failed: ${error.message ?: "Check folder access."}"
@@ -665,7 +690,19 @@ class MainActivity : ComponentActivity() {
                             folderWatchLastScan = System.currentTimeMillis()
                             preferences.edit().putLong("folder_watch_last_scan", folderWatchLastScan).apply()
                             refreshLibraryState()
-                            libraryStatus = "Folder scan complete: ${scan.imported} added, ${scan.updated} updated."
+                            if (!autoAddNewSongs && scan.discoveredUris.isNotEmpty()) {
+                                val newlyFound = scan.discoveredUris.filterNot { it in watchedFolderPendingUris }
+                                if (newlyFound.isNotEmpty()) {
+                                    val pending = (watchedFolderPendingUris + newlyFound).distinct()
+                                    watchedFolderPendingUris = pending
+                                    preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
+                                }
+                            }
+                            libraryStatus = when {
+                                autoAddNewSongs -> "Folder scan complete: ${scan.imported} added, ${scan.updated} updated."
+                                scan.discoveredUris.isNotEmpty() -> "${watchedFolderPendingUris.size} new songs found. Add them in Settings or turn on Auto-add."
+                                else -> "Folder scan complete. No new songs found."
+                            }
                         },
                         { error -> libraryStatus = "Folder scan failed: ${error.message ?: "Unknown error"}" }
                     )
@@ -772,10 +809,27 @@ class MainActivity : ComponentActivity() {
                     watchedFolderName = watchedFolderName,
                     folderWatchEnabled = folderWatchEnabled,
                     folderWatchLastScan = folderWatchLastScan,
+                    watchedFolderPendingCount = watchedFolderPendingUris.size,
+                    onAddWatchedFolderPending = {
+                        scope.launch {
+                            runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
+                                { added -> libraryStatus = if (added > 0) "Added $added discovered songs to your library." else "Those discovered songs are already in your library." },
+                                { error -> libraryStatus = "Could not add discovered songs: ${error.message ?: "Unknown error"}" }
+                            )
+                        }
+                    },
                     autoAddNewSongs = autoAddNewSongs,
                     onAutoAddNewSongsChange = { enabled ->
                         autoAddNewSongs = enabled
                         preferences.edit().putBoolean("auto_add_new_songs", enabled).apply()
+                        if (enabled && watchedFolderPendingUris.isNotEmpty()) {
+                            scope.launch {
+                                runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
+                                    { added -> if (added > 0) libraryStatus = "Auto-add imported $added discovered songs." },
+                                    { error -> libraryStatus = "Auto-add could not import discovered songs: ${error.message ?: "Unknown error"}" }
+                                )
+                            }
+                        }
                     },
                     onChooseWatchedFolder = {
                         if (proEntitlementLoaded && proEntitled) watchedFolderPicker.launch(null)
@@ -791,7 +845,9 @@ class MainActivity : ComponentActivity() {
                         watchedFolderName = null
                         folderWatchEnabled = false
                         folderWatchLastScan = 0L
+                        watchedFolderPendingUris = emptyList()
                         preferences.edit().remove("watched_folder_uri").remove("watched_folder_name")
+                            .remove("watched_folder_pending_uris")
                             .putBoolean("folder_watch_enabled", false).putLong("folder_watch_last_scan", 0L).apply()
                     },
                     onScanWatchedFolder = { scope.launch { scanWatchedFolderNow() } },
@@ -1035,6 +1091,8 @@ private fun SoundprintApp(
     watchedFolderName: String?,
     folderWatchEnabled: Boolean,
     folderWatchLastScan: Long,
+    watchedFolderPendingCount: Int,
+    onAddWatchedFolderPending: () -> Unit,
     autoAddNewSongs: Boolean,
     onAutoAddNewSongsChange: (Boolean) -> Unit,
     onChooseWatchedFolder: () -> Unit,
@@ -1431,6 +1489,8 @@ private fun SoundprintApp(
                             watchedFolderName = watchedFolderName,
                             folderWatchEnabled = folderWatchEnabled,
                             folderWatchLastScan = folderWatchLastScan,
+                            watchedFolderPendingCount = watchedFolderPendingCount,
+                            onAddWatchedFolderPending = onAddWatchedFolderPending,
                             autoAddNewSongs = autoAddNewSongs,
                             onAutoAddNewSongsChange = { enabled -> if (!enabled || SoundprintProGate.require("Auto-add newly discovered songs")) onAutoAddNewSongsChange(enabled) },
                             onChooseWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onChooseWatchedFolder() },
@@ -3011,6 +3071,8 @@ private fun SettingsScreen(
     watchedFolderName: String?,
     folderWatchEnabled: Boolean,
     folderWatchLastScan: Long,
+    watchedFolderPendingCount: Int,
+    onAddWatchedFolderPending: () -> Unit,
     autoAddNewSongs: Boolean,
     onAutoAddNewSongsChange: (Boolean) -> Unit,
     onChooseWatchedFolder: () -> Unit,
@@ -3380,7 +3442,7 @@ private fun SettingsScreen(
                     }
                     SettingsToggleRow(
                         "Auto-add newly discovered songs",
-                        "Automatically add new audio found by your watched folder",
+                        "Automatically import songs discovered by Folder auto-watch. Turn this off to review and add them yourself.",
                         autoAddNewSongs,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("auto-add")),
                         proFeature = true
@@ -3392,6 +3454,8 @@ private fun SettingsScreen(
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("folder-watch")),
                         enabled = proAccess.entitled && folderWatchEnabled,
                         lastScan = folderWatchLastScan,
+                        pendingCount = watchedFolderPendingCount,
+                        onAddFound = onAddWatchedFolderPending,
                         onChoose = { if (!proAccess.entitled) proAccess.onOpenPro() else onChooseWatchedFolder() },
                         onToggle = { enabled ->
                             if (enabled && !proAccess.entitled) proAccess.onOpenPro() else onToggleFolderWatch(enabled)
@@ -3655,6 +3719,8 @@ private fun FolderAutoWatchSettingsRow(
     folderName: String?,
     enabled: Boolean,
     lastScan: Long,
+    pendingCount: Int,
+    onAddFound: () -> Unit,
     modifier: Modifier = Modifier,
     onChoose: () -> Unit,
     onToggle: (Boolean) -> Unit,
@@ -3681,6 +3747,22 @@ private fun FolderAutoWatchSettingsRow(
                         TextButton(onClick = { onToggle(!enabled) }) { Text(if (enabled) "Pause" else "Resume", fontSize = 10.sp) }
                     }
                     TextButton(onClick = onForget) { Text("Forget folder", fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            if (pendingCount > 0) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "$pendingCount new songs found · Auto-add is off",
+                        Modifier.weight(1f),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    TextButton(onClick = onAddFound) { Text("Add found", fontSize = 11.sp) }
                 }
             }
             SettingsDivider()
