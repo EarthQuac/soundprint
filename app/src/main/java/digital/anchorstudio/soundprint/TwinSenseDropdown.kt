@@ -22,44 +22,42 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@Composable
-internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: () -> Unit) {
-    val context = LocalContext.current
-    val pro = LocalSoundprintProUiAccess.current
-    val scope = rememberCoroutineScope()
-    val scanner = remember(context, library) { TwinSenseScanner(context.applicationContext, library) }
-    var expanded by remember { mutableStateOf(false) }
-    var songsCount by remember { mutableIntStateOf(0) }
-    var result by remember { mutableStateOf<TwinSenseScanResult?>(null) }
-    var progress by remember { mutableStateOf(TwinSenseScanProgress(0, 0, "", 0, 0)) }
-    var scanning by remember { mutableStateOf(false) }
-    var advancedScanning by remember { mutableStateOf(false) }
-    var cleaning by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    var scanJob by remember { mutableStateOf<Job?>(null) }
-    var pendingRemoval by remember { mutableStateOf<MusicTrack?>(null) }
-    var confirmCleanup by remember { mutableStateOf(false) }
+internal class TwinSenseScanController(
+    context: android.content.Context,
+    private val library: MusicLibraryManager,
+    private val scope: CoroutineScope
+) {
+    internal val scanner = TwinSenseScanner(context.applicationContext, library)
+    var result by mutableStateOf<TwinSenseScanResult?>(null)
+        private set
+    var progress by mutableStateOf(TwinSenseScanProgress(0, 0, "", 0, 0))
+        private set
+    var scanning by mutableStateOf(false)
+        private set
+    var advancedScanning by mutableStateOf(false)
+        private set
+    var error by mutableStateOf("")
+        private set
+    private var scanJob: Job? = null
+    private var restored = false
 
-    suspend fun refresh() {
-        songsCount = withContext(Dispatchers.IO) { library.allSongs().size }
-        onLibraryChanged()
+    fun restore() {
+        if (restored) return
+        restored = true
+        scope.launch { result = scanner.loadSavedResults() }
     }
 
-    LaunchedEffect(library) {
-        runCatching { refresh() }.onFailure { error = it.message ?: "Could not load your music library." }
-        result = scanner.loadSavedResults()
-    }
-    LaunchedEffect(pro.entitled) {
-        if (advancedScanning && !pro.entitled) scanJob?.cancel()
-    }
+    fun clearError() { error = "" }
 
-    val matches = remember(result) { result?.groups?.flatMap { it.matches }.orEmpty() }
-    val cleanupTracks = remember(result) { result?.let { TwinSenseCleanupPlanner.tracksToRemove(it) }.orEmpty() }
+    fun cancelForEntitlementLoss() {
+        if (advancedScanning) scanJob?.cancel()
+    }
 
     fun startScan(advanced: Boolean) {
         if (scanning || songsCount < 2) return
@@ -67,26 +65,8 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
             SoundprintProGate.require("TwinSense Advanced Scan")
             return
         }
-        error = ""
-        scanning = true
-        advancedScanning = advanced
-        progress = TwinSenseScanProgress(0, songsCount, "", 0, 0)
-        scanJob = scope.launch {
-            try {
-                result = scanner.scan(advanced = advanced) { progress = it }
-                val failed = result?.failed ?: 0
-                if (failed > 0) error = "$failed tracks could not be read or analyzed. Available tracks were still compared."
-                refresh()
-            } catch (cancel: CancellationException) {
-                error = "Scan cancelled. Completed fingerprints remain saved for the next scan."
-            } catch (e: Exception) {
-                error = e.message ?: "TwinSense could not complete this scan."
-            } finally {
-                scanning = false
-                advancedScanning = false
-                scanJob = null
-            }
-        }
+        controller.clearError()
+        controller.startScan(advanced)
     }
 
     Column(
@@ -144,9 +124,11 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, onLibraryChanged: (
                 if (scanning) {
                     LinearProgressIndicator(progress = { progress.percent / 100f },
                         Modifier.fillMaxWidth().height(4.dp))
-                    Text(if (advancedScanning) "Analysing ${progress.percent}%" else "Scanning ${progress.percent}%",
+                    Text(if (advancedScanning) "Analysing audio · ${progress.percent}%" else "Scanning ${progress.percent}%",
                         fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (advancedScanning && progress.currentTitle.isNotBlank()) Text("Current track · ${progress.currentTitle}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (controller.error.isNotBlank()) Text(controller.error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 if (error.isNotBlank()) Text(error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 if (result != null && !scanning && matches.isEmpty()) {
                     Text("No duplicate tracks found.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
