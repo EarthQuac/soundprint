@@ -3471,6 +3471,10 @@ private fun SettingsScreen(
                         enabled = proAccess.entitled && folderWatchEnabled,
                         lastScan = folderWatchLastScan,
                         pendingCount = watchedFolderPendingCount,
+                        autoAddEnabled = autoAddNewSongs,
+                        notice = libraryStatus.takeIf {
+                            it.startsWith("Folder") || it.contains("discovered songs", ignoreCase = true)
+                        },
                         onAddFound = onAddWatchedFolderPending,
                         onChoose = { if (!proAccess.entitled) proAccess.onOpenPro() else onChooseWatchedFolder() },
                         onToggle = { enabled ->
@@ -3736,6 +3740,8 @@ private fun FolderAutoWatchSettingsRow(
     enabled: Boolean,
     lastScan: Long,
     pendingCount: Int,
+    autoAddEnabled: Boolean,
+    notice: String?,
     onAddFound: () -> Unit,
     modifier: Modifier = Modifier,
     onChoose: () -> Unit,
@@ -3771,7 +3777,7 @@ private fun FolderAutoWatchSettingsRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "$pendingCount new songs found · Auto-add is off",
+                        if (autoAddEnabled) "$pendingCount songs waiting for automatic import" else "$pendingCount new songs found · Add them yourself or enable Auto-add",
                         Modifier.weight(1f),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.primary,
@@ -3780,6 +3786,16 @@ private fun FolderAutoWatchSettingsRow(
                     )
                     TextButton(onClick = onAddFound) { Text("Add found", fontSize = 11.sp) }
                 }
+            }
+            if (!notice.isNullOrBlank()) {
+                Text(
+                    notice,
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = if (notice.contains("failed", true) || notice.contains("could not", true))
+                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
             }
             SettingsDivider()
         }
