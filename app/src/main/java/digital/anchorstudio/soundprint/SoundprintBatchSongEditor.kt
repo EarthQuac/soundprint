@@ -259,7 +259,16 @@ internal fun SoundprintSongsLibraryScreen(
             TwinSenseDropdown(
                 library = library,
                 controller = twinSenseController,
-                onLibraryChanged = { scope.launch { refreshLibrary() } }
+                onLibraryChanged = { scope.launch { refreshLibrary() } },
+                selectionMode = selectionMode,
+                onSelectSongs = {
+                    if (selectionMode) {
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    } else {
+                        selectionMode = true
+                    }
+                }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
