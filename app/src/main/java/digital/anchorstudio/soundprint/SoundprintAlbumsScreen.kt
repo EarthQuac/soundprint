@@ -279,7 +279,7 @@ private fun AlbumDetailNative(
             onDismissRequest = { if (!busy) playlistTarget = null },
             subtitle = "Choose a playlist or create a new one.",
             content = {
-                Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth()) {
                     if (playlistChoices.isEmpty()) {
                         Text("No playlists yet. Create one below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
