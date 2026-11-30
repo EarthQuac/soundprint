@@ -62,6 +62,7 @@ fun SoundprintAlbumsScreen(
     var albums by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
     var query by remember { mutableStateOf("") }
     var selectedAlbumId by remember { mutableStateOf<String?>(null) }
+    var albumsRefreshKey by remember { mutableStateOf(0) }
 
     LaunchedEffect(initialAlbumId) {
         if (initialAlbumId != null) {
@@ -69,7 +70,7 @@ fun SoundprintAlbumsScreen(
             onInitialAlbumConsumed()
         }
     }
-    LaunchedEffect(libraryTrackCount) {
+    LaunchedEffect(libraryTrackCount, albumsRefreshKey) {
         albums = withContext(Dispatchers.IO) { libraryManager.albums() }
     }
 
@@ -79,7 +80,7 @@ fun SoundprintAlbumsScreen(
             albumId = openAlbumId,
             libraryManager = libraryManager,
             playback = playback,
-            onBack = { selectedAlbumId = null }
+            onBack = { selectedAlbumId = null; albumsRefreshKey++ }
         )
         return
     }
@@ -304,7 +305,8 @@ private fun AlbumDetailNative(
     }
     artistTrack?.let { track ->
         val artistName = track.albumArtist.ifBlank { track.artist }.ifBlank { "Unknown artist" }
-        val artistSongs = libraryManager.artistTracks(artistName)
+        var artistSongs by remember(track.id) { mutableStateOf(emptyList<MusicTrack>()) }
+        LaunchedEffect(track.id) { artistSongs = withContext(Dispatchers.IO) { libraryManager.artistTracks(artistName) } }
         AlertDialog(
             onDismissRequest = { artistTrack = null },
             title = { Text(artistName) },
@@ -357,7 +359,7 @@ private fun AlbumPageHeader(title: String, subtitle: String, onBack: (() -> Unit
 private fun AlbumSearchBox(value: String, onValueChange: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(46.dp).clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f), RoundedCornerShape(16.dp))
         .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         SoundprintIcon(SoundprintIcons.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
