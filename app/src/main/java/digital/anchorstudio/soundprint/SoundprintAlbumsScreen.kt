@@ -167,7 +167,7 @@ private fun AlbumDetailNative(
         }
         return
     }
-    val tracks = selected.tracks.sortedWith(compareBy<MusicTrack> { it.discNumber.coerceAtLeast(0) }.thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }.thenBy { it.title.lowercase() })
+    val tracks = selected.tracks.sortedWith(compareBy<MusicTrack> { if (it.discNumber > 0) it.discNumber else 1 }.thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }.thenBy { it.title.lowercase() })
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
