@@ -223,7 +223,7 @@ private fun AlbumDetailNative(
                     Text("Play all", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (tracks.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(
-                    Modifier.weight(1f).height(42.dp).clip(CircleShape)
+                    Modifier.weight(1f).height(38.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(enabled = tracks.isNotEmpty()) { playback.playTracks(tracks, shuffle = true) },
                     horizontalArrangement = Arrangement.Center,
