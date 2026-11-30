@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 @Composable
 fun SoundprintAlbumsScreen(
@@ -154,8 +156,11 @@ private fun AlbumDetailNative(
     var editGenre by remember { mutableStateOf("") }
     var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
-    fun reloadAlbum() { album = libraryManager.albums().firstOrNull { it.id == albumId } }
-    fun openPlaylistPicker(target: List<MusicTrack>) { playlistTarget = target; playlistChoices = libraryManager.playlists(); newPlaylistName = "" }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun reloadAlbum() { scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } } }.onSuccess { album = it }.onFailure { actionError = it.message ?: "Could not refresh album." } } }
+    fun openPlaylistPicker(target: List<MusicTrack>) { scope.launch { busy = true; runCatching { withContext(Dispatchers.IO) { libraryManager.playlists() } }.onSuccess { playlistChoices = it; playlistTarget = target; newPlaylistName = "" }.onFailure { actionError = it.message ?: "Could not load playlists." }; busy = false } }
     LaunchedEffect(albumId) {
         album = withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } }
         loaded = true
