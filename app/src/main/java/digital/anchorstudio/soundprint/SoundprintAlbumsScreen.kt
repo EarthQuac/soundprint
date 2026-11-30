@@ -140,6 +140,8 @@ private fun AlbumDetailNative(
 ) {
     var album by remember { mutableStateOf<LibraryAlbum?>(null) }
     var loaded by remember { mutableStateOf(false) }
+    var albumMenuExpanded by remember { mutableStateOf(false) }
+    var showAlbumInfo by remember { mutableStateOf(false) }
     LaunchedEffect(albumId) {
         album = withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } }
         loaded = true
@@ -152,25 +154,46 @@ private fun AlbumDetailNative(
         }
         return
     }
-    val tracks = selected.tracks.sortedWith(compareBy<MusicTrack> { it.title.lowercase() }.thenBy { it.artist.lowercase() })
+    val tracks = selected.tracks.sortedWith(compareBy<MusicTrack> { it.discNumber.coerceAtLeast(0) }.thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }.thenBy { it.title.lowercase() })
     Column(Modifier.fillMaxSize()) {
-        AlbumPageHeader(selected.name, selected.artist, onBack)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                SoundprintIcon(SoundprintIcons.ArrowLeft, "Back to albums", tint = MaterialTheme.colorScheme.onSurface)
+            }
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text("ALBUM", fontSize = 9.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(selected.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .65f)).clickable { albumMenuExpanded = true }, contentAlignment = Alignment.Center) {
+                    SoundprintIcon(SoundprintIcons.EllipsisVertical, "Album options", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                SoundprintDropdownMenu(expanded = albumMenuExpanded, onDismissRequest = { albumMenuExpanded = false }, width = 224.dp) {
+                    SoundprintMenuItem("Play album", SoundprintIcons.Play) { albumMenuExpanded = false; playback.playTracks(tracks) }
+                    SoundprintMenuItem("Shuffle album", SoundprintIcons.Shuffle) { albumMenuExpanded = false; playback.playTracks(tracks, shuffle = true) }
+                    SoundprintMenuItem("Add album to queue", SoundprintIcons.ListMusic) { albumMenuExpanded = false; playback.enqueue(tracks) }
+                    SoundprintMenuDivider()
+                    SoundprintMenuItem("Album information", SoundprintIcons.Info) { albumMenuExpanded = false; showAlbumInfo = true }
+                }
+            }
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 26.dp)) {
             Spacer(Modifier.height(18.dp))
-            NativeArtwork(selected.artworkUri, selected.id, Modifier.size(176.dp).align(Alignment.CenterHorizontally), 24)
+            NativeArtwork(selected.artworkUri, selected.id, Modifier.fillMaxWidth(.72f).aspectRatio(1f).align(Alignment.CenterHorizontally), 20)
             Text(selected.name, Modifier.fillMaxWidth().padding(top = 14.dp), textAlign = TextAlign.Center, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${selected.artist} · ${tracks.size} ${if (tracks.size == 1) "song" else "songs"}",
-                Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth().padding(top = 17.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(listOfNotNull(tracks.map { it.year }.filter { it in 1000..2100 }.minOrNull()?.toString(), "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}", albumDuration(selected.durationMs)).joinToString("  ·  "),
+                Modifier.fillMaxWidth().padding(top = 5.dp), textAlign = TextAlign.Center, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().padding(top = 19.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Button(onClick = { playback.playTracks(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape) {
                     SoundprintIcon(SoundprintIcons.Play, null)
                     Spacer(Modifier.width(5.dp))
                     Text("Play all")
                 }
-                OutlinedButton(onClick = { playback.playTracks(tracks, shuffle = true) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape) {
-                    SoundprintIcon(SoundprintIcons.Shuffle, null)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Shuffle")
+                androidx.compose.material3.Surface(onClick = { playback.playTracks(tracks, shuffle = true) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface) {
+                    Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { SoundprintIcon(SoundprintIcons.Shuffle, null); Spacer(Modifier.width(5.dp)); Text("Shuffle", fontWeight = FontWeight.SemiBold) }
+                }
+                Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(enabled = tracks.isNotEmpty()) { playback.enqueue(tracks) }, contentAlignment = Alignment.Center) {
+                    SoundprintIcon(SoundprintIcons.ListPlus, "Add album to queue", tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
             Spacer(Modifier.height(17.dp))
@@ -185,9 +208,36 @@ private fun AlbumDetailNative(
                         Text(track.artist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(albumDuration(track.durationMs), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SoundprintThreeDotMenu(track = track) { action ->
+                        when (action) {
+                            "Play next" -> playback.enqueue(listOf(track), next = true)
+                            "Add to queue" -> playback.enqueue(listOf(track))
+                            "Favorite" -> libraryManager.toggleFavorite(track.id)
+                            "Playlist" -> playback.enqueue(listOf(track))
+                            "Edit" -> showAlbumInfo = true
+                            "Artist" -> playback.playTracks(libraryManager.artistTracks(track.albumArtist.ifBlank { track.artist }))
+                            "Recycle" -> libraryManager.moveToRecycleBin(track.id)
+                        }
+                    }
                 }
             }
         }
+    }
+    if (showAlbumInfo) {
+        AlertDialog(
+            onDismissRequest = { showAlbumInfo = false },
+            title = { Text("Album information") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(selected.name, fontWeight = FontWeight.SemiBold)
+                    Text("Artist: " + selected.artist, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Tracks: " + tracks.size, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Duration: " + albumDuration(selected.durationMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Year: " + (tracks.map { it.year }.filter { it in 1000..2100 }.minOrNull()?.toString() ?: "Unknown"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { showAlbumInfo = false }) { Text("Done") } }
+        )
     }
 }
 
