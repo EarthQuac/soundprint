@@ -403,7 +403,7 @@ private fun AlbumDetailNative(
     actionError?.let { message ->
         SoundprintDialog(
             title = "Could not complete that action",
-            icon = SoundprintIcons.AlertCircle,
+            icon = SoundprintIcons.CircleAlert,
             onDismissRequest = { actionError = null },
             subtitle = message,
             content = { Spacer(Modifier.height(1.dp)) },
