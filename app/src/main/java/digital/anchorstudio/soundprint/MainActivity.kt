@@ -392,8 +392,12 @@ class MainActivity : ComponentActivity() {
             suspend fun importPendingWatchedFolderSongs(): Int {
                 val pending = watchedFolderPendingUris.distinct()
                 if (pending.isEmpty()) return 0
+                val watchedTreeUri = Uri.parse(watchedFolderUri ?: return 0)
                 val scan = withContext(Dispatchers.IO) {
-                    libraryRepository.importFiles(pending.map { Uri.parse(it) })
+                    libraryRepository.importDiscoveredWatchedFolderFiles(
+                        watchedTreeUri,
+                        pending.map { Uri.parse(it) }
+                    )
                 }
                 val attempted = pending.toSet()
                 val failedUris = scan.errors.mapNotNull { it.uri }.toSet()
