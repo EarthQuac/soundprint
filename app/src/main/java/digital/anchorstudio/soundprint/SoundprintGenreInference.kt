@@ -18,6 +18,13 @@ object SoundprintGenreInference {
         "Reggae", "Rock", "Shoegaze", "Soul", "Soundtrack", "Synth-pop", "Techno",
         "Trip-hop"
     )
+    // Keep the model's indexed vocabulary above stable; this shorter list is for manual tag editing.
+    val commonGenres = listOf(
+        "Pop", "Rock", "Hip-Hop", "R&B", "Rap", "Electronic", "Dance", "House",
+        "Techno", "Country", "Jazz", "Blues", "Classical", "Reggae", "Latin",
+        "Afrobeats", "Gospel", "Folk", "Indie", "Alternative", "Metal", "Punk",
+        "Soul", "Funk", "Disco", "Soundtrack"
+    )
 
     private val moodGenres = mapOf(
         "workout" to listOf("Electronic", "Hip-Hop", "Rock", "Metal"),
