@@ -855,7 +855,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                     val done = completed.incrementAndGet()
                     val partialTracks = activeDecodeProgress.values.sumOf { it.coerceIn(0, 100) / 100.0 }
                     val stagePercent = if (audioCandidateTracks.isNotEmpty()) {
-                        (35 + ((done + partialTracks) * 65.0 / tracks.size).toInt()).coerceIn(35, 100)
+                        (35 + ((done + partialTracks) * 65.0 / audioCandidateTracks.size).toInt()).coerceIn(35, 100)
                     } else 100
                     onProgress(TwinSenseScanProgress(done, tracks.size, track.title, reused.get(), failedIds.size, stagePercent))
                 }
