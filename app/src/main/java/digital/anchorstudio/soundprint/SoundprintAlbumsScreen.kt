@@ -160,7 +160,7 @@ private fun AlbumDetailNative(
     var actionError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun reloadAlbum() { scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } } }.onSuccess { album = it }.onFailure { actionError = it.message ?: "Could not refresh album." } } }
+    fun reloadAlbum() { scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } } }.onSuccess { updated -> if (updated == null) onBack() else album = updated }.onFailure { actionError = it.message ?: "Could not refresh album." } } }
     fun openPlaylistPicker(target: List<MusicTrack>) { scope.launch { busy = true; runCatching { withContext(Dispatchers.IO) { libraryManager.playlists() } }.onSuccess { playlistChoices = it; playlistTarget = target; newPlaylistName = "" }.onFailure { actionError = it.message ?: "Could not load playlists." }; busy = false } }
     LaunchedEffect(albumId) {
         album = withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } }
