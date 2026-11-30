@@ -637,22 +637,28 @@ class MainActivity : ComponentActivity() {
                     folderWatchMutex.withLock {
                         val result = runCatchingSuspend {
                             withContext(Dispatchers.IO) {
-                                libraryRepository.scanWatchedFolder(Uri.parse(watchedUri), autoAddNewSongs)
+                                libraryRepository.discoverWatchedFolder(Uri.parse(watchedUri))
                             }
                         }
                         result.fold(
                             { scan ->
                                 folderWatchLastScan = System.currentTimeMillis()
                                 preferences.edit().putLong("folder_watch_last_scan", folderWatchLastScan).apply()
-                                refreshLibraryState()
-                                if (autoAddNewSongs && scan.imported > 0) {
-                                    libraryStatus = "Folder auto-watch added ${scan.imported} new songs."
-                                } else if (!autoAddNewSongs && scan.discoveredUris.isNotEmpty()) {
-                                    val newlyFound = scan.discoveredUris.filterNot { it in watchedFolderPendingUris }
-                                    if (newlyFound.isNotEmpty()) {
-                                        val pending = (watchedFolderPendingUris + newlyFound).distinct()
-                                        watchedFolderPendingUris = pending
-                                        preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
+                                val newlyFound = scan.discoveredUris.filterNot { it in watchedFolderPendingUris }
+                                if (newlyFound.isNotEmpty()) {
+                                    val pending = (watchedFolderPendingUris + newlyFound).distinct()
+                                    watchedFolderPendingUris = pending
+                                    preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
+                                    if (autoAddNewSongs) {
+                                        runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
+                                            { added ->
+                                                libraryStatus = "Folder auto-watch found and auto-added $added new songs."
+                                            },
+                                            { error ->
+                                                libraryStatus = "Auto-add could not import discovered songs: ${error.message ?: "Unknown error"}"
+                                            }
+                                        )
+                                    } else {
                                         libraryStatus = "${newlyFound.size} new songs found in ${watchedFolderName ?: "your watched folder"}. Add them in Settings or turn on Auto-add."
                                     }
                                 }
@@ -682,26 +688,31 @@ class MainActivity : ComponentActivity() {
                 folderWatchMutex.withLock {
                     val result = runCatchingSuspend {
                         withContext(Dispatchers.IO) {
-                            libraryRepository.scanWatchedFolder(Uri.parse(raw), autoAddNewSongs)
+                            libraryRepository.discoverWatchedFolder(Uri.parse(raw))
                         }
                     }
                     result.fold(
                         { scan ->
                             folderWatchLastScan = System.currentTimeMillis()
                             preferences.edit().putLong("folder_watch_last_scan", folderWatchLastScan).apply()
-                            refreshLibraryState()
-                            if (!autoAddNewSongs && scan.discoveredUris.isNotEmpty()) {
-                                val newlyFound = scan.discoveredUris.filterNot { it in watchedFolderPendingUris }
-                                if (newlyFound.isNotEmpty()) {
-                                    val pending = (watchedFolderPendingUris + newlyFound).distinct()
-                                    watchedFolderPendingUris = pending
-                                    preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
-                                }
+                            val newlyFound = scan.discoveredUris.filterNot { it in watchedFolderPendingUris }
+                            if (newlyFound.isNotEmpty()) {
+                                val pending = (watchedFolderPendingUris + newlyFound).distinct()
+                                watchedFolderPendingUris = pending
+                                preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
                             }
-                            libraryStatus = when {
-                                autoAddNewSongs -> "Folder scan complete: ${scan.imported} added, ${scan.updated} updated."
-                                scan.discoveredUris.isNotEmpty() -> "${watchedFolderPendingUris.size} new songs found. Add them in Settings or turn on Auto-add."
-                                else -> "Folder scan complete. No new songs found."
+                            if (autoAddNewSongs && watchedFolderPendingUris.isNotEmpty()) {
+                                runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
+                                    { added -> libraryStatus = "Folder scan found and auto-added $added new songs." },
+                                    { error -> libraryStatus = "Auto-add could not import discovered songs: ${error.message ?: "Unknown error"}" }
+                                )
+                            } else {
+                                refreshLibraryState()
+                                libraryStatus = if (newlyFound.isNotEmpty()) {
+                                    "${newlyFound.size} new songs found. Add them here or turn on Auto-add."
+                                } else {
+                                    "Folder scan complete. No new songs found."
+                                }
                             }
                         },
                         { error -> libraryStatus = "Folder scan failed: ${error.message ?: "Unknown error"}" }
