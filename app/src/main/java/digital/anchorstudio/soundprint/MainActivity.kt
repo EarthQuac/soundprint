@@ -1243,6 +1243,7 @@ private fun SoundprintApp(
         }
     }
     var homeAlbumToOpen by remember { mutableStateOf<String?>(null) }
+    var albumsOpenedFromHome by remember { mutableStateOf(false) }
 
     // Keep Android system Back aligned with the app's own screen hierarchy.
     // A nested screen always unwinds first; only the Home/root screen exits.
@@ -1470,8 +1471,8 @@ private fun SoundprintApp(
                                 onAccount = { accountOpen = true },
                                 onOpenPro = { proOpen = true },
                                 onOpenSongs = { selectedTab = 1 },
-                                onOpenTab = { selectedTab = it },
-                                onOpenAlbum = { albumId -> homeAlbumToOpen = albumId; selectedTab = 2 }
+                                onOpenTab = { tab -> albumsOpenedFromHome = tab == 2; selectedTab = tab },
+                                onOpenAlbum = { albumId -> albumsOpenedFromHome = true; homeAlbumToOpen = albumId; selectedTab = 2 }
                             )
                             1 -> LibraryScreen(
                                 "Songs", "Your music, all in one place.", SoundprintIcons.EighthNotes,
@@ -1483,7 +1484,8 @@ private fun SoundprintApp(
                             2 -> SoundprintAlbumsScreen(
                                 libraryManager, playbackConnection, { addMusicDialogOpen = true }, libraryTrackCount,
                                 initialAlbumId = homeAlbumToOpen,
-                                onInitialAlbumConsumed = { homeAlbumToOpen = null }
+                                onInitialAlbumConsumed = { homeAlbumToOpen = null },
+                                onBackToHome = if (albumsOpenedFromHome) ({ albumsOpenedFromHome = false; homeAlbumToOpen = null; selectedTab = 0 }) else null
                             )
                             3 -> SoundprintPlaylistsScreen(libraryManager, playbackConnection, clapScanner)
                             else -> ClapDiscoverScreen(libraryManager, clapScanner, playbackConnection) { selectedTab = 0 }
@@ -1560,6 +1562,7 @@ private fun SoundprintApp(
                                     recapOpen = false
                                     tagEditorOpen = false
                                     nowPlayingOpen = false
+                                    if (index == 2) albumsOpenedFromHome = false
                                     selectedTab = index
                                 }
                                 .padding(vertical = 10.dp),
