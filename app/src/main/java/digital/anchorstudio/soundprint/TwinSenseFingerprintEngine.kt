@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -792,6 +794,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
             completed.set(0)
             nextIndex.set(0)
             val decoderSlots = Semaphore(2)
+            val activeDecodeProgress = ConcurrentHashMap<String, Int>()
             suspend fun analyzeTrack(track: MusicTrack) {
                 coroutineContext.ensureActive()
                 try {
@@ -805,7 +808,19 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                             reused.incrementAndGet()
                             profiles[track.id] = cachedProfile
                         } else {
-                            val created = engine.analyze(track)
+                            val created = withTimeout(120_000L) {
+                                engine.analyze(track) { decodePercent ->
+                                    activeDecodeProgress[track.id] = decodePercent
+                                    val partialTracks = activeDecodeProgress.values.sumOf { it.coerceIn(0, 100) / 100.0 }
+                                    val stagePercent = 35 + ((completed.get() + partialTracks) * 65.0 / tracks.size).toInt()
+                                    onProgress(
+                                        TwinSenseScanProgress(
+                                            completed.get(), tracks.size, track.title, reused.get(),
+                                            failedIds.size, stagePercent.coerceIn(35, 99)
+                                        )
+                                    )
+                                }
+                            }
                             profiles[track.id] = created
                             withContext(Dispatchers.IO) {
                                 library.saveTwinSenseAnalysis(
@@ -815,11 +830,14 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                         }
                         failedIds.remove(track.id)
                     }
+                } catch (_: TimeoutCancellationException) {
+                    failedIds.add(track.id)
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
                     failedIds.add(track.id)
                 } finally {
+                    activeDecodeProgress.remove(track.id)
                     val done = completed.incrementAndGet()
                     val stagePercent = if (tracks.isNotEmpty()) 35 + done * 65 / tracks.size else 100
                     onProgress(TwinSenseScanProgress(done, tracks.size, track.title, reused.get(), failedIds.size, stagePercent))
