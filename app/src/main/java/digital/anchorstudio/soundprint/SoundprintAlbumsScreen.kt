@@ -231,7 +231,7 @@ private fun AlbumDetailNative(
                         when (action) {
                             "Play next" -> playback.enqueue(listOf(track), next = true)
                             "Add to queue" -> playback.enqueue(listOf(track))
-                            "Favorite" -> { libraryManager.toggleFavorite(track.id); reloadAlbum() }
+                            "Favorite" -> scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) } }.onSuccess { reloadAlbum() }.onFailure { actionError = it.message ?: "Could not update favorite." } }
                             "Playlist" -> openPlaylistPicker(listOf(track))
                             "Edit" -> { editTitle = track.title; editArtist = track.artist; editAlbum = track.album; editGenre = track.genre; editTrack = track }
                             "Artist" -> artistTrack = track
@@ -251,8 +251,7 @@ private fun AlbumDetailNative(
                     if (playlistChoices.isEmpty()) Text("Create a playlist to add these songs.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     playlistChoices.forEach { playlist ->
                         Row(Modifier.fillMaxWidth().clickable {
-                            runCatching { libraryManager.addToPlaylist(playlist.id, target.map { it.id }) }
-                            playlistTarget = null
+                            scope.launch { busy = true; runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, target.map { it.id }) } }.onSuccess { playlistTarget = null }.onFailure { actionError = it.message ?: "Could not add songs to playlist." }; busy = false }
                         }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.primary)
                             Text(playlist.name, Modifier.weight(1f).padding(start = 9.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
@@ -268,8 +267,7 @@ private fun AlbumDetailNative(
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(enabled = newPlaylistName.isNotBlank(), onClick = {
-                    runCatching { libraryManager.createPlaylist(newPlaylistName.trim(), target.map { it.id }) }
-                    playlistTarget = null
+                    scope.launch { busy = true; runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(newPlaylistName.trim(), target.map { it.id }) } }.onSuccess { playlistTarget = null }.onFailure { actionError = it.message ?: "Could not create playlist." }; busy = false }
                 }) { Text("Create") }
             },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { playlistTarget = null }) { Text("Cancel") } }
@@ -288,9 +286,7 @@ private fun AlbumDetailNative(
                 }
             },
             confirmButton = { androidx.compose.material3.TextButton(onClick = {
-                runCatching { libraryManager.updateSongMetadata(track.id, editTitle, editArtist, editAlbum, editGenre) }
-                editTrack = null
-                reloadAlbum()
+                scope.launch { busy = true; runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.id, editTitle, editArtist, editAlbum, editGenre) } }.onSuccess { editTrack = null; reloadAlbum() }.onFailure { actionError = it.message ?: "Could not save song information." }; busy = false }
             }) { Text("Save") } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { editTrack = null }) { Text("Cancel") } }
         )
@@ -301,9 +297,7 @@ private fun AlbumDetailNative(
             title = { Text("Move to Recycle Bin?") },
             text = { Text("The song will leave your library. Its original audio file will not be deleted.", fontSize = 12.sp) },
             confirmButton = { androidx.compose.material3.TextButton(onClick = {
-                runCatching { libraryManager.moveToRecycleBin(track.id) }
-                recycleTrack = null
-                reloadAlbum()
+                scope.launch { busy = true; runCatching { withContext(Dispatchers.IO) { libraryManager.moveToRecycleBin(track.id, "Removed from album") } }.onSuccess { playback.removeTrackFromQueue(track.id); recycleTrack = null; reloadAlbum() }.onFailure { actionError = it.message ?: "Could not move song to Recycle Bin." }; busy = false }
             }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { recycleTrack = null }) { Text("Cancel") } }
         )
@@ -318,6 +312,9 @@ private fun AlbumDetailNative(
             confirmButton = { androidx.compose.material3.TextButton(onClick = { if (artistSongs.isNotEmpty()) playback.playTracks(artistSongs); artistTrack = null }) { Text("Play artist") } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { artistTrack = null }) { Text("Close") } }
         )
+    }
+    actionError?.let { message ->
+        AlertDialog(onDismissRequest = { actionError = null }, title = { Text("Could not complete that action") }, text = { Text(message, fontSize = 12.sp) }, confirmButton = { androidx.compose.material3.TextButton(onClick = { actionError = null }) { Text("OK") } })
     }
     if (showAlbumInfo) {
         AlertDialog(
