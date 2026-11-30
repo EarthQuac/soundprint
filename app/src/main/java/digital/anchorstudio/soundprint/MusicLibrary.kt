@@ -693,9 +693,12 @@ class MusicLibraryRepository(context:Context) {
         scanRoot(root,treeUri.toString(),onProgress,useCustomArtwork)
     }
 
-    suspend fun scanWatchedFolder(
+    /**
+     * Discovery only: this method never imports tracks. The caller stores discovered
+     * URIs for review or passes them to importFiles when Auto-add is enabled.
+     */
+    suspend fun discoverWatchedFolder(
         treeUri: Uri,
-        autoAddNewTracks: Boolean,
         onProgress: (LibraryScanProgress) -> Unit = {}
     ): LibraryScanResult = withContext(Dispatchers.IO) {
         val root = DocumentFile.fromTreeUri(app, treeUri)
@@ -722,51 +725,28 @@ class MusicLibraryRepository(context:Context) {
                 errors += LibraryScanError(directory.uri.toString(), error.message ?: "Could not read this folder.")
             }
         }
-        val scanId = UUID.randomUUID().toString()
         var visited = 0
-        var imported = 0
-        var updated = 0
         var skipped = 0
         onProgress(LibraryScanProgress(root.name ?: "Watched folder", 0, 0, 0, errors.size, audioFiles.size, 0, "Checking for new audio files", "Scanning folders"))
         audioFiles.forEach { file ->
             coroutineContext.ensureActive()
             visited++
             val existing = db.findByUri(file.uri.toString())
-            var currentTitle = file.name ?: "Audio file $visited"
-            if (existing != null) {
-                skipped++
-            } else if (!autoAddNewTracks) {
-                // Discovery is deliberately separate from import. The user can review and
-                // add these files manually, or enable Auto-add in Settings.
-                discoveredUris += file.uri.toString()
-                skipped++
-            } else {
-                try {
-                    val track = readMetadata(file, treeUri.toString(), isCustomArtworkEnabled())
-                    currentTitle = track.title
-                    val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
-                    if (db.upsert(track.copy(duplicateOf = canonical), scanId)) imported++ else updated++
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (error: Exception) {
-                    skipped++
-                    errors += LibraryScanError(file.uri.toString(), error.message ?: "Could not import this audio file.")
-                    db.recordScanError(treeUri.toString(), file.uri.toString(), error.message ?: "Could not import this audio file.")
-                }
-            }
+            val currentTitle = file.name ?: "Audio file $visited"
+            if (existing == null) discoveredUris += file.uri.toString() else skipped++
             onProgress(LibraryScanProgress(
                 sourceName = root.name ?: "Watched folder",
                 visited = visited,
-                imported = imported,
+                imported = 0,
                 skipped = skipped,
                 errors = errors.size,
                 total = audioFiles.size,
-                updated = updated,
-                currentTitle = currentTitle
+                updated = 0,
+                currentTitle = currentTitle,
+                stage = "Finding new songs"
             ))
         }
-        db.saveSource(treeUri.toString(), root.name ?: "Music folder", scanId)
-        LibraryScanResult(visited, imported, updated, skipped, 0, errors, discoveredUris)
+        LibraryScanResult(visited, 0, 0, skipped, 0, errors, discoveredUris)
     }
 
     suspend fun importFiles(
