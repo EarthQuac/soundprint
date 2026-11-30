@@ -2317,21 +2317,7 @@ private fun HomeRecentlyAddedRow(
         }
         val duration = (track.durationMs.coerceAtLeast(0L) / 1000L).toInt()
         Text("${duration / 60}:${(duration % 60).toString().padStart(2, '0')}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box {
-            androidx.compose.material3.IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
-                SoundprintIcon(SoundprintIcons.EllipsisVertical, contentDescription = "Song options", modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            SoundprintDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, width = 232.dp) {
-                SoundprintMenuItem("Play next", SoundprintIcons.ListPlus) { menuExpanded = false; onAction("Play next") }
-                SoundprintMenuItem("Add to queue", SoundprintIcons.ListMusic) { menuExpanded = false; onAction("Add to queue") }
-                SoundprintMenuItem(if (track.isFavorite) "Remove favorite" else "Add to favorites", SoundprintIcons.Heart) { menuExpanded = false; onAction("Favorite") }
-                SoundprintMenuItem("Add to playlist", SoundprintIcons.Plus) { menuExpanded = false; onAction("Playlist") }
-                SoundprintMenuDivider()
-                SoundprintMenuItem("Edit song info", SoundprintIcons.Pencil) { menuExpanded = false; onAction("Edit") }
-                SoundprintMenuItem("Go to artist", SoundprintIcons.User) { menuExpanded = false; onAction("Artist") }
-                SoundprintMenuItem("Move to Recycle Bin", SoundprintIcons.Trash2, destructive = true) { menuExpanded = false; onAction("Recycle") }
-            }
-        }
+        SoundprintThreeDotMenu(track = track, onAction = onAction)
     }
 }
 
@@ -2340,30 +2326,7 @@ private fun SoundprintCompactTrackMenu(
     track: MusicTrack,
     onAction: (String) -> Unit
 ) {
-    var expanded by remember(track.id) { mutableStateOf(false) }
-    Box {
-        androidx.compose.material3.IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.size(36.dp)
-        ) {
-            SoundprintIcon(
-                SoundprintIcons.EllipsisVertical,
-                contentDescription = "Song options",
-                modifier = Modifier.size(19.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, width = 232.dp) {
-            SoundprintMenuItem("Play next", SoundprintIcons.ListPlus) { expanded = false; onAction("Play next") }
-            SoundprintMenuItem("Add to queue", SoundprintIcons.ListMusic) { expanded = false; onAction("Add to queue") }
-            SoundprintMenuItem(if (track.isFavorite) "Remove favorite" else "Add to favorites", SoundprintIcons.Heart) { expanded = false; onAction("Favorite") }
-            SoundprintMenuItem("Add to playlist", SoundprintIcons.Plus) { expanded = false; onAction("Playlist") }
-            SoundprintMenuDivider()
-            SoundprintMenuItem("Edit song info", SoundprintIcons.Pencil) { expanded = false; onAction("Edit") }
-            SoundprintMenuItem("Go to artist", SoundprintIcons.User) { expanded = false; onAction("Artist") }
-            SoundprintMenuItem("Move to Recycle Bin", SoundprintIcons.Trash2, destructive = true) { expanded = false; onAction("Recycle") }
-        }
-    }
+    SoundprintThreeDotMenu(track = track, onAction = onAction)
 }
 
 @Composable
