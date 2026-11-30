@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -225,7 +226,7 @@ private fun AlbumDetailNative(
                         when (action) {
                             "Play next" -> playback.enqueue(listOf(track), next = true)
                             "Add to queue" -> playback.enqueue(listOf(track))
-                            "Favorite" -> libraryManager.toggleFavorite(track.id)
+                            "Favorite" -> { libraryManager.toggleFavorite(track.id); reloadAlbum() }
                             "Playlist" -> openPlaylistPicker(listOf(track))
                             "Edit" -> { editTitle = track.title; editArtist = track.artist; editAlbum = track.album; editGenre = track.genre; editTrack = track }
                             "Artist" -> artistTrack = track
