@@ -142,6 +142,18 @@ private fun AlbumDetailNative(
     var loaded by remember { mutableStateOf(false) }
     var albumMenuExpanded by remember { mutableStateOf(false) }
     var showAlbumInfo by remember { mutableStateOf(false) }
+    var playlistTarget by remember { mutableStateOf<List<MusicTrack>?>(null) }
+    var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var editTitle by remember { mutableStateOf("") }
+    var editArtist by remember { mutableStateOf("") }
+    var editAlbum by remember { mutableStateOf("") }
+    var editGenre by remember { mutableStateOf("") }
+    var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    fun reloadAlbum() { album = libraryManager.albums().firstOrNull { it.id == albumId } }
+    fun openPlaylistPicker(target: List<MusicTrack>) { playlistTarget = target; playlistChoices = libraryManager.playlists(); newPlaylistName = "" }
     LaunchedEffect(albumId) {
         album = withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } }
         loaded = true
@@ -172,6 +184,7 @@ private fun AlbumDetailNative(
                     SoundprintMenuItem("Play album", SoundprintIcons.Play) { albumMenuExpanded = false; playback.playTracks(tracks) }
                     SoundprintMenuItem("Shuffle album", SoundprintIcons.Shuffle) { albumMenuExpanded = false; playback.playTracks(tracks, shuffle = true) }
                     SoundprintMenuItem("Add album to queue", SoundprintIcons.ListMusic) { albumMenuExpanded = false; playback.enqueue(tracks) }
+                    SoundprintMenuItem("Add album to playlist", SoundprintIcons.Plus) { albumMenuExpanded = false; openPlaylistPicker(tracks) }
                     SoundprintMenuDivider()
                     SoundprintMenuItem("Album information", SoundprintIcons.Info) { albumMenuExpanded = false; showAlbumInfo = true }
                 }
@@ -213,15 +226,92 @@ private fun AlbumDetailNative(
                             "Play next" -> playback.enqueue(listOf(track), next = true)
                             "Add to queue" -> playback.enqueue(listOf(track))
                             "Favorite" -> libraryManager.toggleFavorite(track.id)
-                            "Playlist" -> playback.enqueue(listOf(track))
-                            "Edit" -> showAlbumInfo = true
-                            "Artist" -> playback.playTracks(libraryManager.artistTracks(track.albumArtist.ifBlank { track.artist }))
-                            "Recycle" -> libraryManager.moveToRecycleBin(track.id)
+                            "Playlist" -> openPlaylistPicker(listOf(track))
+                            "Edit" -> { editTitle = track.title; editArtist = track.artist; editAlbum = track.album; editGenre = track.genre; editTrack = track }
+                            "Artist" -> artistTrack = track
+                            "Recycle" -> recycleTrack = track
                         }
                     }
                 }
             }
         }
+    }
+    playlistTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { playlistTarget = null },
+            title = { Text("Add to playlist") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    if (playlistChoices.isEmpty()) Text("Create a playlist to add these songs.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    playlistChoices.forEach { playlist ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            runCatching { libraryManager.addToPlaylist(playlist.id, target.map { it.id }) }
+                            playlistTarget = null
+                        }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(playlist.name, Modifier.weight(1f).padding(start = 9.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text(playlist.trackIds.size.toString(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = newPlaylistName, onValueChange = { newPlaylistName = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("New playlist name") },
+                        colors = soundprintOutlinedFieldColors()
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(enabled = newPlaylistName.isNotBlank(), onClick = {
+                    runCatching { libraryManager.createPlaylist(newPlaylistName.trim(), target.map { it.id }) }
+                    playlistTarget = null
+                }) { Text("Create") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { playlistTarget = null }) { Text("Cancel") } }
+        )
+    }
+    editTrack?.let { track ->
+        AlertDialog(
+            onDismissRequest = { editTrack = null },
+            title = { Text("Edit song info") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    androidx.compose.material3.OutlinedTextField(editTitle, { editTitle = it }, label = { Text("Title") }, singleLine = true, colors = soundprintOutlinedFieldColors())
+                    androidx.compose.material3.OutlinedTextField(editArtist, { editArtist = it }, label = { Text("Artist") }, singleLine = true, colors = soundprintOutlinedFieldColors())
+                    androidx.compose.material3.OutlinedTextField(editAlbum, { editAlbum = it }, label = { Text("Album") }, singleLine = true, colors = soundprintOutlinedFieldColors())
+                    androidx.compose.material3.OutlinedTextField(editGenre, { editGenre = it }, label = { Text("Genre") }, singleLine = true, colors = soundprintOutlinedFieldColors())
+                }
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                runCatching { libraryManager.updateSongMetadata(track.id, editTitle, editArtist, editAlbum, editGenre) }
+                editTrack = null
+                reloadAlbum()
+            }) { Text("Save") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { editTrack = null }) { Text("Cancel") } }
+        )
+    }
+    recycleTrack?.let { track ->
+        AlertDialog(
+            onDismissRequest = { recycleTrack = null },
+            title = { Text("Move to Recycle Bin?") },
+            text = { Text("The song will leave your library. Its original audio file will not be deleted.", fontSize = 12.sp) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                runCatching { libraryManager.moveToRecycleBin(track.id) }
+                recycleTrack = null
+                reloadAlbum()
+            }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { recycleTrack = null }) { Text("Cancel") } }
+        )
+    }
+    artistTrack?.let { track ->
+        val artistName = track.albumArtist.ifBlank { track.artist }.ifBlank { "Unknown artist" }
+        val artistSongs = libraryManager.artistTracks(artistName)
+        AlertDialog(
+            onDismissRequest = { artistTrack = null },
+            title = { Text(artistName) },
+            text = { Text(artistSongs.size.toString() + " songs by this artist", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { if (artistSongs.isNotEmpty()) playback.playTracks(artistSongs); artistTrack = null }) { Text("Play artist") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { artistTrack = null }) { Text("Close") } }
+        )
     }
     if (showAlbumInfo) {
         AlertDialog(
