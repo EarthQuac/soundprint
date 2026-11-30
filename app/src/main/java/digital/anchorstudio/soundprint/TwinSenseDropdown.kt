@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
 
 internal class TwinSenseScanController(
     context: android.content.Context,
-    private val library: MusicLibraryManager,
+    library: MusicLibraryManager,
     private val scope: CoroutineScope
 ) {
     internal val scanner = TwinSenseScanner(context.applicationContext, library)
@@ -55,9 +55,68 @@ internal class TwinSenseScanController(
 
     fun clearError() { error = "" }
 
+    fun updateResult(updated: TwinSenseScanResult) { result = updated }
+
     fun cancelForEntitlementLoss() {
         if (advancedScanning) scanJob?.cancel()
     }
+
+    fun startScan(advanced: Boolean, totalTracks: Int) {
+        if (scanning || totalTracks < 2) return
+        error = ""
+        scanning = true
+        advancedScanning = advanced
+        progress = TwinSenseScanProgress(0, totalTracks, "", 0, 0)
+        scanJob = scope.launch {
+            try {
+                result = scanner.scan(advanced = advanced) { progress = it }
+                val failed = result?.failed ?: 0
+                if (failed > 0) error = "$failed tracks could not be read or analyzed. Available tracks were still compared."
+            } catch (cancel: CancellationException) {
+                error = "Scan cancelled. Completed fingerprints remain saved for the next scan."
+            } catch (failure: Exception) {
+                error = failure.message ?: "TwinSense could not complete this scan."
+            } finally {
+                scanning = false
+                advancedScanning = false
+                scanJob = null
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TwinSenseDropdown(library: MusicLibraryManager, controller: TwinSenseScanController, onLibraryChanged: () -> Unit) {
+    val context = LocalContext.current
+    val pro = LocalSoundprintProUiAccess.current
+    val scope = rememberCoroutineScope()
+    val scanner = controller.scanner
+    var expanded by remember { mutableStateOf(false) }
+    var songsCount by remember { mutableIntStateOf(0) }
+    val result = controller.result
+    val progress = controller.progress
+    val scanning = controller.scanning
+    val advancedScanning = controller.advancedScanning
+    var cleaning by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var pendingRemoval by remember { mutableStateOf<MusicTrack?>(null) }
+    var confirmCleanup by remember { mutableStateOf(false) }
+
+    suspend fun refresh() {
+        songsCount = withContext(Dispatchers.IO) { library.allSongs().size }
+        onLibraryChanged()
+    }
+
+    LaunchedEffect(library) {
+        runCatching { refresh() }.onFailure { error = it.message ?: "Could not load your music library." }
+        controller.restore()
+    }
+    LaunchedEffect(pro.entitled) {
+        if (advancedScanning && !pro.entitled) controller.cancelForEntitlementLoss()
+    }
+
+    val matches = remember(result) { result?.groups?.flatMap { it.matches }.orEmpty() }
+    val cleanupTracks = remember(result) { result?.let { TwinSenseCleanupPlanner.tracksToRemove(it) }.orEmpty() }
 
     fun startScan(advanced: Boolean) {
         if (scanning || songsCount < 2) return
@@ -66,7 +125,7 @@ internal class TwinSenseScanController(
             return
         }
         controller.clearError()
-        controller.startScan(advanced)
+        controller.startScan(advanced, songsCount)
     }
 
     Column(
@@ -178,7 +237,7 @@ internal class TwinSenseScanController(
                         } }
                         if (moved.isSuccess) result?.let {
                             val updated = scanner.withoutTracks(it, setOf(track.id))
-                            result = updated
+                            controller.updateResult(updated)
                             scanner.saveResult(updated)
                         } else error = moved.exceptionOrNull()?.message ?: "The track could not be moved."
                         refresh()
