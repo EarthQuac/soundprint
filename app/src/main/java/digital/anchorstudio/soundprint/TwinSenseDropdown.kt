@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,7 +17,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,8 +86,13 @@ internal class TwinSenseScanController(
 }
 
 @Composable
-internal fun TwinSenseDropdown(library: MusicLibraryManager, controller: TwinSenseScanController, onLibraryChanged: () -> Unit) {
-    val context = LocalContext.current
+internal fun TwinSenseDropdown(
+    library: MusicLibraryManager,
+    controller: TwinSenseScanController,
+    onLibraryChanged: () -> Unit,
+    selectionMode: Boolean,
+    onSelectSongs: () -> Unit
+) {
     val pro = LocalSoundprintProUiAccess.current
     val scope = rememberCoroutineScope()
     val scanner = controller.scanner
@@ -128,52 +133,70 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, controller: TwinSen
         controller.startScan(advanced, songsCount)
     }
 
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f), RoundedCornerShape(18.dp))
-    ) {
-        Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 13.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TwinSenseMark(Modifier.size(28.dp))
-            Spacer(Modifier.width(10.dp))
-            Text("Find duplicate tracks in your library", Modifier.weight(1f), fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            SoundprintIcon(if (expanded) SoundprintIcons.ChevronUp else SoundprintIcons.ChevronDown,
-                if (expanded) "Collapse TwinSense" else "Expand TwinSense", Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable { expanded = !expanded },
+                shape = CircleShape,
+                color = if (expanded) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center) {
+                    TwinSenseMark(Modifier.size(19.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("TwinSense", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (expanded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                    if (scanning) {
+                        Spacer(Modifier.width(7.dp))
+                        CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.7.dp)
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable(onClick = onSelectSongs),
+                shape = CircleShape,
+                color = if (selectionMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center) {
+                    SoundprintIcon(if (selectionMode) SoundprintIcons.Check else SoundprintIcons.ListChecks, null,
+                        Modifier.size(17.dp), tint = if (selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.width(7.dp))
+                    Text(if (selectionMode) "Done" else "Select", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }
+            }
         }
 
         if (expanded) {
-            Column(Modifier.fillMaxWidth().padding(start = 11.dp, end = 11.dp, bottom = 11.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text("Find duplicate tracks in your library", fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("Compare audio and track details, then review matches before cleaning up.",
+                    fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (songsCount < 2) {
-                    Text(
-                        "Add 2 or more songs to your library to use TwinSense.",
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("Add 2 or more songs to your library to use TwinSense.", fontSize = 11.sp,
+                        lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!pro.entitled) {
                         TwinSenseScanButton(
-                            title = "Basic scan",
-                            modifier = Modifier.weight(1f),
-                            enabled = !scanning && songsCount >= 2,
-                            locked = false,
+                            title = "Basic scan", modifier = Modifier.weight(1f),
+                            enabled = !scanning && songsCount >= 2, locked = false,
                             onClick = { startScan(false) }
                         )
                     }
                     TwinSenseScanButton(
-                        title = "Advanced scan",
-                        modifier = Modifier.weight(1f),
-                        enabled = !scanning && songsCount >= 2,
-                        locked = !pro.entitled,
+                        title = "Advanced scan", modifier = Modifier.weight(1f),
+                        enabled = !scanning && songsCount >= 2, locked = !pro.entitled,
                         onClick = {
                             if (pro.entitled) startScan(true)
                             else SoundprintProGate.require("TwinSense Advanced Scan")
@@ -182,41 +205,40 @@ internal fun TwinSenseDropdown(library: MusicLibraryManager, controller: TwinSen
                 }
                 if (scanning) {
                     LinearProgressIndicator(progress = { progress.percent / 100f },
-                        Modifier.fillMaxWidth().height(4.dp))
-                    Text(if (advancedScanning) "Analysing audio · ${progress.percent}%" else "Scanning ${progress.percent}%",
-                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (advancedScanning && progress.currentTitle.isNotBlank()) Text("Current track · ${progress.currentTitle}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Modifier.fillMaxWidth().height(3.dp))
+                    Text(if (advancedScanning) "Advanced analysis · ${progress.percent}%" else "Basic scan · ${progress.percent}%",
+                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (advancedScanning && progress.currentTitle.isNotBlank()) Text(
+                        progress.currentTitle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                 }
-                if (controller.error.isNotBlank()) Text(controller.error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                if (error.isNotBlank()) Text(error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                if (controller.error.isNotBlank()) Text(controller.error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                 if (result != null && !scanning && matches.isEmpty()) {
-                    Text("No duplicate tracks found.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("No duplicate tracks found.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (result != null && !scanning && matches.isNotEmpty()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             val duplicates = matches.count { it.kind != TwinSenseMatchKind.ALTERNATIVE && !it.versionWarning }
-                            Text("TwinSense findings", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("TwinSense findings", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("$duplicates possible duplicates · ${matches.size - duplicates} possible alternatives",
-                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (cleanupTracks.isNotEmpty()) {
                             Button(onClick = { confirmCleanup = true }, enabled = !cleaning && !scanning,
-                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
-                                modifier = Modifier.height(34.dp), shape = RoundedCornerShape(9.dp)) {
-                                Text(if (cleaning) "Cleaning…" else "Smart Cleanup · ${cleanupTracks.size}", fontSize = 10.sp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp), shape = CircleShape) {
+                                Text(if (cleaning) "Cleaning…" else "Clean up · ${cleanupTracks.size}", fontSize = 10.sp)
                             }
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Column(
-                        Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())
-                    ) {
-                        matches.forEach { match ->
-                            TwinSenseDropdownMatch(match) { pendingRemoval = it }
-                        }
+                    Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                        matches.forEach { match -> TwinSenseDropdownMatch(match) { pendingRemoval = it } }
                     }
                 }
             }
@@ -343,7 +365,7 @@ private fun TwinSenseScanButton(
 
 @Composable
 private fun TwinSenseDropdownMatch(match: TwinSenseMatch, onRemove: (MusicTrack) -> Unit) {
-    var reasonsExpanded by remember(match.first.id, match.second.id) { mutableStateOf(true) }
+    var reasonsExpanded by remember(match.first.id, match.second.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 11.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
