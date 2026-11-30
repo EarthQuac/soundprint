@@ -1248,8 +1248,15 @@ private fun SoundprintApp(
     // A nested screen always unwinds first; only the Home/root screen exits.
     BackHandler {
         when {
+            // System Back must follow the same path as the Now Playing back button.
+            // Opening playback directly does not make the mini-player visible, so restore it
+            // explicitly before dismissing the full-screen player.
+            nowPlayingOpen -> {
+                miniPlayerVisible = true
+                miniPlayerExpanded = true
+                nowPlayingOpen = false
+            }
             miniPlayerExpanded -> miniPlayerExpanded = false
-            nowPlayingOpen -> nowPlayingOpen = false
             tagEditorOpen -> {
                 tagEditorOpen = false
                 settingsOpen = true
