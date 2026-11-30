@@ -308,13 +308,14 @@ class TwinSenseFingerprintEngine(private val context: Context) {
         }
     }
 
-    private fun resampleMono(input: FloatArray, inputRate: Int, outputRate: Int): FloatArray {
+    private suspend fun resampleMono(input: FloatArray, inputRate: Int, outputRate: Int): FloatArray {
         if (inputRate == outputRate) return input
         val outputSize = (input.size.toLong() * outputRate / inputRate)
             .coerceIn(0L, MAX_RESAMPLED_SAMPLES.toLong()).toInt()
         val output = FloatArray(outputSize)
         val ratio = inputRate.toDouble() / outputRate
         for (index in output.indices) {
+            if (index % 16_384 == 0) coroutineContext.ensureActive()
             val position = index * ratio
             val left = position.toInt().coerceIn(0, input.lastIndex)
             val right = (left + 1).coerceAtMost(input.lastIndex)
@@ -324,7 +325,7 @@ class TwinSenseFingerprintEngine(private val context: Context) {
         return output
     }
 
-    private fun extractFeatures(samples: FloatArray, sampleRate: Int): ByteArray {
+    private suspend fun extractFeatures(samples: FloatArray, sampleRate: Int): ByteArray {
         if (samples.size < FFT_SIZE) return ByteArray(0)
         val hop = sampleRate / 2
         val window = DoubleArray(FFT_SIZE) { index -> 0.5 - 0.5 * cos(2.0 * PI * index / (FFT_SIZE - 1)) }
@@ -338,6 +339,7 @@ class TwinSenseFingerprintEngine(private val context: Context) {
         var cursor = 0
         var start = 0
         while (start + FFT_SIZE <= samples.size) {
+            if (cursor % (FEATURE_BANDS * 32) == 0) coroutineContext.ensureActive()
             for (index in 0 until FFT_SIZE) {
                 real[index] = samples[start + index] * window[index]
                 imaginary[index] = 0.0
@@ -839,7 +841,10 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 } finally {
                     activeDecodeProgress.remove(track.id)
                     val done = completed.incrementAndGet()
-                    val stagePercent = if (tracks.isNotEmpty()) 35 + done * 65 / tracks.size else 100
+                    val partialTracks = activeDecodeProgress.values.sumOf { it.coerceIn(0, 100) / 100.0 }
+                    val stagePercent = if (tracks.isNotEmpty()) {
+                        (35 + ((done + partialTracks) * 65.0 / tracks.size).toInt()).coerceIn(35, 100)
+                    } else 100
                     onProgress(TwinSenseScanProgress(done, tracks.size, track.title, reused.get(), failedIds.size, stagePercent))
                 }
             }
