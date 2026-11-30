@@ -795,14 +795,16 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
         // Advanced acoustic decoding is only useful for tracks that could be compared
         // by normalized title or filename. Decoding every unique song made Pro slower
         // than Basic Scan without improving the candidate set.
-        val titleCandidateIds = tracks.groupBy(::normalizedTitle)
-            .filter { (name, group) -> name.isNotBlank() && group.size > 1 }
-            .values.flatten().mapTo(HashSet()) { it.id }
-        val fileCandidateIds = tracks.groupBy(::normalizedFileName)
-            .filter { (name, group) -> name.isNotBlank() && group.size > 1 }
-            .values.flatten().mapTo(HashSet()) { it.id }
-        val audioCandidateIds = titleCandidateIds.apply { addAll(fileCandidateIds) }
-        val audioCandidateTracks = tracks.filter { it.id in audioCandidateIds }
+        val audioCandidateTracks = if (advanced) {
+            val titleCandidateIds = tracks.groupBy(::normalizedTitle)
+                .filter { (name, group) -> name.isNotBlank() && group.size > 1 }
+                .values.flatten().mapTo(HashSet()) { it.id }
+            val fileCandidateIds = tracks.groupBy(::normalizedFileName)
+                .filter { (name, group) -> name.isNotBlank() && group.size > 1 }
+                .values.flatten().mapTo(HashSet()) { it.id }
+            titleCandidateIds.addAll(fileCandidateIds)
+            tracks.filter { it.id in titleCandidateIds }
+        } else emptyList()
 
         if (advanced && audioCandidateTracks.isNotEmpty()) {
             completed.set(0)
