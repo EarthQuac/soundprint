@@ -749,6 +749,65 @@ class MusicLibraryRepository(context:Context) {
         LibraryScanResult(visited, 0, 0, skipped, 0, errors, discoveredUris)
     }
 
+    /**
+     * Import files discovered through a persisted tree grant. Child document URIs do
+     * not each have their own persisted permission, so validate the tree grant and
+     * read the descendants through it instead of requiring per-file grants.
+     */
+    suspend fun importDiscoveredWatchedFolderFiles(
+        treeUri: Uri,
+        fileUris: List<Uri>,
+        onProgress: (LibraryScanProgress) -> Unit = {}
+    ): LibraryScanResult = withContext(Dispatchers.IO) {
+        val root = DocumentFile.fromTreeUri(app, treeUri)
+            ?: throw IllegalArgumentException("Android could not open the watched folder.")
+        if (!hasPersistedReadPermission(treeUri) || !root.canRead()) {
+            throw SecurityException("Folder access is no longer available. Choose the watched folder again.")
+        }
+        val selected = fileUris.distinctBy { it.toString() }
+        val errors = mutableListOf<LibraryScanError>()
+        var visited = 0
+        var imported = 0
+        var updated = 0
+        var skipped = 0
+        selected.forEach { uri ->
+            coroutineContext.ensureActive()
+            visited++
+            var currentTitle = "Audio file $visited"
+            try {
+                val file = DocumentFile.fromSingleUri(app, uri)
+                currentTitle = file?.name ?: currentTitle
+                if (file == null || !file.isFile || !isSupported(file)) {
+                    skipped++
+                } else {
+                    val track = readMetadata(file, treeUri.toString(), isCustomArtworkEnabled())
+                    currentTitle = track.title
+                    val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
+                    if (db.upsert(track.copy(duplicateOf = canonical))) imported++ else updated++
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                skipped++
+                val message = error.message ?: "Could not import this discovered song."
+                errors += LibraryScanError(uri.toString(), message)
+                db.recordScanError(treeUri.toString(), uri.toString(), message)
+            }
+            onProgress(LibraryScanProgress(
+                sourceName = root.name ?: "Watched folder",
+                visited = visited,
+                imported = imported,
+                skipped = skipped,
+                errors = errors.size,
+                total = selected.size,
+                updated = updated,
+                currentTitle = currentTitle,
+                stage = "Adding discovered songs"
+            ))
+        }
+        LibraryScanResult(visited, imported, updated, skipped, 0, errors)
+    }
+
     suspend fun importFiles(
         fileUris:List<Uri>,
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
