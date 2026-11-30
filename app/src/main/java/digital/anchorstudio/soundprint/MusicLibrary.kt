@@ -47,7 +47,7 @@ data class LibraryScanProgress(
     val currentTitle: String = "",
     val stage: String = "Importing tracks"
 )
-data class LibraryScanResult(val visited: Int, val imported: Int, val updated: Int, val skipped: Int, val unavailable: Int, val errors: List<LibraryScanError>)
+data class LibraryScanResult(val visited: Int, val imported: Int, val updated: Int, val skipped: Int, val unavailable: Int, val errors: List<LibraryScanError>, val discoveredUris: List<String> = emptyList())
 data class LibraryScanError(val uri: String?, val message: String)
 data class MusicAlbum(val name: String, val artist: String, val trackCount: Int, val artworkUri: String?, val totalDurationMs: Long)
 data class MusicArtist(val name: String, val trackCount: Int, val albumCount: Int)
@@ -706,6 +706,7 @@ class MusicLibraryRepository(context:Context) {
         val directories = ArrayDeque<DocumentFile>().apply { add(root) }
         val audioFiles = mutableListOf<DocumentFile>()
         val errors = mutableListOf<LibraryScanError>()
+        val discoveredUris = mutableListOf<String>()
         while (directories.isNotEmpty()) {
             coroutineContext.ensureActive()
             val directory = directories.removeLast()
@@ -732,7 +733,12 @@ class MusicLibraryRepository(context:Context) {
             visited++
             val existing = db.findByUri(file.uri.toString())
             var currentTitle = file.name ?: "Audio file $visited"
-            if (existing != null || !autoAddNewTracks) {
+            if (existing != null) {
+                skipped++
+            } else if (!autoAddNewTracks) {
+                // Discovery is deliberately separate from import. The user can review and
+                // add these files manually, or enable Auto-add in Settings.
+                discoveredUris += file.uri.toString()
                 skipped++
             } else {
                 try {
@@ -760,7 +766,7 @@ class MusicLibraryRepository(context:Context) {
             ))
         }
         db.saveSource(treeUri.toString(), root.name ?: "Music folder", scanId)
-        LibraryScanResult(visited, imported, updated, skipped, 0, errors)
+        LibraryScanResult(visited, imported, updated, skipped, 0, errors, discoveredUris)
     }
 
     suspend fun importFiles(
