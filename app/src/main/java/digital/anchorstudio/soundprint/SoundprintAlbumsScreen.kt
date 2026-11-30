@@ -374,6 +374,6 @@ private fun AlbumSearchBox(value: String, onValueChange: (String) -> Unit) {
 
 private fun albumDuration(durationMs: Long): String {
     val seconds = (durationMs / 1000L).coerceAtLeast(0L)
-    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+    return if (seconds >= 3600L) "${seconds / 3600}:${((seconds % 3600) / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}" else "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
