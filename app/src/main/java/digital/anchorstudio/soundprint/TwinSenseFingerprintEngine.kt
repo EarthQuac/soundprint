@@ -44,12 +44,12 @@ import java.util.concurrent.atomic.AtomicInteger
 private const val TWINSENSE_VERSION = TwinSenseFingerprint.CURRENT_VERSION
 private const val FEATURE_BANDS = 24
 private const val FFT_SIZE = 4096
-// Keep the local decode bounded while covering a much larger portion of typical songs.
-private const val MAX_PCM_SAMPLES = 8_000_000
+// Keep each concurrent decode bounded; a shorter representative window avoids RAM spikes on phones.
+private const val MAX_PCM_SAMPLES = 4_500_000
 // TwinSense works on decoded PCM, never on the compressed file bytes. Keep both
 // the decoder buffer and the resampled analysis buffer explicitly bounded.
 private const val MAX_SOURCE_FILE_BYTES = 1_073_741_824L
-private const val MAX_RESAMPLED_SAMPLES = 12_000_000
+private const val MAX_RESAMPLED_SAMPLES = 5_000_000
 private const val MAX_TRACK_DURATION_MS = 12L * 60L * 60L * 1000L
 
 data class TwinSenseFingerprint(
