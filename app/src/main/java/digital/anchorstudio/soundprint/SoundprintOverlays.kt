@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.DropdownMenu
@@ -118,11 +122,13 @@ internal fun SoundprintDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).widthIn(max = 480.dp)
-                .clip(RoundedCornerShape(30.dp))
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).widthIn(max = 440.dp)
+                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.88f)
+                .shadow(22.dp, RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.58f), RoundedCornerShape(30.dp))
-                .padding(24.dp)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 androidx.compose.foundation.layout.Box(
@@ -138,9 +144,9 @@ internal fun SoundprintDialog(
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
             }
-            Column(Modifier.fillMaxWidth().padding(top = 16.dp), content = content)
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.62f).verticalScroll(rememberScrollState()).padding(top = 14.dp), content = content)
             Row(
-                Modifier.fillMaxWidth().padding(top = 18.dp),
+                Modifier.fillMaxWidth().padding(top = 14.dp),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions
