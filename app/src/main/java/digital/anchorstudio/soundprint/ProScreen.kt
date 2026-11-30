@@ -61,8 +61,10 @@ private val proFeatures = listOf(
     ProFeature(SoundprintIcons.Timer, "Sleep controls", "Use enhanced sleep controls and flexible playback timers."),
     ProFeature(SoundprintIcons.Music2, "Synced lyrics & karaoke", "Follow timestamped lyric lines during playback and use karaoke-style synced lyrics. Basic lyrics lookup stays free."),
     ProFeature(SoundprintIcons.Palette, "Exclusive colour palettes", "Personalize Soundprint with six Pro palettes: Blue & white, Emerald, Monochrome, Aurora, Sakura and Vesper. Lavender and Amber remain free."),
-    ProFeature(SoundprintIcons.ListMusic, "Smart playlists, folder auto-watch & auto-add", "Create rule-based smart playlists, monitor selected music folders and automatically add newly discovered songs."),
-    ProFeature(SoundprintIcons.ShieldCheck, "TwinSense", "Advanced on-device audio matching helps surface duplicates even when tags differ, explains match confidence, and flags alternate versions for review—not auto-deletion."),
+    ProFeature(SoundprintIcons.ListMusic, "Smart playlists", "Create rule-based playlists that update automatically as your music library changes."),
+    ProFeature(SoundprintIcons.FolderSearch, "Folder auto-watch", "Monitor a selected folder for newly discovered audio and notify you when new songs are found. Discovery does not import songs by itself."),
+    ProFeature(SoundprintIcons.Download, "Auto-add newly discovered songs", "Automatically import songs discovered by Folder auto-watch. Turn this off to review and add discovered songs yourself."),
+    ProFeature(SoundprintIcons.ShieldCheck, "TwinSense Advanced Scan", "Advanced on-device audio matching helps surface duplicates even when tags differ, explains match confidence, and flags alternate versions for review—not auto-deletion."),
     ProFeature(SoundprintIcons.Waves, "Aura Mode", "Settle into immersive listening with reverb, tonal shaping and slow stereo movement."),
     ProFeature(SoundprintIcons.Image, "Custom artwork", "Add Soundprint cover artwork to songs that do not have embedded artwork.")
 )
