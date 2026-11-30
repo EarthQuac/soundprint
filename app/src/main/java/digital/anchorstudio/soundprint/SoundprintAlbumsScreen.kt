@@ -195,6 +195,7 @@ private fun AlbumDetailNative(
             Spacer(Modifier.height(18.dp))
             NativeArtwork(selected.artworkUri, selected.id, Modifier.fillMaxWidth(.72f).aspectRatio(1f).align(Alignment.CenterHorizontally), 20)
             Text(selected.name, Modifier.fillMaxWidth().padding(top = 14.dp), textAlign = TextAlign.Center, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(selected.artist.ifBlank { "Unknown artist" }, Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(tracks.map { it.year }.filter { it in 1000..2100 }.minOrNull()?.toString(), "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}", albumDuration(selected.durationMs)).joinToString("  ·  "),
                 Modifier.fillMaxWidth().padding(top = 5.dp), textAlign = TextAlign.Center, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().padding(top = 19.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -203,9 +204,7 @@ private fun AlbumDetailNative(
                     Spacer(Modifier.width(5.dp))
                     Text("Play all")
                 }
-                androidx.compose.material3.Surface(onClick = { playback.playTracks(tracks, shuffle = true) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface) {
-                    Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { SoundprintIcon(SoundprintIcons.Shuffle, null); Spacer(Modifier.width(5.dp)); Text("Shuffle", fontWeight = FontWeight.SemiBold) }
-                }
+                Row(Modifier.weight(1f).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(enabled = tracks.isNotEmpty()) { playback.playTracks(tracks, shuffle = true) }.padding(vertical = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { SoundprintIcon(SoundprintIcons.Shuffle, null); Spacer(Modifier.width(5.dp)); Text("Shuffle", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface) }
                 Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(enabled = tracks.isNotEmpty()) { playback.enqueue(tracks) }, contentAlignment = Alignment.Center) {
                     SoundprintIcon(SoundprintIcons.ListPlus, "Add album to queue", tint = MaterialTheme.colorScheme.onSurface)
                 }
