@@ -1801,23 +1801,46 @@ internal fun SoundprintGenreMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
-        TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) {
-            Text(value.ifBlank { "Suggest a genre" }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                color = if (value.isBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(15.dp))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {},
+            readOnly = true,
+            modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+            label = { Text("Genre") },
+            placeholder = { Text("Choose a genre") },
+            trailingIcon = { SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(17.dp)) },
+            singleLine = true,
+            colors = soundprintOutlinedFieldColors()
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.heightIn(max = 360.dp)
+        ) {
             if (suggestions.isNotEmpty()) {
-                DropdownMenuItem(text = { Text("SUGGESTED · SOUND + LYRICS", fontSize = 10.sp, fontWeight = FontWeight.Bold) }, onClick = {}, enabled = false)
+                DropdownMenuItem(
+                    text = { Text("SUGGESTED · SOUND + LYRICS", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                    onClick = {},
+                    enabled = false
+                )
                 suggestions.forEach { suggestion ->
                     DropdownMenuItem(
-                        text = { Column { Text(suggestion.genre, fontWeight = FontWeight.SemiBold); Text(suggestion.evidence, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                        text = {
+                            Column {
+                                Text(suggestion.genre, fontWeight = FontWeight.SemiBold)
+                                Text(suggestion.evidence, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
                         onClick = { onSelect(suggestion.genre); expanded = false }
                     )
                 }
+                DropdownMenuItem(
+                    text = { Text("POPULAR GENRES", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                    onClick = {},
+                    enabled = false
+                )
             }
-            SoundprintGenreInference.genres.forEach { option ->
+            SoundprintGenreInference.commonGenres.forEach { option ->
                 DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false })
             }
         }
