@@ -212,7 +212,7 @@ private fun AlbumDetailNative(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    Modifier.weight(1f).height(42.dp).clip(CircleShape)
+                    Modifier.weight(1f).height(38.dp).clip(CircleShape)
                         .background(if (tracks.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(enabled = tracks.isNotEmpty()) { playback.playTracks(tracks) },
                     horizontalArrangement = Arrangement.Center,
@@ -220,7 +220,7 @@ private fun AlbumDetailNative(
                 ) {
                     SoundprintIcon(SoundprintIcons.Play, null, modifier = Modifier.size(16.dp), tint = if (tracks.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(6.dp))
-                    Text("Play all", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (tracks.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Play all", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (tracks.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(
                     Modifier.weight(1f).height(42.dp).clip(CircleShape)
@@ -231,18 +231,18 @@ private fun AlbumDetailNative(
                 ) {
                     SoundprintIcon(SoundprintIcons.Shuffle, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(6.dp))
-                    Text("Shuffle", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Shuffle", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 }
                 Row(
-                    Modifier.weight(0.82f).height(42.dp).clip(CircleShape)
+                    Modifier.weight(0.82f).height(38.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable(enabled = tracks.isNotEmpty()) { playback.enqueue(tracks) },
+                        .clickable(enabled = tracks.isNotEmpty()) { playback.enqueue(tracks); SoundprintToast.success("Album added to queue") },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SoundprintIcon(SoundprintIcons.ListPlus, "Add album to queue", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(5.dp))
-                    Text("Queue", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Queue", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
             Spacer(Modifier.height(17.dp))
