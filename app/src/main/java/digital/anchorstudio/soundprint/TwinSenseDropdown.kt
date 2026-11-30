@@ -161,7 +161,7 @@ internal fun TwinSenseDropdown(
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
-                    SoundprintIcon(if (selectionMode) SoundprintIcons.Check else SoundprintIcons.ListChecks, null,
+                    SoundprintIcon(if (selectionMode) SoundprintIcons.Check else SoundprintIcons.ListMusic, null,
                         Modifier.size(17.dp), tint = if (selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(7.dp))
                     Text(if (selectionMode) "Done" else "Select", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
