@@ -133,7 +133,7 @@ internal fun TwinSenseDropdown(
         controller.startScan(advanced, songsCount)
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
                 modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable { expanded = !expanded },
@@ -175,13 +175,13 @@ internal fun TwinSenseDropdown(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surface)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                     .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Find duplicate tracks in your library", fontSize = 13.sp,
+                Text("Find duplicate tracks in your library", fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text("Compare audio and track details, then review matches before cleaning up.",
-                    fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (songsCount < 2) {
                     Text("Add 2 or more songs to your library to use TwinSense.", fontSize = 11.sp,
                         lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -237,7 +237,7 @@ internal fun TwinSenseDropdown(
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
                         matches.forEach { match -> TwinSenseDropdownMatch(match) { pendingRemoval = it } }
                     }
                 }
@@ -328,7 +328,7 @@ private fun TwinSenseScanButton(
 
     Surface(
         modifier = modifier
-            .height(42.dp)
+             .height(38.dp)
             .clip(shape)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
