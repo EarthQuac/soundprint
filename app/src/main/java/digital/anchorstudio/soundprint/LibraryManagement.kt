@@ -383,11 +383,18 @@ class MusicLibraryManager(context:Context) {
         ))
     }
 
+    private fun hasVerifiedProArtworkAccess(): Boolean =
+        appContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
+            .getBoolean("pro_artwork_entitled", false)
+
     /** Save the complete editable tag set used by the shared song-info panel. */
     fun updateSongMetadata(updated:MusicTrack) {
         val current=repository.track(updated.id) ?: throw IllegalArgumentException("Song not found.")
         require(updated.title.isNotBlank()) { "A song title is required." }
         val artworkChanged = current.artworkUri != updated.artworkUri
+        require(!artworkChanged || updated.artworkUri.isNullOrBlank() || hasVerifiedProArtworkAccess()) {
+            "Custom artwork requires an active Pro plan."
+        }
         repository.updateTrack(updated.copy(
             uri=current.uri,
             id=current.id,
