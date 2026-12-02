@@ -1017,6 +1017,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 }
+                }
             }
             if (proCelebrationViewModel.showProCelebration) {
                 SoundprintProCelebration(
