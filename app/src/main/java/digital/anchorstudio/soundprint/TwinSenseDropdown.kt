@@ -257,7 +257,8 @@ internal fun TwinSenseDropdown(
     }
 
     pendingRemoval?.let { track ->
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { pendingRemoval = null },
             title = { Text("Move this track to Recycle Bin?") },
             text = { Text("${track.title} will leave your library but can be restored for 30 days. The original file will remain untouched.") },
@@ -282,7 +283,8 @@ internal fun TwinSenseDropdown(
     }
 
     if (confirmCleanup) {
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { confirmCleanup = false },
             title = { Text("Run Smart Cleanup?") },
             text = { Text("Move ${cleanupTracks.size} likely duplicate tracks to Recycle Bin? TwinSense keeps the best-quality original. Possible alternatives and duration-mismatched versions are never auto-removed. Original audio files are never deleted.") },
