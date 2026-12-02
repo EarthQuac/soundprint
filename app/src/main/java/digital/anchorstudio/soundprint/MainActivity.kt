@@ -725,12 +725,12 @@ class MainActivity : ComponentActivity() {
                 when {
                     normalized.contains("failed") || normalized.contains("couldn't") ||
                         normalized.contains("could not") || normalized.contains("failure") ->
-                        SoundprintToast.error(status)
+                        SoundprintNotificationCenter.error(status)
                     normalized.contains("complete") || normalized.contains("saved.") ||
                         normalized.contains("restored") || normalized.contains("removed.") ||
                         normalized.contains("cleared.") ->
-                        SoundprintToast.success(status)
-                    else -> SoundprintToast.info(status)
+                        SoundprintNotificationCenter.success(status)
+                    else -> SoundprintNotificationCenter.info(status)
                 }
             }
 
@@ -2439,7 +2439,7 @@ private fun HomeScreen(
                         editTrack = null
                         refreshVersion++
                     }.onFailure {
-                        SoundprintToast.error(it.message ?: "Could not save song information.")
+                        SoundprintNotificationCenter.error(it.message ?: "Could not save song information.")
                     }
                     editSaving = false
                 }
@@ -2653,7 +2653,7 @@ private fun ArtistHomeScreen(
                                 "Favorite" -> scope.launch {
                                     busy = true
                                     runCatching { withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) } }
-                                        .onSuccess { refreshVersion++; SoundprintToast.success(if (track.isFavorite) "Removed from favorites" else "Added to favorites") }
+                                        .onSuccess { refreshVersion++; SoundprintNotificationCenter.success(if (track.isFavorite) "Removed from favorites" else "Added to favorites") }
                                         .onFailure { actionError = it.message ?: "Could not update favorite." }
                                     busy = false
                                 }
@@ -2699,7 +2699,7 @@ private fun ArtistHomeScreen(
                                         runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, listOf(target.id)) } }
                                             .onSuccess {
                                                 playlistTrack = null
-                                                SoundprintToast.success("Added to " + playlist.name)
+                                                SoundprintNotificationCenter.success("Added to " + playlist.name)
                                             }
                                             .onFailure { actionError = it.message ?: "Could not add song to playlist." }
                                         busy = false
@@ -2730,7 +2730,7 @@ private fun ArtistHomeScreen(
                         runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(newPlaylistName.trim(), listOf(target.id)) } }
                             .onSuccess {
                                 playlistTrack = null
-                                SoundprintToast.success("Playlist created")
+                                SoundprintNotificationCenter.success("Playlist created")
                             }
                             .onFailure { actionError = it.message ?: "Could not create playlist." }
                         busy = false
@@ -2765,7 +2765,7 @@ private fun ArtistHomeScreen(
                                         }.onSuccess {
                                             albumTrack = null
                                             refreshVersion++
-                                            SoundprintToast.success("Added to " + album.name)
+                                            SoundprintNotificationCenter.success("Added to " + album.name)
                                         }.onFailure { actionError = it.message ?: "Could not add song to album." }
                                         busy = false
                                     }
@@ -2799,7 +2799,7 @@ private fun ArtistHomeScreen(
                         .onSuccess {
                             editTrack = null
                             refreshVersion++
-                            SoundprintToast.success("Song information updated")
+                            SoundprintNotificationCenter.success("Song information updated")
                         }
                         .onFailure { actionError = it.message ?: "Could not save song information." }
                     busy = false
@@ -2826,7 +2826,7 @@ private fun ArtistHomeScreen(
                                 playback.removeTrackFromQueue(target.id)
                                 recycleTrack = null
                                 refreshVersion++
-                                SoundprintToast.success("Moved to Recycle Bin")
+                                SoundprintNotificationCenter.success("Moved to Recycle Bin")
                             }
                             .onFailure { actionError = it.message ?: "Could not move song to Recycle Bin." }
                         busy = false
