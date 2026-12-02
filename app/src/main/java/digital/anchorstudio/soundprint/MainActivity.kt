@@ -906,7 +906,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onProArtworkAvailable = { customArtworkOfferOpen = true }
                 )
-                SoundprintToastHost(
+                SoundprintNotificationHost(
                     Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp)
                 )
                 importUiProgress?.let { progress ->
