@@ -18,7 +18,7 @@ internal data class SoundprintTagEditorNavigation(
 
 internal val LocalSoundprintTagEditorNavigation = staticCompositionLocalOf { SoundprintTagEditorNavigation() }
 
-internal enum class SoundprintSongMenuContext { LIBRARY, ALBUM, PLAYLIST }
+internal enum class SoundprintSongMenuContext { LIBRARY, ALBUM, PLAYLIST, ARTIST }
 
 /**
  * Shared song overflow menu. Membership actions are deliberately scoped to the
@@ -73,6 +73,16 @@ internal fun SoundprintThreeDotMenu(
                         onAction("Playlist")
                     }
                 }
+                SoundprintSongMenuContext.ARTIST -> {
+                    SoundprintMenuItem("Add to playlist", SoundprintIcons.Plus) {
+                        expanded = false
+                        onAction("Playlist")
+                    }
+                    SoundprintMenuItem("Add to album", SoundprintIcons.Disc3) {
+                        expanded = false
+                        onAction("Add to album")
+                    }
+                }
                 SoundprintSongMenuContext.ALBUM -> {
                     SoundprintMenuItem("Move to this album", SoundprintIcons.Disc3) {
                         expanded = false
@@ -117,7 +127,7 @@ internal fun SoundprintThreeDotMenu(
                     expanded = false
                     onAction("Remove from playlist")
                 }
-                SoundprintSongMenuContext.LIBRARY -> Unit
+                SoundprintSongMenuContext.LIBRARY, SoundprintSongMenuContext.ARTIST -> Unit
             }
             // Keep membership removal above the destructive library action.
             // Recycle Bin is always the final row in every menu context.
