@@ -475,6 +475,8 @@ fun SoundprintLyricsPanel(
                     }
                     matches = emptyList()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 if (requestId == lookupRequestId) {
                     error = failure.message ?: "Couldn't fetch lyrics. Check your connection."
@@ -541,6 +543,8 @@ fun SoundprintLyricsPanel(
                 if (requestId != lookupRequestId) return@launch
                 matches = found
                 error = if (found.isEmpty()) "No matches found. Try a song title, artist, or soundtrack name separately." else ""
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 if (requestId == lookupRequestId) {
                     error = failure.message ?: "Couldn't search for lyrics. Check your connection."

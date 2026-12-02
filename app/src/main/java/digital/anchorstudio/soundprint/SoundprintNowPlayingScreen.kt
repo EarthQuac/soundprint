@@ -1310,8 +1310,17 @@ private fun decodeArtworkSampled(context: android.content.Context, uri: String?,
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val safeMaxEdge = maxEdge.coerceAtLeast(1)
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= maxEdge || bounds.outHeight / (sample * 2) >= maxEdge) sample *= 2
+    // Keep the divisor in Long arithmetic and cap the power-of-two sample before
+    // Int multiplication could overflow on malformed or extreme image dimensions.
+    while (
+        sample < (1 shl 29) &&
+        (bounds.outWidth.toLong() / (sample.toLong() * 2L) >= safeMaxEdge ||
+            bounds.outHeight.toLong() / (sample.toLong() * 2L) >= safeMaxEdge)
+    ) {
+        sample *= 2
+    }
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     return open()?.use { BitmapFactory.decodeStream(it, null, options) }
 }
