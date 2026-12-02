@@ -381,7 +381,7 @@ fun SoundprintPlaylistsScreen(
                                         }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Spacer(Modifier.width(8.dp))
                                         SoundprintIcon(SoundprintIcons.Trash2, "Delete ${rule.name}", Modifier.size(17.dp).clip(RoundedCornerShape(8.dp)).clickable {
-                                            presetStore.delete(rule.id)
+                                            playlistPresetStore.delete(rule.id)
                                             libraryManager.deleteSmartPlaylist(rule.id)
                                             refreshVersion++
                                         }.padding(4.dp), tint = MaterialTheme.colorScheme.error)
