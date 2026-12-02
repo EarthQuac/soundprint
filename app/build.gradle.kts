@@ -96,6 +96,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.documentfile:documentfile:1.1.0")
+    // Android-compatible jaudiotagger fork: writes metadata without decoding or re-encoding audio.
+    implementation("com.github.AdrienPoupa.jaudiotagger:library:master-SNAPSHOT")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
