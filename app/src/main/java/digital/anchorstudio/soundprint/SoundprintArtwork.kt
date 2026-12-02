@@ -85,6 +85,10 @@ internal object SoundprintArtwork {
         R.drawable.art_78
     )
 
+    fun catalogueUris(context: Context): List<String> = resources.map { resource ->
+        "android.resource://${context.packageName}/$resource"
+    }
+
     fun resourceFor(seed: String): Int {
         var hash = 0
         seed.forEach { character -> hash = (hash * 31 + character.code) and 0x7fffffff }
