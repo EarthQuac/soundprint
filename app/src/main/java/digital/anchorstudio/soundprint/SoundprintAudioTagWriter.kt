@@ -9,6 +9,7 @@ import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.images.ArtworkFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 
@@ -33,7 +34,7 @@ internal data class SoundprintTagWriteResult(
 )
 
 private val SOUNDPRINT_TAG_FORMATS = setOf(
-    "mp3", "flac", "ogg", "oga", "m4a", "m4b", "m4p", "mp4",
+    "mp3", "flac", "ogg", "m4a", "m4b", "m4p", "mp4",
     "wma", "wav", "aif", "ra", "rm"
 )
 
@@ -142,6 +143,24 @@ private fun applyTagsToStagedFile(
         "The updated audio tags could not be verified. The original file has not been changed."
     }
     return embedArtwork
+}
+
+internal fun isSameAudioFile(context: Context, first: Uri, second: Uri): Boolean {
+    fun digest(uri: Uri): ByteArray {
+        val input = context.contentResolver.openInputStream(uri)
+            ?: error("Soundprint could not verify the selected audio file.")
+        val hash = MessageDigest.getInstance("SHA-256")
+        input.use { stream ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                hash.update(buffer, 0, count)
+            }
+        }
+        return hash.digest()
+    }
+    return MessageDigest.isEqual(digest(first), digest(second))
 }
 
 /** Writes a tagged copy to the user-selected destination. The source file is never opened for writing. */
