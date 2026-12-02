@@ -335,8 +335,6 @@ fun SoundprintNowPlayingScreen(
             loudness = false
             stopAfterCurrent = false
             crossfade = 0
-            sleepRemaining = 0L
-            playbackOptionsPrefs.edit().remove("sleep_ends_at").apply()
         }
     }
 
@@ -644,7 +642,7 @@ fun SoundprintNowPlayingScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerQuickAction("Info", SoundprintIcons.Info, Modifier.weight(1f), selected = infoOpen) { infoOpen = !infoOpen }
                         PlayerQuickAction("Lyrics", SoundprintIcons.BookOpenText, Modifier.weight(1f)) { lyricsExpanded = true; scope.launch { delay(80); lyricsPanelRequester.bringIntoView() } }
-                        PlayerQuickAction(displaySleep, if (sleepRemaining > 0L) SoundprintIcons.TimerReset else SoundprintIcons.Moon, Modifier.weight(1f), selected = sleepOpen, proFeature = true) {
+                        PlayerQuickAction(displaySleep, if (sleepRemaining > 0L) SoundprintIcons.TimerReset else SoundprintIcons.Moon, Modifier.weight(1f), selected = sleepOpen) {
                             sleepMinutes = if (sleepRemaining > 0L) ((sleepRemaining + 59_999L) / 60_000L).toString() else "30"
                             sleepOpen = true
                         }
@@ -675,7 +673,7 @@ fun SoundprintNowPlayingScreen(
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             PlayerAction("Playback options", SoundprintIcons.Settings2, Modifier.weight(1f)) { optionsOpen = true }
-                            PlayerAction("Customize artwork", SoundprintIcons.Disc3, Modifier.weight(1f)) { customizerOpen = true }
+                            PlayerAction("Queue", SoundprintIcons.ListMusic, Modifier.weight(1f)) { queueOpen = true }
                         }
                     }
                 }
@@ -1480,20 +1478,17 @@ private fun PlayerQuickAction(
     proFeature: Boolean = false,
     onClick: () -> Unit
 ) {
-    ProFeatureGate(modifier = modifier, enabled = proFeature, featureKey = "quick_action:$label") {
+    ProFeatureGate(modifier = modifier, enabled = proFeature, featureKey = "quick_action:$icon") {
         Column(
-            Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(18.dp))
                 .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 10.dp),
+                .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            SoundprintIcon(icon, null, modifier = Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (proFeature) ProFeatureBadge()
-            }
+            SoundprintIcon(icon, null, modifier = Modifier.size(21.dp), tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(9.dp))
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
         }
     }
 }
