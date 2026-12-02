@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.painterResource
 
 /**
@@ -129,9 +131,9 @@ internal fun SoundprintFavoriteIcon(
     tint: Color
 ) {
     if (!filled) {
-        SoundprintIcon(SoundprintIcons.Heart, "Not a favorite", modifier, tint)
+        SoundprintIcon(SoundprintIcons.Heart, "Add to favorites", modifier, tint)
     } else {
-        Canvas(modifier) {
+        Canvas(modifier.semantics { contentDescription = "Remove from favorites" }) {
             val w = size.width
             val h = size.height
             val heart = Path().apply {
