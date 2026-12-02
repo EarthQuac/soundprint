@@ -149,6 +149,17 @@ private fun soundprintLyricClock(ms: Long): String {
     return "%d:%02d".format(safe / 60L, safe % 60L)
 }
 
+internal fun soundprintLyricsSearchLabel(title: String, artist: String): String {
+    val cleanTitle = title.trim()
+    val cleanArtist = artist.trim()
+    if (cleanTitle.isBlank()) return cleanArtist
+    if (cleanArtist.isBlank() || cleanArtist.equals("Unknown artist", ignoreCase = true)) return cleanTitle
+    // Some files store "Artist - Song" (or another combined string) in the title
+    // field. Do not duplicate the artist when the metadata already includes it.
+    if (cleanTitle.contains(cleanArtist, ignoreCase = true)) return cleanTitle
+    return "$cleanTitle - $cleanArtist"
+}
+
 @Composable
 @NonRestartableComposable
 fun SoundprintLyricsPanel(
@@ -181,7 +192,9 @@ fun SoundprintLyricsPanel(
     var error by remember(trackId) { mutableStateOf("") }
     var loading by remember(trackId) { mutableStateOf(false) }
     var matches by remember(trackId) { mutableStateOf(emptyList<LyricsLookupCandidate>()) }
-    var searchQuery by remember(trackId) { mutableStateOf(title) }
+    var searchQuery by remember(trackId, title, artist) {
+        mutableStateOf(soundprintLyricsSearchLabel(title, artist))
+    }
     var editorOpen by remember(trackId) { mutableStateOf(false) }
     var draft by remember(trackId) { mutableStateOf("") }
     var karaokeMode by remember(trackId) { mutableStateOf(false) }
@@ -620,7 +633,7 @@ fun SoundprintLyricsPanel(
                     }
                     if (matchedTitle.isNotBlank()) {
                         TextButton(
-                            onClick = { clearLyrics(); searchQuery = title },
+                            onClick = { clearLyrics(); searchQuery = soundprintLyricsSearchLabel(title, artist) },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                         ) { Text("Change match", fontSize = 11.sp, fontWeight = FontWeight.Medium) }
                     }
@@ -827,22 +840,14 @@ fun SoundprintLyricsPanel(
                     Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
                 )
-                Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SoundprintSearchField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = "Song, artist, movie or soundtrack",
-                        modifier = Modifier.weight(1f),
-                        compact = true,
-                        onSearch = { if (!loading && searchQuery.isNotBlank()) discoverCandidates(searchQuery) }
-                    )
-                    OutlinedButton(
-                        onClick = { discoverCandidates(searchQuery) },
-                        enabled = !loading && searchQuery.isNotBlank(),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                    ) { Text("Search matches", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                }
+                SoundprintSearchField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = "Song title - Artist",
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                    compact = false,
+                    onSearch = { if (!loading && searchQuery.isNotBlank()) discoverCandidates(searchQuery) }
+                )
                 if (error.isNotBlank()) Text(error, Modifier.padding(top = 12.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                 if (matches.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

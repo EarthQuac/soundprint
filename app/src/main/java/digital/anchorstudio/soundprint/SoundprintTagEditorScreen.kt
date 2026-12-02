@@ -507,26 +507,45 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 lineHeight = 19.sp
             )
         },
-        actions = listOf(
-            SoundprintTabAction("Cancel", onClick = { chooseSave = false }),
-            SoundprintTabAction(
-                "Save as copy",
-                style = SoundprintTabActionStyle.PRIMARY,
-                icon = SoundprintIcons.Copy,
-                onClick = {
-                    chooseSave = false
-                    pendingCopy = request(selected)
-                    copySaver.launch(copyName(selected))
+        actionsContent = {
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    SoundprintTabActionButton(
+                        SoundprintTabAction("Cancel", onClick = { chooseSave = false }),
+                        Modifier.weight(1f)
+                    )
+                    SoundprintTabActionButton(
+                        SoundprintTabAction(
+                            "Save original",
+                            onClick = {
+                                chooseSave = false
+                                confirmOverwrite = true
+                            }
+                        ),
+                        Modifier.weight(1f)
+                    )
                 }
-            ),
-            SoundprintTabAction(
-                "Save original",
-                onClick = {
-                    chooseSave = false
-                    confirmOverwrite = true
-                }
-            )
-        )
+                SoundprintTabActionButton(
+                    SoundprintTabAction(
+                        "Save as copy",
+                        style = SoundprintTabActionStyle.PRIMARY,
+                        icon = SoundprintIcons.Copy,
+                        onClick = {
+                            chooseSave = false
+                            pendingCopy = request(selected)
+                            copySaver.launch(copyName(selected))
+                        }
+                    ),
+                    Modifier.fillMaxWidth()
+                )
+            }
+        }
     )
 
     successMessage?.let { message ->
