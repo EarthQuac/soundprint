@@ -132,7 +132,7 @@ private fun copyFileToUri(
     }
 }
 
-private fun bundledArtworkAsJpeg(context: Context, uri: String): ByteArray {
+private fun selectedArtworkAsJpeg(context: Context, uri: String): ByteArray {
     require(SoundprintArtwork.isBundledUri(context, uri)) {
         "Only Soundprint-provided artwork can be embedded. Artwork selected from your own files stays in Soundprint."
     }
@@ -207,7 +207,7 @@ private fun applyTagsToStagedFile(
     context: Context,
     stagedFile: File,
     request: SoundprintTagWriteRequest,
-    canEmbedSoundprintArtwork: Boolean
+    canEmbedArtwork: Boolean
 ): Boolean {
     require(request.title.isNotBlank()) { "A song title is required." }
     val audioFile = AudioFileIO.read(stagedFile)
@@ -229,15 +229,15 @@ private fun applyTagsToStagedFile(
     // This second, process-wide check prevents a stale UI entitlement or a forged
     // request parameter from unlocking Soundprint artwork writes.
     val embedArtwork = request.embedSoundprintArtwork &&
-        canEmbedSoundprintArtwork &&
+        canEmbedArtwork &&
         SoundprintProGate.hasVerifiedArtworkWriteAccess() &&
         SoundprintArtwork.isBundledUri(context, request.track.artworkUri)
 
     var expectedArtwork: ByteArray? = null
     if (embedArtwork) {
         val artworkUri = request.track.artworkUri
-            ?: error("Soundprint artwork is no longer available. No audio file was changed.")
-        val jpegArtwork = bundledArtworkAsJpeg(context, artworkUri)
+            ?: error("The selected artwork is no longer available. No audio file was changed.")
+        val jpegArtwork = selectedArtworkAsJpeg(context, artworkUri)
         expectedArtwork = jpegArtwork
         val artwork = ArtworkFactory.getNew().apply {
             binaryData = jpegArtwork
@@ -285,7 +285,7 @@ internal suspend fun saveTaggedAudioCopy(
     context: Context,
     request: SoundprintTagWriteRequest,
     destination: Uri,
-    canEmbedSoundprintArtwork: Boolean
+    canEmbedArtwork: Boolean
 ): SoundprintTagWriteResult {
     val source = Uri.parse(request.track.uri)
     require(destination != source) { "Choose a new destination. The original file cannot be used as its own copy." }
@@ -301,14 +301,14 @@ internal suspend fun saveTaggedAudioCopy(
     try {
         copyOriginalToFile(context, source, staged)
         val originalArtwork = readArtworkBytes(staged)
-        val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
+        val embedded = applyTagsToStagedFile(context, staged, request, canEmbedArtwork)
         ensureArtworkWriteStillAuthorized(embedded)
         copyFileToUri(context, staged, destination) { destinationMayHaveChanged = true }
         copyOriginalToFile(context, destination, verification)
         verifyWrittenTags(
             verification,
             request,
-            expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri ?: error("Soundprint artwork is no longer available.")) else null,
+            expectedArtwork = if (embedded) selectedArtworkAsJpeg(context, request.track.artworkUri ?: error("The selected artwork is no longer available.")) else null,
             preservedArtwork = if (embedded) null else originalArtwork
         )
         return SoundprintTagWriteResult(staged.length(), embedded)
@@ -329,7 +329,7 @@ internal suspend fun saveTaggedAudioCopy(
 internal suspend fun overwriteOriginalAudioTags(
     context: Context,
     request: SoundprintTagWriteRequest,
-    canEmbedSoundprintArtwork: Boolean
+    canEmbedArtwork: Boolean
 ): SoundprintTagWriteResult {
     val extension = request.extension()
     val source = Uri.parse(request.track.uri)
@@ -354,7 +354,7 @@ internal suspend fun overwriteOriginalAudioTags(
         )
         val originalArtwork = readArtworkBytes(backup)
         backup.copyTo(staged, overwrite = true)
-        val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
+        val embedded = applyTagsToStagedFile(context, staged, request, canEmbedArtwork)
         ensureArtworkWriteStillAuthorized(embedded)
 
         copyFileToUri(context, staged, source) { destinationMayHaveChanged = true }
@@ -362,7 +362,7 @@ internal suspend fun overwriteOriginalAudioTags(
         verifyWrittenTags(
             verification,
             request,
-            expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri ?: error("Soundprint artwork is no longer available.")) else null,
+            expectedArtwork = if (embedded) selectedArtworkAsJpeg(context, request.track.artworkUri ?: error("The selected artwork is no longer available.")) else null,
             preservedArtwork = if (embedded) null else originalArtwork
         )
 
