@@ -1298,7 +1298,7 @@ private fun SoundprintApp(
                         proMessage = it.message ?: "Could not verify Pro access. Try again."
                     }
             } else {
-                proStatus = proStatus.copy(hasPro = false, source = null, isFounder = false)
+                proStatus = proStatus.copy(hasPro = false, source = null, isFounder = false, isLifetime = false)
                 SoundprintProGate.updateEntitlement(false)
                 enforceFreeTierRestrictions()
             }
