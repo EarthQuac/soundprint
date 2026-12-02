@@ -1,0 +1,100 @@
+# Soundprint Master Components & Architecture Registry
+
+This is the authoritative index of reusable UI and behavior governors in Soundprint. These are not optional examples: when a feature falls under a master's responsibility, use that master.
+
+**Rule: reuse the master first; extend the master second; create a new reusable master only when no existing one fits. Never create a local imitation.**
+
+All paths below are repository-relative and were checked against the current `main` tree on 2026-12-02.
+
+## 1. Core layout, dialogs and tabs
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Soundprint tab/modal surface | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintTab.kt` | Shared adaptive tab/modal surface, context sizing, entrance animation, scroll behavior, header and actions | Use `SoundprintTab` for standard tab/dialog surfaces. Use its context, title, content, and action APIs; do not build a competing dialog shell. |
+| Soundprint alert tab | `SoundprintTab.kt` | Alert-dialog-compatible surface | Use `SoundprintAlertTab` rather than a new custom alert shell. |
+| Dialog compatibility entry point | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintOverlays.kt` | `SoundprintDialog` forwards standard dialogs through `SoundprintTab` | Preserve this bridge and use it where its API fits. |
+| Add Music dialog | `SoundprintOverlays.kt` | Shared import-source chooser | Reuse `SoundprintAddMusicDialog` rather than creating a separate import chooser. |
+
+## 2. Pro access, badges, gates and unlock animation
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Pro feature badge | `app/src/main/java/digital/anchorstudio/soundprint/ProAccess.kt` | `ProFeatureBadge` and shared Pro sparkle/visual indicator | Always use `ProFeatureBadge`; never draw or invent a local Pro badge/sparkle. |
+| Pro feature gate | `ProAccess.kt` | `ProFeatureGate`, locked-state presentation, access overlay and shared reveal invocation | Wrap gated feature surfaces with this gate. Enforce entitlement again in the action/controller/data boundary; a visual overlay alone is not authorization. |
+| Pro sparkle | `ProAccess.kt` | `SoundprintProSparkle` shared Pro glyph | Reuse for Pro identity; do not draw a separate sparkle. |
+| Pro unlock reveal animation | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProUnlockAnimation.kt` | `SoundprintProUnlockReveal`, first-view reveal and per-feature seen state | All gated surfaces should receive the shared reveal through `ProFeatureGate`; do not create per-screen unlock animations. |
+| Pro upgrade prompt/card | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintUpgradePrompt.kt` | Shared upgrade prompt, benefit copy and `UpgradeCardContent` | Reuse the shared prompt/card for Pro upgrade entry points; do not build a parallel upsell card. |
+| Pro access state and enforcement | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt` and `ProAccess.kt` | Pro entitlement/gate state and UI access contract | Inspect both the state/enforcement implementation and UI gate before changing access behavior. Do not treat badge visibility as access control. |
+
+## 3. Menus and contextual actions
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Dropdown menu surface | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintOverlays.kt` | `SoundprintDropdownMenu` shared shape, palette, elevation, border and width | Use for three-dot/overflow and other contextual dropdowns. |
+| Dropdown menu item | `SoundprintOverlays.kt` | `SoundprintMenuItem` typography, spacing, enabled/destructive states and icon treatment | Use for every standard menu row; do not hand-draw equivalent rows. |
+| Menu divider | `SoundprintOverlays.kt` | `SoundprintMenuDivider` | Use to separate menu action groups consistently. |
+| Song three-dot menu | `app/src/main/java/digital/anchorstudio/soundprint/ThreeDotMenu.kt` | `SoundprintThreeDotMenu` song actions and context-specific membership actions | Use this master for song-row overflow actions. Extend it when a shared song action is missing; preserve page-context restrictions. |
+| Album/playlist/detail overflow | `SoundprintOverlays.kt` primitives plus the relevant screen's action model | Shared visual/menu primitives; screen owns its domain-specific actions | Use the shared dropdown, item and divider primitives. Do not duplicate their visual implementation. Keep actions scoped to the current page/context. |
+
+## 4. Search and input controls
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Search field | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintSearchField.kt` | `SoundprintSearchField` appearance, keyboard action, clear control and compact mode | Use for every standard in-app search field. Only introduce a distinct search control when the interaction is materially different and document why. |
+| Input color tokens | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintInputStyles.kt` | Shared theme-aware filled and outlined text-field colors | Use `soundprintOutlinedFieldColors` / `soundprintFilledFieldColors` for applicable Material text fields. |
+| Switch | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintSwitch.kt` | `SoundprintSwitch` checked/unchecked visuals and theme colors | Use for standard Soundprint toggles; do not substitute a locally styled switch. |
+| Icons | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintIcons.kt` | `SoundprintIcons`, `SoundprintIcon`, favorite icon treatment | Use the central icon catalogue and wrapper. Add missing icons to the catalogue instead of scattering resource references or drawing substitutes. |
+
+## 5. Artwork and metadata editing
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Artwork picker | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintArtworkPicker.kt` | `SoundprintArtworkPickerDialog`, bundled catalogue and device-image choice flow | Use the same picker wherever users select/change song artwork. Extend this picker for new sources/options; do not create another chooser. |
+| Artwork catalogue/model | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintArtwork.kt` | Shared artwork catalogue and URI helpers | Use the shared catalogue/data helpers rather than maintaining another list of covers. |
+| Audio metadata writer | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintAudioTagWriter.kt` | Metadata and artwork write behavior | Inspect before changing tag writing, copy/overwrite behavior, or embedded artwork. Preserve the guarantee that audio content itself is not re-encoded/altered unless explicitly requested. |
+| Song metadata editor | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintEditSongInfoPanel.kt` | Shared song-info editing flow | Inspect and reuse its established editor patterns when adding metadata fields or entry points. |
+| Genre inference | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintGenreInference.kt` | Genre suggestions and normalized genre data | Reuse for genre suggestions; do not create another divergent genre list. |
+
+## 6. Feedback, theme and reusable visual language
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Toast/feedback | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintToast.kt` | Shared transient success/error/info feedback | Use `SoundprintToast` for standard app feedback instead of one-off toast/snackbar styling. |
+| Theme tokens and palette | `app/src/main/java/digital/anchorstudio/soundprint/MainActivity.kt` (inspect the theme/token declarations and CompositionLocals there) | Active palette, dark-theme state and theme tokens consumed by shared components | Before adding colors, inspect the theme/token source and use MaterialTheme/Soundprint tokens. Do not hard-code screen-specific replacements for shared theme colors. |
+| Shared menu and dialog visuals | `SoundprintOverlays.kt` | Shared rounded surfaces, borders, palette-aware dropdowns and dialog routing | Prefer these primitives over locally recreated surfaces. |
+
+## 7. Playback/navigation and screen-level masters
+
+These are shared behavior owners rather than generic visual widgets. Inspect them before changing the corresponding behavior.
+
+| Master/owner | Source file | Governs |
+|---|---|---|
+| Main navigation and app-level screen state | `app/src/main/java/digital/anchorstudio/soundprint/MainActivity.kt` | Root navigation, screen state, composition locals and app-wide orchestration |
+| Playback engine | `app/src/main/java/digital/anchorstudio/soundprint/PlaybackEngine.kt` | Playback behavior and engine state |
+| Shared instances | `app/src/main/java/digital/anchorstudio/soundprint/SharedInstances.kt` | Shared app-level instances |
+| Listening preferences | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintListeningPreferences.kt` | Persistent listening preferences |
+| Playlist playback presets | `app/src/main/java/digital/anchorstudio/soundprint/PlaylistPlaybackPresets.kt` | Playlist playback preset definitions and persistence |
+
+## 8. Required audit checklist for every task
+
+Before writing code, answer these questions:
+
+- [ ] Have I read `AGENTS.md` and this registry?
+- [ ] Have I inspected the complete original target screen and its state/navigation?
+- [ ] Have I searched for existing master components and consumers?
+- [ ] Have I read the complete source of every relevant master?
+- [ ] Am I reusing the master rather than reproducing its UI or behavior?
+- [ ] If a master needs work, am I extending it and checking all consumers?
+- [ ] Have I preserved page-specific action scope, access checks, state, and accessibility?
+- [ ] If I introduced a new reusable master, did I update this registry in the same commit?
+- [ ] Have I tested and verified the exact commit before reporting completion?
+
+## 9. Registry maintenance
+
+This registry must be updated in the same commit whenever:
+- a new shared/master component is introduced;
+- a master changes source path or responsibility;
+- a master is retired or replaced;
+- a new app-wide governor (navigation, theme, access, playback, search, menus, animation, feedback, or persistence) is established.
+
+Do not invent a master path. Confirm it exists in the repository before listing it. If an area has no dedicated master yet, document it as a gap rather than claiming it is governed.
