@@ -3922,45 +3922,28 @@ private fun SettingsScreen(
         confirmButton = { TextButton(onClick = { historyDialog = false; onClearHistory() }) { Text("Clear history", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { historyDialog = false }) { Text("Cancel") } }
     )
-    if (helpDialog) {
-        val configuration = LocalConfiguration.current
-        Dialog(
-            onDismissRequest = { helpDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).widthIn(max = 512.dp)
-                    .heightIn(max = configuration.screenHeightDp.dp * 0.85f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    
-                    .verticalScroll(rememberScrollState())
-                    .padding(24.dp)
-            ) {
-                Text("Help & Info", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Text("Practical answers for using Soundprint.", modifier = Modifier.padding(top = 4.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(16.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    HelpInfoTopic("Add or find your music", "Settings → Library → Your music → Add folder or Import audio files. To find music in folders you have already allowed Soundprint to access, use Rescan folders. Soundprint plays your local library; adding a file does not upload it to a music service.")
-                    HelpInfoTopic("Song artwork", "Custom artwork is a Pro feature for Soundprint’s in-app library display. Images you choose yourself in Edit Song Info stay inside Soundprint and are never embedded by the Audio Tag Editor. Pro can display Soundprint-generated artwork in the app but cannot write it into audio files. Founder Access and Lifetime access can choose to embed Soundprint-generated artwork into a supported audio file. Existing embedded covers are preserved unless you explicitly enable eligible Soundprint artwork embedding.")
-                    HelpInfoTopic("Audio Tag Editor", "Open Audio Tag Editor from Settings → Library, or choose Edit File Tags from a song’s three-dot menu. Edit title, artist, album, album artist, release year and genre. When you save, choose Replace original to write the new metadata into the actual audio file on your phone, or Save a copy to create a separate file with Copy in its filename while leaving the original untouched. Replacing tags does not replace, re-record or re-encode the song: its sound, beat, duration and audio content remain unchanged. Soundprint stages a private backup and verifies every edited tag and cover before completing an overwrite. If Android interrupts a write and rollback fails, the editor offers an exportable recovery backup so you can restore the original file. Supported formats include MP3, FLAC, OGG, M4A/M4B/M4P/MP4, WMA, WAV and AIFF (.aif/.aiff); unsupported formats are rejected rather than converted. Founder Access and Lifetime access can embed Soundprint-generated cover artwork. Pro artwork and images you personally select in Edit Song Info remain in Soundprint only. Existing embedded artwork is preserved when Soundprint artwork embedding is not selected. Android may ask you to grant permission to modify the original file.")
-                    HelpInfoTopic("Back up your library", "Settings → Library → Backup library. Soundprint creates a .json backup containing your library’s song details, playlists, favourites, listening statistics and supported analysis data. The backup does not include your original audio files, so keep those backed up separately. Large libraries create larger files; wait for the success message and keep the backup somewhere safe, preferably another device or drive.")
-                    HelpInfoTopic("Restore a backup", "Settings → Library → Restore backup → select your Soundprint backup .json file → confirm. Soundprint restores the saved library records, playlists, favourites and supported analysis data. Original audio files are not included, so restored tracks may need their original folders or files to be selected again. Back up your current library first if you want to keep it. Only restore a backup you trust.")
-                    HelpInfoTopic("Do I need internet?", "No internet is needed to play audio already saved in your library, browse local songs, or use most playback controls. Internet is needed for online lyric lookup and other features that fetch information from online services. Offline, a lookup may fail or show no result; try again when connected. Your local audio stays on your device during normal playback.")
-                    HelpInfoTopic("Lyrics not showing?", "Open Now Playing → Lyrics. Check the song title and artist are correct, then retry lookup while connected to the internet. Incorrect metadata can return lyrics for the wrong version. Lyrics may not be available for every song.")
-                    HelpInfoTopic("Edit song info", "Open a song’s three-dot menu and choose Edit song info. This changes only the information Soundprint stores and displays in its own library: title, artist, album, album artist, release year, genre and your selected artwork. It does not change metadata or artwork inside the original audio file. Use Edit File Tags when you want to write metadata into the actual audio file on your phone. Mood analysis can take time; a mood you set manually is saved on this device and takes priority over automatic suggestions.")
-                    HelpInfoTopic("Listening stats", "Home → Listening Stats (chart icon) to review your listening history. Stats are based on listening activity recorded by Soundprint on this device; restoring a backup can restore the stats included in that backup.")
-                    HelpInfoTopic("Playback volume", "The volume slider inside Soundprint adjusts player volume. Your device’s hardware/system volume is controlled separately.")
-                    HelpInfoTopic("Still stuck?", "Try closing and reopening Soundprint, check that the song file is still available, and retry online features with a stable connection. Keep a recent backup before restoring or clearing your library.")
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { helpDialog = false }) {
-                        Text("Got it", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
+    if (helpDialog) SoundprintTab(
+        title = "Help & Info",
+        subtitle = "Practical answers for using Soundprint.",
+        context = SoundprintTabContext.SETTINGS,
+        onDismissRequest = { helpDialog = false },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                HelpInfoTopic("Add or find your music", "Settings → Library → Your music → Add folder or Import audio files. To find music in folders you have already allowed Soundprint to access, use Rescan folders. Soundprint plays your local library; adding a file does not upload it to a music service.")
+                HelpInfoTopic("Song artwork", "Custom artwork is a Pro feature for Soundprint’s in-app library display. Images you choose yourself in Edit Song Info stay inside Soundprint and are never embedded by the Audio Tag Editor. Pro can display Soundprint-generated artwork in the app but cannot write it into audio files. Founder Access and Lifetime access can choose to embed Soundprint-generated artwork into a supported audio file. Existing embedded covers are preserved unless you explicitly enable eligible Soundprint artwork embedding.")
+                HelpInfoTopic("Audio Tag Editor", "Open Audio Tag Editor from Settings → Library, or choose Edit File Tags from a song’s three-dot menu. Edit title, artist, album, album artist, release year and genre. When you save, choose Replace original to write the new metadata into the actual audio file on your phone, or Save a copy to create a separate file with Copy in its filename while leaving the original untouched. Replacing tags does not replace, re-record or re-encode the song: its sound, beat, duration and audio content remain unchanged. Soundprint stages a private backup and verifies every edited tag and cover before completing an overwrite. If Android interrupts a write and rollback fails, the editor offers an exportable recovery backup so you can restore the original file. Supported formats include MP3, FLAC, OGG, M4A/M4B/M4P/MP4, WMA, WAV and AIFF (.aif/.aiff); unsupported formats are rejected rather than converted. Founder Access and Lifetime access can embed Soundprint-generated cover artwork. Pro artwork and images you personally select in Edit Song Info remain in Soundprint only. Existing embedded artwork is preserved when Soundprint artwork embedding is not selected. Android may ask you to grant permission to modify the original file.")
+                HelpInfoTopic("Back up your library", "Settings → Library → Backup library. Soundprint creates a .json backup containing your library’s song details, playlists, favourites, listening statistics and supported analysis data. The backup does not include your original audio files, so keep those backed up separately. Large libraries create larger files; wait for the success message and keep the backup somewhere safe, preferably another device or drive.")
+                HelpInfoTopic("Restore a backup", "Settings → Library → Restore backup → select your Soundprint backup .json file → confirm. Soundprint restores the saved library records, playlists, favourites and supported analysis data. Original audio files are not included, so restored tracks may need their original folders or files to be selected again. Back up your current library first if you want to keep it. Only restore a backup you trust.")
+                HelpInfoTopic("Do I need internet?", "No internet is needed to play audio already saved in your library, browse local songs, or use most playback controls. Internet is needed for online lyric lookup and other features that fetch information from online services. Offline, a lookup may fail or show no result; try again when connected. Your local audio stays on your device during normal playback.")
+                HelpInfoTopic("Lyrics not showing?", "Open Now Playing → Lyrics. Check the song title and artist are correct, then retry lookup while connected to the internet. Incorrect metadata can return lyrics for the wrong version. Lyrics may not be available for every song.")
+                HelpInfoTopic("Edit song info", "Open a song’s three-dot menu and choose Edit song info. This changes only the information Soundprint stores and displays in its own library: title, artist, album, album artist, release year, genre and your selected artwork. It does not change metadata or artwork inside the original audio file. Use Edit File Tags when you want to write metadata into the actual audio file on your phone. Mood analysis can take time; a mood you set manually is saved on this device and takes priority over automatic suggestions.")
+                HelpInfoTopic("Listening stats", "Home → Listening Stats (chart icon) to review your listening history. Stats are based on listening activity recorded by Soundprint on this device; restoring a backup can restore the stats included in that backup.")
+                HelpInfoTopic("Playback volume", "The volume slider inside Soundprint adjusts player volume. Your device’s hardware/system volume is controlled separately.")
+                HelpInfoTopic("Still stuck?", "Try closing and reopening Soundprint, check that the song file is still available, and retry online features with a stable connection. Keep a recent backup before restoring or clearing your library.")
             }
-        }
-    }
+        },
+        actions = listOf(SoundprintTabAction("Got it", { helpDialog = false }, SoundprintTabActionStyle.PRIMARY))
+    )
 }
 
 @Composable
