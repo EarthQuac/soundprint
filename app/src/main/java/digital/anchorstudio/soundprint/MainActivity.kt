@@ -1114,7 +1114,6 @@ private fun SoundprintApp(
 ) {
     val appContext = LocalContext.current
     var nowPlayingOpen by remember { mutableStateOf(false) }
-    var miniPlayerVisible by remember { mutableStateOf(false) }
     var miniPlayerExpanded by remember { mutableStateOf(false) }
     var playbackHasMedia by remember { mutableStateOf(false) }
     // Where the floating player currently sits (fractions of the content area). The full player grows
@@ -1154,6 +1153,7 @@ private fun SoundprintApp(
     var accountReturnToSignInKey by remember { mutableIntStateOf(0) }
     LaunchedEffect(accountReturnRequestCount) {
         if (accountReturnRequestCount > 0) {
+            accountReturnToPro = false
             accountOpen = true
             accountReturnToSignInKey += 1
         }
@@ -1349,7 +1349,6 @@ private fun SoundprintApp(
         statsOpen = false
         recapOpen = false
         proOpen = true
-        if (playbackHasMedia) miniPlayerVisible = true
     }
 
     fun closePro() {
@@ -1391,7 +1390,6 @@ private fun SoundprintApp(
             // Opening playback directly does not make the mini-player visible, so restore it
             // explicitly before dismissing the full-screen player.
             nowPlayingOpen -> {
-                miniPlayerVisible = true
                 miniPlayerExpanded = true
                 nowPlayingOpen = false
             }
@@ -1413,7 +1411,6 @@ private fun SoundprintApp(
         fun syncPlaybackPresence() {
             val hasMedia = activePlayer.currentMediaItem != null && activePlayer.mediaItemCount > 0
             playbackHasMedia = hasMedia
-            miniPlayerVisible = hasMedia
             if (!hasMedia) miniPlayerExpanded = false
         }
         syncPlaybackPresence()
@@ -1464,7 +1461,6 @@ private fun SoundprintApp(
             settingsOpen = false
             nowPlayingOpen = false
             tagEditorOpen = true
-            if (playbackHasMedia) miniPlayerVisible = true
         }
     ) {
     Surface(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars), color = MaterialTheme.colorScheme.background) {
@@ -1519,7 +1515,6 @@ private fun SoundprintApp(
                             playback = playbackConnection,
                             onBack = {
                                 // Back from full Now Playing returns to the rectangular mini-player.
-                                miniPlayerVisible = true
                                 miniPlayerExpanded = true
                                 nowPlayingOpen = false
                             },
@@ -1615,7 +1610,7 @@ private fun SoundprintApp(
                             onToggleFolderWatch = { enabled -> if (!enabled || SoundprintProGate.require("Folder auto-watch")) onToggleFolderWatch(enabled) },
                             onForgetWatchedFolder = onForgetWatchedFolder,
                             onScanWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onScanWatchedFolder() },
-                            onOpenTagEditor = { tagEditorTrack = null; tagEditorReturnToSettings = true; settingsOpen = false; tagEditorOpen = true },
+                            onOpenTagEditor = { tagEditorTrack = null; tagEditorReturnToSettings = true; tagEditorReturnToNowPlaying = false; settingsOpen = false; tagEditorOpen = true },
                             onImportMusic = onImportMusic,
                             onImportFiles = { addMusicDialogOpen = true },
                             onRescan = onRescan,
@@ -1647,7 +1642,7 @@ private fun SoundprintApp(
                                 onImportFolder = onImportMusic,
                                 onRescan = onRescan,
                                 onListeningStats = { statsOpen = true },
-                                onAccount = { accountOpen = true },
+                                onAccount = { accountReturnToPro = false; accountOpen = true },
                                 onOpenPro = { openPro() },
                                 onOpenSongs = { selectedTab = 1 },
                                 onOpenTab = { tab -> albumsOpenedFromHome = tab == 2; selectedTab = tab },
@@ -1704,7 +1699,7 @@ private fun SoundprintApp(
                         onExpand = { miniPlayerExpanded = true },
                         onToggle = { playbackConnection.toggle() },
                         onNext = { playbackConnection.next() },
-                        onClear = { playbackConnection.clearQueue(); miniPlayerVisible = false; miniPlayerExpanded = false },
+                        onClear = { playbackConnection.clearQueue(); miniPlayerExpanded = false },
                         expanded = miniPlayerExpanded,
                         onCollapse = { miniPlayerExpanded = false },
                         onAnchorChanged = { x, y -> miniAnchor[0] = x; miniAnchor[1] = y }
@@ -1744,6 +1739,7 @@ private fun SoundprintApp(
                                     proOpen = false
                                     settingsOpen = false
                                     accountOpen = false
+                                    accountReturnToPro = false
                                     statsOpen = false
                                     recapOpen = false
                                     tagEditorOpen = false
