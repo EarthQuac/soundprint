@@ -521,7 +521,7 @@ fun SoundprintNowPlayingScreen(
                     }
                     IconButton(onClick = { editTitle=title; editArtist=artist; editAlbum=album; editGenre=genre; editYear=year.takeIf { it > 0 }?.toString().orEmpty(); editOpen=true }) { SoundprintIcon(SoundprintIcons.Pencil, "Edit song info", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     IconButton(onClick = { library.toggleFavorite(trackId); favorite = library.isFavorite(trackId) }) {
-                        SoundprintIcon(SoundprintIcons.Heart, "Add to favorites", tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        SoundprintFavoriteIcon(filled = favorite, modifier = Modifier.size(24.dp), tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                                 }
             }
