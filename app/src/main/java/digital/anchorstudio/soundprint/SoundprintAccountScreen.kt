@@ -1152,7 +1152,8 @@ internal fun SoundprintAccountScreen(
             }
         }
     }
-    if (usernameActionsOpen) AlertDialog(
+    if (usernameActionsOpen) SoundprintAlertTab(
+            context = SoundprintTabContext.ACCOUNT,
         onDismissRequest = { usernameActionsOpen = false },
         title = { Text("Username") },
         text = { Text("Would you like to change your SoundPrint username?") },
@@ -1165,7 +1166,8 @@ internal fun SoundprintAccountScreen(
         },
         dismissButton = { TextButton(onClick = { usernameActionsOpen = false }) { Text("Cancel") } }
     )
-    if (usernameEditorOpen) AlertDialog(
+    if (usernameEditorOpen) SoundprintAlertTab(
+            context = SoundprintTabContext.ACCOUNT,
         onDismissRequest = { if (!busy) usernameEditorOpen = false },
         title = { Text("Edit my username") },
         text = {
@@ -1248,7 +1250,8 @@ internal fun SoundprintAccountScreen(
             }
         }
     }
-    if (signOutConfirmationOpen) AlertDialog(
+    if (signOutConfirmationOpen) SoundprintAlertTab(
+            context = SoundprintTabContext.ACCOUNT,
         onDismissRequest = { signOutConfirmationOpen = false },
         title = { Text("Sign out of SoundPrint?") },
         text = { Text("You'll be signed out of your SoundPrint account on this device. Your music files and local library will remain on this device.") },
