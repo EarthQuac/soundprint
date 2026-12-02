@@ -1721,12 +1721,27 @@ internal fun SoundprintGenreMenu(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var genreQuery by remember { mutableStateOf("") }
+    val allGenres = remember {
+        (SoundprintGenreInference.genres + SoundprintGenreInference.commonGenres + listOf(
+            "Afrobeats", "Afrobeat", "Amapiano", "Alternative R&B", "Art Pop", "Baroque", "Bluegrass",
+            "Bossa Nova", "Breakbeat", "Britpop", "Chillout", "Christian", "Contemporary R&B",
+            "Dancehall", "Deep House", "Drum and Bass", "Dubstep", "EDM", "Emo", "Experimental",
+            "Flamenco", "Garage", "Grime", "Grunge", "Hardcore", "Indie Pop", "Indie Rock",
+            "Instrumental", "K-Pop", "Kizomba", "Latin Pop", "Lo-fi", "Merengue", "Neo-Soul",
+            "New Wave", "Opera", "Orchestral", "Phonk", "Piano", "Progressive House",
+            "Psychedelic Rock", "Salsa", "Samba", "Ska", "Soft Rock", "Synthwave", "Trance",
+            "Traditional", "Trap", "UK Garage", "World"
+        )).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+    }
+    val matchingGenres = allGenres.filter { it.contains(genreQuery.trim(), ignoreCase = true) }
+        .filterNot { option -> suggestions.any { it.genre.equals(option, ignoreCase = true) } && genreQuery.isBlank() }
     Box(modifier) {
         OutlinedTextField(
             value = value,
             onValueChange = {},
             readOnly = true,
-            modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+            modifier = Modifier.fillMaxWidth().clickable { genreQuery = ""; expanded = true },
             shape = RoundedCornerShape(15.dp),
             label = { Text("Genre") },
             placeholder = { Text("Choose a genre") },
@@ -1737,36 +1752,61 @@ internal fun SoundprintGenreMenu(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.heightIn(max = 360.dp)
+            modifier = Modifier.widthIn(min = 240.dp, max = 290.dp).heightIn(max = 370.dp)
         ) {
-            if (suggestions.isNotEmpty()) {
-                DropdownMenuItem(
-                    text = { Text("SUGGESTED · SOUND + LYRICS", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-                    onClick = {},
-                    enabled = false
-                )
-                suggestions.forEach { suggestion ->
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(suggestion.genre, fontWeight = FontWeight.SemiBold)
-                                Text(suggestion.evidence, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        },
-                        onClick = { onSelect(suggestion.genre); expanded = false }
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text("POPULAR GENRES", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
-                    onClick = {},
-                    enabled = false
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                OutlinedTextField(
+                    value = genreQuery,
+                    onValueChange = { genreQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Search genres…", fontSize = 12.sp) },
+                    leadingIcon = { SoundprintIcon(SoundprintIcons.Search, null, modifier = Modifier.size(15.dp)) },
+                    shape = RoundedCornerShape(12.dp),
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+                    colors = soundprintOutlinedFieldColors()
                 )
             }
-            SoundprintGenreInference.commonGenres
-                .filterNot { option -> suggestions.any { it.genre.equals(option, ignoreCase = true) } }
-                .forEach { option ->
-                    DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false })
+            Column(Modifier.heightIn(max = 285.dp).verticalScroll(rememberScrollState())) {
+                if (genreQuery.isBlank() && suggestions.isNotEmpty()) {
+                    DropdownMenuItem(
+                        text = { Text("SUGGESTED · SOUND + LYRICS", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                        onClick = {},
+                        enabled = false
+                    )
+                    suggestions.forEach { suggestion ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(suggestion.genre, fontWeight = FontWeight.SemiBold)
+                                    Text(suggestion.evidence, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            },
+                            onClick = { onSelect(suggestion.genre); expanded = false }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("ALL GENRES", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                        onClick = {},
+                        enabled = false
+                    )
                 }
+                matchingGenres.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option, fontSize = 13.sp) },
+                        onClick = { onSelect(option); expanded = false }
+                    )
+                }
+                if (genreQuery.isNotBlank() && matchingGenres.none { it.equals(genreQuery.trim(), true) }) {
+                    DropdownMenuItem(
+                        text = { Text("Use “${genreQuery.trim()}”", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                        onClick = { onSelect(genreQuery.trim()); expanded = false }
+                    )
+                }
+                if (matchingGenres.isEmpty() && genreQuery.isBlank()) {
+                    Text("No genres available", Modifier.padding(14.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
