@@ -84,196 +84,138 @@ internal fun SoundprintEditSongInfoPanel(
         }
     }
 
-    Dialog(
+    SoundprintTab(
+        title = "Edit song info",
+        subtitle = "Update the details shown in your music library",
+        icon = SoundprintIcons.Pencil,
+        context = SoundprintTabContext.LIBRARY,
         onDismissRequest = { if (!busy) onDismiss() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        )
-    ) {
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = 440.dp)
-                    .heightIn(max = maxHeight * 0.88f),
-                shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                shadowElevation = 18.dp
-            ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp, top = 17.dp, bottom = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically
+        dismissEnabled = !busy,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Song title") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp),
+                    colors = soundprintOutlinedFieldColors()
+                )
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Artist") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp),
+                    colors = soundprintOutlinedFieldColors()
+                )
+                OutlinedTextField(
+                    value = album,
+                    onValueChange = { album = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Album") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp),
+                    colors = soundprintOutlinedFieldColors()
+                )
+                OutlinedTextField(
+                    value = albumArtist,
+                    onValueChange = { albumArtist = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Album artist") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp),
+                    colors = soundprintOutlinedFieldColors()
+                )
+                OutlinedTextField(
+                    value = year,
+                    onValueChange = { year = it.filter(Char::isDigit).take(4) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Release year") },
+                    placeholder = { Text("e.g. 2025") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(15.dp),
+                    colors = soundprintOutlinedFieldColors()
+                )
+                SoundprintGenreMenu(
+                    value = genre,
+                    suggestions = suggestions,
+                    onSelect = { genre = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(
+                        "Artwork",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    ProFeatureGate(
+                        modifier = Modifier.fillMaxWidth(),
+                        featureKey = "song_custom_artwork"
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Edit song info",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "Update the details shown in your music library",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(enabled = !busy, onClick = onDismiss) {
-                            SoundprintIcon(SoundprintIcons.X, "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                    Column(
-                        Modifier
-                            .weight(1f, fill = false)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(11.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = title,
-                            onValueChange = { title = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Song title") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(15.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        OutlinedTextField(
-                            value = artist,
-                            onValueChange = { artist = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Artist") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(15.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        OutlinedTextField(
-                            value = album,
-                            onValueChange = { album = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Album") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(15.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        OutlinedTextField(
-                            value = albumArtist,
-                            onValueChange = { albumArtist = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Album artist") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(15.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        OutlinedTextField(
-                            value = year,
-                            onValueChange = { year = it.filter(Char::isDigit).take(4) },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Release year") },
-                            placeholder = { Text("e.g. 2025") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(15.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        SoundprintGenreMenu(
-                            value = genre,
-                            suggestions = suggestions,
-                            onSelect = { genre = it },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(
-                                "Artwork",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            ProFeatureGate(
-                                modifier = Modifier.fillMaxWidth(),
-                                featureKey = "song_custom_artwork"
-                            ) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(17.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                    onClick = { if (!busy) artworkPicker.launch(arrayOf("image/*")) }
-                                ) {
-                                    Row(
-                                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12)
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                if (artworkUri.isNullOrBlank()) "Choose artwork"
-                                                else "Custom artwork selected",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                "Pick an image from your device",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        TextButton(enabled = !busy, onClick = {
-                                            artworkPicker.launch(arrayOf("image/*"))
-                                        }) { Text("Change") }
-                                    }
-                                }
-                            }
-                            artworkError?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") }
-                        Spacer(Modifier.width(8.dp))
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (!busy && title.isNotBlank() && validSongYear(year)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = if (!busy && title.isNotBlank() && validSongYear(year)) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(17.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            onClick = { if (!busy) artworkPicker.launch(arrayOf("image/*")) }
                         ) {
                             Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(enabled = !busy && title.isNotBlank() && validSongYear(year)) {
-                                        onSave(
-                                            track.copy(
-                                                title = title.trim(),
-                                                artist = artist.trim(),
-                                                album = album.trim(),
-                                                albumArtist = albumArtist.trim(),
-                                                year = year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0,
-                                                genre = genre.trim(),
-                                                artworkUri = if (artworkAccess.entitled) artworkUri else track.artworkUri
-                                            )
-                                        )
-                                    }
-                                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text(if (busy) "Saving…" else "Save changes", fontWeight = FontWeight.SemiBold)
+                                NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        if (artworkUri.isNullOrBlank()) "Choose artwork" else "Custom artwork selected",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "Pick an image from your device",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(enabled = !busy, onClick = { artworkPicker.launch(arrayOf("image/*")) }) {
+                                    Text("Change")
+                                }
                             }
                         }
+                    }
+                    artworkError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
-        }
-    }
-}
+        },
+        actions = listOf(
+            SoundprintTabAction("Cancel", onClick = onDismiss, enabled = !busy),
+            SoundprintTabAction(
+                if (busy) "Saving…" else "Save changes",
+                style = SoundprintTabActionStyle.PRIMARY,
+                icon = SoundprintIcons.Save,
+                enabled = !busy && title.isNotBlank() && validSongYear(year),
+                onClick = {
+                    onSave(
+                        track.copy(
+                            title = title.trim(),
+                            artist = artist.trim(),
+                            album = album.trim(),
+                            albumArtist = albumArtist.trim(),
+                            year = year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0,
+                            genre = genre.trim(),
+                            artworkUri = if (artworkAccess.entitled) artworkUri else track.artworkUri
+                        )
+                    )
+                }
+            )
+        )
+    )
 
 private fun validSongYear(value: String): Boolean =
     value.isBlank() || value.toIntOrNull()?.let { it in 1000..2100 } == true
