@@ -7,6 +7,8 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 
 /**
  * The single notification entry point for Soundprint.
@@ -17,6 +19,11 @@ import androidx.core.app.NotificationManagerCompat
  * stay consistent. Feature-specific notification builders remain responsible for
  * their own meaningful content and progress data.
  */
+@Composable
+internal fun SoundprintNotificationHost(modifier: Modifier = Modifier) {
+    SoundprintToastHost(modifier)
+}
+
 internal object SoundprintNotificationCenter {
     fun success(title: String, description: String? = null) =
         SoundprintToast.success(title, description)
