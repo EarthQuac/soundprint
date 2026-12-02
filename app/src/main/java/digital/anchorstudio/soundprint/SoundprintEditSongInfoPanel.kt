@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 /**
@@ -42,11 +43,12 @@ internal fun SoundprintEditSongInfoPanel(
     var genre by remember(track.id) { mutableStateOf(track.genre) }
     var artworkUri by remember(track.id) { mutableStateOf(track.artworkUri) }
 
+    val context = LocalContext.current
     val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
                 // Keep the selected artwork readable after the picker activity closes.
-                androidx.compose.ui.platform.LocalContext.current.contentResolver
+                context.contentResolver
                     .takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             artworkUri = uri.toString()
@@ -110,7 +112,7 @@ internal fun SoundprintEditSongInfoPanel(
         },
         confirmButton = {
             TextButton(
-                enabled = !busy && title.isNotBlank() && (year.isBlank() || year.toIntOrNull() in 1000..2100),
+                enabled = !busy && title.isNotBlank() && (year.isBlank() || year.toIntOrNull()?.let { it in 1000..2100 } == true),
                 onClick = {
                     onSave(
                         track.copy(
