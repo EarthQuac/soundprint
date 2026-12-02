@@ -126,7 +126,9 @@ private fun freshGroup() = SmartConditionGroup(conditions = listOf(freshConditio
 fun SoundprintPlaylistsScreen(
     libraryManager: MusicLibraryManager,
     playback: SoundprintPlaybackConnection,
-    clapScanner: ClapLibraryScanner
+    clapScanner: ClapLibraryScanner,
+    selectedPlaylistId: String? = null,
+    onSelectedPlaylistIdChange: (String?) -> Unit = {}
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -152,12 +154,12 @@ fun SoundprintPlaylistsScreen(
     var editorOpen by remember { mutableStateOf(false) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf(freshSmartPlaylist()) }
-    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var selectedSmartId by remember { mutableStateOf<String?>(null) }
 
-    // Close a nested playlist/smart-playlist before leaving the Playlists tab.
+    // Playlist detail selection is owned by MainActivity so it survives Now Playing.
+    // Smart-playlist detail remains local because its selection is not part of this flow.
     BackHandler(enabled = selectedPlaylistId != null || selectedSmartId != null) {
-        if (selectedPlaylistId != null) selectedPlaylistId = null
+        if (selectedPlaylistId != null) onSelectedPlaylistIdChange(null)
         else selectedSmartId = null
     }
 
@@ -196,7 +198,7 @@ fun SoundprintPlaylistsScreen(
             playlistId = openPlaylistId,
             libraryManager = libraryManager,
             playback = playback,
-            onBack = { selectedPlaylistId = null },
+            onBack = { onSelectedPlaylistIdChange(null) },
             onChanged = { refreshVersion++ }
         )
         return
@@ -419,7 +421,7 @@ fun SoundprintPlaylistsScreen(
                                 }
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
-                                        .clickable { selectedPlaylistId = playlist.id }
+                                        .clickable { onSelectedPlaylistIdChange(playlist.id) }
                                         .padding(horizontal = 4.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -471,7 +473,7 @@ fun SoundprintPlaylistsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     filtered.forEach { playlist ->
                         val cover = playlist.trackIds.firstNotNullOfOrNull { id -> current?.tracks?.firstOrNull { it.id == id }?.artworkUri }
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { selectedPlaylistId = playlist.id }.padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onSelectedPlaylistIdChange(playlist.id) }.padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             NativeArtwork(cover, playlist.id, Modifier.size(48.dp), 10)
                             Column(Modifier.weight(1f).padding(start = 11.dp)) {
                                 Text(playlist.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
