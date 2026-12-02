@@ -552,7 +552,7 @@ fun SoundprintLyricsPanel(
         if (uri != null) scope.launch {
             val importedResult = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use(::readBoundedSoundprintLyrics).orEmpty()
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader -> readBoundedSoundprintLyrics(reader) }.orEmpty()
                 }
             }
             val imported = importedResult.getOrNull().orEmpty()
