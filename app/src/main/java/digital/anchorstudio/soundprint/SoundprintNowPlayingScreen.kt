@@ -1021,6 +1021,7 @@ fun SoundprintNowPlayingScreen(
                     }.onSuccess {
                         title = updated.title
                         artist = updated.artist
+                        album = updated.album
                         genre = updated.genre
                         year = updated.year
                         artwork = updated.artworkUri
