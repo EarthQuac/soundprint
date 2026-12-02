@@ -3073,23 +3073,7 @@ private fun DiscoverScreen(onBack: () -> Unit) {
 
 @Composable
 private fun SearchBox(value: String, onValueChange: (String) -> Unit, placeholder: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SoundprintIcon(SoundprintIcons.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(9.dp))
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            BasicTextField(value, onValueChange, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface), modifier = Modifier.fillMaxWidth())
-        }
-        if (value.isNotEmpty()) {
-            SoundprintIcon(SoundprintIcons.X, "Clear search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp).clickable { onValueChange("") })
-        }
-    }
+    SoundprintSearchField(value, onValueChange, placeholder, compact = true)
 }
 
 @Composable
