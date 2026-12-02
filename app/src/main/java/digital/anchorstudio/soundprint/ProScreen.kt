@@ -155,7 +155,7 @@ private fun TwinSenseAdvancedSpotlight() {
                 Text("TwinSense Advanced Scan", fontSize = 17.sp, lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
             }
-            SoundprintProSparkle(Modifier.size(21.dp))
+            Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = scheme.primary)
         }
         Text(
             "Go beyond obvious file copies. Advanced Scan decodes your tracks on your device and compares deeper audio characteristics, helping TwinSense surface likely duplicates and alternate versions even when tags do not match.",
@@ -214,7 +214,7 @@ private fun ProHero() {
         .padding(22.dp)) {
         Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
             .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            SoundprintProSparkle(Modifier.size(15.dp))
+            Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(7.dp))
             Text("Your music. Your way.", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         }
@@ -408,7 +408,7 @@ private fun ProFeaturesGrid() {
             Text("The tools included with Soundprint Pro.", modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         proFeatures.forEach { feature ->
-            SoundprintProUnlockReveal(featureKey = "pro_catalog:${feature.title}") {
+            run {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.52f), RoundedCornerShape(18.dp))
                 .padding(16.dp),
@@ -437,7 +437,7 @@ private fun ProActiveCard(entitlementSource: String?) {
         .padding(18.dp)) {
         Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            SoundprintProSparkle(Modifier.size(15.dp))
+            Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(7.dp))
             Text(when (entitlementSource) { "founder" -> "Founder Access"; "lifetime" -> "Lifetime access"; else -> "Pro active" }, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         }
