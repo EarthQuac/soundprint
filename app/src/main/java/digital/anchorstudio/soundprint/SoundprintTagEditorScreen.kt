@@ -367,46 +367,103 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     }
 
     savedCopyForLibrary?.let { copyTrack ->
-        AlertDialog(
+        SoundprintTab(
+            title = "Add this copy to Soundprint?",
+            icon = SoundprintIcons.Library,
+            context = SoundprintTabContext.AUDIO_EDITOR,
             onDismissRequest = { savedCopyForLibrary = null },
-            title = { Text("Add this copy to Soundprint?") },
-            text = { Text("Your tagged copy has been saved. The original file is untouched. Would you also like this copy to appear in your Soundprint library?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    runCatching { library.addTaggedCopyToLibrary(copyTrack) }
-                        .onSuccess { status = "Tagged copy saved and added to your Soundprint library." }
-                        .onFailure { status = it.message ?: "The copy was saved, but could not be added to the library." }
-                    savedCopyForLibrary = null
-                    refresh++
-                }) { Text("Add to library") }
+            content = {
+                Text(
+                    "Your tagged copy has been saved. The original file is untouched. Would you also like this copy to appear in your Soundprint library?",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    status = "Tagged copy saved outside your Soundprint library. The original was left untouched."
-                    savedCopyForLibrary = null
-                }) { Text("Not now") }
-            }
+            actions = listOf(
+                SoundprintTabAction(
+                    "Not now",
+                    onClick = {
+                        status = "Tagged copy saved outside your Soundprint library. The original was left untouched."
+                        savedCopyForLibrary = null
+                    }
+                ),
+                SoundprintTabAction(
+                    "Add to library",
+                    style = SoundprintTabActionStyle.PRIMARY,
+                    icon = SoundprintIcons.AddMusic,
+                    onClick = {
+                        runCatching { library.addTaggedCopyToLibrary(copyTrack) }
+                            .onSuccess { status = "Tagged copy saved and added to your Soundprint library." }
+                            .onFailure { status = it.message ?: "The copy was saved, but could not be added to the library." }
+                        savedCopyForLibrary = null
+                        refresh++
+                    }
+                )
+            )
         )
     }
 
-    if (chooseSave && selected != null) AlertDialog(
+    if (chooseSave && selected != null) SoundprintTab(
+        title = "Save audio tag changes?",
+        icon = SoundprintIcons.Save,
+        subtitle = "Choose how to save the metadata",
+        context = SoundprintTabContext.AUDIO_EDITOR,
         onDismissRequest = { chooseSave = false },
-        title = { Text("Save audio tag changes?") },
-        text = { Text("Choose whether to replace the metadata in the original audio file or save a separate copy. The song's audio is not re-encoded in either option.") },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { chooseSave = false; pendingCopy = request(selected); copySaver.launch(copyName(selected)) }) { Text("Save a copy") }
-                TextButton(onClick = { chooseSave = false; confirmOverwrite = true }) { Text("Replace original") }
-            }
+        content = {
+            Text(
+                "Save a separate copy or update the metadata in the original audio file. Neither option re-encodes or replaces the song itself.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
         },
-        dismissButton = { TextButton(onClick = { chooseSave = false }) { Text("Cancel") } }
+        actions = listOf(
+            SoundprintTabAction("Cancel", onClick = { chooseSave = false }),
+            SoundprintTabAction(
+                "Save as copy",
+                style = SoundprintTabActionStyle.PRIMARY,
+                icon = SoundprintIcons.Copy,
+                onClick = {
+                    chooseSave = false
+                    pendingCopy = request(selected)
+                    copySaver.launch(copyName(selected))
+                }
+            ),
+            SoundprintTabAction(
+                "Save original",
+                onClick = {
+                    chooseSave = false
+                    confirmOverwrite = true
+                }
+            )
+        )
     )
 
-    if (confirmOverwrite && selected != null) AlertDialog(
+    if (confirmOverwrite && selected != null) SoundprintTab(
+        title = "Replace information in the original?",
+        icon = SoundprintIcons.Save,
+        subtitle = "Only the embedded metadata will change",
+        context = SoundprintTabContext.AUDIO_EDITOR,
         onDismissRequest = { confirmOverwrite = false },
-        title = { Text("Replace information in the original?") },
-        text = { Text("Soundprint will update the metadata stored in this audio file on your phone. It does not replace or re-record the song: the sound, beat, duration and music content remain unchanged. A protected temporary backup is made and the written tags are checked before the update is considered complete.") },
-        confirmButton = { TextButton(onClick = { confirmOverwrite = false; launchOverwrite(request(selected)) }) { Text("Replace metadata") } },
-        dismissButton = { TextButton(onClick = { confirmOverwrite = false }) { Text("Cancel") } }
+        content = {
+            Text(
+                "Soundprint will update the metadata stored in this audio file on your phone. It does not replace or re-record the song: the sound, beat, duration and music content remain unchanged. A protected temporary backup is made and the written tags are checked before the update is considered complete.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        },
+        actions = listOf(
+            SoundprintTabAction("Cancel", onClick = { confirmOverwrite = false }),
+            SoundprintTabAction(
+                "Replace metadata",
+                style = SoundprintTabActionStyle.PRIMARY,
+                onClick = {
+                    confirmOverwrite = false
+                    launchOverwrite(request(selected))
+                }
+            )
+        )
     )
 }
