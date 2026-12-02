@@ -215,11 +215,11 @@ internal fun SoundprintTabActionButton(
     }
     Row(
         modifier
-            .heightIn(min = 46.dp)
-            .clip(RoundedCornerShape(15.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(50))
             .background(if (action.enabled) container else container.copy(alpha = 0.42f))
             .clickable(enabled = action.enabled, role = Role.Button, onClick = action.onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
