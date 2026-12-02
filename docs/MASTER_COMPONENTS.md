@@ -59,7 +59,8 @@ All paths below are repository-relative and were checked against the current `ma
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Toast/feedback | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintToast.kt` | Shared transient success/error/info feedback | Use `SoundprintToast` for standard app feedback instead of one-off toast/snackbar styling. |
+| Universal notification center | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNotificationCenter.kt` | Single entry point for in-app success/error/warning/info/loading feedback and Android system-notification channel creation, palette accent, permission-aware dispatch and cancellation | Route every app feedback call through `SoundprintNotificationCenter`. System notifications must use its channel/post/cancel/accent helpers. Feature-specific builders may supply their own content/progress, but must not bypass the center for dispatch. |
+| In-app notification renderer | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintToast.kt` | `SoundprintToastHost` animated in-app notification presentation and queue state | Keep this as the renderer/state implementation behind `SoundprintNotificationCenter`; do not call it directly from feature screens. |
 | Theme tokens and palette | `app/src/main/java/digital/anchorstudio/soundprint/MainActivity.kt` (inspect the theme/token declarations and CompositionLocals there) | Active palette, dark-theme state and theme tokens consumed by shared components | Before adding colors, inspect the theme/token source and use MaterialTheme/Soundprint tokens. Do not hard-code screen-specific replacements for shared theme colors. |
 | Shared menu and dialog visuals | `SoundprintOverlays.kt` | Shared rounded surfaces, borders, palette-aware dropdowns and dialog routing | Prefer these primitives over locally recreated surfaces. |
 
