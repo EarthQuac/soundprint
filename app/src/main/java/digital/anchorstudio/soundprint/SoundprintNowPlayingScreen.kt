@@ -1024,7 +1024,6 @@ fun SoundprintNowPlayingScreen(
                         genre = updated.genre
                         year = updated.year
                         artwork = updated.artworkUri
-                        artworkRevision++
                         editTrack = null
                     }.onFailure {
                         SoundprintToast.error(it.message ?: "Could not save song information.")
