@@ -57,6 +57,7 @@ internal fun SoundprintEditSongInfoPanel(
 ) {
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
+    var album by remember(track.id) { mutableStateOf(track.album) }
     var albumArtist by remember(track.id) { mutableStateOf(track.albumArtist) }
     var year by remember(track.id) { mutableStateOf(track.year.takeIf { it > 0 }?.toString().orEmpty()) }
     var genre by remember(track.id) { mutableStateOf(track.genre) }
@@ -144,6 +145,15 @@ internal fun SoundprintEditSongInfoPanel(
                             onValueChange = { artist = it },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("Artist") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(15.dp),
+                            colors = soundprintOutlinedFieldColors()
+                        )
+                        OutlinedTextField(
+                            value = album,
+                            onValueChange = { album = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Album") },
                             singleLine = true,
                             shape = RoundedCornerShape(15.dp),
                             colors = soundprintOutlinedFieldColors()
@@ -237,6 +247,7 @@ internal fun SoundprintEditSongInfoPanel(
                                             track.copy(
                                                 title = title.trim(),
                                                 artist = artist.trim(),
+                                                album = album.trim(),
                                                 albumArtist = albumArtist.trim(),
                                                 year = year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0,
                                                 genre = genre.trim(),
