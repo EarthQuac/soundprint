@@ -307,7 +307,9 @@ class LyricsLookupRepository(
                 }
             }
         }
-        if (lastSearchFailure?.message?.contains("rate limit", true) == true) throw lastSearchFailure
+        lastSearchFailure?.let { failure ->
+            if (failure.message?.contains("rate limit", true) == true) throw failure
+        }
         return null
     }
 
