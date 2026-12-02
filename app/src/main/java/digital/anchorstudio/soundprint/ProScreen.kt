@@ -255,7 +255,7 @@ private fun ProFounderOffer(onClaim: (() -> Unit)?, remaining: Int, capacity: In
             .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
             .padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                ProFeatureBadge()
                 Spacer(Modifier.width(8.dp))
                 Text("Founder Access · Lifetime Pro", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             }
@@ -437,7 +437,7 @@ private fun ProActiveCard(entitlementSource: String?) {
         .padding(18.dp)) {
         Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            ProFeatureBadge()
             Spacer(Modifier.width(7.dp))
             Text(when (entitlementSource) { "founder" -> "Founder Access"; "lifetime" -> "Lifetime access"; else -> "Pro active" }, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         }
