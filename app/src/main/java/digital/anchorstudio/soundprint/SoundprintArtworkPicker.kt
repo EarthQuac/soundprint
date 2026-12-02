@@ -56,9 +56,6 @@ internal fun SoundprintArtworkPickerDialog(
         onDismissRequest = onDismiss,
         content = {
             if (showCatalogue) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                    androidx.compose.material3.TextButton(onClick = { showCatalogue = false }) { Text("Back") }
-                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 470.dp),
@@ -153,8 +150,10 @@ internal fun SoundprintArtworkPickerDialog(
                 }
             }
         },
-        actions = if (showCatalogue) emptyList() else listOf(
-            SoundprintTabAction("Cancel", onDismiss, SoundprintTabActionStyle.SECONDARY)
+        actions = if (showCatalogue) listOf(
+            SoundprintTabAction("Back", onClick = { showCatalogue = false }, style = SoundprintTabActionStyle.SECONDARY)
+        ) else listOf(
+            SoundprintTabAction("Cancel", onClick = onDismiss, style = SoundprintTabActionStyle.SECONDARY)
         )
     )
 }
