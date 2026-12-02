@@ -235,9 +235,10 @@ private fun applyTagsToStagedFile(
 
     var expectedArtwork: ByteArray? = null
     if (embedArtwork) {
-        expectedArtwork = bundledArtworkAsJpeg(context, request.track.artworkUri!!)
+        val jpegArtwork = bundledArtworkAsJpeg(context, request.track.artworkUri!!)
+        expectedArtwork = jpegArtwork
         val artwork = ArtworkFactory.getNew().apply {
-            binaryData = expectedArtwork
+            binaryData = jpegArtwork
             mimeType = "image/jpeg"
             description = "Soundprint artwork"
             pictureType = 3 // Front cover
