@@ -446,7 +446,7 @@ class MainActivity : ComponentActivity() {
                     } else if (status != null) {
                         SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
                         getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
-                            .putBoolean("pro_entitled", status.hasPro).putBoolean("pro_artwork_entitled", status.hasPro).apply()
+                            .putBoolean("pro_entitled", status.hasPro).putBoolean("pro_artwork_entitled", status.canWriteSoundprintArtworkToFile).apply()
                         if (status.canWriteSoundprintArtworkToFile) {
                             SoundprintProAccess.currentUserId()?.let { userId ->
                                 preferences.edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
