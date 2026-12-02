@@ -101,6 +101,16 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
 
     val tracks = remember(query, refresh) { library.searchSongs(query).take(100) }
     val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
+    val hasTagChanges = selected?.let { original ->
+        title.trim() != original.title ||
+            artist.trim() != original.artist ||
+            album.trim() != original.album ||
+            albumArtist.trim() != original.albumArtist ||
+            (year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0) != original.year ||
+            genre.trim() != original.genre ||
+            artworkUri != original.artworkUri ||
+            embedArt != (!original.artworkUri.isNullOrBlank() && access.canWriteSoundprintArtworkToFile)
+    } ?: false
     LaunchedEffect(selectedId, selected?.title, selected?.artist, selected?.album, selected?.albumArtist, selected?.year, selected?.genre, selected?.artworkUri) {
         selected?.let {
             title = it.title; artist = it.artist; album = it.album; albumArtist = it.albumArtist
@@ -287,9 +297,8 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = onBack) {
-                SoundprintIcon(SoundprintIcons.ArrowLeft, null, Modifier.size(18.dp))
-                Text("Back", Modifier.padding(start = 6.dp))
+            TextButton(onClick = onBack, enabled = !saving) {
+                SoundprintIcon(SoundprintIcons.X, "Close editor", Modifier.size(18.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text("Audio Tag Editor", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
@@ -417,7 +426,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     }
                     Button(
                         onClick = { chooseSave = true },
-                        enabled = !saving && title.isNotBlank(),
+                        enabled = !saving && title.isNotBlank() && hasTagChanges,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)

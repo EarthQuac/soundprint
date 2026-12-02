@@ -71,6 +71,13 @@ internal fun SoundprintEditSongInfoPanel(
 
     val context = LocalContext.current
     val artworkAccess = LocalSoundprintProUiAccess.current
+    val hasChanges = title.trim() != track.title ||
+        artist.trim() != track.artist ||
+        album.trim() != track.album ||
+        albumArtist.trim() != track.albumArtist ||
+        (year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0) != track.year ||
+        genre.trim() != track.genre ||
+        (artworkAccess.entitled && artworkUri != track.artworkUri)
     val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val persisted = runCatching {
@@ -208,7 +215,7 @@ internal fun SoundprintEditSongInfoPanel(
                 if (busy) "Saving…" else "Save changes",
                 style = SoundprintTabActionStyle.PRIMARY,
                 icon = SoundprintIcons.Save,
-                enabled = !busy && title.isNotBlank() && validSongYear(year),
+                enabled = !busy && hasChanges && title.isNotBlank() && validSongYear(year),
                 onClick = {
                     onSave(
                         track.copy(

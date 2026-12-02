@@ -1813,7 +1813,21 @@ internal fun SoundprintGenreMenu(
             shape = RoundedCornerShape(15.dp),
             label = { Text("Genre") },
             placeholder = { Text("Choose a genre") },
-            trailingIcon = { SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(17.dp)) },
+            trailingIcon = {
+                Box(
+                    Modifier.size(48.dp).clickable {
+                        genreQuery = ""
+                        expanded = true
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    SoundprintIcon(
+                        SoundprintIcons.ChevronDown,
+                        "Open genre list",
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            },
             singleLine = true,
             colors = soundprintOutlinedFieldColors()
         )
