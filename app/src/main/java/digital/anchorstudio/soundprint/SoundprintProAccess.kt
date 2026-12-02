@@ -136,6 +136,8 @@ internal object SoundprintProGate {
         private set
     var isResolved by mutableStateOf(false)
         private set
+    @Volatile
+    private var verifiedArtworkWriteAccess = false
     var canWriteSoundprintArtworkToFile by mutableStateOf(false)
         private set
     var lockedFeature by mutableStateOf<String?>(null)
@@ -144,6 +146,7 @@ internal object SoundprintProGate {
         // Revoke the previous in-memory grant before checking a possibly changed account.
         hasPro = false
         canWriteSoundprintArtworkToFile = false
+        verifiedArtworkWriteAccess = false
         isResolved = false
         lockedFeature = null
     }
@@ -151,13 +154,17 @@ internal object SoundprintProGate {
     fun updateEntitlement(entitled: Boolean, canWriteSoundprintArtwork: Boolean = false) {
         hasPro = entitled
         canWriteSoundprintArtworkToFile = entitled && canWriteSoundprintArtwork
+        verifiedArtworkWriteAccess = entitled && canWriteSoundprintArtwork
         isResolved = true
         if (entitled) lockedFeature = null
     }
 
     fun revokeArtworkWriteAccess() {
         canWriteSoundprintArtworkToFile = false
+        verifiedArtworkWriteAccess = false
     }
+
+    fun hasVerifiedArtworkWriteAccess(): Boolean = verifiedArtworkWriteAccess
 
     fun require(feature: String): Boolean {
         if (isResolved && hasPro) return true
