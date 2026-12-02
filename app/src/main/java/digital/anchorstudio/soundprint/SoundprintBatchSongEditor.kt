@@ -290,7 +290,6 @@ internal fun SoundprintSongsLibraryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         NativeArtwork(track.artworkUri, track.id, Modifier.size(48.dp), 10)
-                        }
                         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                             Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist.ifBlank { "Unknown artist" } + if (track.album.isNotBlank() && track.album != "Unknown album") " · ${track.album}" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
