@@ -713,12 +713,27 @@ fun SoundprintNowPlayingScreen(
                     ) {
                         val volumeTrackColor = MaterialTheme.colorScheme.surfaceVariant
                         val volumeActiveColor = MaterialTheme.colorScheme.primary
+                        // Keep the normal range in the theme accent, then warn gently as
+                        // the device volume approaches its upper limit.
+                        val volumeRangeBrush = Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0f to volumeActiveColor,
+                                0.84f to volumeActiveColor,
+                                0.93f to Color(0xFFE0B15B),
+                                1f to Color(0xFFE07A68)
+                            )
+                        )
                         Canvas(Modifier.fillMaxWidth().height(16.dp)) {
                             val h = 5.dp.toPx()
                             val cy = size.height / 2f
                             drawRoundRect(volumeTrackColor, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width, h), CornerRadius(h / 2f))
-                            drawRoundRect(volumeActiveColor, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width * volume, h), CornerRadius(h / 2f))
-                            drawCircle(volumeActiveColor, 7.dp.toPx(), androidx.compose.ui.geometry.Offset((size.width * volume).coerceIn(7.dp.toPx(), size.width - 7.dp.toPx()), cy))
+                            drawRoundRect(volumeRangeBrush, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width * volume, h), CornerRadius(h / 2f))
+                            val thumbColor = when {
+                                volume >= 0.97f -> Color(0xFFE07A68)
+                                volume >= 0.88f -> Color(0xFFE0B15B)
+                                else -> volumeActiveColor
+                            }
+                            drawCircle(thumbColor, 7.dp.toPx(), androidx.compose.ui.geometry.Offset((size.width * volume).coerceIn(7.dp.toPx(), size.width - 7.dp.toPx()), cy))
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Muted", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Maximum phone volume", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
