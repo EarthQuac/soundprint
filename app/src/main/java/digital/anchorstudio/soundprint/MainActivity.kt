@@ -1276,7 +1276,7 @@ private fun SoundprintApp(
                 runCatching { SoundprintProAccess.refresh() }
                     .onSuccess {
                         proStatus = it
-                        SoundprintProGate.updateEntitlement(it.hasPro)
+                        SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
                         if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
                     }
                     .onFailure {
