@@ -179,6 +179,7 @@ suspend fun overwriteOriginalAudioTags(
     val staged = File.createTempFile("soundprint-tag-stage-", ".$extension", context.cacheDir)
     val verification = File.createTempFile("soundprint-tag-verify-", ".$extension", context.cacheDir)
     var destinationMayHaveChanged = false
+    var retainRecoveryBackup = false
     try {
         copyOriginalToFile(context, source, backup)
         backup.copyTo(staged, overwrite = true)
@@ -201,6 +202,7 @@ suspend fun overwriteOriginalAudioTags(
             } catch (restoreError: Exception) {
                 // Keep the private backup for recovery rather than deleting the only safe copy.
                 error.addSuppressed(restoreError)
+                retainRecoveryBackup = true
                 throw IllegalStateException(
                     "The tag update failed and Android could not restore the original automatically. " +
                         "A recovery backup has been retained inside Soundprint's private storage.",
@@ -212,6 +214,6 @@ suspend fun overwriteOriginalAudioTags(
     } finally {
         staged.delete()
         verification.delete()
-        backup.delete()
+        if (!retainRecoveryBackup) backup.delete()
     }
 }
