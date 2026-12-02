@@ -109,7 +109,8 @@ fun SoundprintNowPlayingScreen(
     playback: SoundprintPlaybackConnection,
     onBack: () -> Unit,
     onMinimize: () -> Unit = onBack,
-    onOpenAudioLab: () -> Unit = {}
+    onOpenAudioLab: () -> Unit = {},
+    onFavoriteChanged: () -> Unit = {}
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val context = LocalContext.current
@@ -514,7 +515,11 @@ fun SoundprintNowPlayingScreen(
                         Text("$artist · $album", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { track?.let { editTrack = it } }) { SoundprintIcon(SoundprintIcons.Pencil, "Edit song info", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    IconButton(onClick = { library.toggleFavorite(trackId); favorite = library.isFavorite(trackId) }) {
+                    IconButton(onClick = {
+                        library.toggleFavorite(trackId)
+                        favorite = library.isFavorite(trackId)
+                        onFavoriteChanged()
+                    }) {
                         SoundprintFavoriteIcon(filled = favorite, modifier = Modifier.size(24.dp), tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                                 }
