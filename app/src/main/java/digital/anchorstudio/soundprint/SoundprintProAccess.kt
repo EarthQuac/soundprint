@@ -40,6 +40,7 @@ internal data class SoundprintProStatus(
     val source: String? = null,
     val expiresAt: String? = null,
     val isFounder: Boolean = false,
+    val isLifetime: Boolean = false,
     val founderOfferEnabled: Boolean = false,
     val founderCapacity: Int = 100,
     val founderRemaining: Int = 0
@@ -58,6 +59,7 @@ internal object SoundprintProAccess {
             source = status.optString("source").takeUnless { it == "null" || it.isBlank() },
             expiresAt = status.optString("expires_at").takeUnless { it == "null" || it.isBlank() },
             isFounder = status.optBoolean("is_founder", false),
+            isLifetime = status.optString("source") == "lifetime",
             founderOfferEnabled = status.optBoolean("founder_offer_enabled", false),
             founderCapacity = status.optInt("founder_capacity", 100).coerceAtLeast(0),
             founderRemaining = status.optInt("founder_remaining", 0).coerceAtLeast(0)
