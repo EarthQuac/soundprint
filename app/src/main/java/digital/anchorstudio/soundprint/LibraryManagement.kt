@@ -387,6 +387,7 @@ class MusicLibraryManager(context:Context) {
     fun updateSongMetadata(updated:MusicTrack) {
         val current=repository.track(updated.id) ?: throw IllegalArgumentException("Song not found.")
         require(updated.title.isNotBlank()) { "A song title is required." }
+        val artworkChanged = current.artworkUri != updated.artworkUri
         repository.updateTrack(updated.copy(
             uri=current.uri,
             id=current.id,
@@ -412,6 +413,7 @@ class MusicLibraryManager(context:Context) {
             isAvailable=current.isAvailable,
             fileName=current.fileName
         ))
+        if (artworkChanged) notifyArtworkChanged()
     }
     fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null):Int =
         repository.updateSongsMetadata(ids,title,artist,album,genre)
