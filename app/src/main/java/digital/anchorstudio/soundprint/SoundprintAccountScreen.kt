@@ -225,7 +225,7 @@ internal fun SoundprintAccountScreen(
         val feedback = message?.trim()?.takeIf { it.isNotBlank() }
         if (feedback != null) {
             when {
-                messageError -> SoundprintToast.error(feedback)
+                messageError -> SoundprintNotificationCenter.error(feedback)
                 feedback.contains("signed in", ignoreCase = true) ||
                     feedback.contains("saved", ignoreCase = true) ||
                     feedback.contains("updated", ignoreCase = true) ||
@@ -233,8 +233,8 @@ internal fun SoundprintAccountScreen(
                     feedback.contains("deleted", ignoreCase = true) ||
                     feedback.contains("sent", ignoreCase = true) ||
                     feedback.contains("success", ignoreCase = true) ->
-                    SoundprintToast.success(feedback)
-                else -> SoundprintToast.info(feedback)
+                    SoundprintNotificationCenter.success(feedback)
+                else -> SoundprintNotificationCenter.info(feedback)
             }
             message = null
         }
