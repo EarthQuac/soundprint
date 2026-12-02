@@ -59,22 +59,24 @@ fun SoundprintAlbumsScreen(
     libraryTrackCount: Int,
     initialAlbumId: String? = null,
     onInitialAlbumConsumed: () -> Unit = {},
-    onBackToHome: (() -> Unit)? = null
+    onBackToHome: (() -> Unit)? = null,
+    selectedAlbumId: String? = null,
+    onSelectedAlbumIdChange: (String?) -> Unit = {}
 ) {
     var albums by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
     var query by remember { mutableStateOf("") }
-    var selectedAlbumId by remember { mutableStateOf<String?>(null) }
     var albumsRefreshKey by remember { mutableStateOf(0) }
 
+    // Keep the selected album at app-navigation scope so it survives Now Playing.
     // Android system Back closes the album detail first; the next Back leaves Albums.
     BackHandler(enabled = selectedAlbumId != null) {
-        selectedAlbumId = null
+        onSelectedAlbumIdChange(null)
         albumsRefreshKey++
     }
 
     LaunchedEffect(initialAlbumId) {
         if (initialAlbumId != null) {
-            selectedAlbumId = initialAlbumId
+            onSelectedAlbumIdChange(initialAlbumId)
             onInitialAlbumConsumed()
         }
     }
@@ -88,7 +90,7 @@ fun SoundprintAlbumsScreen(
             albumId = openAlbumId,
             libraryManager = libraryManager,
             playback = playback,
-            onBack = { selectedAlbumId = null; albumsRefreshKey++ }
+            onBack = { onSelectedAlbumIdChange(null); albumsRefreshKey++ }
         )
         return
     }
@@ -130,7 +132,7 @@ fun SoundprintAlbumsScreen(
                 ) {
                     items(filtered, key = { it.id }) { album ->
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { selectedAlbumId = album.id }
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onSelectedAlbumIdChange(album.id) }
                         ) {
                             NativeArtwork(album.artworkUri, album.id, Modifier.fillMaxWidth().aspectRatio(1f), 15)
                             Text(album.name, Modifier.padding(top = 8.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
