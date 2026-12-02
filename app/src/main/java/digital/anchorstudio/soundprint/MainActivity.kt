@@ -323,14 +323,6 @@ class MainActivity : ComponentActivity() {
                     preferences.edit().putBoolean("has_seen_launch_landing", true).apply()
                 }
             }
-            // Start from the last verified Pro grant. Without this every cold start briefly looked
-            // like a free account and wiped Pro-only settings (Custom artwork) before the check finished.
-            remember {
-                if (getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).getBoolean("pro_entitled", false)) {
-                    SoundprintProGate.updateEntitlement(true)
-                }
-                true
-            }
             val libraryRepository = remember { MusicLibraryRepository.getInstance(applicationContext) }
             val libraryManager = remember { MusicLibraryManager.getInstance(applicationContext) }
             LaunchedEffect(preferences, libraryManager) {
@@ -977,11 +969,15 @@ class MainActivity : ComponentActivity() {
                     confirmButton = {
                         TextButton(onClick = {
                             customArtworkOfferOpen = false
-                            preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                            getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", true).apply()
-                            scope.launch {
-                                val changed = withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
-                                libraryStatus = "Custom artwork enabled. Updated $changed songs in your library."
+                            if (SoundprintProGate.isResolved && SoundprintProGate.hasPro) {
+                                preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
+                                scope.launch {
+                                    val changed = withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
+                                    libraryStatus = "Custom artwork enabled. Updated $changed songs in your library."
+                                }
+                            } else {
+                                proFocusFeature = "Custom artwork"
+                                proOpen = true
                             }
                         }) { Text("Enable artwork") }
                     },
