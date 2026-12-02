@@ -96,7 +96,7 @@ fun SoundprintAlbumsScreen(
     }
 
     val filtered = albums.filter {
-        "${it.name} ${it.artist}".contains(query.trim(), ignoreCase = true)
+        soundprintSearchMatches(query, it.name, it.artist)
     }
 
     Column(Modifier.fillMaxSize()) {
