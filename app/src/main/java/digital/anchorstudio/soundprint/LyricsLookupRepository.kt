@@ -312,10 +312,10 @@ class LyricsLookupRepository(
         fun scalar(value: String): String {
             val clean = value.trim()
             return when {
-                clean.startsWith("\\\"") && clean.endsWith("\\\"") && clean.length >= 2 ->
-                    clean.substring(1, clean.length - 1).replace("\\\\\"", "\\\"").replace("\\\\n", "\\n").replace("\\\\\\\\", "\\\\")
-                clean.startsWith("'") && clean.endsWith("'") && clean.length >= 2 ->
-                    clean.substring(1, clean.length - 1).replace("''", "'")
+                clean.startsWith("\"") && clean.endsWith("\"") && clean.length >= 2 ->
+                    clean.substring(1, clean.length - 1).replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\")
+                clean.startsWith("\"") && clean.endsWith("\"") && clean.length >= 2 ->
+                    clean.substring(1, clean.length - 1).replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\")
                 else -> clean.substringBefore(" #").trim()
             }
         }
@@ -363,7 +363,7 @@ class LyricsLookupRepository(
                 "<" + time + ">" + word.text
             }
         }
-        return timedLines.takeIf { it.isNotEmpty() }?.joinToString("\\n")
+        return timedLines.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
     private fun requestJsonArray(url: String): JSONArray {
