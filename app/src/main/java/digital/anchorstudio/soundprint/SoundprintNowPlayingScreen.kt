@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.Intent
+import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.EnvironmentalReverb
 import android.media.audiofx.Equalizer
@@ -114,6 +115,8 @@ fun SoundprintNowPlayingScreen(
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val context = LocalContext.current
+    val audioManager = remember(context) { context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager }
+    val maxMediaVolume = remember(audioManager) { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     val scope = rememberCoroutineScope()
     val lyricsPanelRequester = remember { BringIntoViewRequester() }
     val playerPrefs = remember { context.getSharedPreferences("soundprint_now_playing", 0) }
@@ -130,7 +133,13 @@ fun SoundprintNowPlayingScreen(
     var shuffle by remember { mutableStateOf(false) }
     var originalQueueIds by remember { mutableStateOf(emptyList<String>()) }
     var repeatMode by remember { mutableIntStateOf(controller?.repeatMode ?: Player.REPEAT_MODE_OFF) }
-    var volume by remember { mutableFloatStateOf(controller?.volume ?: 1f) }
+    var volume by remember(audioManager) { mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMediaVolume.toFloat()) }
+
+    fun setDeviceMediaVolume(value: Float) {
+        val target = (value.coerceIn(0f, 1f) * maxMediaVolume).roundToInt().coerceIn(0, maxMediaVolume)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMediaVolume.toFloat()
+    }
     var queueIds by remember { mutableStateOf(emptyList<String>()) }
     var currentIndex by remember { mutableIntStateOf(-1) }
     var showRemainingTime by remember { mutableStateOf(false) }
@@ -237,7 +246,7 @@ fun SoundprintNowPlayingScreen(
             duration = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: 0L
             playing = player.isPlaying
             repeatMode = player.repeatMode
-            volume = player.volume
+            volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMediaVolume.toFloat()
             currentIndex = player.currentMediaItemIndex
             queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
             delay(100)
@@ -684,22 +693,20 @@ fun SoundprintNowPlayingScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(14.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Volume", fontSize = 12.sp, fontWeight = FontWeight.Medium); Text("${(volume*15).toInt()} / 15", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Phone media volume", fontSize = 12.sp, fontWeight = FontWeight.Medium); Text("${(volume * maxMediaVolume).roundToInt()} / $maxMediaVolume", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
                     Box(
                         Modifier.fillMaxWidth().height(30.dp)
                             .pointerInput(Unit) {
                                 detectTapGestures { point ->
                                     val next = (point.x / size.width).coerceIn(0f, 1f)
-                                    volume = next
-                                    controller?.volume = next
+                                    setDeviceMediaVolume(next)
                                 }
                             }
                             .pointerInput(Unit) {
                                 detectDragGestures(onDrag = { change, _ ->
                                     change.consume()
                                     val next = (change.position.x / size.width).coerceIn(0f, 1f)
-                                    volume = next
-                                    controller?.volume = next
+                                    setDeviceMediaVolume(next)
                                 })
                             },
                         contentAlignment = Alignment.CenterStart
@@ -714,7 +721,7 @@ fun SoundprintNowPlayingScreen(
                             drawCircle(volumeActiveColor, 7.dp.toPx(), androidx.compose.ui.geometry.Offset((size.width * volume).coerceIn(7.dp.toPx(), size.width - 7.dp.toPx()), cy))
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Muted", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Maximum app volume", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Muted", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Maximum phone volume", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
             if (playlistOpen) item {
