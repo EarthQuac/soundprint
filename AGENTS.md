@@ -20,6 +20,14 @@ That document is the authoritative index of Soundprint's shared/master component
 6. If no suitable master exists, explain that clearly and propose a reusable master before adding one. Do not silently create a one-off substitute.
 7. When a new reusable governor/master is introduced, add it to `docs/MASTER_COMPONENTS.md` in the same change, including its exact path, responsibility, and usage rules.
 
+## Mandatory universal UI governors
+
+- Standard tabs, sheets and dialogs must use `SoundprintTab` (or its compatibility wrappers `SoundprintDialog` / `SoundprintAlertTab`). Do not add a custom standard dialog surface. An intentional immersive full-screen playback experience is documented in the master registry.
+- Every Pro indicator must use `ProFeatureBadge`; every gated feature surface must use `ProFeatureGate` so the shared lock and unlock reveal remain consistent. Keep entitlement checks at the action/data boundary too.
+- Every in-app success, error, warning, info or loading message must go through `SoundprintNotificationCenter`. Do not call the toast renderer directly or create local toast/snackbar styles.
+- Every Android system notification must use `SoundprintNotificationCenter` for channel creation, accent color, dispatch and cancellation. Feature-specific notification builders may supply only their content and progress details.
+- Artwork selection must reuse `SoundprintArtworkPickerDialog`, which already combines the SoundPrint catalogue and Android gallery/file picker inside `SoundprintTab`.
+
 ## Required implementation workflow
 
 Before coding:
