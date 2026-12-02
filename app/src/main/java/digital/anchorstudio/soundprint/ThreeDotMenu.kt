@@ -74,10 +74,6 @@ internal fun SoundprintThreeDotMenu(
                     }
                 }
                 SoundprintSongMenuContext.ALBUM -> {
-                    SoundprintMenuItem("Remove from album", SoundprintIcons.X, destructive = true) {
-                        expanded = false
-                        onAction("Remove from album")
-                    }
                     SoundprintMenuItem("Move to this album", SoundprintIcons.Disc3) {
                         expanded = false
                         onAction("Move to this album")
@@ -88,10 +84,6 @@ internal fun SoundprintThreeDotMenu(
                     }
                 }
                 SoundprintSongMenuContext.PLAYLIST -> {
-                    SoundprintMenuItem("Remove from playlist", SoundprintIcons.X, destructive = true) {
-                        expanded = false
-                        onAction("Remove from playlist")
-                    }
                     SoundprintMenuItem("Move to this playlist", SoundprintIcons.ListMusic) {
                         expanded = false
                         onAction("Move to this playlist")
@@ -115,11 +107,19 @@ internal fun SoundprintThreeDotMenu(
                 expanded = false
                 onAction("Artist")
             }
-            SoundprintMenuItem(
-                "Move to Recycle Bin",
-                SoundprintIcons.Trash2,
-                destructive = true
-            ) {
+            SoundprintMenuDivider()
+            when (context) {
+                SoundprintSongMenuContext.ALBUM -> SoundprintMenuItem("Remove from album", SoundprintIcons.X, destructive = true) {
+                    expanded = false
+                    onAction("Remove from album")
+                }
+                SoundprintSongMenuContext.PLAYLIST -> SoundprintMenuItem("Remove from playlist", SoundprintIcons.X, destructive = true) {
+                    expanded = false
+                    onAction("Remove from playlist")
+                }
+                SoundprintSongMenuContext.LIBRARY -> Unit
+            }
+            SoundprintMenuItem("Move to Recycle Bin", SoundprintIcons.Trash2, destructive = true) {
                 expanded = false
                 onAction("Recycle")
             }
