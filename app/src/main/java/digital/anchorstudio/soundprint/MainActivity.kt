@@ -1524,7 +1524,6 @@ private fun SoundprintApp(
                                 miniPlayerExpanded = false
                                 nowPlayingOpen = false
                             },
-                            onFavoriteChanged = { refreshVersion++ }
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
