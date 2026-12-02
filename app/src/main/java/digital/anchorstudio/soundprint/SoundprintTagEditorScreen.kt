@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 @Composable
 fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, initialTrack: MusicTrack? = null) {
@@ -51,6 +52,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var chooseSave by remember { mutableStateOf(false) }
     var confirmOverwrite by remember { mutableStateOf(false) }
     var pendingCopy by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
+    var savedCopyForLibrary by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingWrite by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
     var recoveryBackups by remember { mutableStateOf(emptyList<SoundprintAudioTagRecoveryBackup>()) }
     var pendingRecoveryBackup by remember { mutableStateOf<SoundprintAudioTagRecoveryBackup?>(null) }
@@ -125,6 +127,28 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 val result = withContext(Dispatchers.IO) {
                     saveTaggedAudioCopy(context.applicationContext, request, uri, access.canWriteSoundprintArtworkToFile)
                 }
+                val now = System.currentTimeMillis()
+                savedCopyForLibrary = request.track.copy(
+                    id = UUID.randomUUID().toString(),
+                    uri = uri.toString(),
+                    title = request.title.trim(),
+                    artist = request.artist.trim(),
+                    album = request.album.trim(),
+                    albumArtist = request.albumArtist.trim(),
+                    year = request.year.takeIf { it in 1000..2100 } ?: 0,
+                    genre = request.genre.trim(),
+                    sizeBytes = result.bytesWritten,
+                    modifiedAt = now,
+                    addedAt = now,
+                    isFavorite = false,
+                    playCount = 0,
+                    lastPlayedAt = null,
+                    contentHash = null,
+                    duplicateOf = null,
+                    sourceUri = uri.toString(),
+                    isAvailable = true,
+                    fileName = copyName(request.track)
+                )
                 status = if (result.embeddedSoundprintArtwork) "Tagged copy saved with Soundprint artwork. The original was left untouched."
                     else "Tagged copy saved. The original was left untouched."
             } catch (e: Exception) { status = e.message ?: "The tagged copy could not be saved." }
@@ -340,6 +364,29 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             } else Text("Choose a song to edit the metadata stored inside its audio file. Soundprint's separate Edit Song Info screen changes only the information shown in the app.",
                 Modifier.fillMaxWidth().padding(vertical = 18.dp), fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+
+    savedCopyForLibrary?.let { copyTrack ->
+        AlertDialog(
+            onDismissRequest = { savedCopyForLibrary = null },
+            title = { Text("Add this copy to Soundprint?") },
+            text = { Text("Your tagged copy has been saved. The original file is untouched. Would you also like this copy to appear in your Soundprint library?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    runCatching { library.addTaggedCopyToLibrary(copyTrack) }
+                        .onSuccess { status = "Tagged copy saved and added to your Soundprint library." }
+                        .onFailure { status = it.message ?: "The copy was saved, but could not be added to the library." }
+                    savedCopyForLibrary = null
+                    refresh++
+                }) { Text("Add to library") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    status = "Tagged copy saved outside your Soundprint library. The original was left untouched."
+                    savedCopyForLibrary = null
+                }) { Text("Not now") }
+            }
+        )
     }
 
     if (chooseSave && selected != null) AlertDialog(
