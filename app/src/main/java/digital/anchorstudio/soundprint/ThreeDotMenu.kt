@@ -28,6 +28,7 @@ internal fun SoundprintThreeDotMenu(
     onAction: (String) -> Unit
 ) {
     var expanded by remember(track.id) { mutableStateOf(false) }
+    val tagEditorNavigation = LocalSoundprintTagEditorNavigation.current
 
     Box {
         IconButton(
@@ -73,7 +74,7 @@ internal fun SoundprintThreeDotMenu(
             }
             SoundprintMenuItem("Edit File Tags", SoundprintIcons.FileMusic) {
                 expanded = false
-                LocalSoundprintTagEditorNavigation.current.onOpen(track)
+                tagEditorNavigation.onOpen(track)
             }
             SoundprintMenuItem("Go to artist", SoundprintIcons.User) {
                 expanded = false
