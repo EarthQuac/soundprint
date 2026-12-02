@@ -245,7 +245,7 @@ private fun AlbumDetailNative(
                 Row(
                     Modifier.weight(0.82f).height(38.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable(enabled = tracks.isNotEmpty()) { playback.enqueue(tracks); SoundprintToast.success("Album added to queue") },
+                        .clickable(enabled = tracks.isNotEmpty()) { playback.enqueue(tracks); SoundprintNotificationCenter.success("Album added to queue") },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -279,14 +279,14 @@ private fun AlbumDetailNative(
                             "Remove from album" -> scope.launch {
                                 busy = true
                                 runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.copy(album = "", albumArtist = "")) } }
-                                    .onSuccess { SoundprintToast.success("Removed from album"); reloadAlbum() }
+                                    .onSuccess { SoundprintNotificationCenter.success("Removed from album"); reloadAlbum() }
                                     .onFailure { actionError = it.message ?: "Could not remove song from album." }
                                 busy = false
                             }
                             "Move to this album" -> scope.launch {
                                 busy = true
                                 runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.copy(album = selected.name, albumArtist = selected.artist)) } }
-                                    .onSuccess { SoundprintToast.success("Moved to " + selected.name); reloadAlbum() }
+                                    .onSuccess { SoundprintNotificationCenter.success("Moved to " + selected.name); reloadAlbum() }
                                     .onFailure { actionError = it.message ?: "Could not move song to this album." }
                                 busy = false
                             }
