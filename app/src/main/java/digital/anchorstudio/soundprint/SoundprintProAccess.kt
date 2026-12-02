@@ -155,6 +155,10 @@ internal object SoundprintProGate {
         if (entitled) lockedFeature = null
     }
 
+    fun revokeArtworkWriteAccess() {
+        canWriteSoundprintArtworkToFile = false
+    }
+
     fun require(feature: String): Boolean {
         if (isResolved && hasPro) return true
         lockedFeature = feature
