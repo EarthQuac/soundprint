@@ -404,16 +404,24 @@ fun SoundprintLyricsPanel(
                         found.synced -> " · Synced"
                         else -> " · Plain text"
                     }
-                    saveLyrics(
-                        found.lyrics,
-                        found.source + lyricType,
-                        found.matchedTitle,
-                        found.matchedArtist,
-                        found.matchedAlbum,
-                        found.releaseYear
-                    )
                     if (found.instrumental && found.lyrics.isBlank()) {
+                        matchedTitle = found.matchedTitle
+                        matchedArtist = found.matchedArtist
+                        matchedAlbum = found.matchedAlbum
+                        source = found.source + lyricType
+                        if (proAccess.entitled) {
+                            onMetadataMatch(found.matchedTitle, found.matchedArtist, found.matchedAlbum, found.releaseYear)
+                        }
                         error = "LRCLIB identifies this recording as instrumental. It has no lyrics to display."
+                    } else {
+                        saveLyrics(
+                            found.lyrics,
+                            found.source + lyricType,
+                            found.matchedTitle,
+                            found.matchedArtist,
+                            found.matchedAlbum,
+                            found.releaseYear
+                        )
                     }
                     matches = emptyList()
                 }
