@@ -812,7 +812,7 @@ fun SoundprintNowPlayingScreen(
                                 val copied = listOf(title, artist, album, genre, format).filter { it.isNotBlank() }.joinToString(" · ")
                                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Track details", copied))
-                                android.widget.Toast.makeText(context, "Track info copied", android.widget.Toast.LENGTH_SHORT).show()
+                                SoundprintNotificationCenter.success("Track info copied")
                             },
                             modifier = Modifier.size(36.dp)
                         ) { SoundprintIcon(SoundprintIcons.Copy, "Copy track details", modifier = Modifier.size(17.dp)) }
@@ -1052,7 +1052,7 @@ fun SoundprintNowPlayingScreen(
                         artwork = updated.artworkUri
                         editTrack = null
                     }.onFailure {
-                        SoundprintToast.error(it.message ?: "Could not save song information.")
+                        SoundprintNotificationCenter.error(it.message ?: "Could not save song information.")
                     }
                     editSaving = false
                 }
