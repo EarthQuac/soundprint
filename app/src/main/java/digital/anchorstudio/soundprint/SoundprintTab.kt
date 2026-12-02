@@ -67,6 +67,7 @@ internal fun SoundprintTab(
     subtitle: String? = null,
     icon: Int? = null,
     context: SoundprintTabContext = SoundprintTabContext.GENERAL,
+    maxWidthOverride: androidx.compose.ui.unit.Dp? = null,
     onDismissRequest: () -> Unit,
     titleContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -110,7 +111,7 @@ internal fun SoundprintTab(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = horizontalInset)
-                .widthIn(max = maxWidth)
+                .widthIn(max = maxWidthOverride ?: maxWidth)
                 .heightIn(max = screenHeight * maxHeightFraction)
                 .graphicsLayer {
                     scaleX = scale.value
