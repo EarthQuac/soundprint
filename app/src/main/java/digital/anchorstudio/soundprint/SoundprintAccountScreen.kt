@@ -824,7 +824,7 @@ internal fun SoundprintAccountScreen(
                     OutlinedTextField(
                         password, { password = it }, Modifier.fillMaxWidth(),
                         label = { Text("New password") },
-                        leadingIcon = { SoundprintIcon(SoundprintIcons.Lock, null) },
+                        leadingIcon = { SoundprintIcon(SoundprintIcons.ShieldCheck, null) },
                         visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = { TextButton(onClick = { passwordVisible = !passwordVisible }) { Text(if (passwordVisible) "Hide" else "Show") } },
                         singleLine = true,
@@ -884,7 +884,7 @@ internal fun SoundprintAccountScreen(
                         "forgot" -> "We'll email you a six-digit recovery code to verify before choosing a new password."
                         else -> "Sign in to manage your account. Your music library stays on this device by default."
                     },
-                    icon = if (mode == "forgot") SoundprintIcons.Lock else SoundprintIcons.UserRound
+                    icon = if (mode == "forgot") SoundprintIcons.Mail else SoundprintIcons.UserRound
                 )
                 if (mode != "forgot") {
                     val googleLastUsed = lastUsedMethod == "google"
@@ -946,7 +946,7 @@ internal fun SoundprintAccountScreen(
                         colors = soundprintOutlinedFieldColors()
                     )
                 }
-                if (emailPasswordExpanded && usePassword && (mode == "sign-up" || (mode == "sign-in" && !otpRequested))) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (mode == "sign-up") "Create a SoundPrint password" else "SoundPrint password") }, leadingIcon = { SoundprintIcon(SoundprintIcons.Lock, null) }, visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { TextButton(onClick = { passwordVisible = !passwordVisible }) { Text(if (passwordVisible) "Hide" else "Show") } }, singleLine = true,
+                if (emailPasswordExpanded && usePassword && (mode == "sign-up" || (mode == "sign-in" && !otpRequested))) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (mode == "sign-up") "Create a SoundPrint password" else "SoundPrint password") }, leadingIcon = { SoundprintIcon(SoundprintIcons.ShieldCheck, null) }, visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { TextButton(onClick = { passwordVisible = !passwordVisible }) { Text(if (passwordVisible) "Hide" else "Show") } }, singleLine = true,
                     colors = soundprintOutlinedFieldColors()
                 )
                 if (emailPasswordExpanded && usePassword && mode == "sign-up") OutlinedTextField(confirmPassword, { confirmPassword = it }, Modifier.fillMaxWidth(), label = { Text("Confirm password") }, visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { TextButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) { Text(if (confirmPasswordVisible) "Hide" else "Show") } }, singleLine = true,
