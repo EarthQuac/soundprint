@@ -2309,31 +2309,13 @@ private fun HomeScreen(
     }
 
     editTrack?.let { track ->
-        SoundprintDialog(
-            title = "Edit song information",
-            icon = SoundprintIcons.Pencil,
-            onDismissRequest = { editTrack = null },
-            content = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.OutlinedTextField(editTitle, { editTitle = it }, label = { Text("Title") }, singleLine = true,
-                        colors = soundprintOutlinedFieldColors()
-                    )
-                    androidx.compose.material3.OutlinedTextField(editArtist, { editArtist = it }, label = { Text("Artist") }, singleLine = true,
-                        colors = soundprintOutlinedFieldColors()
-                    )
-                    androidx.compose.material3.OutlinedTextField(editAlbum, { editAlbum = it }, label = { Text("Album") }, singleLine = true,
-                        colors = soundprintOutlinedFieldColors()
-                    )
-                    SoundprintGenreMenu(value = editGenre, suggestions = editGenreSuggestions, onSelect = { editGenre = it })
-                }
-            },
-            actions = {
-                TextButton(onClick = { editTrack = null }) { Text("Cancel") }
-                TextButton(onClick = {
-                    libraryManager.updateSongMetadata(track.id, editTitle, editArtist, editAlbum, editGenre)
-                    editTrack = null
-                    refreshVersion++
-                }) { Text("Save changes", fontWeight = FontWeight.SemiBold) }
+        SoundprintEditSongInfoPanel(
+            track = track,
+            onDismiss = { editTrack = null },
+            onSave = { updated ->
+                runCatching { libraryManager.updateSongMetadata(updated) }
+                    .onSuccess { editTrack = null; refreshVersion++ }
+                    .onFailure { SoundprintToast.error(it.message ?: "Could not save song information.") }
             }
         )
     }
