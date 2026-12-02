@@ -6,6 +6,8 @@ import android.content.Intent
 import android.media.audiofx.BassBoost
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Equalizer
+import android.media.audiofx.DynamicsProcessing
+import android.os.Build
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -181,8 +183,10 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var crossfadeBaseVolume = 1f
     private var crossfadeQueueItems: List<MediaItem> = emptyList()
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var dynamicsProcessing: DynamicsProcessing? = null
     private var loudnessSessionId = 0
     private var standbyLoudnessEnhancer: LoudnessEnhancer? = null
+    private var standbyDynamicsProcessing: DynamicsProcessing? = null
     private var standbyLoudnessSessionId = 0
     private var playlistBassBoost: BassBoost? = null
     private var playlistBassEqualizer: Equalizer? = null
@@ -348,9 +352,13 @@ class SoundprintPlaybackService : MediaSessionService() {
         if (::standbyPlayer.isInitialized) standbyPlayer.release()
         runCatching { loudnessEnhancer?.release() }
         loudnessEnhancer = null
+        runCatching { dynamicsProcessing?.release() }
+        dynamicsProcessing = null
         loudnessSessionId = 0
         runCatching { standbyLoudnessEnhancer?.release() }
         standbyLoudnessEnhancer = null
+        runCatching { standbyDynamicsProcessing?.release() }
+        standbyDynamicsProcessing = null
         standbyLoudnessSessionId = 0
         runCatching { playlistBassBoost?.release() }
         playlistBassBoost = null
@@ -590,29 +598,63 @@ class SoundprintPlaybackService : MediaSessionService() {
         if (currentSessionId != sessionId) {
             if (standby) {
                 runCatching { standbyLoudnessEnhancer?.release() }
-                standbyLoudnessEnhancer = runCatching {
-                    LoudnessEnhancer(sessionId).also { effect ->
-                        effect.setTargetGain(250)
-                        effect.enabled = enabled
-                    }
-                }.onFailure { Log.w("SoundprintPlayback", "Crossfade loudness leveling could not attach.", it) }
-                    .getOrNull()
-                standbyLoudnessSessionId = sessionId
+                runCatching { standbyDynamicsProcessing?.release() }
+                standbyLoudnessEnhancer = null
+                standbyDynamicsProcessing = null
             } else {
                 runCatching { loudnessEnhancer?.release() }
-                loudnessEnhancer = runCatching {
-                    LoudnessEnhancer(sessionId).also { effect ->
-                        effect.setTargetGain(250)
-                        effect.enabled = enabled
+                runCatching { dynamicsProcessing?.release() }
+                loudnessEnhancer = null
+                dynamicsProcessing = null
+            }
+
+            // Android 9+ provides a real multi-band compressor and limiter. This reduces
+            // dynamic-range jumps instead of merely applying a fixed gain value.
+            val dynamics = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) runCatching {
+                DynamicsProcessing(0, sessionId, null).also { effect ->
+                    if (!effect.hasControl()) {
+                        effect.release()
+                        throw IllegalStateException("Dynamics processing is not controllable on this session")
                     }
-                }.onFailure { Log.w("SoundprintPlayback", "Loudness leveling could not attach.", it) }
-                    .getOrNull()
+                    effect.enabled = enabled
+                }
+            }.onFailure {
+                Log.w("SoundprintPlayback", "Dynamics processing unavailable; using the loudness gain fallback.", it)
+            }.getOrNull() else null
+
+            val fallback = if (dynamics == null) runCatching {
+                LoudnessEnhancer(sessionId).also { effect ->
+                    if (!effect.hasControl()) {
+                        effect.release()
+                        throw IllegalStateException("Loudness enhancer is not controllable on this session")
+                    }
+                    effect.setTargetGain(250)
+                    effect.enabled = enabled
+                }
+            }.onFailure {
+                Log.w("SoundprintPlayback", "Loudness leveling could not attach to this audio session.", it)
+            }.getOrNull() else null
+
+            if (standby) {
+                standbyDynamicsProcessing = dynamics
+                standbyLoudnessEnhancer = fallback
+                standbyLoudnessSessionId = sessionId
+            } else {
+                dynamicsProcessing = dynamics
+                loudnessEnhancer = fallback
                 loudnessSessionId = sessionId
             }
         } else {
             runCatching {
-                if (standby) standbyLoudnessEnhancer?.enabled = enabled
-                else loudnessEnhancer?.enabled = enabled
+                if (standby) {
+                    standbyDynamicsProcessing?.enabled = enabled
+                    standbyLoudnessEnhancer?.enabled = enabled
+                } else {
+                    dynamicsProcessing?.enabled = enabled
+                    loudnessEnhancer?.enabled = enabled
+                }
+            }.onFailure {
+                Log.w("SoundprintPlayback", "Could not update the active loudness processor.", it)
             }
         }
     }
