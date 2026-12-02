@@ -1793,6 +1793,7 @@ internal fun SoundprintGenreMenu(
             onValueChange = {},
             readOnly = true,
             modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+            shape = RoundedCornerShape(15.dp),
             label = { Text("Genre") },
             placeholder = { Text("Choose a genre") },
             trailingIcon = { SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(17.dp)) },
