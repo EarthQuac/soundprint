@@ -1116,6 +1116,7 @@ private fun SoundprintApp(
     var nowPlayingOpen by remember { mutableStateOf(false) }
     var miniPlayerVisible by remember { mutableStateOf(false) }
     var miniPlayerExpanded by remember { mutableStateOf(false) }
+    var playbackHasMedia by remember { mutableStateOf(false) }
     // Where the floating player currently sits (fractions of the content area). The full player grows
     // from / shrinks back to this point. A plain array, so updating it never recomposes anything.
     val miniAnchor = remember { floatArrayOf(0.9f, 0.92f) }
@@ -1304,6 +1305,9 @@ private fun SoundprintApp(
     var tagEditorOpen by remember { mutableStateOf(false) }
     var tagEditorTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var tagEditorReturnToSettings by remember { mutableStateOf(true) }
+    var tagEditorReturnToNowPlaying by remember { mutableStateOf(false) }
+    var proReturnDestination by remember { mutableStateOf<String?>(null) }
+    var accountReturnToPro by remember { mutableStateOf(false) }
     var resumePrompt by remember { mutableStateOf<PlaybackResumePrompt?>(null) }
     val playbackQueueStore = remember { PlaybackQueueStore(appContext) }
     LaunchedEffect(playbackConnection, appReady, enteredLibrary) {
@@ -1325,6 +1329,60 @@ private fun SoundprintApp(
     var activePlaylistDetailId by remember { mutableStateOf<String?>(null) }
     var albumsOpenedFromHome by remember { mutableStateOf(false) }
 
+    // Modal destinations remember where they came from. This prevents an upsell or
+    // editor from discarding Now Playing while the media session keeps running.
+    fun openPro(feature: String? = null) {
+        proReturnDestination = when {
+            nowPlayingOpen -> "now-playing"
+            tagEditorOpen -> "tag-editor"
+            settingsOpen -> "settings"
+            accountOpen -> "account"
+            statsOpen -> "stats"
+            recapOpen -> "recap"
+            else -> null
+        }
+        proFocusFeature = feature
+        nowPlayingOpen = false
+        tagEditorOpen = false
+        settingsOpen = false
+        accountOpen = false
+        statsOpen = false
+        recapOpen = false
+        proOpen = true
+        if (playbackHasMedia) miniPlayerVisible = true
+    }
+
+    fun closePro() {
+        proOpen = false
+        proFocusFeature = null
+        when (proReturnDestination) {
+            "now-playing" -> nowPlayingOpen = true
+            "tag-editor" -> tagEditorOpen = true
+            "settings" -> settingsOpen = true
+            "account" -> accountOpen = true
+            "stats" -> statsOpen = true
+            "recap" -> recapOpen = true
+        }
+        proReturnDestination = null
+    }
+
+    fun closeTagEditor() {
+        tagEditorOpen = false
+        tagEditorTrack = null
+        settingsOpen = tagEditorReturnToSettings
+        nowPlayingOpen = tagEditorReturnToNowPlaying
+        tagEditorReturnToSettings = false
+        tagEditorReturnToNowPlaying = false
+    }
+
+    fun closeAccount() {
+        accountOpen = false
+        if (accountReturnToPro) {
+            accountReturnToPro = false
+            proOpen = true
+        }
+    }
+
     // Keep Android system Back aligned with the app's own screen hierarchy.
     // A nested screen always unwinds first; only the Home/root screen exits.
     BackHandler {
@@ -1338,16 +1396,12 @@ private fun SoundprintApp(
                 nowPlayingOpen = false
             }
             miniPlayerExpanded -> miniPlayerExpanded = false
-            tagEditorOpen -> {
-                tagEditorOpen = false
-                tagEditorTrack = null
-                settingsOpen = tagEditorReturnToSettings
-            }
-            proOpen -> { proOpen = false; proFocusFeature = null }
+            tagEditorOpen -> closeTagEditor()
+            proOpen -> closePro()
             recapOpen -> recapOpen = false
             statsOpen -> statsOpen = false
             settingsOpen -> settingsOpen = false
-            accountOpen -> accountOpen = false
+            accountOpen -> closeAccount()
             selectedTab != 0 -> selectedTab = 0
             else -> (appContext as? Activity)?.finish()
         }
@@ -1356,13 +1410,34 @@ private fun SoundprintApp(
     LaunchedEffect(playbackConnection) {
         while (playbackConnection.controller == null) delay(100)
         val activePlayer = playbackConnection.controller ?: return@LaunchedEffect
+        fun syncPlaybackPresence() {
+            val hasMedia = activePlayer.currentMediaItem != null && activePlayer.mediaItemCount > 0
+            playbackHasMedia = hasMedia
+            miniPlayerVisible = hasMedia
+            if (!hasMedia) miniPlayerExpanded = false
+        }
+        syncPlaybackPresence()
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
-                // A newly selected queue item may open Now Playing; mini-player skips and
-                // ordinary play/pause must never steal the current navigation destination.
+                syncPlaybackPresence()
+                // Starting a newly selected queue item opens Now Playing once. Subsequent
+                // playback state changes never steal the user's current navigation destination.
                 if (mediaItem != null && reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                     nowPlayingOpen = true
                 }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                syncPlaybackPresence()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // Keep the player surface available while paused as long as a current track exists.
+                syncPlaybackPresence()
+            }
+
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                syncPlaybackPresence()
             }
         }
         activePlayer.addListener(listener)
@@ -1380,16 +1455,16 @@ private fun SoundprintApp(
                 else -> "Free"
             }
         ) {
-            nowPlayingOpen = false
-            tagEditorOpen = false
-            proOpen = true
+            openPro()
         },
         LocalSoundprintTagEditorNavigation provides SoundprintTagEditorNavigation { track ->
             tagEditorTrack = track
             tagEditorReturnToSettings = false
+            tagEditorReturnToNowPlaying = nowPlayingOpen
             settingsOpen = false
             nowPlayingOpen = false
             tagEditorOpen = true
+            if (playbackHasMedia) miniPlayerVisible = true
         }
     ) {
     Surface(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars), color = MaterialTheme.colorScheme.background) {
@@ -1457,11 +1532,11 @@ private fun SoundprintApp(
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
-                            onBack = { tagEditorOpen = false; tagEditorTrack = null; settingsOpen = tagEditorReturnToSettings },
+                            onBack = { closeTagEditor() },
                             initialTrack = tagEditorTrack
                         )
                         "pro" -> ProScreen(
-                            onBack = { proOpen = false; proFocusFeature = null },
+                            onBack = { closePro() },
                             focusFeature = proFocusFeature,
                             entitled = proStatus.hasPro,
                             founderRemaining = proStatus.founderRemaining,
@@ -1471,6 +1546,7 @@ private fun SoundprintApp(
                             signedIn = SoundprintProAccess.hasSession(),
                             onSignIn = {
                                 proOpen = false
+                                accountReturnToPro = true
                                 accountOpen = true
                                 accountReturnToSignInKey += 1
                             },
@@ -1512,7 +1588,7 @@ private fun SoundprintApp(
                         "recap" -> SoundprintRecapScreen(libraryManager = libraryManager, onBack = { recapOpen = false })
                         "stats" -> ListeningStatsScreen(libraryManager = libraryManager, onBack = { statsOpen = false }, onOpenRecaps = { recapOpen = true })
                         "account" -> SoundprintAccountScreen(
-                            onBack = { accountOpen = false },
+                            onBack = { closeAccount() },
                             resetToSignInKey = accountReturnToSignInKey
                         )
                         "settings" -> SettingsScreen(
@@ -1523,7 +1599,7 @@ private fun SoundprintApp(
                             selectedPalette = selectedPalette,
                             onPaletteChange = { name -> if (name == "Amber" || name == "Lavender" || SoundprintProGate.require("$name theme")) onPaletteChange(name) },
                             onBack = { settingsOpen = false },
-                            onOpenPro = { settingsOpen = false; proOpen = true },
+                            onOpenPro = { openPro() },
                             onOpenRecycleBin = { settingsOpen = false; selectedTab = 1; openSongsRecycleBin = true },
                             libraryTrackCount = libraryTrackCount,
                             librarySources = librarySources,
@@ -1572,7 +1648,7 @@ private fun SoundprintApp(
                                 onRescan = onRescan,
                                 onListeningStats = { statsOpen = true },
                                 onAccount = { accountOpen = true },
-                                onOpenPro = { proOpen = true },
+                                onOpenPro = { openPro() },
                                 onOpenSongs = { selectedTab = 1 },
                                 onOpenTab = { tab -> albumsOpenedFromHome = tab == 2; selectedTab = tab },
                                 onOpenAlbum = { albumId -> albumsOpenedFromHome = true; homeAlbumToOpen = albumId; selectedTab = 2 }
@@ -1608,7 +1684,7 @@ private fun SoundprintApp(
                 // the parent Column's height and pushing the navigation/content off-screen.
                 Row(modifier = Modifier.fillMaxSize()) {
                 AnimatedVisibility(
-                    visible = !nowPlayingOpen && miniPlayerVisible && playbackConnection.controller?.currentMediaItem != null,
+                    visible = !nowPlayingOpen && playbackHasMedia,
                     modifier = Modifier.fillMaxSize(),
                     enter = fadeIn(tween(260, delayMillis = 90)) + scaleIn(
                         initialScale = 0.86f,
@@ -1716,9 +1792,8 @@ private fun SoundprintApp(
             SoundprintUpgradePrompt(
                 feature = feature,
                 onExplore = {
-                    proFocusFeature = feature
                     SoundprintProGate.lockedFeature = null
-                    proOpen = true
+                    openPro(feature)
                 },
                 onDismiss = { SoundprintProGate.lockedFeature = null }
             )
