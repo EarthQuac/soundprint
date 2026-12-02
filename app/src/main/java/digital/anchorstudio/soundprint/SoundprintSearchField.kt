@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +31,6 @@ internal fun SoundprintSearchField(
 ) {
     Row(
         modifier = modifier.fillMaxWidth()
-            .padding(horizontal = if (compact) 0.dp else 0.dp)
             .heightIn(min = if (compact) 44.dp else 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
@@ -52,8 +52,18 @@ internal fun SoundprintSearchField(
             )
         }
         if (value.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
-            Text("×", modifier = Modifier.clickable { onValueChange("") }, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = { onValueChange("") },
+                modifier = Modifier.size(36.dp)
+            ) {
+                SoundprintIcon(
+                    SoundprintIcons.X,
+                    contentDescription = "Clear search",
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
