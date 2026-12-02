@@ -276,6 +276,7 @@ private data class PendingArtworkImport(val enqueue: (Boolean) -> Unit)
 
 class MainActivity : ComponentActivity() {
     private val accountReturnRequestCount = mutableIntStateOf(0)
+    private val favoriteRefreshSignal = mutableIntStateOf(0)
     private val proCelebrationViewModel by lazy {
         ViewModelProvider(this)[SoundprintProCelebrationViewModel::class.java]
     }
@@ -299,7 +300,6 @@ class MainActivity : ComponentActivity() {
         val activityWindow = window
         setContent {
             var showSplash by remember { mutableStateOf(true) }
-            var favoriteRefreshSignal by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxSize()) {
             val preferences = remember { getSharedPreferences("soundprint_native_preferences", MODE_PRIVATE) }
             var backgroundActivityEnabled by remember {
@@ -1525,7 +1525,7 @@ private fun SoundprintApp(
                                 miniPlayerExpanded = false
                                 nowPlayingOpen = false
                             },
-                            onFavoriteChanged = { favoriteRefreshSignal++ }
+                            onFavoriteChanged = { favoriteRefreshSignal.intValue++ }
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
@@ -1636,7 +1636,7 @@ private fun SoundprintApp(
                             0 -> HomeScreen(
                                 libraryManager = libraryManager,
                                 playback = playbackConnection,
-                                favoriteRefreshSignal = favoriteRefreshSignal,
+                                favoriteRefreshSignal = favoriteRefreshSignal.intValue,
                                 libraryTrackCount = libraryTrackCount,
                                 onSettings = { settingsOpen = true },
                                 onImportAudio = { addMusicDialogOpen = true },
