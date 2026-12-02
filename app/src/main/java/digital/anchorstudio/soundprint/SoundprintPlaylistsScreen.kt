@@ -297,21 +297,23 @@ fun SoundprintPlaylistsScreen(
                                 ) {
                                     Text(
                                         "Smart playlists",
-                                        modifier = Modifier.weight(1f, fill = false).padding(horizontal = 3.dp, vertical = 2.dp),
+                                        modifier = Modifier.weight(1f, fill = true),
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (!hasPro && !darkTheme) lockedColors.text else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         softWrap = false,
-                                        overflow = TextOverflow.Visible
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    ProFeatureBadge(sparkleSize = if (LocalSoundprintDarkTheme.current) 14.dp else 12.dp)
+                                    ProFeatureBadge(sparkleSize = 11.dp)
                                 }
                                 Text(
-                                    if (SoundprintListeningPreferences.automaticPlaylistsEnabled(androidx.compose.ui.platform.LocalContext.current)) "Automatically updated from your listening and library" else "Updates paused in Settings · your saved rules are kept",
-                                    fontSize = 11.sp,
+                                    if (SoundprintListeningPreferences.automaticPlaylistsEnabled(androidx.compose.ui.platform.LocalContext.current)) "Auto-updating" else "Paused in Settings · rules saved",
+                                    fontSize = 10.sp,
+                                    lineHeight = 13.sp,
                                     color = if (!hasPro && !darkTheme) lockedColors.muted else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
