@@ -139,7 +139,9 @@ internal object SoundprintToast {
 
     private fun activate(message: SoundprintToastMessage?, requestedDurationMs: Long = -1L) {
         handler.removeCallbacks(dismissRunnable)
-        mutableMessage.value = message ?: return
+        // Clearing the final item is essential: otherwise the last toast remains visible forever.
+        mutableMessage.value = message
+        if (message == null) return
         val descriptionLength = message.title.length + message.description.orEmpty().length
         val duration = when {
             message.kind == SoundprintToastKind.LOADING -> 0L
