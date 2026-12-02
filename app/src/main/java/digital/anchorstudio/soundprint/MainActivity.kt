@@ -4007,6 +4007,6 @@ private fun disableProPlaybackOptions(context: android.content.Context) {
         .putBoolean("loudness_leveling", false)
         .putBoolean("stop_after_current", false)
         .putInt("crossfade_seconds", 0)
-        .remove("sleep_ends_at")
+        
         .apply()
 }
