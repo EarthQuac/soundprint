@@ -147,7 +147,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     duplicateOf = null,
                     sourceUri = uri.toString(),
                     isAvailable = true,
-                    fileName = copyName(request.track)
+                    fileName = request.track.fileName.ifBlank { request.track.title }
                 )
                 status = if (result.embeddedSoundprintArtwork) "Tagged copy saved with Soundprint artwork. The original was left untouched."
                     else "Tagged copy saved. The original was left untouched."
