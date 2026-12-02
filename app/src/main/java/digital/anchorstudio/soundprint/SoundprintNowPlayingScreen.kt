@@ -365,9 +365,9 @@ fun SoundprintNowPlayingScreen(
     // The inline preview only renders five rows. Keep its database/artwork work bounded;
     // the full queue dialog loads rows lazily as they enter the viewport.
     val queueTracks = produceState(emptyList<Pair<Int, MusicTrack>>(), queueIds, currentIndex) {
-        val upcomingPreview = queueIds.mapIndexedNotNull { index, id ->
-            if (index > currentIndex) index to id else null
-        }.take(5)
+        val upcomingPreview = (currentIndex + 1 until queueIds.size)
+            .take(5)
+            .map { index -> index to queueIds[index] }
         value = withContext(Dispatchers.IO) {
             upcomingPreview.mapNotNull { (index, id) ->
                 (library.ensureArtwork(id) ?: library.song(id))?.let { index to it }
