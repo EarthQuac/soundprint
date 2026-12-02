@@ -156,4 +156,4 @@ internal fun SoundprintArtworkPickerDialog(
             SoundprintTabAction("Cancel", onDismiss, SoundprintTabActionStyle.SECONDARY)
         )
     )
-}}
+}
