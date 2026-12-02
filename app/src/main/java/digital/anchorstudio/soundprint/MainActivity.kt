@@ -2127,7 +2127,8 @@ private fun HomeScreen(
             tracks = artistTracks,
             libraryManager = libraryManager,
             playback = playback,
-            onBack = { selectedArtist = null }
+            onBack = { selectedArtist = null },
+            onOpenArtist = { selectedArtist = it }
         )
         return
     }
@@ -2587,16 +2588,28 @@ private fun ArtistHomeScreen(
     tracks: List<MusicTrack>,
     libraryManager: MusicLibraryManager,
     playback: SoundprintPlaybackConnection,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenArtist: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var favoriteRefresh by remember { mutableIntStateOf(0) }
-    var currentTracks by remember(tracks) { mutableStateOf(tracks) }
-    LaunchedEffect(tracks, favoriteRefresh) {
+    var refreshVersion by remember(artist) { mutableIntStateOf(0) }
+    var currentTracks by remember(artist) { mutableStateOf(tracks) }
+    var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var albumTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var albumChoices by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
+    var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(artist, refreshVersion) {
         currentTracks = withContext(Dispatchers.IO) {
-            tracks.mapNotNull { libraryManager.song(it.id) }
+            libraryManager.artistTracks(artist).mapNotNull { libraryManager.song(it.id) }
         }
     }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
@@ -2633,20 +2646,210 @@ private fun ArtistHomeScreen(
                             SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(6.dp))
                         }
-                        SoundprintCompactTrackMenu(track) { action ->
+                        SoundprintThreeDotMenu(track = track, context = SoundprintSongMenuContext.ARTIST) { action ->
                             when (action) {
                                 "Play next" -> playback.enqueue(listOf(track), next = true)
                                 "Add to queue" -> playback.enqueue(listOf(track))
                                 "Favorite" -> scope.launch {
-                                    withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) }
-                                    favoriteRefresh++
+                                    busy = true
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) } }
+                                        .onSuccess { refreshVersion++; SoundprintToast.success(if (track.isFavorite) "Removed from favorites" else "Added to favorites") }
+                                        .onFailure { actionError = it.message ?: "Could not update favorite." }
+                                    busy = false
                                 }
+                                "Playlist" -> scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.playlists() } }
+                                        .onSuccess { playlistChoices = it; newPlaylistName = ""; playlistTrack = track }
+                                        .onFailure { actionError = it.message ?: "Could not load playlists." }
+                                }
+                                "Add to album" -> scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.albums() } }
+                                        .onSuccess { albumChoices = it; albumTrack = track }
+                                        .onFailure { actionError = it.message ?: "Could not load albums." }
+                                }
+                                "Edit" -> editTrack = track
+                                "Artist" -> onOpenArtist(track.artist.ifBlank { "Unknown artist" })
+                                "Recycle" -> recycleTrack = track
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    playlistTrack?.let { target ->
+        SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
+            title = "Add to playlist",
+            icon = SoundprintIcons.ListMusic,
+            onDismissRequest = { if (!busy) playlistTrack = null },
+            subtitle = "Choose a playlist or create a new one.",
+            content = {
+                Column(Modifier.fillMaxWidth()) {
+                    if (playlistChoices.isEmpty()) {
+                        Text("No playlists yet. Create one below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    playlistChoices.forEach { playlist ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !busy) {
+                                    scope.launch {
+                                        busy = true
+                                        runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, listOf(target.id)) } }
+                                            .onSuccess {
+                                                playlistTrack = null
+                                                SoundprintToast.success("Added to " + playlist.name)
+                                            }
+                                            .onFailure { actionError = it.message ?: "Could not add song to playlist." }
+                                        busy = false
+                                    }
+                                }.padding(horizontal = 10.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(playlist.name, Modifier.weight(1f).padding(start = 10.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text(playlist.trackIds.size.toString(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = { newPlaylistName = it },
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        singleLine = true,
+                        label = { Text("New playlist name") },
+                        colors = soundprintOutlinedFieldColors()
+                    )
+                }
+            },
+            actions = {
+                androidx.compose.material3.TextButton(enabled = !busy, onClick = { playlistTrack = null }) { Text("Cancel") }
+                androidx.compose.material3.TextButton(enabled = !busy && newPlaylistName.isNotBlank(), onClick = {
+                    scope.launch {
+                        busy = true
+                        runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(newPlaylistName.trim(), listOf(target.id)) } }
+                            .onSuccess {
+                                playlistTrack = null
+                                SoundprintToast.success("Playlist created")
+                            }
+                            .onFailure { actionError = it.message ?: "Could not create playlist." }
+                        busy = false
+                    }
+                }) { Text(if (busy) "Working…" else "Create", fontWeight = FontWeight.SemiBold) }
+            }
+        )
+    }
+
+    albumTrack?.let { target ->
+        SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
+            title = "Add to album",
+            icon = SoundprintIcons.Disc3,
+            onDismissRequest = { if (!busy) albumTrack = null },
+            subtitle = "Choose an album for “${target.title}”. This updates its album tags; the audio file is unchanged.",
+            content = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                    if (albumChoices.isEmpty()) {
+                        Text("No albums exist yet. Add another song to your library first.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    albumChoices.forEach { album ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
+                                .clickable(enabled = !busy) {
+                                    scope.launch {
+                                        busy = true
+                                        runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                libraryManager.updateSongMetadata(target.copy(album = album.name, albumArtist = album.artist))
+                                            }
+                                        }.onSuccess {
+                                            albumTrack = null
+                                            refreshVersion++
+                                            SoundprintToast.success("Added to " + album.name)
+                                        }.onFailure { actionError = it.message ?: "Could not add song to album." }
+                                        busy = false
+                                    }
+                                }.padding(horizontal = 9.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            NativeArtwork(album.artworkUri, album.id, Modifier.size(38.dp), 8)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(album.name, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Text(album.artist, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            actions = {
+                androidx.compose.material3.TextButton(enabled = !busy, onClick = { albumTrack = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    editTrack?.let { target ->
+        SoundprintEditSongInfoPanel(
+            track = target,
+            busy = busy,
+            onDismiss = { if (!busy) editTrack = null },
+            onSave = { updated ->
+                scope.launch {
+                    busy = true
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) } }
+                        .onSuccess {
+                            editTrack = null
+                            refreshVersion++
+                            SoundprintToast.success("Song information updated")
+                        }
+                        .onFailure { actionError = it.message ?: "Could not save song information." }
+                    busy = false
+                }
+            }
+        )
+    }
+
+    recycleTrack?.let { target ->
+        SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
+            title = "Move to Recycle Bin?",
+            icon = SoundprintIcons.Trash2,
+            onDismissRequest = { if (!busy) recycleTrack = null },
+            subtitle = "“${target.title}” will leave your library. Its original audio file will not be deleted.",
+            content = { Spacer(Modifier.height(1.dp)) },
+            actions = {
+                androidx.compose.material3.TextButton(enabled = !busy, onClick = { recycleTrack = null }) { Text("Cancel") }
+                androidx.compose.material3.TextButton(enabled = !busy, onClick = {
+                    scope.launch {
+                        busy = true
+                        runCatching { withContext(Dispatchers.IO) { libraryManager.moveToRecycleBin(target.id, "Removed from artist view") } }
+                            .onSuccess {
+                                playback.removeTrackFromQueue(target.id)
+                                recycleTrack = null
+                                refreshVersion++
+                                SoundprintToast.success("Moved to Recycle Bin")
+                            }
+                            .onFailure { actionError = it.message ?: "Could not move song to Recycle Bin." }
+                        busy = false
+                    }
+                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            }
+        )
+    }
+
+    actionError?.let { message ->
+        SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
+            title = "Could not complete that action",
+            icon = SoundprintIcons.CircleAlert,
+            onDismissRequest = { actionError = null },
+            subtitle = message,
+            content = { Spacer(Modifier.height(1.dp)) },
+            actions = {
+                androidx.compose.material3.TextButton(onClick = { actionError = null }) {
+                    Text("OK", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
 }
 
