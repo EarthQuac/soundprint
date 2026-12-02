@@ -569,6 +569,13 @@ private fun PlaylistDetailNative(
     var libraryTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var detailLoaded by remember { mutableStateOf(false) }
     var playlist by remember { mutableStateOf<ManagedPlaylist?>(null) }
+    var albumChoices by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
+    var albumPickerTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     LaunchedEffect(playlistId, refresh) {
         val loaded = withContext(Dispatchers.IO) {
             val item = libraryManager.playlists().firstOrNull { it.id == playlistId }
@@ -703,7 +710,48 @@ private fun PlaylistDetailNative(
             } else {
                 tracks.forEachIndexed { index, track ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NativeTrackRow(track, onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) }, onRemove = { libraryManager.removeFromPlaylist(selected.id, track.id); refresh++; onChanged() }, modifier = Modifier.weight(1f))
+                        NativeTrackRow(
+                            track = track,
+                            onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) },
+                            onRemove = { libraryManager.removeFromPlaylist(selected.id, track.id); refresh++; onChanged() },
+                            modifier = Modifier.weight(1f),
+                            trailing = {
+                                SoundprintThreeDotMenu(track = track, context = SoundprintSongMenuContext.PLAYLIST) { action ->
+                                    try {
+                                        when (action) {
+                                            "Play next" -> playback.enqueue(listOf(track), next = true)
+                                            "Add to queue" -> playback.enqueue(listOf(track))
+                                            "Favorite" -> { libraryManager.toggleFavorite(track.id); refresh++ }
+                                            "Remove from playlist" -> {
+                                                libraryManager.removeFromPlaylist(selected.id, track.id)
+                                                playback.removeTrackFromQueue(track.id)
+                                                refresh++
+                                                onChanged()
+                                                SoundprintToast.success("Removed from playlist")
+                                            }
+                                            "Move to this playlist" -> {
+                                                libraryManager.playlists()
+                                                    .filter { it.id != selected.id && track.id in it.trackIds }
+                                                    .forEach { libraryManager.removeFromPlaylist(it.id, track.id) }
+                                                libraryManager.addToPlaylist(selected.id, listOf(track.id))
+                                                refresh++
+                                                onChanged()
+                                                SoundprintToast.success("Moved to " + selected.name)
+                                            }
+                                            "Add to album" -> {
+                                                albumChoices = libraryManager.albums()
+                                                albumPickerTrack = track
+                                            }
+                                            "Edit" -> editTrack = track
+                                            "Artist" -> artistTrack = track
+                                            "Recycle" -> recycleTrack = track
+                                        }
+                                    } catch (error: Exception) {
+                                        actionError = error.message ?: "Could not complete that song action."
+                                    }
+                                }
+                            }
+                        )
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             SoundprintIcon(SoundprintIcons.ArrowUp, "Move up", Modifier.size(16.dp).clickable(enabled = index > 0) { libraryManager.reorderPlaylist(selected.id, index, index - 1); refresh++ }.padding(1.dp), tint = if (index > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline)
                             SoundprintIcon(SoundprintIcons.ArrowDown, "Move down", Modifier.size(16.dp).clickable(enabled = index < tracks.lastIndex) { libraryManager.reorderPlaylist(selected.id, index, index + 1); refresh++ }.padding(1.dp), tint = if (index < tracks.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outline)
@@ -729,6 +777,116 @@ private fun PlaylistDetailNative(
         onAdd = { id -> libraryManager.addToPlaylist(playlistId, listOf(id)); refresh++; onChanged() },
         onDismiss = { addOpen = false }
     )
+    albumPickerTrack?.let { target ->
+        SoundprintDialog(
+            title = "Add to album",
+            icon = SoundprintIcons.Disc3,
+            onDismissRequest = { if (!busy) albumPickerTrack = null },
+            subtitle = "Choose an album for “" + target.title + "”. This updates its album tags; the audio file is unchanged.",
+            content = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                    if (albumChoices.isEmpty()) {
+                        Text("No albums exist yet. Add another song to your library first.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    albumChoices.forEach { albumChoice ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
+                                .clickable(enabled = !busy) {
+                                    busy = true
+                                    runCatching {
+                                        libraryManager.updateSongMetadata(target.copy(album = albumChoice.name, albumArtist = albumChoice.artist))
+                                    }.onSuccess {
+                                        albumPickerTrack = null
+                                        refresh++
+                                        onChanged()
+                                        SoundprintToast.success("Added to " + albumChoice.name)
+                                    }.onFailure {
+                                        actionError = it.message ?: "Could not add song to album."
+                                    }
+                                    busy = false
+                                }.padding(horizontal = 9.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            NativeArtwork(albumChoice.artworkUri, albumChoice.id, Modifier.size(38.dp), 8)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(albumChoice.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(albumChoice.artist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(albumChoice.tracks.size.toString(), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            },
+            actions = {
+                TextButton(enabled = !busy, onClick = { albumPickerTrack = null }) { Text("Cancel") }
+            }
+        )
+    }
+    editTrack?.let { target ->
+        SoundprintEditSongInfoPanel(
+            track = target,
+            busy = busy,
+            onDismiss = { if (!busy) editTrack = null },
+            onSave = { updated ->
+                busy = true
+                runCatching { libraryManager.updateSongMetadata(updated) }
+                    .onSuccess { editTrack = null; refresh++; onChanged() }
+                    .onFailure { actionError = it.message ?: "Could not save song information." }
+                busy = false
+            }
+        )
+    }
+    recycleTrack?.let { target ->
+        SoundprintDialog(
+            title = "Move to Recycle Bin?",
+            icon = SoundprintIcons.Trash2,
+            onDismissRequest = { if (!busy) recycleTrack = null },
+            subtitle = "“" + target.title + "” will leave your library. Its original audio file will not be deleted.",
+            content = { Spacer(Modifier.height(1.dp)) },
+            actions = {
+                TextButton(enabled = !busy, onClick = { recycleTrack = null }) { Text("Cancel") }
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    runCatching {
+                        libraryManager.removeFromPlaylist(selected.id, target.id)
+                        libraryManager.moveToRecycleBin(target.id, "Removed from playlist")
+                        playback.removeTrackFromQueue(target.id)
+                    }.onSuccess {
+                        recycleTrack = null
+                        refresh++
+                        onChanged()
+                    }.onFailure {
+                        actionError = it.message ?: "Could not move song to Recycle Bin."
+                    }
+                    busy = false
+                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            }
+        )
+    }
+    artistTrack?.let { target ->
+        val artistName = target.albumArtist.ifBlank { target.artist }.ifBlank { "Unknown artist" }
+        SoundprintDialog(
+            title = artistName,
+            icon = SoundprintIcons.User,
+            onDismissRequest = { artistTrack = null },
+            subtitle = "Open the artist's songs from the Artists page.",
+            content = { Spacer(Modifier.height(1.dp)) },
+            actions = {
+                TextButton(onClick = { artistTrack = null }) { Text("Close") }
+                TextButton(onClick = { artistTrack = null; SoundprintToast.info("Open Artists to browse " + artistName) }) { Text("OK") }
+            }
+        )
+    }
+    actionError?.let { message ->
+        SoundprintDialog(
+            title = "Could not complete that action",
+            icon = SoundprintIcons.CircleAlert,
+            onDismissRequest = { actionError = null },
+            subtitle = message,
+            content = { Spacer(Modifier.height(1.dp)) },
+            actions = { TextButton(onClick = { actionError = null }) { Text("OK", fontWeight = FontWeight.SemiBold) } }
+        )
+    }
 }
 
 @Composable
