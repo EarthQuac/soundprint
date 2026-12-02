@@ -216,6 +216,7 @@ internal fun SoundprintEditSongInfoPanel(
             )
         )
     )
+}
 
 private fun validSongYear(value: String): Boolean =
     value.isBlank() || value.toIntOrNull()?.let { it in 1000..2100 } == true
