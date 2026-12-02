@@ -119,6 +119,9 @@ internal fun SoundprintThreeDotMenu(
                 }
                 SoundprintSongMenuContext.LIBRARY -> Unit
             }
+            // Keep membership removal above the destructive library action.
+            // Recycle Bin is always the final row in every menu context.
+            if (context != SoundprintSongMenuContext.LIBRARY) SoundprintMenuDivider()
             SoundprintMenuItem("Move to Recycle Bin", SoundprintIcons.Trash2, destructive = true) {
                 expanded = false
                 onAction("Recycle")
