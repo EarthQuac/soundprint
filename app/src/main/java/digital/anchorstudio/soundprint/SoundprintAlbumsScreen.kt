@@ -266,12 +266,26 @@ private fun AlbumDetailNative(
                         Text(track.artist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(albumDuration(track.durationMs), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SoundprintThreeDotMenu(track = track) { action ->
+                    SoundprintThreeDotMenu(track = track, context = SoundprintSongMenuContext.ALBUM) { action ->
                         when (action) {
                             "Play next" -> playback.enqueue(listOf(track), next = true)
                             "Add to queue" -> playback.enqueue(listOf(track))
                             "Favorite" -> scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) } }.onSuccess { reloadAlbum() }.onFailure { actionError = it.message ?: "Could not update favorite." } }
                             "Playlist" -> openPlaylistPicker(listOf(track))
+                            "Remove from album" -> scope.launch {
+                                busy = true
+                                runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.copy(album = "", albumArtist = "")) } }
+                                    .onSuccess { SoundprintToast.success("Removed from album"); reloadAlbum() }
+                                    .onFailure { actionError = it.message ?: "Could not remove song from album." }
+                                busy = false
+                            }
+                            "Move to this album" -> scope.launch {
+                                busy = true
+                                runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.copy(album = selected.name, albumArtist = selected.artist)) } }
+                                    .onSuccess { SoundprintToast.success("Moved to " + selected.name); reloadAlbum() }
+                                    .onFailure { actionError = it.message ?: "Could not move song to this album." }
+                                busy = false
+                            }
                             "Edit" -> { editTitle = track.title; editArtist = track.artist; editAlbum = track.album; editGenre = track.genre; editTrack = track }
                             "Artist" -> artistTrack = track
                             "Recycle" -> recycleTrack = track
