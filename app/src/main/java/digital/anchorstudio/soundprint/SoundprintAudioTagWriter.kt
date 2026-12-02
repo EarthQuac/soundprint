@@ -145,7 +145,7 @@ private fun applyTagsToStagedFile(
 }
 
 /** Writes a tagged copy to the user-selected destination. The source file is never opened for writing. */
-suspend fun saveTaggedAudioCopy(
+internal suspend fun saveTaggedAudioCopy(
     context: Context,
     request: SoundprintTagWriteRequest,
     destination: Uri,
@@ -168,14 +168,15 @@ suspend fun saveTaggedAudioCopy(
  * until the replacement has been re-opened and its written title verified. If anything
  * fails after the destination starts changing, the backup is copied back before failing.
  */
-suspend fun overwriteOriginalAudioTags(
+internal suspend fun overwriteOriginalAudioTags(
     context: Context,
     request: SoundprintTagWriteRequest,
     canEmbedSoundprintArtwork: Boolean
 ): SoundprintTagWriteResult {
     val extension = request.extension()
     val source = Uri.parse(request.track.uri)
-    val backup = File.createTempFile("soundprint-tag-backup-", ".$extension", context.cacheDir)
+    val recoveryDirectory = File(context.filesDir, "audio-tag-recovery").apply { mkdirs() }
+    val backup = File.createTempFile("soundprint-tag-backup-", ".$extension", recoveryDirectory)
     val staged = File.createTempFile("soundprint-tag-stage-", ".$extension", context.cacheDir)
     val verification = File.createTempFile("soundprint-tag-verify-", ".$extension", context.cacheDir)
     var destinationMayHaveChanged = false
