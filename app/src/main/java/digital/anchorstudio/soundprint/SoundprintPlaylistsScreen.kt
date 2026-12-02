@@ -151,6 +151,9 @@ fun SoundprintPlaylistsScreen(
     var query by remember { mutableStateOf("") }
     var createPlaylistOpen by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
+    var newPlaylistStyle by remember { mutableStateOf("custom") }
+    var deletePlaylistId by remember { mutableStateOf<String?>(null) }
+    val playlistPresetStore = remember(context) { PlaylistPlaybackPresetStore(context) }
     var editorOpen by remember { mutableStateOf(false) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf(freshSmartPlaylist()) }
@@ -465,21 +468,35 @@ fun SoundprintPlaylistsScreen(
                         }
                     }
                 }
-            } else if (filtered.isEmpty()) {
-                Text("No playlists yet", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(20.dp))
-                Text("Create a playlist to collect songs, or build a smart playlist that updates automatically.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    filtered.forEach { playlist ->
-                        val cover = playlist.trackIds.firstNotNullOfOrNull { id -> current?.tracks?.firstOrNull { it.id == id }?.artworkUri }
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onSelectedPlaylistIdChange(playlist.id) }.padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            NativeArtwork(cover, playlist.id, Modifier.size(48.dp), 10)
-                            Column(Modifier.weight(1f).padding(start = 11.dp)) {
-                                Text(playlist.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${playlist.trackIds.size} songs", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (searchTerm.isBlank()) {
+                    Text("YOUR PLAYLISTS", fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (filtered.isEmpty()) {
+                    Text("No playlists yet", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(20.dp))
+                    Text("Your playlists live here. Create one to collect songs and give it its own sound profile.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        filtered.forEach { playlist ->
+                            val cover = playlist.trackIds.firstNotNullOfOrNull { id -> current?.tracks?.firstOrNull { it.id == id }?.artworkUri }
+                            var menuExpanded by remember(playlist.id) { mutableStateOf(false) }
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onSelectedPlaylistIdChange(playlist.id) }, verticalAlignment = Alignment.CenterVertically) {
+                                    NativeArtwork(cover, playlist.id, Modifier.size(48.dp), 10)
+                                    Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                                        Text(playlist.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${playlist.trackIds.size} songs", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Box {
+                                    Text("⋮", modifier = Modifier.size(34.dp).clip(CircleShape).clickable { menuExpanded = true }.padding(top = 3.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                        DropdownMenuItem(text = { Text("Open playlist") }, onClick = { menuExpanded = false; onSelectedPlaylistIdChange(playlist.id) })
+                                        DropdownMenuItem(text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }, onClick = { menuExpanded = false; deletePlaylistId = playlist.id })
+                                    }
+                                }
                             }
-                            SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -490,19 +507,36 @@ fun SoundprintPlaylistsScreen(
     if (createPlaylistOpen) {
         AlertDialog(
             onDismissRequest = { createPlaylistOpen = false },
-            title = { Text("New playlist") },
-            text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, singleLine = true, placeholder = { Text("Playlist name") },
-                colors = soundprintOutlinedFieldColors()
-            ) },
+            title = { Text("Create playlist") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Playlist name") }, placeholder = { Text("e.g. Gym rotation") }, colors = soundprintOutlinedFieldColors())
+                    Text("PLAYBACK STYLE", fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    NativeChoice(newPlaylistStyle, listOf("custom" to "No preset", "workout" to "Workout · Bass + energy", "party" to "Party · High energy", "chill" to "Chill · Smooth", "focus" to "Focus · Consistent level", "night-drive" to "Night drive", "sleep" to "Sleep · Gentle")) { newPlaylistStyle = it }
+                    Text("You can change or disable Playlist Intelligence at any time from the playlist.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
             confirmButton = {
                 TextButton(enabled = playlistName.isNotBlank(), onClick = {
-                    libraryManager.createPlaylist(playlistName.trim())
+                    val createdId = libraryManager.createPlaylist(playlistName.trim())
+                    if (newPlaylistStyle != "custom" && proAccess.entitled) playlistPresetStore.set(createdId, playlistPresetForStyle(newPlaylistStyle))
                     playlistName = ""
+                    newPlaylistStyle = "custom"
                     createPlaylistOpen = false
                     refreshVersion++
-                }) { Text("Create") }
+                }) { Text("Create playlist") }
             },
             dismissButton = { TextButton(onClick = { createPlaylistOpen = false }) { Text("Cancel") } }
+        )
+    }
+    deletePlaylistId?.let { id ->
+        val target = playlists.firstOrNull { it.id == id }
+        AlertDialog(
+            onDismissRequest = { deletePlaylistId = null },
+            title = { Text("Delete playlist?") },
+            text = { Text("Delete ${target?.name ?: "this playlist"}? Its songs stay in your library.") },
+            confirmButton = { TextButton(onClick = { playlistPresetStore.delete(id); libraryManager.deletePlaylist(id); deletePlaylistId = null; refreshVersion++ }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deletePlaylistId = null }) { Text("Cancel") } }
         )
     }
     if (editorOpen) {
