@@ -49,6 +49,9 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var year by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("") }
     var embedArt by remember { mutableStateOf(false) }
+    var artworkUri by remember(initialTrack?.id) { mutableStateOf(initialTrack?.artworkUri) }
+    var showArtworkPicker by remember { mutableStateOf(false) }
+    var artworkError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
@@ -98,10 +101,6 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
 
     val tracks = remember(query, refresh) { library.searchSongs(query).take(100) }
     val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
-    val hasSoundprintArt = remember(selected?.artworkUri) {
-        selected?.artworkUri?.let { SoundprintArtwork.isBundledUri(context, it) } == true
-    }
-
     LaunchedEffect(selectedId, selected?.title, selected?.artist, selected?.album, selected?.albumArtist, selected?.year, selected?.genre, selected?.artworkUri) {
         selected?.let {
             title = it.title; artist = it.artist; album = it.album; albumArtist = it.albumArtist
@@ -180,7 +179,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     isAvailable = true,
                     fileName = request.track.fileName.ifBlank { request.track.title }
                 )
-                status = if (result.embeddedSoundprintArtwork) "Tagged copy saved with your selected artwork. The original was left untouched."
+                status = if (result.embeddedArtwork) "Tagged copy saved with your selected artwork. The original was left untouched."
                     else "Tagged copy saved. The original was left untouched."
             } catch (e: Exception) { status = e.message ?: "The tagged copy could not be saved." }
             finally { saving = false }
@@ -383,20 +382,33 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         onSelect = { genre = it },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (hasSoundprintArt && access.canWriteSoundprintArtworkToFile) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (access.canWriteSoundprintArtworkToFile) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                            NativeArtwork(artworkUri, selected.id, Modifier.size(54.dp), 11)
                             Column(Modifier.weight(1f)) {
-                                Text("Embed Soundprint artwork", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Founder and Lifetime access only", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Artwork to embed", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                Text(
+                                    if (artworkUri.isNullOrBlank()) "Choose a SoundPrint cover or an image from your device"
+                                    else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint catalogue cover selected"
+                                    else "Your device artwork selected",
+                                    fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Switch(embedArt, { embedArt = it }, enabled = !saving)
+                            TextButton(enabled = !saving, onClick = { showArtworkPicker = true }) { Text("Choose") }
                         }
-                    } else if (hasSoundprintArt) {
-                        Text("Soundprint artwork stays inside the app on your Pro plan. It will not replace the cover stored in this audio file.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (selected.artworkUri?.let { it.isNotBlank() && !it.startsWith("/") } == true) {
-                        Text("Your own selected artwork is for Soundprint's in-app display. This editor will not embed it into the audio file.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Embed artwork in audio file", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Replaces the existing embedded cover when saved", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(embedArt, { embedArt = it }, enabled = !saving && !artworkUri.isNullOrBlank())
+                        }
+                        artworkError?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
                     } else {
-                        Text("Any artwork already embedded in this audio file will be preserved.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Embedding artwork into the audio file requires verified Founder or Lifetime access. Existing embedded artwork will be preserved.",
+                            fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Button(onClick = { chooseSave = true }, enabled = !saving && title.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                         SoundprintIcon(SoundprintIcons.Save, null)
@@ -407,6 +419,23 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             } else Text("Choose a song to edit the metadata stored inside its audio file. Soundprint's separate Edit Song Info screen changes only the information shown in the app.",
                 Modifier.fillMaxWidth().padding(vertical = 18.dp), fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+
+    if (showArtworkPicker) {
+        SoundprintArtworkPickerDialog(
+            currentUri = artworkUri,
+            onDismiss = { showArtworkPicker = false },
+            onChooseFromDevice = {
+                showArtworkPicker = false
+                artworkPicker.launch(arrayOf("image/*"))
+            },
+            onSelect = { selectedUri ->
+                artworkUri = selectedUri
+                embedArt = access.canWriteSoundprintArtworkToFile
+                artworkError = null
+                showArtworkPicker = false
+            }
+        )
     }
 
     savedCopyForLibrary?.let { copyTrack ->
