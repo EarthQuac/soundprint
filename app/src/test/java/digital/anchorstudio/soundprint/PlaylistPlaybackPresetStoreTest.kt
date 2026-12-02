@@ -42,6 +42,26 @@ class PlaylistPlaybackPresetStoreTest {
         assertEquals(PlaylistPlaybackPreset(), store.get("unknown"))
     }
 
+    @Test fun smartPlaylistDefaultsMatchTheirMood() {
+        val workout = defaultSmartPlaylistPreset("preset-workout")
+        val nightDrive = defaultSmartPlaylistPreset("preset-night-drive")
+        assertTrue(workout?.enabled == true)
+        assertTrue(workout?.extraBass == true)
+        assertTrue(workout?.loudnessLeveling == true)
+        assertTrue(workout?.shuffle == true)
+        assertFalse(nightDrive?.extraBass == true)
+        assertTrue(nightDrive?.loudnessLeveling == true)
+        assertEquals(null, defaultSmartPlaylistPreset("custom-rule"))
+    }
+
+    @Test fun explicitUserChoiceOverridesSmartPlaylistDefaultAndPersistsStyle() {
+        val default = defaultSmartPlaylistPreset("preset-workout")!!
+        assertTrue(store.get("preset-workout", default).extraBass)
+        val disabled = default.copy(enabled = false, style = "custom")
+        store.set("preset-workout", disabled)
+        assertEquals(disabled, store.get("preset-workout", default))
+    }
+
     @Test fun invalidSavedRepeatFallsBackToOff() {
         context.getSharedPreferences("soundprint_playlist_playback_presets", Context.MODE_PRIVATE)
             .edit().putString("broken_repeat", "NOT_A_REPEAT").commit()
