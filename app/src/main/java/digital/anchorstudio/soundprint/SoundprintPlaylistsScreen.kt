@@ -1236,11 +1236,15 @@ private fun PlaylistSearchBox(value: String, onValueChange: (String) -> Unit, pl
 @Composable
 internal fun NativeArtwork(uri: String?, seed: String, modifier: Modifier = Modifier, radius: Int = 12) {
     val context = LocalContext.current
-    val bitmap by produceState<ImageBitmap?>(null, uri, seed) {
+    val access = LocalSoundprintProUiAccess.current
+    // Embedded covers cached as local files remain visible to everyone. Soundprint-generated
+    // and user-selected artwork use content/resource URIs and are Pro-only in the app UI.
+    val visibleUri = uri?.takeIf { access.entitled || it.startsWith("/") }
+    val bitmap by produceState<ImageBitmap?>(null, visibleUri, seed) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                if (uri.isNullOrBlank()) return@runCatching null
-                val stream = if (uri.startsWith("/")) File(uri).inputStream() else context.contentResolver.openInputStream(Uri.parse(uri))
+                if (visibleUri.isNullOrBlank()) return@runCatching null
+                val stream = if (visibleUri.startsWith("/")) File(visibleUri).inputStream() else context.contentResolver.openInputStream(Uri.parse(visibleUri))
                 stream?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
             }.getOrNull()
         }
