@@ -1307,6 +1307,7 @@ private fun SoundprintApp(
     // Each Now Playing exit action sets the intended mini-player presentation explicitly.
     var tagEditorOpen by remember { mutableStateOf(false) }
     var tagEditorTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var tagEditorReturnToSettings by remember { mutableStateOf(true) }
     var resumePrompt by remember { mutableStateOf<PlaybackResumePrompt?>(null) }
     val playbackQueueStore = remember { PlaybackQueueStore(appContext) }
     LaunchedEffect(playbackConnection, appReady, enteredLibrary) {
@@ -1340,7 +1341,8 @@ private fun SoundprintApp(
             miniPlayerExpanded -> miniPlayerExpanded = false
             tagEditorOpen -> {
                 tagEditorOpen = false
-                settingsOpen = true
+                tagEditorTrack = null
+                settingsOpen = tagEditorReturnToSettings
             }
             proOpen -> { proOpen = false; proFocusFeature = null }
             recapOpen -> recapOpen = false
@@ -1385,6 +1387,7 @@ private fun SoundprintApp(
         },
         LocalSoundprintTagEditorNavigation provides SoundprintTagEditorNavigation { track ->
             tagEditorTrack = track
+            tagEditorReturnToSettings = false
             settingsOpen = false
             nowPlayingOpen = false
             tagEditorOpen = true
@@ -1455,7 +1458,7 @@ private fun SoundprintApp(
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
-                            onBack = { tagEditorOpen = false; tagEditorTrack = null; settingsOpen = true },
+                            onBack = { tagEditorOpen = false; tagEditorTrack = null; settingsOpen = tagEditorReturnToSettings },
                             initialTrack = tagEditorTrack,
                             onExportMp3 = onExportTaggedMp3
                         )
@@ -1534,7 +1537,7 @@ private fun SoundprintApp(
                             onToggleFolderWatch = { enabled -> if (!enabled || SoundprintProGate.require("Folder auto-watch")) onToggleFolderWatch(enabled) },
                             onForgetWatchedFolder = onForgetWatchedFolder,
                             onScanWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onScanWatchedFolder() },
-                            onOpenTagEditor = { tagEditorTrack = null; settingsOpen = false; tagEditorOpen = true },
+                            onOpenTagEditor = { tagEditorTrack = null; tagEditorReturnToSettings = true; settingsOpen = false; tagEditorOpen = true },
                             onImportMusic = onImportMusic,
                             onImportFiles = { addMusicDialogOpen = true },
                             onRescan = onRescan,
