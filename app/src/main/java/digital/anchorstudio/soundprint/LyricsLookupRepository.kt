@@ -24,7 +24,7 @@ internal fun cleanLyricsTrackText(value: String): String = value.trim()
     .trim()
 
 internal fun cleanLyricsArtist(value: String): String = cleanLyricsTrackText(value)
-    .replace(Regex("""\s*\((?:feat(?:uring)?|with)\s+[^)]+\)\s*$""", RegexOption.IGNORE_CASE), "")
+    .replace(Regex("""\s*\((?:feat(?:uring)?\.?|ft\.?|with)\s+[^)]+\)\s*$""", RegexOption.IGNORE_CASE), "")
     .trim()
 
 internal fun scoreLyricsCandidate(
