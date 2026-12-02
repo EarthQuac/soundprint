@@ -2970,7 +2970,7 @@ private fun ProHeaderAction(onClick: () -> Unit) {
         modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        SoundprintProSparkle(Modifier.size(20.dp), contentDescription = "Soundprint Pro")
+        Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
     }
 }
 
