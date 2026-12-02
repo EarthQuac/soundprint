@@ -1,38 +1,28 @@
 package digital.anchorstudio.soundprint
 
+import android.app.Activity
+import android.app.RecoverableSecurityException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,157 +32,235 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SoundprintTagEditorScreen(
-    library: MusicLibraryManager,
-    onBack: () -> Unit,
-    initialTrack: MusicTrack? = null,
-    onExportMp3: (SoundprintTagExportRequest) -> Unit
-) {
+fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, initialTrack: MusicTrack? = null) {
+    val context = LocalContext.current
+    val access = LocalSoundprintProUiAccess.current
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var selectedId by remember(initialTrack?.id) { mutableStateOf(initialTrack?.id) }
-    var refreshVersion by remember { mutableIntStateOf(0) }
+    var refresh by remember { mutableIntStateOf(0) }
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
     var album by remember { mutableStateOf("") }
+    var albumArtist by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("") }
+    var embedArt by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val artworkAccess = LocalSoundprintProUiAccess.current
-    val tracks = remember(query, refreshVersion) { library.searchSongs(query).take(100) }
-    val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
+    var chooseSave by remember { mutableStateOf(false) }
+    var confirmOverwrite by remember { mutableStateOf(false) }
+    var pendingCopy by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
+    var pendingWrite by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
 
-    LaunchedEffect(selectedId, selected?.title, selected?.artist, selected?.album, selected?.genre) {
+    val tracks = remember(query, refresh) { library.searchSongs(query).take(100) }
+    val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
+    val hasSoundprintArt = remember(selected?.artworkUri) {
+        selected?.artworkUri?.let { SoundprintArtwork.isBundledUri(context, it) } == true
+    }
+
+    LaunchedEffect(selectedId, selected?.title, selected?.artist, selected?.album, selected?.albumArtist, selected?.year, selected?.genre) {
         selected?.let {
-            title = it.title
-            artist = it.artist
-            album = it.album
-            genre = it.genre
+            title = it.title; artist = it.artist; album = it.album; albumArtist = it.albumArtist
+            year = it.year.takeIf { y -> y in 1000..2100 }?.toString().orEmpty(); genre = it.genre
+        }
+    }
+    LaunchedEffect(selectedId, hasSoundprintArt, access.canWriteSoundprintArtworkToFile) {
+        embedArt = hasSoundprintArt && access.canWriteSoundprintArtworkToFile
+    }
+
+    suspend fun writeOriginal(request: SoundprintTagWriteRequest) {
+        saving = true
+        status = "Preparing a protected update…"
+        try {
+            val result = withContext(Dispatchers.IO) {
+                overwriteOriginalAudioTags(context.applicationContext, request, access.canWriteSoundprintArtworkToFile)
+            }
+            val synced = runCatching {
+                withContext(Dispatchers.IO) {
+                    library.updateSongMetadata(request.track.copy(
+                        title = request.title.trim(), artist = request.artist.trim(), album = request.album.trim(),
+                        albumArtist = request.albumArtist.trim(), year = request.year.takeIf { it in 1000..2100 } ?: 0,
+                        genre = request.genre.trim()
+                    ))
+                }
+            }
+            refresh++
+            status = (if (result.embeddedSoundprintArtwork) "Original audio file and Soundprint cover artwork updated." else "Original audio file updated.") +
+                " Only metadata changed; the audio itself was not re-encoded." +
+                if (synced.isFailure) " Soundprint's library list may need a rescan." else ""
+        } finally { saving = false }
+    }
+
+    val copySaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val request = pendingCopy; pendingCopy = null
+        if (uri != null && request != null) scope.launch {
+            saving = true; status = "Creating a separate copy…"
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    saveTaggedAudioCopy(context.applicationContext, request, uri, access.canWriteSoundprintArtworkToFile)
+                }
+                status = if (result.embeddedSoundprintArtwork) "Tagged copy saved with Soundprint artwork. The original was left untouched."
+                    else "Tagged copy saved. The original was left untouched."
+            } catch (e: Exception) { status = e.message ?: "The tagged copy could not be saved." }
+            finally { saving = false }
+        } else if (request != null) status = "Copy export cancelled. The original was not changed."
+    }
+
+    val mediaWritePermission = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val request = pendingWrite
+        if (result.resultCode == Activity.RESULT_OK && request != null) scope.launch {
+            try { writeOriginal(request) }
+            catch (e: Exception) { status = e.message ?: "Android could not update the original file." }
+            finally { pendingWrite = null }
+        } else { pendingWrite = null; status = "Permission not granted. The original was not changed." }
+    }
+
+    val sourceWritePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val request = pendingWrite
+        val uri = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && request != null && uri != null) scope.launch {
+            saving = true
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }
+                val expected = request.track.fileName
+                require(expected.isBlank() || name.equals(expected, true)) {
+                    "Choose the same original audio file (" + expected + "). Nothing was changed."
+                }
+                val flags = result.data?.flags?.and(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) ?: 0
+                if (flags != 0) runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+                writeOriginal(request.copy(track = request.track.copy(uri = uri.toString())))
+            } catch (e: Exception) { status = e.message ?: "The selected original file could not be updated." }
+            finally { pendingWrite = null; saving = false }
+        } else { pendingWrite = null; status = "File access cancelled. The original was not changed." }
+    }
+
+    fun launchOverwrite(request: SoundprintTagWriteRequest) {
+        pendingWrite = request
+        if (Build.VERSION.SDK_INT >= 30 && Uri.parse(request.track.uri).authority == MediaStore.AUTHORITY) {
+            runCatching {
+                val permission = MediaStore.createWriteRequest(context.contentResolver, listOf(Uri.parse(request.track.uri)))
+                mediaWritePermission.launch(IntentSenderRequest.Builder(permission.intentSender).build())
+            }.onFailure { pendingWrite = null; status = it.message ?: "Could not request file-write permission." }
+        } else scope.launch {
+            try { writeOriginal(request); pendingWrite = null }
+            catch (e: RecoverableSecurityException) {
+                if (Build.VERSION.SDK_INT >= 29) mediaWritePermission.launch(
+                    IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build()
+                ) else { pendingWrite = null; status = "Android requires write access to this file." }
+            } catch (e: SecurityException) {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = request.track.mimeType.takeIf { it.startsWith("audio/") } ?: "audio/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                sourceWritePicker.launch(intent)
+            } catch (e: Exception) { pendingWrite = null; status = e.message ?: "The original file could not be updated." }
         }
     }
 
+    fun request(track: MusicTrack) = SoundprintTagWriteRequest(
+        track, title, artist, album, albumArtist, year.toIntOrNull() ?: 0, genre,
+        embedArt && access.canWriteSoundprintArtworkToFile
+    )
+    fun copyName(track: MusicTrack): String {
+        val original = track.fileName.ifBlank { Uri.parse(track.uri).lastPathSegment ?: (title.ifBlank { "Audio" } + ".mp3") }
+        val dot = original.lastIndexOf('.')
+        val base = if (dot > 0) original.substring(0, dot) else original
+        val ext = if (dot > 0) original.substring(dot) else ".mp3"
+        return (if (base.endsWith(" copy", true)) base else "$base Copy") + ext
+    }
+
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = onBack) {
-                SoundprintIcon(SoundprintIcons.ArrowLeft, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("Back", modifier = Modifier.padding(start = 6.dp))
+                SoundprintIcon(SoundprintIcons.ArrowLeft, null, Modifier.size(18.dp))
+                Text("Back", Modifier.padding(start = 6.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text("Audio Tag Editor", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                Text("Edit tags and export an updated MP3 copy", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Edit information stored inside your audio files", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it; selectedId = null; status = null },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = { SoundprintIcon(SoundprintIcons.Search, contentDescription = null) },
-                placeholder = { Text("Find a track…") },
-                shape = RoundedCornerShape(14.dp)
-            ,
-                colors = soundprintOutlinedFieldColors()
-            )
+            OutlinedTextField(query, { query = it; selectedId = null; status = null }, Modifier.fillMaxWidth(),
+                singleLine = true, leadingIcon = { SoundprintIcon(SoundprintIcons.Search, null) },
+                placeholder = { Text("Find a track…") }, shape = RoundedCornerShape(14.dp), colors = soundprintOutlinedFieldColors())
             Spacer(Modifier.height(10.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                if (tracks.isEmpty()) {
-                    Text("No tracks found. Import music first.", modifier = Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                } else {
-                    LazyColumn {
-                        items(tracks, key = { it.id }) { track ->
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .background(if (selectedId == track.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface)
-                                    .clickable { selectedId = track.id; status = null }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp)
-                            ) {
-                                Text(track.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (selectedId == track.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${track.artist} · ${track.album}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+            Card(Modifier.fillMaxWidth().heightIn(max = 240.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
+                if (tracks.isEmpty()) Text("No tracks found. Import music first.", Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                else LazyColumn {
+                    items(tracks, key = { it.id }) { track ->
+                        Column(Modifier.fillMaxWidth()
+                            .background(if (selectedId == track.id) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else MaterialTheme.colorScheme.surface)
+                            .clickable { selectedId = track.id; status = null }.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                            Text(track.title, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                color = if (selectedId == track.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.artist + " · " + track.album, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
             Spacer(Modifier.height(14.dp))
-            if (selected != null) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Edit audio details", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            when {
-                                artworkAccess.canWriteSoundprintArtworkToFile ->
-                                    "${artworkAccess.accessLabel} access includes Soundprint artwork file-embedding privileges. The current editor does not yet provide artwork embedding."
-                                artworkAccess.entitled ->
-                                    "Pro artwork is displayed inside Soundprint only; it is not written into audio files."
-                                else ->
-                                    "Soundprint artwork is a Pro feature for in-app display. Embedding it into audio files is reserved for Founder and Lifetime access."
-                            },
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        OutlinedTextField(artist, { artist = it }, Modifier.fillMaxWidth(), label = { Text("Artist") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        OutlinedTextField(album, { album = it }, Modifier.fillMaxWidth(), label = { Text("Album") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), label = { Text("Genre") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                            colors = soundprintOutlinedFieldColors()
-                        )
-                        Button(
-                            onClick = {
-                                val trackId = selected.id
-                                val values = listOf(title, artist, album, genre)
-                                scope.launch {
-                                    saving = true
-                                    status = null
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            library.updateSongMetadata(trackId, values[0], values[1], values[2], values[3])
-                                        }
-                                        refreshVersion++
-                                        status = "Library details saved."
-                                    } catch (error: Exception) {
-                                        status = error.message ?: "Could not save these details."
-                                    } finally {
-                                        saving = false
-                                    }
-                                }
-                            },
-                            enabled = !saving && title.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) { SoundprintIcon(SoundprintIcons.Save, null); Text(if (saving) "Saving…" else "Save to Soundprint library") }
-                        if (selected.mimeType.contains("mpeg", true)) {
-                            Button(
-                                onClick = { onExportMp3(SoundprintTagExportRequest(selected, title, artist, album, genre)) },
-                                enabled = title.isNotBlank() && !saving,
-                                modifier = Modifier.fillMaxWidth()
-                            ) { SoundprintIcon(SoundprintIcons.Download, null); Text("Export updated MP3 copy") }
-                        } else {
-                            Text("MP3 export is available for MP3 files. This editor does not overwrite the original audio file; export creates a separate copy. Other formats can currently be updated in Soundprint’s library only.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (selected != null) Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Edit file metadata", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("These changes are written into the selected audio file on your phone. They do not re-record or replace the song itself: its sound, beat, duration and audio content stay intact.",
+                        fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
+                    OutlinedTextField(artist, { artist = it }, Modifier.fillMaxWidth(), label = { Text("Artist") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
+                    OutlinedTextField(album, { album = it }, Modifier.fillMaxWidth(), label = { Text("Album") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
+                    OutlinedTextField(albumArtist, { albumArtist = it }, Modifier.fillMaxWidth(), label = { Text("Album artist") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
+                    OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text("Release year") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
+                    OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), label = { Text("Genre") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
+                    if (hasSoundprintArt && access.canWriteSoundprintArtworkToFile) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Embed Soundprint artwork", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Founder and Lifetime access only", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(embedArt, { embedArt = it }, enabled = !saving)
                         }
-                        status?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    } else if (hasSoundprintArt) {
+                        Text("Soundprint artwork stays inside the app on your Pro plan. It will not replace the cover stored in this audio file.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (!selected.artworkUri.isNullOrBlank()) {
+                        Text("Your own selected artwork is for Soundprint's in-app display. This editor will not embed it into the audio file.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Text("Any artwork already embedded in this audio file will be preserved.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Button(onClick = { chooseSave = true }, enabled = !saving && title.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                        SoundprintIcon(SoundprintIcons.Save, null)
+                        Text(if (saving) "Writing…" else "Save audio tag changes")
+                    }
+                    status?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-            } else {
-                Text("Choose a track above to edit its tags. Saving to Soundprint changes only your library record; exporting an MP3 creates a separate tagged copy.", modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            } else Text("Choose a song to edit the metadata stored inside its audio file. Soundprint's separate Edit Song Info screen changes only the information shown in the app.",
+                Modifier.fillMaxWidth().padding(vertical = 18.dp), fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+
+    if (chooseSave && selected != null) AlertDialog(
+        onDismissRequest = { chooseSave = false },
+        title = { Text("Save audio tag changes?") },
+        text = { Text("Choose whether to replace the metadata in the original audio file or save a separate copy. The song's audio is not re-encoded in either option.") },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { chooseSave = false; pendingCopy = request(selected); copySaver.launch(copyName(selected)) }) { Text("Save a copy") }
+                TextButton(onClick = { chooseSave = false; confirmOverwrite = true }) { Text("Replace original") }
+            }
+        },
+        dismissButton = { TextButton(onClick = { chooseSave = false }) { Text("Cancel") } }
+    )
+
+    if (confirmOverwrite && selected != null) AlertDialog(
+        onDismissRequest = { confirmOverwrite = false },
+        title = { Text("Replace information in the original?") },
+        text = { Text("Soundprint will update the metadata stored in this audio file on your phone. It does not replace or re-record the song: the sound, beat, duration and music content remain unchanged. A protected temporary backup is made and the written tags are checked before the update is considered complete.") },
+        confirmButton = { TextButton(onClick = { confirmOverwrite = false; launchOverwrite(request(selected)) }) { Text("Replace metadata") } },
+        dismissButton = { TextButton(onClick = { confirmOverwrite = false }) { Text("Cancel") } }
+    )
 }
