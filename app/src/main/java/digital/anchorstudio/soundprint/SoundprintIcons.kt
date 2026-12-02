@@ -1,10 +1,12 @@
 package digital.anchorstudio.soundprint
 
 import com.composables.icons.lucide.R as LucideR
+import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.res.painterResource
 
 /**
@@ -115,5 +117,34 @@ internal fun SoundprintIcon(
         Icon(painter = painter, contentDescription = contentDescription, modifier = modifier)
     } else {
         Icon(painter = painter, contentDescription = contentDescription, modifier = modifier, tint = tint)
+    }
+}
+
+
+/** Filled heart for active favorites; the inactive state keeps the Lucide outline. */
+@Composable
+internal fun SoundprintFavoriteIcon(
+    filled: Boolean,
+    modifier: Modifier = Modifier,
+    tint: Color
+) {
+    if (!filled) {
+        SoundprintIcon(SoundprintIcons.Heart, "Not a favorite", modifier, tint)
+    } else {
+        Canvas(modifier) {
+            val w = size.width
+            val h = size.height
+            val heart = Path().apply {
+                moveTo(w * 0.5f, h * 0.9f)
+                cubicTo(w * 0.42f, h * 0.82f, w * 0.07f, h * 0.53f, w * 0.07f, h * 0.29f)
+                cubicTo(w * 0.07f, h * 0.12f, w * 0.28f, h * 0.04f, w * 0.43f, h * 0.14f)
+                cubicTo(w * 0.47f, h * 0.17f, w * 0.5f, h * 0.22f, w * 0.5f, h * 0.22f)
+                cubicTo(w * 0.5f, h * 0.22f, w * 0.53f, h * 0.17f, w * 0.57f, h * 0.14f)
+                cubicTo(w * 0.72f, h * 0.04f, w * 0.93f, h * 0.12f, w * 0.93f, h * 0.29f)
+                cubicTo(w * 0.93f, h * 0.53f, w * 0.58f, h * 0.82f, w * 0.5f, h * 0.9f)
+                close()
+            }
+            drawPath(heart, tint)
+        }
     }
 }
