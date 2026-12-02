@@ -15,7 +15,11 @@ data class LyricsLookupResult(
     val matchedTitle: String,
     val matchedArtist: String,
     val matchedAlbum: String,
-    val releaseYear: Int = 0
+    val releaseYear: Int = 0,
+    val durationSeconds: Double = 0.0,
+    val instrumental: Boolean = false,
+    val hasWordSync: Boolean = false,
+    val lyricsFile: String? = null
 )
 
 data class LyricsLookupCandidate(
@@ -26,7 +30,10 @@ data class LyricsLookupCandidate(
     val syncedLyrics: String?,
     val plainLyrics: String?,
     val provider: String = "LRCLIB",
-    val releaseYear: Int = 0
+    val releaseYear: Int = 0,
+    val instrumental: Boolean = false,
+    val hasWordSync: Boolean = false,
+    val lyricsFile: String? = null
 )
 
 /**
@@ -60,14 +67,16 @@ class LyricsLookupRepository(
             ?.takeIf { it.lyrics.isNotBlank() } else null
         if (exact != null) return exact
 
+        // LRCLIB asks clients to serialize requests and leave a short gap between them.
         // Search endpoint provides alternatives when tags differ from LRCLIB metadata.
+        Thread.sleep(250L)
         val query = encode(if (artist.isBlank()) title else "$title $artist")
         val results = requestJsonArray(baseUrl.trimEnd('/') + "/search?q=$query")
         val candidates = mutableListOf<Pair<Int, LyricsLookupResult>>()
         for (i in 0 until results.length()) {
             val item = results.optJSONObject(i) ?: continue
             val parsed = parseTrack(item) ?: continue
-            if (parsed.lyrics.isBlank()) continue
+            if (parsed.lyrics.isBlank() && !parsed.instrumental) continue
             val score = score(item, title, artist, album, durationMs)
             candidates += score to parsed
         }
@@ -93,7 +102,10 @@ class LyricsLookupRepository(
                         durationSeconds = item.optDouble("duration", 0.0).coerceAtLeast(0.0),
                         syncedLyrics = item.optString("syncedLyrics").takeIf { it.isNotBlank() },
                         plainLyrics = item.optString("plainLyrics").takeIf { it.isNotBlank() },
-                        releaseYear = extractReleaseYear(item.optString("releaseDate").ifBlank { item.optString("release_date") })
+                        releaseYear = 0,
+                        instrumental = item.optBoolean("instrumental", false),
+                        hasWordSync = item.optBoolean("hasWordSync", false),
+                        lyricsFile = item.optString("lyricsfile").takeIf { it.isNotBlank() }
                     )
                     val key = normalize(title) + "|" + normalize(artist) + "|" + normalize(candidate.album)
                     found.putIfAbsent(key, candidate)
@@ -263,7 +275,9 @@ class LyricsLookupRepository(
     private fun parseTrack(item: JSONObject): LyricsLookupResult? {
         val synced = item.optString("syncedLyrics").takeIf { it.isNotBlank() }
         val plain = item.optString("plainLyrics").takeIf { it.isNotBlank() }
-        val text = synced ?: plain ?: return null
+        val instrumental = item.optBoolean("instrumental", false)
+        val text = synced ?: plain ?: ""
+        if (text.isBlank() && !instrumental) return null
         val artist = item.optString("artistName").ifBlank { "Unknown artist" }
         val title = item.optString("trackName").ifBlank { "Unknown track" }
         val album = item.optString("albumName")
@@ -274,7 +288,11 @@ class LyricsLookupRepository(
             matchedTitle = title,
             matchedArtist = artist,
             matchedAlbum = album,
-            releaseYear = extractReleaseYear(item.optString("releaseDate").ifBlank { item.optString("release_date") })
+            releaseYear = 0,
+            durationSeconds = item.optDouble("duration", 0.0).coerceAtLeast(0.0),
+            instrumental = instrumental,
+            hasWordSync = item.optBoolean("hasWordSync", false),
+            lyricsFile = item.optString("lyricsfile").takeIf { it.isNotBlank() }
         )
     }
 
@@ -289,7 +307,7 @@ class LyricsLookupRepository(
             readTimeout = 12_000
             requestMethod = "GET"
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "Soundprint Android Music Player")
+            setRequestProperty("User-Agent", "Soundprint Android Music Player/1.0 (https://github.com/EarthQuac/soundprint)")
         }
         try {
             val status = connection.responseCode
