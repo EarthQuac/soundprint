@@ -353,6 +353,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(proEntitlementLoaded, proEntitled) {
                 getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
                     .putBoolean("pro_entitled", proEntitlementLoaded && proEntitled)
+                    .putBoolean("pro_artwork_entitled", proEntitlementLoaded && proEntitled)
                     .apply()
             }
             val folderWatchMutex = remember { Mutex() }
@@ -414,7 +415,7 @@ class MainActivity : ComponentActivity() {
                 val allowed = useArtwork && entitled
                 val result = runCatching {
                     if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                    getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).apply()
+                    getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", entitled).apply()
                     SoundprintMusicImportQueue.enqueueUrl(applicationContext, url, allowed)
                 }
                 result.onSuccess { libraryStatus = "Link import queued. SoundPrint will download the audio and add it to your library." }
@@ -445,7 +446,7 @@ class MainActivity : ComponentActivity() {
                     } else if (status != null) {
                         SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
                         getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
-                            .putBoolean("pro_entitled", status.hasPro).apply()
+                            .putBoolean("pro_entitled", status.hasPro).putBoolean("pro_artwork_entitled", status.hasPro).apply()
                         if (status.hasPro) {
                             SoundprintProAccess.currentUserId()?.let { userId ->
                                 preferences.edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
@@ -1181,7 +1182,7 @@ private fun SoundprintApp(
         appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
             .edit().putBoolean("custom_artwork_stripped", true).apply()
         appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
-            .edit().putBoolean("pro_entitled", false).remove("pro_entitled_user").apply()
+            .edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").apply()
         screenScope.launch {
             withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(false) }
         }
@@ -1191,6 +1192,7 @@ private fun SoundprintApp(
         val nativePrefs = appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
         appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE).edit()
             .putBoolean("pro_entitled", true)
+            .putBoolean("pro_artwork_entitled", true)
             .putString("pro_entitled_user", SoundprintProAccess.currentUserId())
             .apply()
         // If covers were hidden while Pro was off and the user's choice is still on, put them back.
