@@ -1439,6 +1439,10 @@ private fun AddSongsDialog(
                                 Text(track.title, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(track.artist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            if (track.isFavorite) {
+                                SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(6.dp))
+                            }
                             SoundprintIcon(SoundprintIcons.AddMusic, null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
