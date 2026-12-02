@@ -347,7 +347,7 @@ class LyricsLookupRepository(
                     insideWords = false
                 }
                 insideLines && indent == 4 && value == "words:" -> { insideWords = true; currentWord = null }
-                insideLines && indent == 4 && value.startsWith("start_ms:") && !insideWords -> {
+                insideLines && indent == 4 && value.startsWith("start_ms:") -> {
                     currentLine?.startMs = value.substringAfter("start_ms:").trim().toLongOrNull()
                 }
                 insideLines && indent == 6 && value.startsWith("- text:") && insideWords -> {
