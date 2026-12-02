@@ -360,7 +360,8 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     playlistTrack?.let { track ->
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { playlistTrack = null },
             title = { Text("Add to playlist") },
             text = {
@@ -411,7 +412,8 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     artistTrack?.let { track ->
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { artistTrack = null },
             title = { Text(track.artist.ifBlank { "Unknown artist" }) },
             text = {
@@ -434,7 +436,8 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     recycleTrackToConfirm?.let { track ->
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { recycleTrackToConfirm = null },
             title = { Text("Move song to Recycle Bin?") },
             text = { Text("${track.title} will be removed from your library and playback queue. You can restore it for 30 days. The original audio file will remain untouched.") },
@@ -453,7 +456,8 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     if (confirmEmptyBin) {
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { confirmEmptyBin = false },
             title = { Text("Empty Recycle Bin?") },
             text = { Text("This permanently removes the selected tracks from Soundprint's library and history. Original audio files on your device are not deleted.") },
@@ -529,7 +533,8 @@ private fun SoundprintTrackInformationDialog(track: MusicTrack, onDismiss: () ->
             "Times played" to track.playCount.toString()
         )
     )
-    AlertDialog(
+    SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
         onDismissRequest = onDismiss,
         title = {
             Column {
