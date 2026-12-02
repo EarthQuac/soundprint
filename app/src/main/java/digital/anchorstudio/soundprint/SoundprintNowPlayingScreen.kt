@@ -361,12 +361,15 @@ fun SoundprintNowPlayingScreen(
         val loaded = withContext(Dispatchers.IO) { library.ensureArtwork(trackId) ?: library.song(trackId) }
         value = loaded?.copy(title = title, artist = artist, album = album, genre = genre, year = year, artworkUri = artwork ?: loaded.artworkUri, durationMs = duration)
     }.value
+    val upcomingQueueCount = (queueIds.size - currentIndex - 1).coerceAtLeast(0)
+    // The inline preview only renders five rows. Keep its database/artwork work bounded;
+    // the full queue dialog loads rows lazily as they enter the viewport.
     val queueTracks = produceState(emptyList<Pair<Int, MusicTrack>>(), queueIds, currentIndex) {
-        val upcoming = queueIds.mapIndexedNotNull { index, id -> if (index > currentIndex) index to id else null }
+        val upcomingPreview = queueIds.mapIndexedNotNull { index, id ->
+            if (index > currentIndex) index to id else null
+        }.take(5)
         value = withContext(Dispatchers.IO) {
-            if (upcoming.size <= 200) upcoming.mapNotNull { (index, id) ->
-                (library.ensureArtwork(id) ?: library.song(id))?.let { index to it }
-            } else upcoming.mapNotNull { (index, id) ->
+            upcomingPreview.mapNotNull { (index, id) ->
                 (library.ensureArtwork(id) ?: library.song(id))?.let { index to it }
             }
         }
@@ -788,11 +791,11 @@ fun SoundprintNowPlayingScreen(
                     scanner = scanner,
                     playback = playback,
                     currentTrackId = trackId,
-                    queueCount = queueTracks.size,
+                    queueCount = upcomingQueueCount,
                     onOpenQueue = { queueOpen = true }
                 )
             }
-            if (queueTracks.isNotEmpty()) item {
+            if (upcomingQueueCount > 0) item {
                 Column(
                     Modifier.fillMaxWidth().padding(top = 18.dp).clip(RoundedCornerShape(24.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = .72f))
@@ -801,7 +804,7 @@ fun SoundprintNowPlayingScreen(
                     Row(Modifier.fillMaxWidth().padding(bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Up next", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.2).sp)
-                            Text("${queueTracks.size} ${if (queueTracks.size == 1) "track" else "tracks"} in line", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("$upcomingQueueCount ${if (upcomingQueueCount == 1) "track" else "tracks"} in line", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { queueOpen = true }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)) {
                             Text("Manage queue", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -825,8 +828,8 @@ fun SoundprintNowPlayingScreen(
                             SoundprintIcon(SoundprintIcons.Play, null, modifier = Modifier.padding(start = 8.dp).size(16.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = .8f))
                         }
                     }
-                    if (queueTracks.size > 5) TextButton(onClick = { queueOpen = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Text("Show all ${queueTracks.size} tracks", fontSize = 11.sp)
+                    if (upcomingQueueCount > 5) TextButton(onClick = { queueOpen = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Show all $upcomingQueueCount tracks", fontSize = 11.sp)
                     }
                 }
             }
