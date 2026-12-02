@@ -47,6 +47,17 @@ class SoundprintLyricsParserTest {
     }
 
     @Test
+    fun lyricsImportRejectsOversizedDocuments() {
+        assertEquals("lyrics", readBoundedSoundprintLyrics(java.io.StringReader("lyrics"), maxChars = 6))
+        try {
+            readBoundedSoundprintLyrics(java.io.StringReader("too long"), maxChars = 4)
+            throw AssertionError("Expected oversized lyrics to be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("too large"))
+        }
+    }
+
+    @Test
     fun ignoresInvalidSecondsAndDoesNotMistakePlainTextForSyncedLyrics() {
         assertTrue(parseSoundprintLrc("[00:75.00]Invalid timestamp").isEmpty())
         assertTrue(parseSoundprintLrc("I love it and I hate it at the same time").isEmpty())

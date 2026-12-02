@@ -65,6 +65,21 @@ internal data class SoundprintLyricLine(
 )
 private data class SoundprintLyricAnchor(val lyricMs: Long, val audioMs: Long)
 
+internal fun readBoundedSoundprintLyrics(reader: java.io.Reader, maxChars: Int = 1_000_000): String {
+    require(maxChars > 0) { "The lyrics size limit must be positive." }
+    val result = StringBuilder()
+    val buffer = CharArray(8_192)
+    while (true) {
+        val count = reader.read(buffer)
+        if (count < 0) break
+        require(result.length + count <= maxChars) {
+            "That lyrics file is too large. Import a file smaller than 1 MB."
+        }
+        result.append(buffer, 0, count)
+    }
+    return result.toString()
+}
+
 /**
  * Lyrics belong to the recording, not to a transient library row or Android content URI.
  * A five-second duration bucket tolerates small metadata rounding differences while helping
@@ -535,10 +550,15 @@ fun SoundprintLyricsPanel(
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
-            val imported = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault("")
+            val importedResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use(::readBoundedSoundprintLyrics).orEmpty()
+                }
             }
-            if (imported.isBlank()) {
+            val imported = importedResult.getOrNull().orEmpty()
+            if (importedResult.isFailure) {
+                error = importedResult.exceptionOrNull()?.message ?: "That lyrics file could not be imported."
+            } else if (imported.isBlank()) {
                 error = "That file is empty or unavailable."
             } else {
                 saveLyrics(imported, "Imported file", "", "", "", 0)
