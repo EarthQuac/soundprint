@@ -703,7 +703,7 @@ private fun PlaylistDetailNative(
                     updatePreset(if (style == "custom") preset.copy(enabled = true, style = "custom") else playlistPresetForStyle(style))
                 }
                 PlaylistPresetSwitch("Use preset", "Automatically apply these settings on Play", preset.enabled) { updatePreset(preset.copy(enabled = it)) }
-                PlaylistPresetSwitch("Extra Bass", "Adds low-end punch", preset.extraBass) { updatePreset(preset.copy(enabled = true, extraBass = it)) }
+                PlaylistPresetSwitch("Bass enhancement", "Real low-frequency boost using Android BassBoost or an EQ fallback", preset.extraBass) { updatePreset(preset.copy(enabled = true, extraBass = it)) }
                 PlaylistPresetSwitch("Shuffle", "Mix this playlist automatically", preset.shuffle) { updatePreset(preset.copy(enabled = true, shuffle = it)) }
                 PlaylistPresetSwitch("Loudness leveling", "Keep track volume more consistent", preset.loudnessLeveling) { updatePreset(preset.copy(enabled = true, loudnessLeveling = it)) }
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -749,7 +749,6 @@ private fun PlaylistDetailNative(
                         NativeTrackRow(
                             track = track,
                             onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) },
-                            onRemove = { libraryManager.removeFromPlaylist(selected.id, track.id); refresh++; onChanged() },
                             modifier = Modifier.weight(1f),
                             trailing = {
                                 SoundprintThreeDotMenu(track = track, context = SoundprintSongMenuContext.PLAYLIST) { action ->
