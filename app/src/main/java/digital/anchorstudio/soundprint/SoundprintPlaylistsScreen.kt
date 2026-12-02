@@ -512,7 +512,7 @@ fun SoundprintPlaylistsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Playlist name") }, placeholder = { Text("e.g. Gym rotation") }, colors = soundprintOutlinedFieldColors())
                     Text("PLAYBACK STYLE", fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    NativeChoice(newPlaylistStyle, listOf("custom" to "No preset", "workout" to "Workout · Bass + energy", "party" to "Party · High energy", "chill" to "Chill · Smooth", "focus" to "Focus · Consistent level", "night-drive" to "Night drive", "sleep" to "Sleep · Gentle")) { newPlaylistStyle = it }
+                    NativeChoice(newPlaylistStyle, listOf("custom" to "No preset", "workout" to "Workout · Bass + energy", "party" to "Party · High energy", "chill" to "Chill · Smooth", "focus" to "Focus · Consistent level", "night-drive" to "Night drive", "sleep" to "Sleep · Gentle")) { style -> if (style == "custom" || proAccess.entitled) newPlaylistStyle = style else proAccess.onOpenPro() }
                     Text("You can change or disable Playlist Intelligence at any time from the playlist.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -596,6 +596,7 @@ private fun PlaylistDetailNative(
         presetStore.set(playlistId, next)
     }
     var renameOpen by remember { mutableStateOf(false) }
+    var playlistMenuExpanded by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var candidateQuery by remember { mutableStateOf("") }
@@ -727,10 +728,17 @@ private fun PlaylistDetailNative(
                 }
             }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.Center) {
-                TextButton(onClick = { addOpen = true }) { SoundprintIcon(SoundprintIcons.AddMusic, null); Text("Add songs") }
-                TextButton(onClick = { name = selected.name; renameOpen = true }) { SoundprintIcon(SoundprintIcons.Pencil, null); Text("Rename") }
-                TextButton(onClick = { presetStore.delete(selected.id); libraryManager.deletePlaylist(selected.id); onBack(); onChanged() }) { SoundprintIcon(SoundprintIcons.Trash2, null); Text("Delete") }
+            Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { addOpen = true }, modifier = Modifier.weight(1f), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface)) {
+                    SoundprintIcon(SoundprintIcons.AddMusic, null); Spacer(Modifier.width(6.dp)); Text("Add songs")
+                }
+                Box {
+                    Text("⋮", modifier = Modifier.size(42.dp).clip(CircleShape).clickable { playlistMenuExpanded = true }.padding(top = 5.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DropdownMenu(expanded = playlistMenuExpanded, onDismissRequest = { playlistMenuExpanded = false }) {
+                        DropdownMenuItem(text = { Text("Rename playlist") }, onClick = { playlistMenuExpanded = false; name = selected.name; renameOpen = true })
+                        DropdownMenuItem(text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }, onClick = { playlistMenuExpanded = false; presetStore.delete(selected.id); libraryManager.deletePlaylist(selected.id); onBack(); onChanged() })
+                    }
+                }
             }
             Spacer(Modifier.height(10.dp))
             if (tracks.isEmpty()) {
@@ -982,7 +990,7 @@ private fun SmartPlaylistDetailNative(
                     SoundprintIcon(SoundprintIcons.Shuffle, null); Spacer(Modifier.width(5.dp)); Text("Shuffle")
                 }
             }
-            ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "playlist_intelligence") {
+            if (isRule || defaultPreset != null) ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "playlist_intelligence") {
                 Column(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .46f)).padding(15.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
