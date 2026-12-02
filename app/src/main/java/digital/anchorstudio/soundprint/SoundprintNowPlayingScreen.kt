@@ -1794,7 +1794,7 @@ internal fun SoundprintGenreMenu(
             "UK Drill", "UK Funky", "Vaporwave", "Worldbeat", "Zouk"
         )).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
     }
-    val matchingGenres = allGenres.filter { it.contains(genreQuery.trim(), ignoreCase = true) }
+    val matchingGenres = allGenres.filter { soundprintSearchMatches(genreQuery, it) }
         .filterNot { option -> suggestions.any { it.genre.equals(option, ignoreCase = true) } && genreQuery.isBlank() }
     Box(modifier) {
         OutlinedTextField(
