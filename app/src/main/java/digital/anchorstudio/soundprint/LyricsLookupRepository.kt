@@ -8,9 +8,18 @@ import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.abs
 
+private val lyricsQualityTagRegex = Regex(
+    """\s*(?:\((?:official\s+(?:music\s+)?video|official\s+audio|lyrics?|audio|hd|4k|1080p|720p|\d{3,4}p|\d{2,3}\s*k(?:bps)?|\d{3,4}\s*kbps)[^)]*\)|\[(?:official\s+(?:music\s+)?video|official\s+audio|lyrics?|audio|hd|4k|1080p|720p|\d{3,4}p|\d{2,3}\s*k(?:bps)?|\d{3,4}\s*kbps)[^\]]*\])""",
+    RegexOption.IGNORE_CASE
+)
+private val lyricsFeatureTagRegex = Regex(
+    """\s*(?:\((?:feat(?:uring)?|ft\.?|with)\s+[^)]*\)|\[(?:feat(?:uring)?|ft\.?|with)\s+[^\]]*\])""",
+    RegexOption.IGNORE_CASE
+)
+
 internal fun cleanLyricsTrackText(value: String): String = value.trim()
     .replace(Regex("""\.(mp3|m4a|aac|flac|wav|ogg|opus|wma|aiff?)$""", RegexOption.IGNORE_CASE), "")
-    .replace(Regex("""\s*[([]\s*(?:official\s+(?:music\s+)?video|official\s+audio|lyrics?|audio|hd|4k|1080p|720p|\d{3,4}p|\d{2,3}\s*k(?:bps)?|\d{3,4}\s*kbps)[^)]*[)\]]""", RegexOption.IGNORE_CASE), " ")
+    .replace(lyricsQualityTagRegex, " ")
     .replace(Regex("""\s+"""), " ")
     .trim()
 
@@ -241,7 +250,7 @@ class LyricsLookupRepository(
         val primaryArtist = cleanArtist.split(Regex("""\s+(?:feat(?:uring)?|ft\.?|with)\s+|\s*[&,/]\s*""", RegexOption.IGNORE_CASE))
             .firstOrNull()?.trim().orEmpty()
         val searchTitle = cleanTitle
-            .replace(Regex("""\s*[([]\s*(?:feat(?:uring)?|ft\.?|with)\s+[^)\]]+[)\]]""", RegexOption.IGNORE_CASE), " ")
+            .replace(lyricsFeatureTagRegex, " ")
             .replace(Regex("""\s+"""), " ").trim()
         val variants = mutableListOf<List<Pair<String, String>>>()
         if (cleanArtist.isNotBlank()) {
@@ -322,9 +331,9 @@ class LyricsLookupRepository(
     ): List<LyricsLookupCandidate> {
         val cleanQuery = query.trim()
             .replace(Regex("""\.(mp3|m4a|aac|flac|wav|ogg|opus|wma|aiff?)$""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*[([](?:official\s+(?:music\s+)?video|official\s+audio|lyrics?|audio|hd|4k|1080p|720p|256k|320kbps?)[^)]*[)\]]""", RegexOption.IGNORE_CASE), " ")
+            .replace(lyricsQualityTagRegex, " ")
             .replace(Regex("""\s*[-–—|]\s*(?:youtube|official video).*$""", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("""[()[\]]"""), " ")
+            .replace("(", " ").replace(")", " ").replace("[", " ").replace("]", " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
         if (cleanQuery.isBlank()) return emptyList()
