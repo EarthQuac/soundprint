@@ -128,7 +128,11 @@ fun SoundprintPlaylistsScreen(
     playback: SoundprintPlaybackConnection,
     clapScanner: ClapLibraryScanner,
     selectedPlaylistId: String? = null,
-    onSelectedPlaylistIdChange: (String?) -> Unit = {}
+    onSelectedPlaylistIdChange: (String?) -> Unit = {},
+    selectedSmartId: String? = null,
+    onSelectedSmartIdChange: (String?) -> Unit = {},
+    selectedSmartIntelligence: Boolean = false,
+    onSelectedSmartIntelligenceChange: (Boolean) -> Unit = {}
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -158,20 +162,22 @@ fun SoundprintPlaylistsScreen(
     var editorOpen by remember { mutableStateOf(false) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf(freshSmartPlaylist()) }
-    var selectedSmartId by remember { mutableStateOf<String?>(null) }
-    var selectedSmartIntelligence by remember { mutableStateOf(false) }
 
-    // Playlist detail selection is owned by MainActivity so it survives Now Playing.
-    // Smart-playlist detail remains local because its selection is not part of this flow.
+    // Both ordinary and smart detail destinations are owned by MainActivity, so they
+    // survive Now Playing replacing this tab and are restored when the player closes.
     BackHandler(enabled = selectedPlaylistId != null || selectedSmartId != null) {
         if (selectedPlaylistId != null) onSelectedPlaylistIdChange(null)
-        else selectedSmartId = null
+        else {
+            onSelectedSmartIdChange(null)
+            onSelectedSmartIntelligenceChange(false)
+        }
     }
 
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) {
             editorOpen = false
-            selectedSmartId = null
+            onSelectedSmartIdChange(null)
+            onSelectedSmartIntelligenceChange(false)
         }
     }
 
@@ -215,7 +221,10 @@ fun SoundprintPlaylistsScreen(
             libraryManager = libraryManager,
             playback = playback,
             clapScanner = clapScanner,
-            onBack = { selectedSmartId = null; selectedSmartIntelligence = false },
+            onBack = {
+                onSelectedSmartIdChange(null)
+                onSelectedSmartIntelligenceChange(false)
+            },
             refreshVersion = refreshVersion,
             showIntelligenceOnOpen = selectedSmartIntelligence,
             onEditRules = {
@@ -269,7 +278,7 @@ fun SoundprintPlaylistsScreen(
                                 .then(if (LocalSoundprintDarkTheme.current) Modifier else Modifier.shadow(4.dp, RoundedCornerShape(16.dp), ambientColor = LocalSoundprintThemeTokens.current.shadow, spotColor = LocalSoundprintThemeTokens.current.shadow))
                                 .clip(RoundedCornerShape(16.dp)).background(LocalSoundprintThemeTokens.current.card)
                                 .then(if (LocalSoundprintDarkTheme.current) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.62f), RoundedCornerShape(16.dp)))
-                                .clickable { selectedSmartId = mix.id }.padding(12.dp),
+                                .clickable { onSelectedSmartIdChange(mix.id) }.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
@@ -355,7 +364,7 @@ fun SoundprintPlaylistsScreen(
                                     .padding(start = 13.dp, end = 7.dp, top = 13.dp, bottom = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { selectedSmartId = rule.id }, verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onSelectedSmartIdChange(rule.id) }, verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
                                         SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                     }
@@ -380,8 +389,8 @@ fun SoundprintPlaylistsScreen(
                                     ) {
                                         SoundprintMenuItem("Open playlist", SoundprintIcons.FolderOpen) {
                                             ruleMenuExpanded = false
-                                            selectedSmartId = rule.id
-                                            selectedSmartIntelligence = false
+                                            onSelectedSmartIdChange(rule.id)
+                                            onSelectedSmartIntelligenceChange(false)
                                         }
                                         if (!rule.preset) {
                                             SoundprintMenuItem("Add more songs", SoundprintIcons.Plus) {
@@ -404,8 +413,8 @@ fun SoundprintPlaylistsScreen(
                                         }
                                         SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal) {
                                             ruleMenuExpanded = false
-                                            selectedSmartId = rule.id
-                                            selectedSmartIntelligence = true
+                                            onSelectedSmartIdChange(rule.id)
+                                            onSelectedSmartIntelligenceChange(true)
                                         }
                                         if (!rule.preset) {
                                             SoundprintMenuDivider()
@@ -472,7 +481,7 @@ fun SoundprintPlaylistsScreen(
                         matchingMixes.forEach { mix ->
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .clickable { selectedSmartId = mix.id }
+                                    .clickable { onSelectedSmartIdChange(mix.id) }
                                     .padding(horizontal = 8.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -500,7 +509,7 @@ fun SoundprintPlaylistsScreen(
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable { if (hasPro) selectedSmartId = smart.id else proAccess.onOpenPro() }
+                                        .clickable { if (hasPro) onSelectedSmartIdChange(smart.id) else proAccess.onOpenPro() }
                                         .padding(horizontal = 8.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {

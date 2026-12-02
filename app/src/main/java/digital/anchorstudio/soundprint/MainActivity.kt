@@ -1310,6 +1310,9 @@ private fun SoundprintApp(
     // Detail destinations must outlive AnimatedContent replacing a tab with Now Playing.
     var activeAlbumDetailId by remember { mutableStateOf<String?>(null) }
     var activePlaylistDetailId by remember { mutableStateOf<String?>(null) }
+    // Smart mixes and smart-playlist detail must survive Now Playing replacing this tab.
+    var activeSmartDetailId by remember { mutableStateOf<String?>(null) }
+    var activeSmartDetailIntelligence by remember { mutableStateOf(false) }
     var albumsOpenedFromHome by remember { mutableStateOf(false) }
 
     // Modal destinations remember where they came from. This prevents an upsell or
@@ -1652,7 +1655,11 @@ private fun SoundprintApp(
                             3 -> SoundprintPlaylistsScreen(
                                 libraryManager, playbackConnection, clapScanner,
                                 selectedPlaylistId = activePlaylistDetailId,
-                                onSelectedPlaylistIdChange = { activePlaylistDetailId = it }
+                                onSelectedPlaylistIdChange = { activePlaylistDetailId = it },
+                                selectedSmartId = activeSmartDetailId,
+                                onSelectedSmartIdChange = { activeSmartDetailId = it },
+                                selectedSmartIntelligence = activeSmartDetailIntelligence,
+                                onSelectedSmartIntelligenceChange = { activeSmartDetailIntelligence = it }
                             )
                             else -> ClapDiscoverScreen(libraryManager, clapScanner, playbackConnection) { selectedTab = 0 }
                         }
@@ -1732,6 +1739,8 @@ private fun SoundprintApp(
                                     if (index == 2) albumsOpenedFromHome = false
                                     activeAlbumDetailId = null
                                     activePlaylistDetailId = null
+                                    activeSmartDetailId = null
+                                    activeSmartDetailIntelligence = false
                                     selectedTab = index
                                 }
                                 .padding(vertical = 10.dp),
