@@ -2696,7 +2696,7 @@ private fun ArtistHomeScreen(
                                 .clickable(enabled = !busy) {
                                     scope.launch {
                                         busy = true
-                                        runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, target.id) } }
+                                        runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, listOf(target.id)) } }
                                             .onSuccess {
                                                 playlistTrack = null
                                                 SoundprintToast.success("Added to " + playlist.name)
@@ -2727,7 +2727,7 @@ private fun ArtistHomeScreen(
                 androidx.compose.material3.TextButton(enabled = !busy && newPlaylistName.isNotBlank(), onClick = {
                     scope.launch {
                         busy = true
-                        runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(newPlaylistName.trim()).also { createdId -> libraryManager.addToPlaylist(createdId, target.id) } } }
+                        runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(newPlaylistName.trim(), listOf(target.id)) } }
                             .onSuccess {
                                 playlistTrack = null
                                 SoundprintToast.success("Playlist created")
