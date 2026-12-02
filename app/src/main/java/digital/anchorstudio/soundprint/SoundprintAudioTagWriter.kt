@@ -11,7 +11,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.UUID
 
 /**
  * Metadata-only audio file editing. Jaudiotagger rewrites the container's tag blocks;
@@ -35,7 +34,7 @@ internal data class SoundprintTagWriteResult(
 
 private val SOUNDPRINT_TAG_FORMATS = setOf(
     "mp3", "flac", "ogg", "m4a", "m4b", "m4p", "mp4",
-    "wma", "wav", "aif", "ra", "rm"
+    "wma", "wav", "aif", "aiff"
 )
 
 private fun SoundprintTagWriteRequest.extension(): String {
@@ -96,6 +95,44 @@ private fun bundledArtworkAsJpeg(context: Context, uri: String): ByteArray {
     }
 }
 
+private fun readArtworkBytes(file: File): List<ByteArray> =
+    AudioFileIO.read(file).tag?.getArtworkList()?.map { it.binaryData.copyOf() }.orEmpty()
+
+private fun verifyWrittenTags(
+    file: File,
+    request: SoundprintTagWriteRequest,
+    expectedArtwork: ByteArray? = null,
+    preservedArtwork: List<ByteArray>? = null
+) {
+    val tag = AudioFileIO.read(file).tag
+    val expectedFields = listOf(
+        FieldKey.TITLE to request.title.trim(),
+        FieldKey.ARTIST to request.artist.trim(),
+        FieldKey.ALBUM to request.album.trim(),
+        FieldKey.ALBUM_ARTIST to request.albumArtist.trim(),
+        FieldKey.YEAR to request.year.takeIf { it in 1000..2100 }?.toString().orEmpty(),
+        FieldKey.GENRE to request.genre.trim()
+    )
+    expectedFields.forEach { (key, expected) ->
+        val actual = tag?.getFirst(key)?.trim().orEmpty()
+        check(actual == expected) {
+            "The updated ${key.name.lowercase(Locale.ROOT).replace('_', ' ')} tag could not be verified. The original file has not been changed."
+        }
+    }
+
+    val actualArtwork = tag?.getArtworkList()?.map { it.binaryData } .orEmpty()
+    if (expectedArtwork != null) {
+        check(actualArtwork.any { it.contentEquals(expectedArtwork) }) {
+            "Soundprint cover artwork could not be verified in the updated file."
+        }
+    } else if (preservedArtwork != null) {
+        check(actualArtwork.size == preservedArtwork.size &&
+            actualArtwork.indices.all { actualArtwork[it].contentEquals(preservedArtwork[it]) }) {
+            "Existing embedded artwork was not preserved. The original file has not been changed."
+        }
+    }
+}
+
 private fun applyTagsToStagedFile(
     context: Context,
     stagedFile: File,
@@ -105,6 +142,7 @@ private fun applyTagsToStagedFile(
     require(request.title.isNotBlank()) { "A song title is required." }
     val audioFile = AudioFileIO.read(stagedFile)
     val tag = audioFile.getTagOrCreateAndSetDefault()
+    val originalArtwork = tag.getArtworkList().map { it.binaryData.copyOf() }
 
     fun replaceField(key: FieldKey, value: String) {
         tag.deleteField(key)
@@ -118,14 +156,18 @@ private fun applyTagsToStagedFile(
     replaceField(FieldKey.YEAR, request.year.takeIf { it in 1000..2100 }?.toString().orEmpty())
     replaceField(FieldKey.GENRE, request.genre)
 
+    // This second, process-wide check prevents a stale UI entitlement or a forged
+    // request parameter from unlocking Soundprint artwork writes.
     val embedArtwork = request.embedSoundprintArtwork &&
         canEmbedSoundprintArtwork &&
+        SoundprintProGate.hasVerifiedArtworkWriteAccess() &&
         SoundprintArtwork.isBundledUri(context, request.track.artworkUri)
 
+    var expectedArtwork: ByteArray? = null
     if (embedArtwork) {
-        val jpeg = bundledArtworkAsJpeg(context, request.track.artworkUri!!)
+        expectedArtwork = bundledArtworkAsJpeg(context, request.track.artworkUri!!)
         val artwork = ArtworkFactory.getNew().apply {
-            binaryData = jpeg
+            binaryData = expectedArtwork
             mimeType = "image/jpeg"
             description = "Soundprint artwork"
             pictureType = 3 // Front cover
@@ -136,12 +178,14 @@ private fun applyTagsToStagedFile(
 
     audioFile.commit()
 
-    // Re-open the staged result before touching the user's original file.
-    val verification = AudioFileIO.read(stagedFile)
-    val savedTitle = verification.tag?.getFirst(FieldKey.TITLE)?.trim().orEmpty()
-    check(savedTitle == request.title.trim()) {
-        "The updated audio tags could not be verified. The original file has not been changed."
-    }
+    // Verify every field and the artwork policy on the staged file before any
+    // write to the user's original URI is attempted.
+    verifyWrittenTags(
+        stagedFile,
+        request,
+        expectedArtwork = expectedArtwork,
+        preservedArtwork = if (embedArtwork) null else originalArtwork
+    )
     return embedArtwork
 }
 
@@ -170,15 +214,35 @@ internal suspend fun saveTaggedAudioCopy(
     destination: Uri,
     canEmbedSoundprintArtwork: Boolean
 ): SoundprintTagWriteResult {
+    val source = Uri.parse(request.track.uri)
+    require(destination != source) { "Choose a new destination. The original file cannot be used as its own copy." }
     val extension = request.extension()
     val staged = File.createTempFile("soundprint-tag-", ".$extension", context.cacheDir)
+    val verification = File.createTempFile("soundprint-copy-verify-", ".$extension", context.cacheDir)
+    var destinationMayHaveChanged = false
     try {
-        copyOriginalToFile(context, Uri.parse(request.track.uri), staged)
+        copyOriginalToFile(context, source, staged)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
+        destinationMayHaveChanged = true
         copyFileToUri(context, staged, destination)
+        copyOriginalToFile(context, destination, verification)
+        verifyWrittenTags(
+            verification,
+            request,
+            expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri!!) else null,
+            preservedArtwork = if (embedded) null else readArtworkBytes(source.let { original ->
+                File.createTempFile("soundprint-copy-art-verify-", ".$extension", context.cacheDir).also { temp ->
+                    try { copyOriginalToFile(context, original, temp) } catch (error: Exception) { temp.delete(); throw error }
+                }
+            })
+        )
         return SoundprintTagWriteResult(staged.length(), embedded)
+    } catch (error: Exception) {
+        if (destinationMayHaveChanged) runCatching { context.contentResolver.delete(destination, null, null) }
+        throw error
     } finally {
         staged.delete()
+        verification.delete()
     }
 }
 
@@ -202,16 +266,19 @@ internal suspend fun overwriteOriginalAudioTags(
     var retainRecoveryBackup = false
     try {
         copyOriginalToFile(context, source, backup)
+        val originalArtwork = readArtworkBytes(backup)
         backup.copyTo(staged, overwrite = true)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
 
         destinationMayHaveChanged = true
         copyFileToUri(context, staged, source)
         copyOriginalToFile(context, source, verification)
-        val written = AudioFileIO.read(verification)
-        check(written.tag?.getFirst(FieldKey.TITLE)?.trim() == request.title.trim()) {
-            "The updated file did not pass verification."
-        }
+        verifyWrittenTags(
+            verification,
+            request,
+            expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri!!) else null,
+            preservedArtwork = if (embedded) null else originalArtwork
+        )
 
         return SoundprintTagWriteResult(staged.length(), embedded)
     } catch (error: Exception) {
