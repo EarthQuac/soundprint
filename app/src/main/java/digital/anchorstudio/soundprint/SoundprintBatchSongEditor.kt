@@ -467,12 +467,15 @@ internal fun SoundprintSongsLibraryScreen(
     editTrack?.let { track ->
         SoundprintEditSongInfoPanel(
             track = track,
-            onDismiss = { editTrack = null },
+            busy = saving,
+            onDismiss = { if (!saving) editTrack = null },
             onSave = { updated ->
                 scope.launch {
+                    saving = true
                     runCatching { withContext(Dispatchers.IO) { library.updateSongMetadata(updated) } }
                         .onSuccess { editTrack = null; refreshLibrary() }
                         .onFailure { status = it.message ?: "Could not save song information." }
+                    saving = false
                 }
             }
         )
