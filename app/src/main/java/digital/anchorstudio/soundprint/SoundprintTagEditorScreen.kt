@@ -79,7 +79,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             val result = withContext(Dispatchers.IO) {
                 overwriteOriginalAudioTags(context.applicationContext, request, access.canWriteSoundprintArtworkToFile)
             }
-            val synced = runCatching {
+            val metadataSync = runCatching {
                 withContext(Dispatchers.IO) {
                     library.updateSongMetadata(libraryTrack.copy(
                         title = request.title.trim(), artist = request.artist.trim(), album = request.album.trim(),
@@ -88,10 +88,17 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     ))
                 }
             }
+            // Tag blocks can change the file size. Refresh the library's file identity
+            // so future scans and duplicate checks do not use stale size/hash data.
+            val fileStatsSync = runCatching {
+                withContext(Dispatchers.IO) {
+                    library.updateAudioTagFileStats(libraryTrack.id, result.bytesWritten)
+                }
+            }
             refresh++
             status = (if (result.embeddedSoundprintArtwork) "Original audio file and Soundprint cover artwork updated." else "Original audio file updated.") +
                 " Only metadata changed; the audio itself was not re-encoded." +
-                if (synced.isFailure) " Soundprint's library list may need a rescan." else ""
+                if (metadataSync.isFailure || fileStatsSync.isFailure) " Soundprint's library details may need a rescan." else ""
         } finally { saving = false }
     }
 
