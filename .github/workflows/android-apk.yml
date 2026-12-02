@@ -75,6 +75,9 @@ jobs:
             echo "SOUNDPRINT_DEBUG_KEY_PASSWORD=$SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
+      - name: Check patch formatting
+        run: git diff --check
+
       # One Gradle invocation shares configuration and task graph between tests and APK assembly.
       - name: Test and build debug APK
         run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
