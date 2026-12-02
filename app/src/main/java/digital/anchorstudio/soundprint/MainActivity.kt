@@ -1015,60 +1015,7 @@ class MainActivity : ComponentActivity() {
                             SoundprintTabAction("Add artwork", { finishArtworkImportChoice(pending, true) }, SoundprintTabActionStyle.PRIMARY)
                         )
                     )
-                },
-                        properties = DialogProperties(usePlatformDefaultWidth = false)
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 28.dp).widthIn(max = 360.dp)
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .padding(22.dp)
-                        ) {
-                            Box(
-                                Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                SoundprintIcon(SoundprintIcons.Image, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
-                            Text(
-                                "A little more cover.",
-                                modifier = Modifier.padding(top = 16.dp),
-                                fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.45).sp, color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "Add Soundprint artwork to songs missing a cover?",
-                                modifier = Modifier.padding(top = 6.dp),
-                                fontSize = 13.sp, lineHeight = 19.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                Modifier.fillMaxWidth().padding(top = 22.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable { finishArtworkImportChoice(pending, false) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("Not now", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                }
-                                Box(
-                                    Modifier.weight(1.25f).height(44.dp).clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .clickable { finishArtworkImportChoice(pending, true) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("Add artwork", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimary)
-                                }
-                            }
-                        }
-                    }
-                }
-                }
+                }}
                 }
             }
             if (proCelebrationViewModel.showProCelebration) {
