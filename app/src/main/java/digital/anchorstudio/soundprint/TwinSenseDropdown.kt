@@ -194,14 +194,20 @@ internal fun TwinSenseDropdown(
                             onClick = { startScan(false) }
                         )
                     }
-                    TwinSenseScanButton(
-                        title = "Advanced scan", modifier = Modifier.weight(1f),
-                        enabled = !scanning && songsCount >= 2, locked = !pro.entitled,
-                        onClick = {
-                            if (pro.entitled) startScan(true)
-                            else SoundprintProGate.require("TwinSense Advanced Scan")
-                        }
-                    )
+                    SoundprintProUnlockReveal(
+                        featureKey = "twinsense_advanced_scan",
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        TwinSenseScanButton(
+                            title = "Advanced scan",
+                            enabled = !scanning && songsCount >= 2,
+                            locked = !pro.entitled,
+                            onClick = {
+                                if (pro.entitled) startScan(true)
+                                else SoundprintProGate.require("TwinSense Advanced Scan")
+                            }
+                        )
+                    }
                 }
                 if (scanning) {
                     LinearProgressIndicator(progress = { progress.percent / 100f },
