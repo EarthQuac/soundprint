@@ -235,6 +235,8 @@ fun SoundprintPlaylistsScreen(
             PlaylistMixItem("added", "Recently Added", it.added, SoundprintIcons.ListMusic)
         )
     }.orEmpty()
+    val matchingMixes = if (searchTerm.isBlank()) emptyList() else mixes
+        .filter { it.title.contains(searchTerm, ignoreCase = true) }
 
     Column(Modifier.fillMaxSize()) {
         PlaylistPageHeader(
@@ -418,7 +420,7 @@ fun SoundprintPlaylistsScreen(
                 Text("Loading your playlists…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (searchTerm.isNotBlank()) {
                 val hasPro = proAccess.entitled
-                if (filtered.isEmpty() && matchingSongs.isEmpty() && matchingSmartPlaylists.isEmpty()) {
+                if (filtered.isEmpty() && matchingSongs.isEmpty() && matchingMixes.isEmpty() && matchingSmartPlaylists.isEmpty()) {
                     Text(
                         "No songs or playlists match this search.",
                         fontSize = 13.sp,
@@ -460,6 +462,23 @@ fun SoundprintPlaylistsScreen(
                                     if (index >= 0) playback.playTracks(current?.tracks.orEmpty(), index)
                                 }
                             )
+                        }
+                        matchingMixes.forEach { mix ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .clickable { selectedSmartId = mix.id }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                                    SoundprintIcon(mix.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                                }
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(mix.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${mix.tracks.size} songs · Smart mix", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            }
                         }
                         if (matchingSmartPlaylists.isNotEmpty()) {
                             HorizontalDivider(Modifier.padding(vertical = 5.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
