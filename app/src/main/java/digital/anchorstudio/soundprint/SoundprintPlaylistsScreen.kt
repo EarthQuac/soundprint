@@ -1011,7 +1011,7 @@ private fun SmartPlaylistDetailNative(
                 Text("No matching songs yet", Modifier.fillMaxWidth().padding(top = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text("This playlist updates automatically when songs in your library match its rules.", Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else tracks.forEachIndexed { index, track ->
-                NativeTrackRow(track, onClick = { playback.playTracks(tracks, index) })
+                NativeTrackRow(track, onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) })
             }
         }
     }
