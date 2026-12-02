@@ -74,8 +74,8 @@ private fun parseSecureLyricsXml(value: String): org.w3c.dom.Document? = runCatc
     factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
     factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
     factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-    runCatching { factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-    runCatching { factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+    runCatching { factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+    runCatching { factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
     factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(value)))
 }.getOrNull()
 
@@ -429,7 +429,7 @@ class LyricsLookupRepository(
         ).take(10)
     }
 
-    fun fetchWordTimedLyrics(
+    internal fun fetchWordTimedLyrics(
         title: String,
         artist: String,
         album: String = "",
