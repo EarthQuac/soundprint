@@ -107,52 +107,26 @@ internal fun SoundprintMenuDivider() {
 }
 
 
-/** Shared dialog panel for consistent SoundPrint overlays. */
+/** Compatibility entry point: all standard dialogs render through the universal tab. */
 @Composable
 internal fun SoundprintDialog(
     title: String,
     icon: Int,
     onDismissRequest: () -> Unit,
     subtitle: String? = null,
+    context: SoundprintTabContext = SoundprintTabContext.GENERAL,
     content: @Composable ColumnScope.() -> Unit,
     actions: @Composable RowScope.() -> Unit
 ) {
-    Dialog(
+    SoundprintTab(
+        title = title,
+        icon = icon,
+        subtitle = subtitle,
+        context = context,
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).widthIn(max = 440.dp)
-                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.88f)
-                .shadow(22.dp, RoundedCornerShape(22.dp))
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 20.dp, vertical = 18.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                androidx.compose.foundation.layout.Box(
-                    Modifier.size(46.dp).clip(RoundedCornerShape(17.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.38f), RoundedCornerShape(17.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SoundprintIcon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
-                }
-                Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-            }
-            if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
-            }
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.62f).verticalScroll(rememberScrollState()).padding(top = 14.dp), content = content)
-            Row(
-                Modifier.fillMaxWidth().padding(top = 14.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions
-            )
-        }
-    }
+        content = content,
+        actionsContent = actions
+    )
 }
 
 
