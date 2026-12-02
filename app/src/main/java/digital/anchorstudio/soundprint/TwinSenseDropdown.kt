@@ -200,6 +200,7 @@ internal fun TwinSenseDropdown(
                     ) {
                         TwinSenseScanButton(
                             title = "Advanced scan",
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !scanning && songsCount >= 2,
                             locked = !pro.entitled,
                             onClick = {
