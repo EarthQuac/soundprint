@@ -206,6 +206,7 @@ internal fun TwinSenseDropdown(
                             title = "Advanced scan",
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !scanning && songsCount >= 2,
+                            proFeature = true,
                             onClick = {
                                 if (pro.entitled) startScan(true)
                                 else SoundprintProGate.require("TwinSense Advanced Scan")
@@ -322,6 +323,7 @@ private fun TwinSenseScanButton(
     title: String,
     modifier: Modifier = Modifier,
     enabled: Boolean,
+    proFeature: Boolean = false,
     onClick: () -> Unit
 ) {
     val palette = LocalSoundprintThemeTokens.current
@@ -366,6 +368,7 @@ private fun TwinSenseScanButton(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (proFeature) ProFeatureBadge()
             }
         }
     }
