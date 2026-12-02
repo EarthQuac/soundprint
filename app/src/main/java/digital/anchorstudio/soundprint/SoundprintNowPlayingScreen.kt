@@ -1731,7 +1731,36 @@ internal fun SoundprintGenreMenu(
             "Instrumental", "K-Pop", "Kizomba", "Latin Pop", "Lo-fi", "Merengue", "Neo-Soul",
             "New Wave", "Opera", "Orchestral", "Phonk", "Piano", "Progressive House",
             "Psychedelic Rock", "Salsa", "Samba", "Ska", "Soft Rock", "Synthwave", "Trance",
-            "Traditional", "Trap", "UK Garage", "World"
+            "Traditional", "Trap", "UK Garage", "World",
+            // Broad ID3 and contemporary subgenre vocabulary for manual metadata tagging.
+            "Acid", "Acid Jazz", "Acid Punk", "Acoustic", "Afro-Cuban", "Afro House",
+            "Afrobeat", "Afro-Pop", "Ambient Dub", "Arena Rock", "Art Rock", "Avant-Garde",
+            "Bachata", "Baroque Pop", "Bass", "Beat", "Big Band", "Bluegrass", "Bolero",
+            "Boogie", "Breaks", "Cajun", "Calypso", "Celtic", "Chamber Music", "Chanson",
+            "Chillwave", "Choral", "Classic Blues", "Classic Country", "Classic Jazz",
+            "Classic Pop", "Cloud Rap", "Club", "Contemporary Classical", "Cool Jazz",
+            "Country Pop", "Country Rock", "Crunk", "Cumbia", "Dance Pop", "Dark Ambient",
+            "Darkwave", "Death Metal", "Deep Techno", "Dembow", "Disco House", "Doo-Wop",
+            "Downtempo", "Dream Trance", "Drill", "Drumstep", "Dub", "Dub Techno",
+            "Easy Listening", "Electro", "Electro House", "Electro Swing", "Electropop",
+            "Emo Pop", "Eurodance", "Eurohouse", "Experimental Electronic", "Fado",
+            "Flute", "Freestyle", "French House", "Future Bass", "Future Garage",
+            "G-Funk", "Gabber", "Glam Rock", "Glitch", "Goa Trance", "Gothic Rock",
+            "Grindcore", "Hard Bop", "Hard Dance", "Hard Trance", "Heavy Metal",
+            "Hi-NRG", "Highlife", "Horrorcore", "IDM", "Indie Folk", "Indietronica",
+            "Jam Band", "Jazz Fusion", "Jazz Rap", "Jersey Club", "J-Pop", "J-Rock",
+            "Jungle", "K-Pop", "Krautrock", "Latin Jazz", "Latin Rock", "Liquid Funk",
+            "Lounge", "Math Rock", "Melodic House", "Melodic Techno", "Melodic Trance",
+            "Minimal", "Minimal Techno", "Motown", "MPB", "Neo-Classical", "Neo-Psychedelia",
+            "New Romantic", "Noise Rock", "Nu-Disco", "Nu-Jazz", "Nu-Metal", "Opera",
+            "Orchestral", "Outlaw Country", "Piano Jazz", "Piano Rock", "Post-Bop",
+            "Post-Hardcore", "Post-Punk", "Post-Rock", "Power Metal", "Power Pop",
+            "Progressive Metal", "Progressive Trance", "Psybient", "Psytrance",
+            "Quiet Storm", "Ragga", "Ragtime", "Rockabilly", "Roots Reggae",
+            "Samba", "Shoegaze", "Soca", "Soft Jazz", "Soft Rock", "Southern Gospel",
+            "Southern Hip-Hop", "Speed Metal", "Stoner Rock", "Surf Rock", "Swing",
+            "Symphonic Metal", "Synthwave", "Tech House", "Techno", "Tribal House",
+            "UK Drill", "UK Funky", "Vaporwave", "Worldbeat", "Zouk"
         )).distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
     }
     val matchingGenres = allGenres.filter { it.contains(genreQuery.trim(), ignoreCase = true) }
@@ -1755,16 +1784,12 @@ internal fun SoundprintGenreMenu(
             modifier = Modifier.widthIn(min = 240.dp, max = 290.dp).heightIn(max = 370.dp)
         ) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                OutlinedTextField(
+                SoundprintSearchField(
                     value = genreQuery,
                     onValueChange = { genreQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = { Text("Search genres…", fontSize = 12.sp) },
-                    leadingIcon = { SoundprintIcon(SoundprintIcons.Search, null, modifier = Modifier.size(15.dp)) },
-                    shape = RoundedCornerShape(12.dp),
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
-                    colors = soundprintOutlinedFieldColors()
+                    placeholder = "Search genres…",
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             Column(Modifier.heightIn(max = 285.dp).verticalScroll(rememberScrollState())) {
