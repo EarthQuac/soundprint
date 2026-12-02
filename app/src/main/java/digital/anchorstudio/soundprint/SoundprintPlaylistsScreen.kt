@@ -159,6 +159,7 @@ fun SoundprintPlaylistsScreen(
     var editingId by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf(freshSmartPlaylist()) }
     var selectedSmartId by remember { mutableStateOf<String?>(null) }
+    var selectedSmartIntelligence by remember { mutableStateOf(false) }
 
     // Playlist detail selection is owned by MainActivity so it survives Now Playing.
     // Smart-playlist detail remains local because its selection is not part of this flow.
@@ -214,8 +215,18 @@ fun SoundprintPlaylistsScreen(
             libraryManager = libraryManager,
             playback = playback,
             clapScanner = clapScanner,
-            onBack = { selectedSmartId = null },
-            refreshVersion = refreshVersion
+            onBack = { selectedSmartId = null; selectedSmartIntelligence = false },
+            refreshVersion = refreshVersion,
+            showIntelligenceOnOpen = selectedSmartIntelligence,
+            onEditRules = {
+                val rule = libraryManager.smartPlaylists().firstOrNull { it.id == openSmartId }
+                if (rule != null && !rule.preset) {
+                    editingId = rule.id
+                    draft = rule.copy(groups = rule.groups.map { it.copy(conditions = it.conditions.toList()) })
+                    editorOpen = true
+                }
+            },
+            onDelete = { deleteSmartPlaylistId = openSmartId }
         )
         return
     }
@@ -366,42 +377,52 @@ fun SoundprintPlaylistsScreen(
                                     Box(Modifier.size(42.dp).clip(CircleShape).clickable { ruleMenuExpanded = true }, contentAlignment = Alignment.Center) {
                                         SoundprintIcon(SoundprintIcons.EllipsisVertical, "More options for ${rule.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                     }
-                                    DropdownMenu(expanded = ruleMenuExpanded, onDismissRequest = { ruleMenuExpanded = false }) {
-                                        DropdownMenuItem(
-                                            text = { Text("Open playlist") },
-                                            onClick = { ruleMenuExpanded = false; selectedSmartId = rule.id }
-                                        )
+                                    SoundprintDropdownMenu(
+                                        expanded = ruleMenuExpanded,
+                                        onDismissRequest = { ruleMenuExpanded = false },
+                                        width = 238.dp
+                                    ) {
+                                        SoundprintMenuItem("Open playlist", SoundprintIcons.FolderOpen) {
+                                            ruleMenuExpanded = false
+                                            selectedSmartId = rule.id
+                                            selectedSmartIntelligence = false
+                                        }
                                         if (!rule.preset) {
-                                            DropdownMenuItem(
-                                                text = { Text("Edit rules") },
-                                                leadingIcon = { SoundprintIcon(SoundprintIcons.Pencil, null, modifier = Modifier.size(18.dp)) },
-                                                onClick = {
-                                                    ruleMenuExpanded = false
-                                                    editingId = rule.id
-                                                    draft = rule.copy(groups = rule.groups.map { it.copy(conditions = it.conditions.toList()) })
-                                                    editorOpen = true
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Duplicate playlist") },
-                                                leadingIcon = { SoundprintIcon(SoundprintIcons.Copy, null, modifier = Modifier.size(18.dp)) },
-                                                onClick = {
-                                                    ruleMenuExpanded = false
-                                                    val copy = rule.copy(
-                                                        id = UUID.randomUUID().toString(),
-                                                        name = "${rule.name} copy",
-                                                        preset = false,
-                                                        groups = rule.groups.map { group -> group.copy(id = UUID.randomUUID().toString(), conditions = group.conditions.map { it.copy(id = UUID.randomUUID().toString()) }) }
-                                                    )
-                                                    libraryManager.saveSmartPlaylist(copy)
-                                                    refreshVersion++
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) },
-                                                leadingIcon = { SoundprintIcon(SoundprintIcons.Trash2, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) },
-                                                onClick = { ruleMenuExpanded = false; deleteSmartPlaylistId = rule.id }
-                                            )
+                                            SoundprintMenuItem("Add more songs", SoundprintIcons.Plus) {
+                                                ruleMenuExpanded = false
+                                                editingId = rule.id
+                                                draft = rule.copy(groups = rule.groups.map { it.copy(conditions = it.conditions.toList()) })
+                                                editorOpen = true
+                                            }
+                                            SoundprintMenuItem("Edit smart rules", SoundprintIcons.Pencil) {
+                                                ruleMenuExpanded = false
+                                                editingId = rule.id
+                                                draft = rule.copy(groups = rule.groups.map { it.copy(conditions = it.conditions.toList()) })
+                                                editorOpen = true
+                                            }
+                                            SoundprintMenuItem("Duplicate playlist", SoundprintIcons.Copy) {
+                                                ruleMenuExpanded = false
+                                                val copy = rule.copy(
+                                                    id = UUID.randomUUID().toString(),
+                                                    name = "${rule.name} copy",
+                                                    preset = false,
+                                                    groups = rule.groups.map { group -> group.copy(id = UUID.randomUUID().toString(), conditions = group.conditions.map { it.copy(id = UUID.randomUUID().toString()) }) }
+                                                )
+                                                libraryManager.saveSmartPlaylist(copy)
+                                                refreshVersion++
+                                            }
+                                        }
+                                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal) {
+                                            ruleMenuExpanded = false
+                                            selectedSmartId = rule.id
+                                            selectedSmartIntelligence = true
+                                        }
+                                        if (!rule.preset) {
+                                            SoundprintMenuDivider()
+                                            SoundprintMenuItem("Delete playlist", SoundprintIcons.Trash2, destructive = true) {
+                                                ruleMenuExpanded = false
+                                                deleteSmartPlaylistId = rule.id
+                                            }
                                         }
                                     }
                                 }
@@ -1020,7 +1041,10 @@ private fun SmartPlaylistDetailNative(
     playback: SoundprintPlaybackConnection,
     clapScanner: ClapLibraryScanner,
     onBack: () -> Unit,
-    refreshVersion: Int
+    refreshVersion: Int,
+    showIntelligenceOnOpen: Boolean,
+    onEditRules: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val proAccess = LocalSoundprintProUiAccess.current
@@ -1037,6 +1061,11 @@ private fun SmartPlaylistDetailNative(
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var title by remember { mutableStateOf("") }
     var isRule by remember { mutableStateOf(false) }
+    var intelligenceOpen by remember(smartId) { mutableStateOf(showIntelligenceOnOpen) }
+    var menuExpanded by remember(smartId) { mutableStateOf(false) }
+    LaunchedEffect(showIntelligenceOnOpen) {
+        if (showIntelligenceOnOpen) intelligenceOpen = true
+    }
     LaunchedEffect(smartId, refreshVersion, scan.completed, scan.lastCompletedTrackId, scan.failed) {
         val loaded = withContext(Dispatchers.IO) {
             when (smartId) {
@@ -1054,7 +1083,48 @@ private fun SmartPlaylistDetailNative(
         isRule = loaded.third
     }
     Column(Modifier.fillMaxSize()) {
-        PlaylistPageHeader(title, "${tracks.size} songs", back = onBack)
+        PlaylistPageHeader(
+            title,
+            "${tracks.size} songs",
+            back = onBack,
+            trailing = {
+                Box {
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                            .clickable { menuExpanded = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SoundprintIcon(SoundprintIcons.EllipsisVertical, "Smart playlist options", modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    SoundprintDropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        width = 238.dp
+                    ) {
+                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal) {
+                            menuExpanded = false
+                            intelligenceOpen = true
+                        }
+                        if (isRule) {
+                            SoundprintMenuItem("Add more songs", SoundprintIcons.Plus) {
+                                menuExpanded = false
+                                onEditRules()
+                            }
+                            SoundprintMenuItem("Edit smart rules", SoundprintIcons.Pencil) {
+                                menuExpanded = false
+                                onEditRules()
+                            }
+                            SoundprintMenuDivider()
+                            SoundprintMenuItem("Delete playlist", SoundprintIcons.Trash2, destructive = true) {
+                                menuExpanded = false
+                                onDelete()
+                            }
+                        }
+                    }
+                }
+            }
+        )
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Spacer(Modifier.height(18.dp))
             NativeArtwork(tracks.firstNotNullOfOrNull { it.artworkUri }, smartId, Modifier.size(160.dp).align(Alignment.CenterHorizontally), 24)
@@ -1077,23 +1147,6 @@ private fun SmartPlaylistDetailNative(
                     SoundprintIcon(SoundprintIcons.Shuffle, null); Spacer(Modifier.width(5.dp)); Text("Shuffle")
                 }
             }
-            if (isRule || defaultPreset != null) ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "playlist_intelligence") {
-                Column(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .46f)).padding(15.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Playlist Intelligence", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(if (defaultPreset != null) "This smart mix starts with a matching sound profile" else "Give this smart playlist its own playback style", modifier = Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        ProFeatureBadge()
-                    }
-                    NativeChoice(preset.style, listOf("custom" to "Custom", "workout" to "Workout · Bass + energy", "party" to "Party · High energy", "chill" to "Chill · Smooth", "focus" to "Focus · Consistent level", "night-drive" to "Night drive", "sleep" to "Sleep · Gentle")) { style ->
-                        updateSmartPreset(if (style == "custom") preset.copy(enabled = true, style = "custom") else playlistPresetForStyle(style))
-                    }
-                    PlaylistPresetSwitch("Use intelligence", "Apply this sound profile whenever you play this smart playlist", preset.enabled) { updateSmartPreset(preset.copy(enabled = it)) }
-                    PlaylistPresetSwitch("Bass enhancement", "Strengthen low frequencies in the actual audio", preset.extraBass) { updateSmartPreset(preset.copy(enabled = true, extraBass = it)) }
-                    PlaylistPresetSwitch("Loudness leveling", "Reduce volume jumps between tracks", preset.loudnessLeveling) { updateSmartPreset(preset.copy(enabled = true, loudnessLeveling = it)) }
-                }
-            }
             Spacer(Modifier.height(12.dp))
             if (tracks.isEmpty()) {
                 Text("No matching songs yet", Modifier.fillMaxWidth().padding(top = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
@@ -1101,6 +1154,65 @@ private fun SmartPlaylistDetailNative(
             } else tracks.forEachIndexed { index, track ->
                 NativeTrackRow(track, onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) })
             }
+        }
+    }
+    if (intelligenceOpen && (isRule || defaultPreset != null)) {
+        ProFeatureGate(Modifier, featureKey = "playlist_intelligence") {
+            SoundprintTab(
+                title = "Playlist Intelligence",
+                subtitle = "Tune how this smart mix sounds whenever you play it",
+                icon = SoundprintIcons.SlidersHorizontal,
+                context = SoundprintTabContext.PLAYLIST,
+                onDismissRequest = { intelligenceOpen = false },
+                content = {
+                    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                        Text("Sound profile", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        NativeChoice(preset.style, listOf(
+                            "custom" to "Custom",
+                            "workout" to "Workout · Bass + energy",
+                            "party" to "Party · High energy",
+                            "chill" to "Chill · Smooth",
+                            "focus" to "Focus · Consistent level",
+                            "night-drive" to "Night drive",
+                            "sleep" to "Sleep · Gentle"
+                        )) { style ->
+                            updateSmartPreset(if (style == "custom") preset.copy(enabled = true, style = "custom") else playlistPresetForStyle(style))
+                        }
+                        PlaylistPresetSwitch("Use intelligence", "Apply this sound profile whenever you play this smart playlist", preset.enabled) {
+                            updateSmartPreset(preset.copy(enabled = it))
+                        }
+                        PlaylistPresetSwitch("Bass enhancement", "Strengthen low frequencies in the actual audio", preset.extraBass) {
+                            updateSmartPreset(preset.copy(enabled = true, extraBass = it))
+                        }
+                        PlaylistPresetSwitch("Shuffle", "Shuffle the matching songs when this playlist plays", preset.shuffle) {
+                            updateSmartPreset(preset.copy(enabled = true, shuffle = it))
+                        }
+                        PlaylistPresetSwitch("Loudness leveling", "Reduce volume jumps between tracks", preset.loudnessLeveling) {
+                            updateSmartPreset(preset.copy(enabled = true, loudnessLeveling = it))
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Repeat", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Choose what repeats during playback", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = {
+                                updateSmartPreset(preset.copy(enabled = true, repeat = when (preset.repeat) {
+                                    PlaylistRepeatPreset.OFF -> PlaylistRepeatPreset.ALL
+                                    PlaylistRepeatPreset.ALL -> PlaylistRepeatPreset.ONE
+                                    PlaylistRepeatPreset.ONE -> PlaylistRepeatPreset.OFF
+                                }))
+                            }) {
+                                Text(when (preset.repeat) {
+                                    PlaylistRepeatPreset.OFF -> "Off"
+                                    PlaylistRepeatPreset.ALL -> "Playlist"
+                                    PlaylistRepeatPreset.ONE -> "One"
+                                })
+                            }
+                        }
+                    }
+                },
+                actions = listOf(SoundprintTabAction("Done", { intelligenceOpen = false }, SoundprintTabActionStyle.PRIMARY, icon = SoundprintIcons.Check))
+            )
         }
     }
 }
@@ -1523,7 +1635,13 @@ private fun NativeTrackRow(
 private fun Modifier.weightlessClickRow(onClick: () -> Unit): Modifier = this.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp)
 
 @Composable
-private fun PlaylistPageHeader(title: String, subtitle: String, action: (() -> Unit)? = null, back: (() -> Unit)? = null) {
+private fun PlaylistPageHeader(
+    title: String,
+    subtitle: String,
+    action: (() -> Unit)? = null,
+    back: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (back != null) {
@@ -1539,6 +1657,7 @@ private fun PlaylistPageHeader(title: String, subtitle: String, action: (() -> U
             if (action != null) Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = action), contentAlignment = Alignment.Center) {
                 SoundprintIcon(SoundprintIcons.Plus, "New playlist", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
             }
+            trailing?.invoke()
         }
         Spacer(Modifier.height(0.dp))
     }
