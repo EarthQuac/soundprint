@@ -58,18 +58,20 @@ data class SoundprintToastMessage(
 )
 
 /**
- * App-wide Sonner-inspired in-app feedback. This is deliberately separate from
- * Android system notifications used by WorkManager while imports run in background.
+ * App-wide in-app feedback renderer. Calls are routed through SoundprintNotificationCenter;
+ * Android system notifications use the same center for channel setup and dispatch.
  */
 object SoundprintToast {
     private val handler = Handler(Looper.getMainLooper())
     private val mutableMessage = MutableStateFlow<SoundprintToastMessage?>(null)
     val message = mutableMessage.asStateFlow()
 
+    private val pendingMessages = java.util.ArrayDeque<SoundprintToastMessage>()
     private var nextId = 0L
     private var lastKey = ""
     private var lastShownAt = 0L
-    private val dismissRunnable = Runnable { mutableMessage.value = null }
+
+    private val dismissRunnable = Runnable { advanceQueue() }
 
     fun success(title: String, description: String? = null) =
         show(SoundprintToastKind.SUCCESS, title, description)
@@ -86,9 +88,12 @@ object SoundprintToast {
     fun loading(title: String, description: String? = null) =
         show(SoundprintToastKind.LOADING, title, description, durationMs = 0L)
 
+    /** Dismiss the visible message and immediately show the next queued message, if any. */
     fun dismiss() {
-        handler.removeCallbacks(dismissRunnable)
-        mutableMessage.value = null
+        handler.post {
+            handler.removeCallbacks(dismissRunnable)
+            activate(pendingMessages.pollFirst())
+        }
     }
 
     fun show(
@@ -98,22 +103,53 @@ object SoundprintToast {
         durationMs: Long = -1L
     ) {
         val readableTitle = title.trim().ifBlank { "Something happened" }
-        val key = "${kind.name}:$readableTitle:${description.orEmpty()}"
+        val readableDescription = description?.trim()?.takeIf { it.isNotBlank() }
+        val key = "${kind.name}:$readableTitle:${readableDescription.orEmpty()}"
         val now = android.os.SystemClock.elapsedRealtime()
-        if (key == lastKey && now - lastShownAt < 2200L) return
-        lastKey = key
-        lastShownAt = now
+        val message = SoundprintToastMessage(++nextId, kind, readableTitle, readableDescription)
 
+        handler.post {
+            if (key == lastKey && now - lastShownAt < 2200L) return@post
+            lastKey = key
+            lastShownAt = now
+
+            val active = mutableMessage.value
+            when {
+                // A result supersedes its own indefinite loading state instead of waiting behind it.
+                active?.kind == SoundprintToastKind.LOADING && kind != SoundprintToastKind.LOADING -> {
+                    pendingMessages.clear()
+                    activate(message, durationMs)
+                }
+                // A new operation takes priority; stale queued results from the previous operation
+                // must not appear after the new loading state.
+                kind == SoundprintToastKind.LOADING -> {
+                    pendingMessages.clear()
+                    activate(message, durationMs)
+                }
+                active == null -> activate(message, durationMs)
+                pendingMessages.size < MAX_PENDING -> pendingMessages.addLast(message)
+            }
+        }
+    }
+
+    private fun advanceQueue() {
+        activate(pendingMessages.pollFirst())
+    }
+
+    private fun activate(message: SoundprintToastMessage?, requestedDurationMs: Long = -1L) {
         handler.removeCallbacks(dismissRunnable)
-        val readableDescription = description?.takeIf { it.isNotBlank() }
-        mutableMessage.value = SoundprintToastMessage(++nextId, kind, readableTitle, readableDescription)
-        val effectiveDuration = when {
-            durationMs >= 0L -> durationMs
-            readableTitle.length + readableDescription.orEmpty().length > 110 -> 0L
+        mutableMessage.value = message ?: return
+        val descriptionLength = message.title.length + message.description.orEmpty().length
+        val duration = when {
+            message.kind == SoundprintToastKind.LOADING -> 0L
+            requestedDurationMs >= 0L -> requestedDurationMs
+            descriptionLength > 110 -> 6_500L
             else -> 4_500L
         }
-        if (effectiveDuration > 0L) handler.postDelayed(dismissRunnable, effectiveDuration)
+        if (duration > 0L) handler.postDelayed(dismissRunnable, duration)
     }
+
+    private const val MAX_PENDING = 3
 }
 
 @Composable
