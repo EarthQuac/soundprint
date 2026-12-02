@@ -324,9 +324,12 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            OutlinedTextField(query, { query = it; selectedId = null; status = null }, Modifier.fillMaxWidth(),
-                singleLine = true, leadingIcon = { SoundprintIcon(SoundprintIcons.Search, null) },
-                placeholder = { Text("Find a track…") }, shape = RoundedCornerShape(14.dp), colors = soundprintOutlinedFieldColors())
+            SoundprintSearchField(
+                value = query,
+                onValueChange = { query = it; selectedId = null; status = null },
+                placeholder = "Find a track…",
+                compact = true
+            )
             Spacer(Modifier.height(10.dp))
             Card(Modifier.fillMaxWidth().heightIn(max = 240.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
                 if (tracks.isEmpty()) Text("No tracks found. Import music first.", Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -357,7 +360,12 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     OutlinedTextField(album, { album = it }, Modifier.fillMaxWidth(), label = { Text("Album") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
                     OutlinedTextField(albumArtist, { albumArtist = it }, Modifier.fillMaxWidth(), label = { Text("Album artist") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
                     OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(), label = { Text("Release year") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
-                    OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), label = { Text("Genre") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = soundprintOutlinedFieldColors())
+                    SoundprintGenreMenu(
+                        value = genre,
+                        suggestions = emptyList(),
+                        onSelect = { genre = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (hasSoundprintArt && access.canWriteSoundprintArtworkToFile) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f)) {
