@@ -1,5 +1,8 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,8 +75,19 @@ internal fun ProFeatureBadge(modifier: Modifier = Modifier, sparkleSize: Dp = 16
     val access = LocalSoundprintProUiAccess.current
     val darkTheme = LocalSoundprintDarkTheme.current
     if (!access.entitled) {
+        val reveal = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            reveal.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        }
         SoundprintProSparkle(
-            modifier = modifier.size(sparkleSize),
+            modifier = modifier
+                .size(sparkleSize)
+                .graphicsLayer {
+                    scaleX = 0.78f + 0.22f * reveal.value
+                    scaleY = 0.78f + 0.22f * reveal.value
+                    alpha = reveal.value
+                    rotationZ = (1f - reveal.value) * -18f
+                },
             contentDescription = "Pro feature",
             fillColor = if (darkTheme) null else LocalSoundprintThemeTokens.current.proGold
         )
@@ -102,13 +118,7 @@ internal fun ProFeatureGate(
         if (dark) {
             Box(modifier) {
                 Box(Modifier.fillMaxWidth().graphicsLayer(alpha = 0.42f).semantics { invisibleToUser() }) { content() }
-                Box(
-                    Modifier.matchParentSize().clickable(onClick = access.onOpenPro).semantics {
-                        contentDescription = "Locked Pro feature. Tap to explore Pro."
-                        role = Role.Button
-                    },
-                    contentAlignment = Alignment.TopEnd
-                ) {}
+                ProFeatureLockOverlay(access.onOpenPro)
             }
         } else {
             val lockedScheme = MaterialTheme.colorScheme.copy(
@@ -133,14 +143,28 @@ internal fun ProFeatureGate(
                         content()
                     }
                 }
-                Box(
-                    Modifier.matchParentSize().clickable(onClick = access.onOpenPro).semantics {
-                        contentDescription = "Locked Pro feature. Tap to explore Pro."
-                        role = Role.Button
-                    },
-                    contentAlignment = Alignment.TopEnd
-                ) {}
+                ProFeatureLockOverlay(access.onOpenPro)
             }
+        }
+    }
+}
+
+@Composable
+private fun ProFeatureLockOverlay(onClick: () -> Unit) {
+    Box(
+        Modifier.matchParentSize().clickable(onClick = onClick).semantics {
+            contentDescription = "Locked Pro feature. Tap to explore Pro."
+            role = Role.Button
+        },
+        contentAlignment = Alignment.TopEnd
+    ) {
+        Box(
+            Modifier.padding(9.dp).size(27.dp).clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            SoundprintIcon(SoundprintIcons.Lock, "Locked Pro feature", Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
