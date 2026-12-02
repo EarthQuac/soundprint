@@ -9,15 +9,41 @@ internal data class PlaylistPlaybackPreset(
     val extraBass: Boolean = false,
     val shuffle: Boolean = false,
     val repeat: PlaylistRepeatPreset = PlaylistRepeatPreset.OFF,
-    val loudnessLeveling: Boolean = false
+    val loudnessLeveling: Boolean = false,
+    val style: String = "custom"
 )
+
+internal fun playlistPresetForStyle(style: String): PlaylistPlaybackPreset = when (style.lowercase()) {
+    "workout" -> PlaylistPlaybackPreset(true, extraBass = true, shuffle = true, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "workout")
+    "party" -> PlaylistPlaybackPreset(true, extraBass = true, shuffle = true, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "party")
+    "chill" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "chill")
+    "focus" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "focus")
+    "night-drive" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "night-drive")
+    "sleep" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "sleep")
+    "rediscover" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = true, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "rediscover")
+    "fresh" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = true, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "fresh")
+    "heavy-rotation" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "heavy-rotation")
+    else -> PlaylistPlaybackPreset(style = "custom")
+}
+
+internal fun defaultSmartPlaylistPreset(playlistId: String): PlaylistPlaybackPreset? = when (playlistId) {
+    "preset-workout" -> playlistPresetForStyle("workout")
+    "preset-night-drive" -> playlistPresetForStyle("night-drive")
+    "preset-rediscover" -> playlistPresetForStyle("rediscover")
+    "preset-fresh" -> playlistPresetForStyle("fresh")
+    "preset-heavy-rotation" -> playlistPresetForStyle("heavy-rotation")
+    else -> null
+}
 
 /** Per-playlist preferences are kept independently of the playlist's song list. */
 internal class PlaylistPlaybackPresetStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("soundprint_playlist_playback_presets", Context.MODE_PRIVATE)
 
-    fun get(playlistId: String): PlaylistPlaybackPreset {
+    fun get(playlistId: String): PlaylistPlaybackPreset = get(playlistId, PlaylistPlaybackPreset())
+
+    fun get(playlistId: String, defaultValue: PlaylistPlaybackPreset): PlaylistPlaybackPreset {
         val key = playlistId
+        if (!prefs.contains("${key}_enabled")) return defaultValue
         return PlaylistPlaybackPreset(
             enabled = prefs.getBoolean("${key}_enabled", false),
             extraBass = prefs.getBoolean("${key}_bass", false),
@@ -25,7 +51,8 @@ internal class PlaylistPlaybackPresetStore(context: Context) {
             repeat = runCatching {
                 PlaylistRepeatPreset.valueOf(prefs.getString("${key}_repeat", "OFF") ?: "OFF")
             }.getOrDefault(PlaylistRepeatPreset.OFF),
-            loudnessLeveling = prefs.getBoolean("${key}_leveling", false)
+            loudnessLeveling = prefs.getBoolean("${key}_leveling", false),
+            style = prefs.getString("${key}_style", defaultValue.style) ?: defaultValue.style
         )
     }
 
@@ -36,6 +63,7 @@ internal class PlaylistPlaybackPresetStore(context: Context) {
             .putBoolean("${playlistId}_shuffle", preset.shuffle)
             .putString("${playlistId}_repeat", preset.repeat.name)
             .putBoolean("${playlistId}_leveling", preset.loudnessLeveling)
+            .putString("${playlistId}_style", preset.style)
             .apply()
     }
 
@@ -46,6 +74,7 @@ internal class PlaylistPlaybackPresetStore(context: Context) {
             .remove("${playlistId}_shuffle")
             .remove("${playlistId}_repeat")
             .remove("${playlistId}_leveling")
+            .remove("${playlistId}_style")
             .apply()
     }
 }
