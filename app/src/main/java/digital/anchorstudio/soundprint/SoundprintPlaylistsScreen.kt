@@ -289,7 +289,7 @@ fun SoundprintPlaylistsScreen(
                 val hasPro = proUi.entitled
                 val darkTheme = LocalSoundprintDarkTheme.current
                 val lockedColors = soundprintProLockedTokens(darkTheme)
-                SoundprintProUnlockReveal(featureKey = "smart_playlists") {
+                ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "smart_playlists") {
                 Box(Modifier.fillMaxWidth()) {
                     Column(
                         Modifier.fillMaxWidth()
@@ -422,13 +422,6 @@ fun SoundprintPlaylistsScreen(
                                 }
                             }
                         }
-                    }
-                    if (!hasPro) {
-                        Box(
-                            Modifier.matchParentSize()
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable(onClick = proUi.onOpenPro)
-                        )
                     }
                 }
                 }
