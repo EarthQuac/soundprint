@@ -731,10 +731,7 @@ private fun PlaylistDetailNative(
                                                 SoundprintToast.success("Removed from playlist")
                                             }
                                             "Move to this playlist" -> {
-                                                libraryManager.playlists()
-                                                    .filter { it.id != selected.id && track.id in it.trackIds }
-                                                    .forEach { libraryManager.removeFromPlaylist(it.id, track.id) }
-                                                libraryManager.addToPlaylist(selected.id, listOf(track.id))
+                                                libraryManager.moveTrackToPlaylist(selected.id, track.id)
                                                 refresh++
                                                 onChanged()
                                                 SoundprintToast.success("Moved to " + selected.name)
