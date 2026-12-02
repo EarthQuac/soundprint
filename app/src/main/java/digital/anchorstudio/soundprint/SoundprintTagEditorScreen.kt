@@ -127,7 +127,8 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     library.updateSongMetadata(libraryTrack.copy(
                         title = request.title.trim(), artist = request.artist.trim(), album = request.album.trim(),
                         albumArtist = request.albumArtist.trim(), year = request.year.takeIf { it in 1000..2100 } ?: 0,
-                        genre = request.genre.trim()
+                        genre = request.genre.trim(),
+                        artworkUri = if (request.embedArtwork) request.track.artworkUri else libraryTrack.artworkUri
                     ))
                 }
             }
@@ -139,7 +140,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 }
             }
             refresh++
-            val successCopy = (if (result.embeddedSoundprintArtwork) {
+            val successCopy = (if (result.embeddedArtwork) {
                 "Audio file and embedded Soundprint artwork updated."
             } else {
                 "Audio metadata on your phone has been updated."
@@ -179,7 +180,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     isAvailable = true,
                     fileName = request.track.fileName.ifBlank { request.track.title }
                 )
-                status = if (result.embeddedSoundprintArtwork) "Tagged copy saved with Soundprint artwork. The original was left untouched."
+                status = if (result.embeddedSoundprintArtwork) "Tagged copy saved with your selected artwork. The original was left untouched."
                     else "Tagged copy saved. The original was left untouched."
             } catch (e: Exception) { status = e.message ?: "The tagged copy could not be saved." }
             finally { saving = false }
@@ -273,7 +274,8 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     }
 
     fun request(track: MusicTrack) = SoundprintTagWriteRequest(
-        track, title, artist, album, albumArtist, year.toIntOrNull() ?: 0, genre,
+        track.copy(artworkUri = if (embedArt && access.canWriteSoundprintArtworkToFile) artworkUri else track.artworkUri),
+        title, artist, album, albumArtist, year.toIntOrNull() ?: 0, genre,
         embedArt && access.canWriteSoundprintArtworkToFile
     )
     fun copyName(track: MusicTrack): String {
