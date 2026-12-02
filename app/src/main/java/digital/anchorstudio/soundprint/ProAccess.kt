@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal data class SoundprintProUiAccess(
@@ -72,7 +71,7 @@ internal fun soundprintProLockedTokens(dark: Boolean) = if (dark) {
 }
 
 @Composable
-internal fun ProFeatureBadge(modifier: Modifier = Modifier, sparkleSize: Dp = 16.dp) {
+internal fun ProFeatureBadge(modifier: Modifier = Modifier) {
     val access = LocalSoundprintProUiAccess.current
     val darkTheme = LocalSoundprintDarkTheme.current
     if (!access.entitled) {
@@ -82,7 +81,7 @@ internal fun ProFeatureBadge(modifier: Modifier = Modifier, sparkleSize: Dp = 16
         }
         SoundprintProSparkle(
             modifier = modifier
-                .size(sparkleSize)
+                .size(16.dp)
                 .graphicsLayer {
                     scaleX = 0.78f + 0.22f * reveal.value
                     scaleY = 0.78f + 0.22f * reveal.value
