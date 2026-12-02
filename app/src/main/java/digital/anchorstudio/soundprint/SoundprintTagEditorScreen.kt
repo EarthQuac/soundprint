@@ -326,7 +326,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         }
                     } else if (hasSoundprintArt) {
                         Text("Soundprint artwork stays inside the app on your Pro plan. It will not replace the cover stored in this audio file.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (!selected.artworkUri.isNullOrBlank()) {
+                    } else if (!selected.artworkUri.isNullOrBlank() && !selected.artworkUri.startsWith("/")) {
                         Text("Your own selected artwork is for Soundprint's in-app display. This editor will not embed it into the audio file.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Text("Any artwork already embedded in this audio file will be preserved.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
