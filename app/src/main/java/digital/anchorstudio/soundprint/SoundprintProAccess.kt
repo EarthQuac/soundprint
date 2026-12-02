@@ -63,7 +63,7 @@ internal object SoundprintProAccess {
             hasPro = status.optBoolean("has_pro", false),
             source = status.optString("source").takeUnless { it == "null" || it.isBlank() },
             expiresAt = status.optString("expires_at").takeUnless { it == "null" || it.isBlank() },
-            isFounder = status.optBoolean("is_founder", false),
+            isFounder = status.optString("source") == "founder",
             isLifetime = status.optString("source") == "lifetime",
             founderOfferEnabled = status.optBoolean("founder_offer_enabled", false),
             founderCapacity = status.optInt("founder_capacity", 100).coerceAtLeast(0),
