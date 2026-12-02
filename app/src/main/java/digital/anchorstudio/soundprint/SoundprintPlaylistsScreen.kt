@@ -531,7 +531,8 @@ fun SoundprintPlaylistsScreen(
     }
 
     if (createPlaylistOpen) {
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.PLAYLIST,
             onDismissRequest = { createPlaylistOpen = false },
             title = { Text("Create playlist") },
             text = {
@@ -557,7 +558,8 @@ fun SoundprintPlaylistsScreen(
     }
     deletePlaylistId?.let { id ->
         val target = playlists.firstOrNull { it.id == id }
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.PLAYLIST,
             onDismissRequest = { deletePlaylistId = null },
             title = { Text("Delete playlist?") },
             text = { Text("Delete ${target?.name ?: "this playlist"}? Its songs stay in your library.") },
@@ -567,7 +569,8 @@ fun SoundprintPlaylistsScreen(
     }
     deleteSmartPlaylistId?.let { id ->
         val target = current?.smartPlaylists?.firstOrNull { it.id == id }
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.PLAYLIST,
             onDismissRequest = { deleteSmartPlaylistId = null },
             title = { Text("Delete smart playlist?") },
             text = { Text("Delete ${target?.name ?: "this smart playlist"}? This only removes the saved rule and its Playlist Intelligence profile.") },
@@ -841,14 +844,16 @@ private fun PlaylistDetailNative(
             }
         }
     }
-    if (deleteConfirmOpen) AlertDialog(
+    if (deleteConfirmOpen) SoundprintAlertTab(
+            context = SoundprintTabContext.PLAYLIST,
         onDismissRequest = { deleteConfirmOpen = false },
         title = { Text("Delete playlist?") },
         text = { Text("Delete ${selected.name}? Its songs will remain in your library.") },
         confirmButton = { TextButton(onClick = { presetStore.delete(selected.id); libraryManager.deletePlaylist(selected.id); deleteConfirmOpen = false; onBack(); onChanged() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { deleteConfirmOpen = false }) { Text("Cancel") } }
     )
-    if (renameOpen) AlertDialog(
+    if (renameOpen) SoundprintAlertTab(
+            context = SoundprintTabContext.PLAYLIST,
         onDismissRequest = { renameOpen = false }, title = { Text("Rename playlist") },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
             colors = soundprintOutlinedFieldColors()
@@ -1415,7 +1420,8 @@ private fun AddSongsDialog(
     onDismiss: () -> Unit
 ) {
     val candidates = allTracks.filter { it.id !in existingIds && "${it.title} ${it.artist} ${it.album}".contains(query.trim(), ignoreCase = true) }
-    AlertDialog(
+    SoundprintAlertTab(
+            context = SoundprintTabContext.PLAYLIST,
         onDismissRequest = onDismiss,
         title = { Text("Add songs") },
         text = {
