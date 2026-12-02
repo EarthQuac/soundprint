@@ -133,8 +133,15 @@ private fun verifyWrittenTags(
             "Soundprint cover artwork could not be verified in the updated file."
         }
     } else if (preservedArtwork != null) {
-        check(actualArtwork.size == preservedArtwork.size &&
-            actualArtwork.indices.all { actualArtwork[it].contentEquals(preservedArtwork[it]) }) {
+        val unmatchedArtwork = actualArtwork.toMutableList()
+        val allOriginalArtworkPreserved = preservedArtwork.all { originalImage ->
+            val matchingIndex = unmatchedArtwork.indexOfFirst { it.contentEquals(originalImage) }
+            if (matchingIndex < 0) false else {
+                unmatchedArtwork.removeAt(matchingIndex)
+                true
+            }
+        }
+        check(actualArtwork.size == preservedArtwork.size && allOriginalArtworkPreserved) {
             "Existing embedded artwork was not preserved. The original file has not been changed."
         }
     }
