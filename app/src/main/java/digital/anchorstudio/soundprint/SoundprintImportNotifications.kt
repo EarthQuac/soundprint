@@ -7,10 +7,6 @@ import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import androidx.work.ForegroundInfo
 
-/**
- * Reads the currently selected Soundprint palette whenever a notification is built.
- * Keep this mapping aligned with the palette primaries in MainActivity.kt.
- */
 /** Foreground-service notification for the durable WorkManager music importer. */
 class SoundprintImportNotifications(context: Context) {
     private val app = context.applicationContext
@@ -101,7 +97,7 @@ class SoundprintImportNotifications(context: Context) {
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
                 .setSmallIcon(SoundprintIcons.CircleAlert)
-                .setColor(notificationAccentColor(app))
+                .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle("Music import stopped")
                 .setContentText(message.ifBlank { "Soundprint couldn't finish importing your music." })
                 .setAutoCancel(true)
@@ -124,7 +120,7 @@ class SoundprintImportNotifications(context: Context) {
     ): Notification =
         NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(SoundprintIcons.Download)
-            .setColor(notificationAccentColor(app))
+            .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle("Adding music")
             .setContentText(title)
             .setSubText(summary)
@@ -138,13 +134,6 @@ class SoundprintImportNotifications(context: Context) {
         SoundprintNotificationCenter.post(app, id, notification)
     }
 
-    private companion object {
-        const val TAG = "SoundprintNotifications"
-        const val CHANNEL_ID = "soundprint_music_import"
-        const val RESULT_CHANNEL_ID = "soundprint_music_import_updates"
-        const val COMPLETION_NOTIFICATION_ID = 4108
-    }
-}
     private companion object {
         const val CHANNEL_ID = "soundprint_music_import"
         const val RESULT_CHANNEL_ID = "soundprint_music_import_updates"
