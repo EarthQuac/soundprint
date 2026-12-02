@@ -460,7 +460,11 @@ fun SoundprintPlaylistsScreen(
                                                 current?.tracks?.firstOrNull { it.id == id }
                                             }
                                             val index = allPlaylistTracks.indexOfFirst { it.id == track.id }
-                                            if (index >= 0) playback.playTracks(allPlaylistTracks, index)
+                                            if (index >= 0) {
+                                                val profile = playlistPresetStore.get(playlist.id)
+                                                if (profile.enabled && proAccess.entitled) playback.playTracks(allPlaylistTracks, index, shuffle = profile.shuffle, playlistPreset = profile)
+                                                else playback.playTracks(allPlaylistTracks, index)
+                                            }
                                         },
                                         modifier = Modifier.padding(start = 18.dp)
                                     )
