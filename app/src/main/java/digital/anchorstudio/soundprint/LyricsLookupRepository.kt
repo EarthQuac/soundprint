@@ -13,7 +13,7 @@ private val lyricsQualityTagRegex = Regex(
     RegexOption.IGNORE_CASE
 )
 private val lyricsFeatureTagRegex = Regex(
-    """\s*(?:\((?:feat(?:uring)?|ft\.?|with)\s+[^)]*\)|\[(?:feat(?:uring)?|ft\.?|with)\s+[^\]]*\])""",
+    """\s*(?:\((?:feat(?:uring)?\.?|ft\.?|with)\s+[^)]*\)|\[(?:feat(?:uring)?\.?|ft\.?|with)\s+[^\]]*\])""",
     RegexOption.IGNORE_CASE
 )
 
