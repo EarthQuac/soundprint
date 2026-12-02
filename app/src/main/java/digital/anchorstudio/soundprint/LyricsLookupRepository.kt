@@ -60,6 +60,29 @@ internal fun scoreLyricsCandidate(
 
 internal data class LyricsWordTimedResult(val lyrics: String, val source: String)
 
+/** Retry only when the provider's requested wait is short enough for an interactive lookup. */
+internal fun lyricsRetryDelayMillis(retryAfterSeconds: Long?): Long? =
+    retryAfterSeconds?.takeIf { it in 1L..2L }?.times(1_000L)
+
+private const val MAX_LYRICS_RESPONSE_CHARS = 1_000_000
+
+private fun readBoundedLyricsResponse(stream: java.io.InputStream?): String {
+    if (stream == null) return ""
+    return stream.bufferedReader().use { reader ->
+        val result = StringBuilder()
+        val buffer = CharArray(8_192)
+        while (true) {
+            val count = reader.read(buffer)
+            if (count < 0) break
+            if (result.length + count > MAX_LYRICS_RESPONSE_CHARS) {
+                throw IllegalStateException("The lyrics provider returned an unusually large response.")
+            }
+            result.append(buffer, 0, count)
+        }
+        result.toString()
+    }
+}
+
 private fun parseSoundprintProviderTime(value: String): Double? {
     val clean = value.trim().removeSuffix("s")
     val parts = clean.split(":")
@@ -623,13 +646,15 @@ class LyricsLookupRepository(
         try {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val body = readBoundedLyricsResponse(stream)
             if (status !in 200..299) {
                 if ((status == 429 || status == 503) && retryCount == 0) {
-                    val retryAfterSeconds = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
-                    if (retryAfterSeconds != null && retryAfterSeconds > 0L) {
+                    val retryDelayMs = lyricsRetryDelayMillis(
+                        connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                    )
+                    if (retryDelayMs != null) {
                         connection.disconnect()
-                        Thread.sleep(retryAfterSeconds * 1_000L)
+                        Thread.sleep(retryDelayMs)
                         return request(url, retryCount + 1)
                     }
                 }

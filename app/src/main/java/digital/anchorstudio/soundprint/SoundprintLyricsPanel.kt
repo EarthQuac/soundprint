@@ -200,6 +200,7 @@ fun SoundprintLyricsPanel(
     var error by remember(trackId) { mutableStateOf("") }
     var loading by remember(trackId) { mutableStateOf(false) }
     var lookupRequestId by remember { mutableIntStateOf(0) }
+    var karaokeRequestId by remember { mutableIntStateOf(0) }
     var matches by remember(trackId) { mutableStateOf(emptyList<LyricsLookupCandidate>()) }
     var searchQuery by remember(trackId, title, artist) {
         mutableStateOf(soundprintLyricsSearchLabel(title, artist))
@@ -236,8 +237,10 @@ fun SoundprintLyricsPanel(
     }
 
     LaunchedEffect(trackId, stableLyricsId) {
-        // Invalidate in-flight lookups before restoring another track's lyrics.
+        // Invalidate both network workflows before restoring another track's lyrics.
         lookupRequestId += 1
+        karaokeRequestId += 1
+        karaokeLoading = false
         loading = false
         matches = emptyList()
         // Prefer the durable song identity. Fall back to the original track-ID cache and
@@ -473,11 +476,13 @@ fun SoundprintLyricsPanel(
             return
         }
         karaokeLoading = true
+        val requestId = ++karaokeRequestId
         scope.launch {
             try {
                 val enhanced = withContext(Dispatchers.IO) {
                     repository.fetchWordTimedLyrics(title, artist, album, duration)
                 }
+                if (requestId != karaokeRequestId) return@launch
                 if (enhanced != null) {
                     saveLyrics(
                         enhanced.lyrics,
@@ -491,8 +496,10 @@ fun SoundprintLyricsPanel(
             } catch (_: Exception) {
                 // Keep line-synced lyrics if the optional word-timing source is unavailable.
             } finally {
-                karaokeLoading = false
-                karaokeMode = true
+                if (requestId == karaokeRequestId) {
+                    karaokeLoading = false
+                    karaokeMode = true
+                }
             }
         }
     }

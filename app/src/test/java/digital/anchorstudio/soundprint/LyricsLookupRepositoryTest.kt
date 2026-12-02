@@ -35,6 +35,15 @@ class LyricsLookupRepositoryTest {
     }
 
     @Test
+    fun retryAfterWaitIsBoundedForInteractiveLookups() {
+        assertEquals(1_000L, lyricsRetryDelayMillis(1L))
+        assertEquals(2_000L, lyricsRetryDelayMillis(2L))
+        assertEquals(null, lyricsRetryDelayMillis(3L))
+        assertEquals(null, lyricsRetryDelayMillis(Long.MAX_VALUE))
+        assertEquals(null, lyricsRetryDelayMillis(null))
+    }
+
+    @Test
     fun durationAndAlbumMetadataImproveCandidateRanking() {
         val exactRecording = LyricsLookupCandidate(
             title = "Daylight", artist = "David Kushner", album = "The Dichotomy",
