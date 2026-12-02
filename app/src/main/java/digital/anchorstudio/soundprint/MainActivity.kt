@@ -1769,170 +1769,92 @@ private fun SoundprintApp(
         }
         if (appReady && enteredLibrary) {
             resumePrompt?.let { prompt ->
-                Dialog(
+                SoundprintTab(
+                    title = "Pick up where you left off?",
+                    subtitle = "Your last session is ready when you are.",
+                    icon = SoundprintIcons.Play,
+                    context = SoundprintTabContext.NOW_PLAYING,
                     onDismissRequest = {
                         playbackQueueStore.clearPendingResumePrompt()
                         resumePrompt = null
-                    }
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                                RoundedCornerShape(28.dp)
-                            ),
-                        shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 8.dp
-                    ) {
+                    },
+                    content = {
                         Column(
-                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(0.dp)
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
+                                .padding(horizontal = 15.dp, vertical = 14.dp)
                         ) {
                             Text(
-                                "PLAYBACK",
-                                fontSize = 10.sp,
-                                letterSpacing = 1.8.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                "Pick up where you left off?",
-                                modifier = Modifier.padding(top = 9.dp),
-                                fontSize = 21.sp,
-                                lineHeight = 26.sp,
+                                prompt.title,
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "Your last session is ready when you are.",
-                                modifier = Modifier.padding(top = 6.dp),
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                prompt.artist,
+                                modifier = Modifier.padding(top = 3.dp),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 20.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
-                                    .padding(horizontal = 15.dp, vertical = 14.dp)
-                            ) {
-                                Text(
-                                    prompt.title,
-                                    fontSize = 15.sp,
-                                    lineHeight = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    prompt.artist,
-                                    modifier = Modifier.padding(top = 3.dp),
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 13.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        "STOPPED AT",
-                                        fontSize = 10.sp,
-                                        letterSpacing = 1.1.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        formatPlaybackResumeTime(prompt.positionMs),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(15.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable {
-                                            playbackQueueStore.clearPendingResumePrompt()
-                                            resumePrompt = null
-                                            playbackConnection.controller?.seekTo(0L)
-                                            playbackConnection.controller?.play()
-                                            nowPlayingOpen = true
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        "Restart",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1.25f)
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(15.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .clickable {
-                                            playbackQueueStore.clearPendingResumePrompt()
-                                            resumePrompt = null
-                                            playbackConnection.controller?.play()
-                                            nowPlayingOpen = true
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        "Continue",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                }
-                            }
-                            TextButton(
-                                onClick = {
-                                    playbackQueueStore.clearPendingResumePrompt()
-                                    resumePrompt = null
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .padding(top = 4.dp)
+                                modifier = Modifier.fillMaxWidth().padding(top = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "Not now",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    "STOPPED AT",
+                                    fontSize = 10.sp,
+                                    letterSpacing = 1.1.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    formatPlaybackResumeTime(prompt.positionMs),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
-                    }
-                }
+                    },
+                    actions = listOf(
+                        SoundprintTabAction(
+                            "Restart",
+                            {
+                                playbackQueueStore.clearPendingResumePrompt()
+                                resumePrompt = null
+                                playbackConnection.controller?.seekTo(0L)
+                                playbackConnection.controller?.play()
+                                nowPlayingOpen = true
+                            },
+                            SoundprintTabActionStyle.SECONDARY
+                        ),
+                        SoundprintTabAction(
+                            "Continue",
+                            {
+                                playbackQueueStore.clearPendingResumePrompt()
+                                resumePrompt = null
+                                playbackConnection.controller?.play()
+                                nowPlayingOpen = true
+                            },
+                            SoundprintTabActionStyle.PRIMARY
+                        ),
+                        SoundprintTabAction(
+                            "Not now",
+                            {
+                                playbackQueueStore.clearPendingResumePrompt()
+                                resumePrompt = null
+                            },
+                            SoundprintTabActionStyle.SECONDARY
+                        )
+                    )
+                )
             }
         }
     }
