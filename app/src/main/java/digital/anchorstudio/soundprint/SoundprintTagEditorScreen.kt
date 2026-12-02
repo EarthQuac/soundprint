@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -49,6 +50,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var embedArt by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var successMessage by remember { mutableStateOf<String?>(null) }
     var chooseSave by remember { mutableStateOf(false) }
     var confirmOverwrite by remember { mutableStateOf(false) }
     var pendingCopy by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
@@ -56,6 +58,14 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var pendingWrite by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
     var recoveryBackups by remember { mutableStateOf(emptyList<SoundprintAudioTagRecoveryBackup>()) }
     var pendingRecoveryBackup by remember { mutableStateOf<SoundprintAudioTagRecoveryBackup?>(null) }
+
+    suspend fun showSuccessAndClose(message: String) {
+        status = null
+        successMessage = message
+        delay(3_000L)
+        successMessage = null
+        onBack()
+    }
 
     LaunchedEffect(Unit) {
         recoveryBackups = withContext(Dispatchers.IO) {
@@ -113,9 +123,13 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 }
             }
             refresh++
-            status = (if (result.embeddedSoundprintArtwork) "Original audio file and Soundprint cover artwork updated." else "Original audio file updated.") +
-                " Only metadata changed; the audio itself was not re-encoded." +
-                if (metadataSync.isFailure || fileStatsSync.isFailure) " Soundprint's library details may need a rescan." else ""
+            val successCopy = (if (result.embeddedSoundprintArtwork) {
+                "Audio file and embedded Soundprint artwork updated."
+            } else {
+                "Audio metadata on your phone has been updated."
+            }) + " The song audio was not changed." +
+                if (metadataSync.isFailure || fileStatsSync.isFailure) " The library may need a rescan." else ""
+            showSuccessAndClose(successCopy)
         } finally { saving = false }
     }
 
@@ -384,8 +398,8 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 SoundprintTabAction(
                     "Not now",
                     onClick = {
-                        status = "Tagged copy saved outside your Soundprint library. The original was left untouched."
                         savedCopyForLibrary = null
+                        scope.launch { showSuccessAndClose("Tagged copy saved. The original was left untouched.") }
                     }
                 ),
                 SoundprintTabAction(
@@ -393,11 +407,14 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     style = SoundprintTabActionStyle.PRIMARY,
                     icon = SoundprintIcons.AddMusic,
                     onClick = {
-                        runCatching { library.addTaggedCopyToLibrary(copyTrack) }
-                            .onSuccess { status = "Tagged copy saved and added to your Soundprint library." }
-                            .onFailure { status = it.message ?: "The copy was saved, but could not be added to the library." }
+                        val addResult = runCatching { library.addTaggedCopyToLibrary(copyTrack) }
                         savedCopyForLibrary = null
-                        refresh++
+                        if (addResult.isSuccess) {
+                            refresh++
+                            scope.launch { showSuccessAndClose("Tagged copy saved and added to your Soundprint library.") }
+                        } else {
+                            status = addResult.exceptionOrNull()?.message ?: "The copy was saved, but could not be added to the library."
+                        }
                     }
                 )
             )
@@ -439,6 +456,29 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             )
         )
     )
+
+    successMessage?.let { message ->
+        Box(
+            Modifier.fillMaxSize().padding(top = 18.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Surface(
+                color = Color(0xFF18794E),
+                contentColor = Color.White,
+                shape = RoundedCornerShape(18.dp),
+                shadowElevation = 12.dp
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SoundprintIcon(SoundprintIcons.CircleCheckBig, null, Modifier.size(20.dp), tint = Color.White)
+                    Text(message, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
 
     if (confirmOverwrite && selected != null) SoundprintTab(
         title = "Replace information in the original?",
