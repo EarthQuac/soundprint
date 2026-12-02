@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
@@ -150,7 +151,7 @@ internal fun ProFeatureGate(
 }
 
 @Composable
-private fun ProFeatureLockOverlay(onClick: () -> Unit) {
+private fun BoxScope.ProFeatureLockOverlay(onClick: () -> Unit) {
     val reveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         reveal.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
