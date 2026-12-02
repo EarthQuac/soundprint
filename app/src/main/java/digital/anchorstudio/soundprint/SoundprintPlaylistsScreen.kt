@@ -1,5 +1,6 @@
 package digital.anchorstudio.soundprint
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.painterResource
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -153,6 +154,12 @@ fun SoundprintPlaylistsScreen(
     var draft by remember { mutableStateOf(freshSmartPlaylist()) }
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var selectedSmartId by remember { mutableStateOf<String?>(null) }
+
+    // Close a nested playlist/smart-playlist before leaving the Playlists tab.
+    BackHandler(enabled = selectedPlaylistId != null || selectedSmartId != null) {
+        if (selectedPlaylistId != null) selectedPlaylistId = null
+        else selectedSmartId = null
+    }
 
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) {
