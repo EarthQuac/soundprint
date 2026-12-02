@@ -329,7 +329,6 @@ fun SoundprintNowPlayingScreen(
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) {
             audioLabOpen = false
-            sleepOpen = false
             aura = false
             gapless = false
             loudness = false
