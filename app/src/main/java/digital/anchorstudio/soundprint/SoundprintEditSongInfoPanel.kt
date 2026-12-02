@@ -64,6 +64,7 @@ internal fun SoundprintEditSongInfoPanel(
     var genre by remember(track.id) { mutableStateOf(track.genre) }
     var artworkUri by remember(track.id) { mutableStateOf(track.artworkUri) }
     var artworkError by remember(track.id) { mutableStateOf<String?>(null) }
+    var showArtworkPicker by remember(track.id) { mutableStateOf(false) }
 
     val context = LocalContext.current
     val artworkAccess = LocalSoundprintProUiAccess.current
@@ -160,7 +161,7 @@ internal fun SoundprintEditSongInfoPanel(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(17.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            onClick = { if (!busy) artworkPicker.launch(arrayOf("image/*")) }
+                            onClick = { if (!busy) showArtworkPicker = true }
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -170,18 +171,18 @@ internal fun SoundprintEditSongInfoPanel(
                                 NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        if (artworkUri.isNullOrBlank()) "Choose artwork" else "Custom artwork selected",
+                                        if (artworkUri.isNullOrBlank()) "Choose artwork" else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint artwork selected" else "Custom artwork selected",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        "Pick an image from your device",
+                                        "Choose from SoundPrint catalogue or your device",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                TextButton(enabled = !busy, onClick = { artworkPicker.launch(arrayOf("image/*")) }) {
+                                TextButton(enabled = !busy, onClick = { showArtworkPicker = true }) {
                                     Text("Change")
                                 }
                             }
@@ -216,6 +217,22 @@ internal fun SoundprintEditSongInfoPanel(
             )
         )
     )
+
+    if (showArtworkPicker) {
+        SoundprintArtworkPickerDialog(
+            currentUri = artworkUri,
+            onDismiss = { showArtworkPicker = false },
+            onChooseFromDevice = {
+                showArtworkPicker = false
+                artworkPicker.launch(arrayOf("image/*"))
+            },
+            onSelect = { selectedUri ->
+                artworkUri = selectedUri
+                artworkError = null
+                showArtworkPicker = false
+            }
+        )
+    }
 }
 
 private fun validSongYear(value: String): Boolean =
