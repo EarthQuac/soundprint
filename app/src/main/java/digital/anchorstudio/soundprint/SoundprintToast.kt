@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -48,9 +50,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class SoundprintToastKind { SUCCESS, ERROR, WARNING, INFO, LOADING }
+internal enum class SoundprintToastKind { SUCCESS, ERROR, WARNING, INFO, LOADING }
 
-data class SoundprintToastMessage(
+internal data class SoundprintToastMessage(
     val id: Long,
     val kind: SoundprintToastKind,
     val title: String,
@@ -61,7 +63,7 @@ data class SoundprintToastMessage(
  * App-wide in-app feedback renderer. Calls are routed through SoundprintNotificationCenter;
  * Android system notifications use the same center for channel setup and dispatch.
  */
-object SoundprintToast {
+internal object SoundprintToast {
     private val handler = Handler(Looper.getMainLooper())
     private val mutableMessage = MutableStateFlow<SoundprintToastMessage?>(null)
     val message = mutableMessage.asStateFlow()
@@ -152,7 +154,7 @@ object SoundprintToast {
 }
 
 @Composable
-fun SoundprintToastHost(modifier: Modifier = Modifier) {
+internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
     val message by SoundprintToast.message.collectAsState()
     val maxToastHeight = (LocalConfiguration.current.screenHeightDp * 0.45f).dp
     var displayedMessage by remember { mutableStateOf<SoundprintToastMessage?>(null) }
@@ -245,7 +247,8 @@ fun SoundprintToastHost(modifier: Modifier = Modifier) {
                         modifier = Modifier.padding(end = 8.dp).size(26.dp)
                             .clip(CircleShape)
                             .background(if (darkTheme) Color.White.copy(alpha = 0.06f) else scheme.surfaceVariant)
-                            .clickable { SoundprintNotificationCenter.dismiss() },
+                            .clickable(role = Role.Button) { SoundprintNotificationCenter.dismiss() }
+                            .semantics { contentDescription = "Dismiss notification" },
                         contentAlignment = Alignment.Center
                     ) {
                         Text("×", color = if (darkTheme) Color.White.copy(alpha = 0.62f) else scheme.onSurfaceVariant, fontSize = 17.sp, lineHeight = 18.sp)
