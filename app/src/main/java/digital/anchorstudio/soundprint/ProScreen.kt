@@ -66,7 +66,7 @@ private val proFeatures = listOf(
     ProFeature(SoundprintIcons.Download, "Auto-add newly discovered songs", "Automatically import songs discovered by Folder auto-watch. Turn this off to review and add discovered songs yourself."),
     ProFeature(SoundprintIcons.ShieldCheck, "TwinSense Advanced Scan", "Advanced on-device audio matching helps surface duplicates even when tags differ, explains match confidence, and flags alternate versions for review—not auto-deletion."),
     ProFeature(SoundprintIcons.Waves, "Aura Mode", "Settle into immersive listening with reverb, tonal shaping and slow stereo movement."),
-    ProFeature(SoundprintIcons.Image, "Custom artwork", "Fetch and display Soundprint artwork inside the app. Writing Soundprint artwork into audio files is reserved for Founder and Lifetime access.")
+    ProFeature(SoundprintIcons.Image, "Custom artwork", "Display Soundprint custom cover artwork inside the app for songs without embedded cover art. Writing that artwork into audio files is reserved for Founder and Lifetime access.")
 )
 
 private val proGuides = listOf(
@@ -447,7 +447,7 @@ private fun ProActiveCard(entitlementSource: String?) {
             when (entitlementSource) { "founder" -> "Founder Access is active"; "lifetime" -> "Lifetime access is active"; else -> "Welcome to Soundprint Pro" },
             modifier = Modifier.padding(top = 16.dp), fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            when (entitlementSource) { "founder" -> "Your lifetime Founder Access is active. You can apply Soundprint artwork to your actual audio files."; "lifetime" -> "Your Lifetime entitlement is active. You can apply Soundprint artwork to your actual audio files."; else -> "Your Pro entitlement is active. Soundprint artwork is available inside the app, but cannot be embedded into audio files with a Pro plan." },
+            when (entitlementSource) { "founder" -> "Your lifetime Founder Access is active. Founder accounts are entitled to embed Soundprint artwork into audio files; the current editor does not yet provide that action."; "lifetime" -> "Your Lifetime entitlement is active. Lifetime accounts are entitled to embed Soundprint artwork into audio files; the current editor does not yet provide that action."; else -> "Your Pro entitlement is active. Soundprint artwork is available inside the app, but cannot be embedded into audio files with a Pro plan." },
             modifier = Modifier.padding(top = 8.dp), fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
