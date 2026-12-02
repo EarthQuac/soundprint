@@ -1151,6 +1151,7 @@ private fun SoundprintApp(
     var settingsOpen by remember { mutableStateOf(false) }
     var accountOpen by remember { mutableStateOf(false) }
     var accountReturnToSignInKey by remember { mutableIntStateOf(0) }
+    var accountReturnToPro by remember { mutableStateOf(false) }
     LaunchedEffect(accountReturnRequestCount) {
         if (accountReturnRequestCount > 0) {
             accountReturnToPro = false
@@ -1307,7 +1308,6 @@ private fun SoundprintApp(
     var tagEditorReturnToSettings by remember { mutableStateOf(true) }
     var tagEditorReturnToNowPlaying by remember { mutableStateOf(false) }
     var proReturnDestination by remember { mutableStateOf<String?>(null) }
-    var accountReturnToPro by remember { mutableStateOf(false) }
     var resumePrompt by remember { mutableStateOf<PlaybackResumePrompt?>(null) }
     val playbackQueueStore = remember { PlaybackQueueStore(appContext) }
     LaunchedEffect(playbackConnection, appReady, enteredLibrary) {
