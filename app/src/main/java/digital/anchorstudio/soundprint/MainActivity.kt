@@ -1015,7 +1015,7 @@ class MainActivity : ComponentActivity() {
                             SoundprintTabAction("Add artwork", { finishArtworkImportChoice(pending, true) }, SoundprintTabActionStyle.PRIMARY)
                         )
                     )
-                }}
+                }
                 }
             }
             if (proCelebrationViewModel.showProCelebration) {
