@@ -963,28 +963,43 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                if (customArtworkOfferOpen) SoundprintAlertTab(
-            context = SoundprintTabContext.SETTINGS,
+                if (customArtworkOfferOpen) SoundprintTab(
+                    title = "Custom artwork is now available",
+                    subtitle = "Your Pro artwork tools are ready",
+                    icon = SoundprintIcons.Image,
+                    context = SoundprintTabContext.SETTINGS,
                     onDismissRequest = { customArtworkOfferOpen = false },
-                    title = { Text("Custom artwork is now available") },
-                    text = { Text("Your Pro account includes Soundprint artwork for songs without embedded covers. Enable it for your existing library now? Original audio files and embedded covers stay untouched.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            customArtworkOfferOpen = false
-                            if (SoundprintProGate.isResolved && SoundprintProGate.hasPro) {
-                                preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                                scope.launch {
-                                    val changed = withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
-                                    libraryStatus = "Custom artwork enabled. Updated $changed songs in your library."
-                                }
-                            } else {
-                                // Route through the shared locked-feature gate. This dialog lives
-                                // in the activity shell, outside the library navigation state.
-                                SoundprintProGate.lockedFeature = "Custom artwork"
-                            }
-                        }) { Text("Enable artwork") }
+                    content = {
+                        Text(
+                            "Your Pro account includes Soundprint artwork for songs without embedded covers. Enable it for your existing library? Original audio files and embedded covers stay untouched.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp
+                        )
                     },
-                    dismissButton = { TextButton(onClick = { customArtworkOfferOpen = false }) { Text("Maybe later") } }
+                    actions = listOf(
+                        SoundprintTabAction(
+                            "Maybe later",
+                            onClick = { customArtworkOfferOpen = false }
+                        ),
+                        SoundprintTabAction(
+                            "Enable artwork",
+                            style = SoundprintTabActionStyle.PRIMARY,
+                            icon = SoundprintIcons.Image,
+                            onClick = {
+                                customArtworkOfferOpen = false
+                                if (SoundprintProGate.isResolved && SoundprintProGate.hasPro) {
+                                    preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
+                                    scope.launch {
+                                        val changed = withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
+                                        libraryStatus = "Custom artwork enabled. Updated $changed songs in your library."
+                                    }
+                                } else {
+                                    SoundprintProGate.lockedFeature = "Custom artwork"
+                                }
+                            }
+                        )
+                    )
                 )
                 pendingArtworkImport?.let { pending ->
                     SoundprintTab(
