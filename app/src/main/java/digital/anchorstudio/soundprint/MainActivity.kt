@@ -3830,24 +3830,12 @@ private fun ClapScanSettingsStatus(
 
 @Composable
 private fun SettingsSearchBox(value: String, onValueChange: (String) -> Unit) {
-    Row(
+    SoundprintSearchField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = "Search settings…",
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 2.dp)
-            .heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SoundprintIcon(SoundprintIcons.Search, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Search settings…", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            BasicTextField(value, onValueChange, singleLine = true, textStyle = LocalTextStyle.current.copy(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface), modifier = Modifier.fillMaxWidth())
-        }
-        if (value.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
-            Text("×", modifier = Modifier.clickable { onValueChange("") }, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    )
 }
 
 @Composable
