@@ -1195,6 +1195,7 @@ private fun SoundprintFloatingDialog(
         title = title,
         subtitle = subtitle,
         context = SoundprintTabContext.NOW_PLAYING,
+        maxWidthOverride = maxWidth,
         onDismissRequest = onDismissRequest,
         content = content,
         actionsContent = actions
