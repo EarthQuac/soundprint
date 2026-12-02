@@ -1188,6 +1188,7 @@ class MusicLibraryRepository(context:Context) {
     fun recentlyPlayed(limit:Int=50)=db.recentlyPlayed(limit)
     fun track(id:String)=db.findById(id)
     fun updateTrack(track:MusicTrack)=db.updateTrack(track)
+    fun upsert(track:MusicTrack)=db.upsert(track)
     fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null)=
         db.updateTracksMetadata(ids,title,artist,album,genre)
     fun resetPlayStats(id:String)=db.resetPlayStats(id)
