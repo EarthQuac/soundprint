@@ -66,9 +66,16 @@ private fun copyOriginalToFile(context: Context, uri: Uri, destination: File) {
     require(destination.length() > 0L) { "The selected audio file is empty or unavailable." }
 }
 
-private fun copyFileToUri(context: Context, source: File, destination: Uri) {
+private fun copyFileToUri(
+    context: Context,
+    source: File,
+    destination: Uri,
+    onDestinationOpened: () -> Unit = {}
+) {
     val output = context.contentResolver.openOutputStream(destination, "wt")
         ?: error("Android did not allow Soundprint to write to this audio file.")
+    // Opening in "wt" may truncate immediately; record the rollback boundary now.
+    onDestinationOpened()
     output.use { target ->
         source.inputStream().buffered().use { input -> input.copyTo(target, 128 * 1024) }
         target.flush()
@@ -216,6 +223,9 @@ internal suspend fun saveTaggedAudioCopy(
 ): SoundprintTagWriteResult {
     val source = Uri.parse(request.track.uri)
     require(destination != source) { "Choose a new destination. The original file cannot be used as its own copy." }
+    require(!runCatching { isSameAudioFile(context, source, destination) }.getOrDefault(false)) {
+        "The destination points to the original audio file. Choose a different location for the copy."
+    }
     val extension = request.extension()
     val staged = File.createTempFile("soundprint-tag-", ".$extension", context.cacheDir)
     val verification = File.createTempFile("soundprint-copy-verify-", ".$extension", context.cacheDir)
@@ -224,8 +234,7 @@ internal suspend fun saveTaggedAudioCopy(
         copyOriginalToFile(context, source, staged)
         val originalArtwork = readArtworkBytes(staged)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
-        destinationMayHaveChanged = true
-        copyFileToUri(context, staged, destination)
+        copyFileToUri(context, staged, destination) { destinationMayHaveChanged = true }
         copyOriginalToFile(context, destination, verification)
         verifyWrittenTags(
             verification,
@@ -267,8 +276,7 @@ internal suspend fun overwriteOriginalAudioTags(
         backup.copyTo(staged, overwrite = true)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
 
-        destinationMayHaveChanged = true
-        copyFileToUri(context, staged, source)
+        copyFileToUri(context, staged, source) { destinationMayHaveChanged = true }
         copyOriginalToFile(context, source, verification)
         verifyWrittenTags(
             verification,
