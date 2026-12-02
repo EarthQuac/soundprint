@@ -78,6 +78,7 @@ internal fun SoundprintSongsLibraryScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var recycleOpen by remember { mutableStateOf(initialRecycleBinOpen) }
     var confirmEmptyBin by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var informationTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
