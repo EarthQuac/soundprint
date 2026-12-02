@@ -44,7 +44,12 @@ internal data class SoundprintProStatus(
     val founderOfferEnabled: Boolean = false,
     val founderCapacity: Int = 100,
     val founderRemaining: Int = 0
-)
+) {
+    // Founder and Lifetime are the only tiers allowed to write Soundprint-supplied
+    // artwork into an audio file. Pro entitlement alone is deliberately insufficient.
+    val canWriteSoundprintArtworkToFile: Boolean
+        get() = hasPro && (isFounder || isLifetime)
+}
 
 internal object SoundprintProAccess {
     fun hasSession(): Boolean = SoundprintSupabase.client.auth.currentAccessTokenOrNull() != null
@@ -131,17 +136,21 @@ internal object SoundprintProGate {
         private set
     var isResolved by mutableStateOf(false)
         private set
+    var canWriteSoundprintArtworkToFile by mutableStateOf(false)
+        private set
     var lockedFeature by mutableStateOf<String?>(null)
 
     fun beginVerification() {
         // Revoke the previous in-memory grant before checking a possibly changed account.
         hasPro = false
+        canWriteSoundprintArtworkToFile = false
         isResolved = false
         lockedFeature = null
     }
 
-    fun updateEntitlement(entitled: Boolean) {
+    fun updateEntitlement(entitled: Boolean, canWriteSoundprintArtwork: Boolean = false) {
         hasPro = entitled
+        canWriteSoundprintArtworkToFile = entitled && canWriteSoundprintArtwork
         isResolved = true
         if (entitled) lockedFeature = null
     }
