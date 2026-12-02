@@ -1525,7 +1525,7 @@ private fun SoundprintApp(
                                 miniPlayerExpanded = false
                                 nowPlayingOpen = false
                             },
-                            onFavoriteChanged = { favoriteRefreshSignal.intValue++ }
+                            onFavoriteChanged = { this@MainActivity.favoriteRefreshSignal.intValue++ }
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
@@ -1636,7 +1636,7 @@ private fun SoundprintApp(
                             0 -> HomeScreen(
                                 libraryManager = libraryManager,
                                 playback = playbackConnection,
-                                favoriteRefreshSignal = favoriteRefreshSignal.intValue,
+                                favoriteRefreshSignal = this@MainActivity.favoriteRefreshSignal.intValue,
                                 libraryTrackCount = libraryTrackCount,
                                 onSettings = { settingsOpen = true },
                                 onImportAudio = { addMusicDialogOpen = true },
