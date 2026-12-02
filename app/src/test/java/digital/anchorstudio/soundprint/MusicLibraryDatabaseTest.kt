@@ -37,6 +37,23 @@ class MusicLibraryDatabaseTest {
         contentHash = "sha256-test", sourceUri = source
     )
 
+    @Test fun songSearchKeepsCommonLeadingWordsAndRanksExactTitles() {
+        val db = MusicLibraryDatabase(context)
+        val exact = track("content://music/the-search").copy(title = "The Search", artist = "NF")
+        val reordered = track("content://music/search-the-sky").copy(title = "Search the Sky", artist = "NF")
+        val unrelated = track("content://music/the-story").copy(title = "The Story", artist = "NF")
+        db.upsert(exact)
+        db.upsert(reordered)
+        db.upsert(unrelated)
+
+        val matches = db.tracks(query = "The Search")
+        assertEquals(listOf(exact.id, reordered.id), matches.map { it.id })
+        assertEquals(setOf(exact.id, reordered.id, unrelated.id), db.tracks(query = "the").map { it.id }.toSet())
+        assertEquals(setOf(exact.id, reordered.id), db.tracks(query = "the-search").map { it.id }.toSet())
+
+        db.close()
+    }
+
     @Test fun upsertPreservesUserStateAndSupportsOverlappingSources() {
         val db = MusicLibraryDatabase(context)
         val original = track("content://music/one", "folder-A")
