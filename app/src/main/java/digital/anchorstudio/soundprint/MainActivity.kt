@@ -363,7 +363,6 @@ class MainActivity : ComponentActivity() {
                     .putBoolean("pro_entitled", proEntitlementLoaded && proEntitled)
                     .apply()
             }
-            var pendingTagExport by remember { mutableStateOf<SoundprintTagExportRequest?>(null) }
             val folderWatchMutex = remember { Mutex() }
             var importUiProgress by remember { mutableStateOf<SoundprintImportUiProgress?>(null) }
             var pendingArtworkImport by remember { mutableStateOf<PendingArtworkImport?>(null) }
@@ -547,17 +546,6 @@ class MainActivity : ComponentActivity() {
                         libraryStatus = "Backup restored (${result.getOrNull()} records). " +
                             scan.fold({ "Recovery scan found ${it.unavailable} unavailable locations." }, { "Recovery scan failed: ${it.message}" })
                     } else libraryStatus = "Restore failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
-                }
-            }
-            val tagExportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { uri ->
-                val request = pendingTagExport
-                pendingTagExport = null
-                if (uri != null && request != null) scope.launch {
-                    val result = runCatchingSuspend { exportTaggedMp3Copy(applicationContext, request, uri) }
-                    libraryStatus = result.fold(
-                        { "Updated MP3 copy exported." },
-                        { "MP3 export failed: ${it.message ?: "Unknown error"}" }
-                    )
                 }
             }
             LaunchedEffect(Unit) {
@@ -871,12 +859,6 @@ class MainActivity : ComponentActivity() {
                             .putBoolean("folder_watch_enabled", false).putLong("folder_watch_last_scan", 0L).apply()
                     },
                     onScanWatchedFolder = { scope.launch { scanWatchedFolderNow() } },
-                    onExportTaggedMp3 = { request ->
-                        pendingTagExport = request
-                        val safeName = (request.title.ifBlank { request.track.title })
-                            .replace(Regex("[\\\\/:*?\"<>|]+"), "_")
-                        tagExportSaver.launch("$safeName.mp3")
-                    },
                     onImportMusic = { folderPicker.launch(null) },
                     // Include generic-MIME files too; the importer validates audio MIME types and extensions.
                     onImportFiles = { filesPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
@@ -1119,7 +1101,6 @@ private fun SoundprintApp(
     onToggleFolderWatch: (Boolean) -> Unit,
     onForgetWatchedFolder: () -> Unit,
     onScanWatchedFolder: () -> Unit,
-    onExportTaggedMp3: (SoundprintTagExportRequest) -> Unit,
     onImportMusic: () -> Unit,
     onImportFiles: () -> Unit,
     onImportSingle: () -> Unit,
@@ -1459,8 +1440,7 @@ private fun SoundprintApp(
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
                             onBack = { tagEditorOpen = false; tagEditorTrack = null; settingsOpen = tagEditorReturnToSettings },
-                            initialTrack = tagEditorTrack,
-                            onExportMp3 = onExportTaggedMp3
+                            initialTrack = tagEditorTrack
                         )
                         "pro" -> ProScreen(
                             onBack = { proOpen = false; proFocusFeature = null },
