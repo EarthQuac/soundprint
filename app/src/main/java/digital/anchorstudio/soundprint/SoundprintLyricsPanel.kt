@@ -467,7 +467,7 @@ fun SoundprintLyricsPanel(
     }
 
     fun openKaraoke() {
-        if (karaokeLoading) return
+        if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro || karaokeLoading) return
         if (lines.any { it.words.isNotEmpty() }) {
             karaokeMode = true
             return
@@ -478,8 +478,15 @@ fun SoundprintLyricsPanel(
                 val enhanced = withContext(Dispatchers.IO) {
                     repository.fetchWordTimedLyrics(title, artist, album, duration)
                 }
-                if (!enhanced.isNullOrBlank()) {
-                    saveLyrics(enhanced, source.substringBefore(" ·") + " · Word timed", matchedTitle, matchedArtist, matchedAlbum, 0)
+                if (enhanced != null) {
+                    saveLyrics(
+                        enhanced.lyrics,
+                        "${enhanced.source} · Word timed",
+                        matchedTitle,
+                        matchedArtist,
+                        matchedAlbum,
+                        0
+                    )
                 }
             } catch (_: Exception) {
                 // Keep line-synced lyrics if the optional word-timing source is unavailable.
@@ -1020,13 +1027,24 @@ fun SoundprintLyricsPanel(
                         Modifier.align(Alignment.Center).fillMaxWidth().verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            lines.getOrNull(activeIndex - 1)?.text ?: "♪",
-                            Modifier.fillMaxWidth().padding(bottom = 32.dp, start = 8.dp, end = 8.dp),
-                            fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
-                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
+                        AnimatedContent(
+                            targetState = activeIndex - 1,
+                            modifier = Modifier.fillMaxWidth(),
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 8 }) togetherWith
+                                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 10 }) using
+                                    SizeTransform(clip = false)
+                            },
+                            label = "karaoke-previous-line"
+                        ) { index ->
+                            Text(
+                                lines.getOrNull(index)?.text ?: "♪",
+                                Modifier.fillMaxWidth().padding(bottom = 32.dp, start = 8.dp, end = 8.dp),
+                                fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                                textAlign = TextAlign.Center, softWrap = true
+                            )
+                        }
                         AnimatedContent(
                             targetState = activeIndex,
                             modifier = Modifier.fillMaxWidth(),
@@ -1042,13 +1060,24 @@ fun SoundprintLyricsPanel(
                                 activeWordIndex = if (index == activeIndex) activeWordIndex else -1
                             )
                         }
-                        Text(
-                            lines.getOrNull(activeIndex + 1)?.text ?: "♪",
-                            Modifier.fillMaxWidth().padding(top = 32.dp, start = 8.dp, end = 8.dp),
-                            fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
-                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
+                        AnimatedContent(
+                            targetState = activeIndex + 1,
+                            modifier = Modifier.fillMaxWidth(),
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { -it / 8 }) togetherWith
+                                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 10 }) using
+                                    SizeTransform(clip = false)
+                            },
+                            label = "karaoke-next-line"
+                        ) { index ->
+                            Text(
+                                lines.getOrNull(index)?.text ?: "♪",
+                                Modifier.fillMaxWidth().padding(top = 32.dp, start = 8.dp, end = 8.dp),
+                                fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                                textAlign = TextAlign.Center, softWrap = true
+                            )
+                        }
                         Row(
                             Modifier.padding(top = 48.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1144,9 +1173,7 @@ private fun SoundprintKaraokeLine(
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.primary,
             textAlign = TextAlign.Center,
-            softWrap = true,
-            maxLines = 4,
-            overflow = TextOverflow.Clip
+            softWrap = true
         )
     }
 }

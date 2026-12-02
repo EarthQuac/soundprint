@@ -49,6 +49,128 @@ internal fun scoreLyricsCandidate(
     return points
 }
 
+internal data class LyricsWordTimedResult(val lyrics: String, val source: String)
+
+private fun parseSoundprintProviderTime(value: String): Double? {
+    val clean = value.trim().removeSuffix("s")
+    val parts = clean.split(":")
+    val seconds = when (parts.size) {
+        3 -> (parts[0].toDoubleOrNull() ?: return null) * 3600.0 +
+            (parts[1].toDoubleOrNull() ?: return null) * 60.0 +
+            (parts[2].toDoubleOrNull() ?: return null)
+        2 -> (parts[0].toDoubleOrNull() ?: return null) * 60.0 +
+            (parts[1].toDoubleOrNull() ?: return null)
+        else -> clean.toDoubleOrNull() ?: return null
+    }
+    return seconds.takeIf { it >= 0.0 }
+}
+
+private fun parseSecureLyricsXml(value: String): org.w3c.dom.Document? = runCatching {
+    val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+    factory.isNamespaceAware = true
+    factory.isXIncludeAware = false
+    factory.isExpandEntityReferences = false
+    factory.setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true)
+    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+    factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+    factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+    runCatching { factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "") }
+    runCatching { factory.setAttribute(javax.xml.XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+    factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(value)))
+}.getOrNull()
+
+internal fun parseBetterLyricsTtml(ttml: String): String? {
+    if (ttml.isBlank()) return null
+    val document = parseSecureLyricsXml(ttml) ?: return null
+    val paragraphs = document.getElementsByTagNameNS("*", "p").let { nodes ->
+        if (nodes.length > 0) nodes else document.getElementsByTagName("p")
+    }
+    fun stamp(seconds: Double): String {
+        val centiseconds = (seconds * 100.0).toLong().coerceAtLeast(0L)
+        return "[%02d:%02d.%02d]".format(
+            Locale.ROOT, centiseconds / 6000L, (centiseconds % 6000L) / 100L, centiseconds % 100L
+        )
+    }
+    data class TimedWord(val time: Double, var text: String)
+    val rows = mutableListOf<String>()
+    for (paragraphIndex in 0 until paragraphs.length) {
+        val paragraph = paragraphs.item(paragraphIndex) as? org.w3c.dom.Element ?: continue
+        val lineStart = parseSoundprintProviderTime(paragraph.getAttribute("begin")) ?: continue
+        val words = mutableListOf<TimedWord>()
+        fun collect(element: org.w3c.dom.Element) {
+            val children = element.childNodes
+            for (childIndex in 0 until children.length) {
+                val child = children.item(childIndex)
+                when (child.nodeType) {
+                    org.w3c.dom.Node.TEXT_NODE, org.w3c.dom.Node.CDATA_SECTION_NODE -> {
+                        val whitespace = child.nodeValue.orEmpty()
+                        if (words.isNotEmpty() && whitespace.isNotEmpty()) {
+                            // Pretty-printed TTML inserts indentation text nodes between spans.
+                            if (whitespace.isBlank()) {
+                                if (words.last().text.lastOrNull()?.isWhitespace() != true) words.last().text += " "
+                            } else {
+                                words.last().text += whitespace
+                            }
+                        }
+                    }
+                    org.w3c.dom.Node.ELEMENT_NODE -> {
+                        val nested = child as? org.w3c.dom.Element ?: continue
+                        if (nested.localName == "span" || nested.tagName.substringAfter(':') == "span") {
+                            val wordTime = parseSoundprintProviderTime(nested.getAttribute("begin"))
+                            if (wordTime != null) {
+                                val text = nested.textContent.orEmpty()
+                                if (text.isNotEmpty()) words += TimedWord(wordTime, text)
+                            } else {
+                                collect(nested)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        collect(paragraph)
+        if (words.isNotEmpty()) {
+            rows += stamp(lineStart) + words.joinToString("") { word ->
+                "<" + stamp(word.time).removePrefix("[").removeSuffix("]") + ">" + word.text
+            }
+        }
+    }
+    return rows.takeIf { it.isNotEmpty() }?.joinToString("\n")
+}
+
+internal fun parseBetterLyricsQrc(xml: String): String? {
+    if (xml.isBlank()) return null
+    val document = parseSecureLyricsXml(xml) ?: return null
+    val lyricNodes = document.getElementsByTagNameNS("*", "Lyric_1").let { nodes ->
+        if (nodes.length > 0) nodes else document.getElementsByTagName("Lyric_1")
+    }
+    val body = (lyricNodes.item(0) as? org.w3c.dom.Element)?.getAttribute("LyricContent")
+        ?.takeIf { it.isNotBlank() } ?: return null
+    fun stamp(ms: Long): String {
+        val centiseconds = ms.coerceAtLeast(0L) / 10L
+        return "[%02d:%02d.%02d]".format(
+            Locale.ROOT, centiseconds / 6000L, (centiseconds % 6000L) / 100L, centiseconds % 100L
+        )
+    }
+    val rows = body.lineSequence().mapNotNull { raw ->
+        val header = Regex("""^\[(\d+),(\d+)]""").find(raw) ?: return@mapNotNull null
+        val lineStart = header.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+        val rest = raw.substring(header.range.last + 1)
+        val tokens = Regex("""\((\d+),(\d+)\)""").findAll(rest).toList()
+        if (tokens.isEmpty()) return@mapNotNull null
+        val words = tokens.mapIndexedNotNull { index, token ->
+            val end = tokens.getOrNull(index + 1)?.range?.first ?: rest.length
+            val text = rest.substring(token.range.last + 1, end)
+            val time = token.groupValues[1].toLongOrNull() ?: return@mapIndexedNotNull null
+            text.takeIf { it.isNotEmpty() }?.let { time to it }
+        }
+        stamp(lineStart) + words.joinToString("") { (time, text) ->
+            "<" + stamp(time).removePrefix("[").removeSuffix("]") + ">" + text
+        }
+    }.toList()
+    return rows.takeIf { it.isNotEmpty() }?.joinToString("\n")
+}
+
 data class LyricsLookupResult(
     val lyrics: String,
     val source: String,
@@ -163,7 +285,7 @@ class LyricsLookupRepository(
         }
 
         val best = candidates.maxByOrNull { it.first }
-        if (best != null && best.first >= 6) return best.second
+        if (best != null && best.first >= 7) return best.second
 
         // LRCLIB does not cover every recording. Try Lyrics.ovh's direct endpoint
         // with cleaned tags and a primary-artist fallback before reporting a miss.
@@ -310,7 +432,7 @@ class LyricsLookupRepository(
         artist: String,
         album: String = "",
         durationMs: Long = 0L
-    ): String? {
+    ): LyricsWordTimedResult? {
         val params = buildList {
             add("s" to title)
             add("a" to artist)
@@ -318,85 +440,20 @@ class LyricsLookupRepository(
             if (durationMs > 0L) add("d" to (durationMs / 1000L).toString())
         }.joinToString("&") { encode(it.first) + "=" + encode(it.second) }
 
-        fun providerTime(value: String): Double? {
-            val clean = value.trim().removeSuffix("s")
-            val parts = clean.split(":")
-            val seconds = when (parts.size) {
-                3 -> (parts[0].toDoubleOrNull() ?: return null) * 3600.0 +
-                    (parts[1].toDoubleOrNull() ?: return null) * 60.0 + (parts[2].toDoubleOrNull() ?: return null)
-                2 -> (parts[0].toDoubleOrNull() ?: return null) * 60.0 + (parts[1].toDoubleOrNull() ?: return null)
-                else -> clean.toDoubleOrNull() ?: return null
-            }
-            return seconds.takeIf { it >= 0.0 }
-        }
-        fun stamp(seconds: Double): String {
-            val cs = (seconds * 100.0).toLong().coerceAtLeast(0L)
-            // Locale.ROOT keeps ASCII digits; the lyrics parser only understands 0-9 in LRC timestamps.
-            return "[%02d:%02d.%02d]".format(Locale.ROOT, cs / 6000L, (cs % 6000L) / 100L, cs % 100L)
-        }
-        fun cleanText(value: String): String = value
-            .replace(Regex("<[^>]+>"), "")
-            .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-            .replace("&quot;", "\"").replace("&apos;", "'")
-            .replace("&#39;", "'").replace("&#x27;", "'")
-            .trim()
-
+        // Better Lyrics exposes line- and word-level TTML first. Keep its text
+        // nodes between timed spans so words never collapse together in karaoke.
         runCatching {
             val payload = JSONObject(request("https://api.betterlyrics.org/ttml/getLyrics?$params"))
             val ttml = payload.optString("lyrics").ifBlank { payload.optString("ttml") }
-            if (ttml.isNotBlank()) {
-                val paragraphRegex = Regex("""(?is)<p\b[^>]*\bbegin\s*=\s*["']([^"']+)["'][^>]*>(.*?)</p>""")
-                val spanRegex = Regex("""(?is)<span\b[^>]*\bbegin\s*=\s*["']([^"']+)["'][^>]*>(.*?)</span>""")
-                val rows = paragraphRegex.findAll(ttml).mapNotNull { paragraph ->
-                    val lineTime = providerTime(paragraph.groupValues[1]) ?: return@mapNotNull null
-                    val body = paragraph.groupValues[2]
-                    val spans = spanRegex.findAll(body).toList()
-                    if (spans.isEmpty()) return@mapNotNull null
-                    val words = mutableListOf<Pair<Double, String>>()
-                    var cursor = 0
-                    spans.forEach { span ->
-                        val gap = cleanText(body.substring(cursor, span.range.first))
-                        if (gap.isNotEmpty() && words.isNotEmpty()) {
-                            val last = words.removeAt(words.lastIndex)
-                            words += last.first to (last.second + gap)
-                        }
-                        val wordTime = providerTime(span.groupValues[1])
-                        val wordText = cleanText(span.groupValues[2])
-                        if (wordTime != null && wordText.isNotEmpty()) words += wordTime to wordText
-                        cursor = span.range.last + 1
-                    }
-                    if (words.isEmpty()) null
-                    else stamp(lineTime) + words.joinToString("") { (time, word) -> stamp(time).removePrefix("[").removeSuffix("]") .let { "<$it>$word" } }
-                }.toList()
-                if (rows.isNotEmpty()) return rows.joinToString("\n")
-            }
-        }
+            parseBetterLyricsTtml(ttml)
+        }.getOrNull()?.let { return LyricsWordTimedResult(it, "Better Lyrics") }
 
+        // QQ's QRC endpoint is the fallback when TTML is unavailable or malformed.
         runCatching {
             val payload = JSONObject(request("https://api.betterlyrics.org/qq/getLyrics?$params"))
-            val xml = payload.optString("lyrics")
-            val content = Regex("""(?is)<Lyric_1[^>]*LyricContent=["'](.*?)["']""").find(xml)?.groupValues?.get(1)
-                ?.replace("&quot;", "\"")?.replace("&amp;", "&")?.replace("&lt;", "<")?.replace("&gt;", ">")
-                ?: return@runCatching null
-            val rows = content.lineSequence().mapNotNull { raw ->
-                val header = Regex("""^\[(\d+),(\d+)]""").find(raw) ?: return@mapNotNull null
-                val lineStart = (header.groupValues[1].toLongOrNull() ?: 0L) / 1000.0
-                val rest = raw.substring(header.range.last + 1)
-                val wordRegex = Regex("""\((\d+),(\d+)\)""")
-                val matches = wordRegex.findAll(rest).toList()
-                if (matches.isEmpty()) return@mapNotNull null
-                val words = matches.mapIndexedNotNull { index, match ->
-                    val end = matches.getOrNull(index + 1)?.range?.first ?: rest.length
-                    val text = rest.substring(match.range.last + 1, end)
-                    val time = (match.groupValues[1].toLongOrNull() ?: 0L) / 1000.0
-                    text.takeIf { it.isNotEmpty() }?.let { time to it }
-                }
-                stamp(lineStart) + words.joinToString("") { (time, word) ->
-                    stamp(time).removePrefix("[").removeSuffix("]").let { "<$it>$word" }
-                }
-            }.toList()
-            if (rows.isNotEmpty()) return rows.joinToString("\n")
-        }
+            parseBetterLyricsQrc(payload.optString("lyrics"))
+        }.getOrNull()?.let { return LyricsWordTimedResult(it, "Better Lyrics · QQ") }
+
         return null
     }
 
