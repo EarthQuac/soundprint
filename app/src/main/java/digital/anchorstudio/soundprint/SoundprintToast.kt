@@ -106,12 +106,11 @@ object SoundprintToast {
         val readableDescription = description?.trim()?.takeIf { it.isNotBlank() }
         val key = "${kind.name}:$readableTitle:${readableDescription.orEmpty()}"
         val now = android.os.SystemClock.elapsedRealtime()
-        val message = SoundprintToastMessage(++nextId, kind, readableTitle, readableDescription)
-
         handler.post {
             if (key == lastKey && now - lastShownAt < 2200L) return@post
             lastKey = key
             lastShownAt = now
+            val message = SoundprintToastMessage(++nextId, kind, readableTitle, readableDescription)
 
             val active = mutableMessage.value
             when {
@@ -246,7 +245,7 @@ fun SoundprintToastHost(modifier: Modifier = Modifier) {
                         modifier = Modifier.padding(end = 8.dp).size(26.dp)
                             .clip(CircleShape)
                             .background(if (darkTheme) Color.White.copy(alpha = 0.06f) else scheme.surfaceVariant)
-                            .clickable { SoundprintToast.dismiss() },
+                            .clickable { SoundprintNotificationCenter.dismiss() },
                         contentAlignment = Alignment.Center
                     ) {
                         Text("×", color = if (darkTheme) Color.White.copy(alpha = 0.62f) else scheme.onSurfaceVariant, fontSize = 17.sp, lineHeight = 18.sp)
