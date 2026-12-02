@@ -362,11 +362,14 @@ class LyricsLookupRepository(
 
         val timedLines = lines.mapNotNull { line ->
             val timedWords = line.words.filter { it.text.isNotEmpty() && it.startMs != null }
-            if (timedWords.isEmpty()) return@mapNotNull null
-            val lineStart = line.startMs ?: timedWords.first().startMs ?: return@mapNotNull null
-            timestamp(lineStart) + timedWords.joinToString("") { word ->
-                val time = timestamp(word.startMs ?: lineStart).removePrefix("[").removeSuffix("]")
-                "<" + time + ">" + word.text
+            val lineStart = line.startMs ?: timedWords.firstOrNull()?.startMs ?: return@mapNotNull null
+            if (timedWords.isEmpty()) {
+                timestamp(lineStart) + line.text
+            } else {
+                timestamp(lineStart) + timedWords.joinToString("") { word ->
+                    val time = timestamp(word.startMs ?: lineStart).removePrefix("[").removeSuffix("]")
+                    "<" + time + ">" + word.text
+                }
             }
         }
         return timedLines.takeIf { it.isNotEmpty() }?.joinToString("\n")
