@@ -95,45 +95,26 @@ internal fun SoundprintUpgradePrompt(
     onExplore: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    // One short entrance: fade + slight scale. Runs on the draw layer, so it never recomposes.
-    val entrance = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { entrance.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
-
-    Dialog(
+    // The shared tab owns the backdrop, card surface, adaptive sizing and entrance motion.
+    SoundprintTab(
+        title = "Unlock Soundprint Pro",
+        subtitle = proFeatureBlurb(feature),
+        context = SoundprintTabContext.GENERAL,
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        // Outer box centres the card when the window is wider than the card (tablets, landscape).
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val dialogMaxHeight = maxHeight * 0.9f
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 400.dp)
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val e = entrance.value
-                        alpha = e
-                        val s = 0.94f + 0.06f * e
-                        scaleX = s
-                        scaleY = s
-                    }
-            ) {
-                UpgradeCardContent(
-                    feature = feature,
-                    primaryLabel = "Explore Pro",
-                    onPrimary = onExplore,
-                    modifier = Modifier
-                        .heightIn(max = dialogMaxHeight)
-                        .verticalScroll(rememberScrollState()),
-                    secondaryLabel = "Not now",
-                    onSecondary = onDismiss
-                )
-            }
-        }
-    }
+        content = {
+            UpgradeCardContent(
+                feature = feature,
+                primaryLabel = "Explore Pro",
+                onPrimary = onExplore,
+                modifier = Modifier.fillMaxWidth(),
+                showActions = false
+            )
+        },
+        actions = listOf(
+            SoundprintTabAction("Not now", onDismiss, SoundprintTabActionStyle.SECONDARY),
+            SoundprintTabAction("Explore Pro", onExplore, SoundprintTabActionStyle.PRIMARY)
+        )
+    )
 }
 
 /** The shared premium card. Used by the modal prompt and by inline locked screens. */
@@ -144,7 +125,8 @@ internal fun UpgradeCardContent(
     onPrimary: () -> Unit,
     modifier: Modifier = Modifier,
     secondaryLabel: String? = null,
-    onSecondary: (() -> Unit)? = null
+    onSecondary: (() -> Unit)? = null,
+    showActions: Boolean = true
 ) {
     val scheme = MaterialTheme.colorScheme
     val darkTheme = LocalSoundprintDarkTheme.current
@@ -270,7 +252,7 @@ internal fun UpgradeCardContent(
 
         // Pick a label colour that always contrasts with the button, whatever the palette.
         val buttonLabelColor = if (scheme.primary.luminance() > 0.35f) Color(0xFF1A0F05) else Color.White
-        Button(
+        if (showActions) Button(
             onClick = onPrimary,
             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
             shape = RoundedCornerShape(28.dp),
@@ -291,7 +273,7 @@ internal fun UpgradeCardContent(
             )
         }
 
-        if (secondaryLabel != null && onSecondary != null) {
+        if (showActions && secondaryLabel != null && onSecondary != null) {
             Spacer(Modifier.height(0.dp))
             TextButton(onClick = onSecondary, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)) {
                 Text(
