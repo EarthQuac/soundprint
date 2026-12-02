@@ -314,8 +314,8 @@ class LyricsLookupRepository(
             return when {
                 clean.startsWith("\"") && clean.endsWith("\"") && clean.length >= 2 ->
                     clean.substring(1, clean.length - 1).replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\")
-                clean.startsWith("\"") && clean.endsWith("\"") && clean.length >= 2 ->
-                    clean.substring(1, clean.length - 1).replace("\\\"", "\"").replace("\\n", "\n").replace("\\\\", "\\")
+                clean.startsWith("'") && clean.endsWith("'") && clean.length >= 2 ->
+                    clean.substring(1, clean.length - 1).replace("''", "'")
                 else -> clean.substringBefore(" #").trim()
             }
         }
