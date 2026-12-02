@@ -386,7 +386,10 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             title = "Add this copy to Soundprint?",
             icon = SoundprintIcons.Library,
             context = SoundprintTabContext.AUDIO_EDITOR,
-            onDismissRequest = { savedCopyForLibrary = null },
+            onDismissRequest = {
+                savedCopyForLibrary = null
+                scope.launch { showSuccessAndClose("Tagged copy saved. The original was left untouched.") }
+            },
             content = {
                 Text(
                     "Your tagged copy has been saved. The original file is untouched. Would you also like this copy to appear in your Soundprint library?",
