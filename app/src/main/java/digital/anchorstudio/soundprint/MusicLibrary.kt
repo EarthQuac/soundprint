@@ -256,8 +256,11 @@ class MusicLibraryDatabase(context: Context) :
             val phrase = query.trim().replace(Regex("\\s+"), " ")
             val escapedPhrase = phrase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             args += phrase
+            args += "$escapedPhrase%"
             args += "%$escapedPhrase%"
-            "CASE WHEN title = ? COLLATE NOCASE THEN 0 WHEN title LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, $order $direction"
+            // Prefer the exact title, then a title beginning with the whole query,
+            // then a title containing the phrase, before other metadata matches.
+            "CASE WHEN title = ? COLLATE NOCASE THEN 0 WHEN title LIKE ? ESCAPE '\\' THEN 1 WHEN title LIKE ? ESCAPE '\\' THEN 2 ELSE 3 END, $order $direction"
         }
         return readableDatabase.rawQuery("SELECT * FROM tracks WHERE ${clauses.joinToString(" AND ")} ORDER BY $searchOrder",args.toTypedArray())
             .use { c -> buildList { while(c.moveToNext()) add(c.toMusicTrack()) } }
