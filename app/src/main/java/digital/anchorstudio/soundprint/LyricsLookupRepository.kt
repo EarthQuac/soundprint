@@ -260,7 +260,7 @@ class LyricsLookupRepository(
 
         val candidates = mutableListOf<Pair<Int, LyricsLookupResult>>()
         var lastSearchFailure: Throwable? = null
-        uniqueVariants.forEachIndexed { index, params ->
+        for ((index, params) in uniqueVariants.withIndex()) {
             if (index > 0) Thread.sleep(250L)
             val url = baseUrl.trimEnd('/') + "/search?" + params.joinToString("&") {
                 encode(it.first) + "=" + encode(it.second)
