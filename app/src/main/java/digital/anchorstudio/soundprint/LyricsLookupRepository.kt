@@ -64,7 +64,7 @@ class LyricsLookupRepository(
         // The exact endpoint is best when the local metadata is accurate.
         val exact = if (artist.isNotBlank()) runCatching { JSONObject(request(exactUrl)) }.getOrNull()
             ?.let(::parseTrack)
-            ?.takeIf { it.lyrics.isNotBlank() } else null
+            ?.takeIf { it.lyrics.isNotBlank() || it.instrumental } else null
         if (exact != null) return exact
 
         // LRCLIB asks clients to serialize requests and leave a short gap between them.
@@ -87,7 +87,8 @@ class LyricsLookupRepository(
         if (query.isBlank()) return emptyList()
         val variants = linkedSetOf(query.trim(), "${query.trim()} soundtrack")
         val found = linkedMapOf<String, LyricsLookupCandidate>()
-        variants.forEach { variant ->
+        variants.forEachIndexed { index, variant ->
+            if (index > 0) Thread.sleep(250L)
             runCatching {
                 val results = requestJsonArray(baseUrl.trimEnd('/') + "/search?q=" + encode(variant))
                 for (i in 0 until results.length()) {
