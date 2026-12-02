@@ -1,66 +1,36 @@
 package digital.anchorstudio.soundprint
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
-import android.graphics.Color
 import android.os.Build
-import android.util.Log
 import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.work.ForegroundInfo
 
 /**
  * Reads the currently selected Soundprint palette whenever a notification is built.
  * Keep this mapping aligned with the palette primaries in MainActivity.kt.
  */
-private fun notificationAccentColor(context: Context): Int {
-    val palette = context.applicationContext
-        .getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
-        .getString("palette", "Lavender")
-    val color = when (palette) {
-        "Amber" -> 0xFFFC9E47.toInt()
-        "Blue", "Blue & white" -> 0xFF59AAF8.toInt()
-        "Emerald" -> 0xFF5ACA94.toInt()
-        "Mono" -> 0xFFE8E8E8.toInt()
-        "Aurora" -> 0xFF63E0D2.toInt()
-        "Sakura" -> 0xFFF29AB8.toInt()
-        "Vesper" -> 0xFFD9F36A.toInt()
-        else -> 0xFFC4B5FD.toInt()
-    }
-    return color
-}
-
 /** Foreground-service notification for the durable WorkManager music importer. */
 class SoundprintImportNotifications(context: Context) {
     private val app = context.applicationContext
-    private val manager = NotificationManagerCompat.from(app)
 
     init {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val notificationManager = app.getSystemService(NotificationManager::class.java)
-            val progressChannel = NotificationChannel(
-                CHANNEL_ID,
-                "Music import progress",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Quiet progress while Soundprint adds music to your library"
-                setSound(null, null)
-                enableVibration(false)
-                enableLights(false)
-            }
-            val resultChannel = NotificationChannel(
-                RESULT_CHANNEL_ID,
-                "Music import updates",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Completion and error updates when Soundprint finishes importing music"
-            }
-            notificationManager.createNotificationChannel(progressChannel)
-            notificationManager.createNotificationChannel(resultChannel)
-        }
+        SoundprintNotificationCenter.ensureChannel(
+            app,
+            CHANNEL_ID,
+            "Music import progress",
+            "Quiet progress while Soundprint adds music to your library",
+            android.app.NotificationManager.IMPORTANCE_LOW,
+            silent = true
+        )
+        SoundprintNotificationCenter.ensureChannel(
+            app,
+            RESULT_CHANNEL_ID,
+            "Music import updates",
+            "Completion and error updates when Soundprint finishes importing music",
+            android.app.NotificationManager.IMPORTANCE_DEFAULT
+        )
     }
 
     fun foregroundInfo(label: String, total: Int, completed: Int, indeterminate: Boolean): ForegroundInfo {
@@ -114,7 +84,7 @@ class SoundprintImportNotifications(context: Context) {
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
                 .setSmallIcon(SoundprintIcons.Download)
-                .setColor(notificationAccentColor(app))
+                .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle("Music ready")
                 .setContentText(message)
                 .setSubText(if (result.skipped > 0) "${result.skipped} files skipped" else "Your library is up to date")
@@ -142,7 +112,7 @@ class SoundprintImportNotifications(context: Context) {
     }
 
     fun dismiss() {
-        runCatching { manager.cancel(SoundprintMusicImportQueue.NOTIFICATION_ID) }
+        SoundprintNotificationCenter.cancel(app, SoundprintMusicImportQueue.NOTIFICATION_ID)
     }
 
     private fun ongoingNotification(
@@ -165,19 +135,17 @@ class SoundprintImportNotifications(context: Context) {
             .build()
 
     private fun post(notification: Notification, id: Int = SoundprintMusicImportQueue.NOTIFICATION_ID) {
-        runCatching {
-            if (!manager.areNotificationsEnabled()) {
-                Log.w(TAG, "Notifications are disabled by the user; notification $id was not posted")
-                return
-            }
-            manager.notify(id, notification)
-        }.onFailure { error ->
-            Log.e(TAG, "Unable to post notification $id", error)
-        }
+        SoundprintNotificationCenter.post(app, id, notification)
     }
 
     private companion object {
         const val TAG = "SoundprintNotifications"
+        const val CHANNEL_ID = "soundprint_music_import"
+        const val RESULT_CHANNEL_ID = "soundprint_music_import_updates"
+        const val COMPLETION_NOTIFICATION_ID = 4108
+    }
+}
+    private companion object {
         const val CHANNEL_ID = "soundprint_music_import"
         const val RESULT_CHANNEL_ID = "soundprint_music_import_updates"
         const val COMPLETION_NOTIFICATION_ID = 4108
