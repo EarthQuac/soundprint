@@ -382,6 +382,37 @@ class MusicLibraryManager(context:Context) {
             year = year?.takeIf { it in 1000..2100 } ?: current.year
         ))
     }
+
+    /** Save the complete editable tag set used by the shared song-info panel. */
+    fun updateSongMetadata(updated:MusicTrack) {
+        val current=repository.track(updated.id) ?: throw IllegalArgumentException("Song not found.")
+        require(updated.title.isNotBlank()) { "A song title is required." }
+        repository.updateTrack(updated.copy(
+            uri=current.uri,
+            id=current.id,
+            year=updated.year.takeIf { it in 1000..2100 } ?: 0,
+            durationMs=current.durationMs,
+            trackNumber=current.trackNumber,
+            discNumber=current.discNumber,
+            mimeType=current.mimeType,
+            sizeBytes=current.sizeBytes,
+            modifiedAt=current.modifiedAt,
+            folder=current.folder,
+            addedAt=current.addedAt,
+            isFavorite=current.isFavorite,
+            playCount=current.playCount,
+            lastPlayedAt=current.lastPlayedAt,
+            bitrate=current.bitrate,
+            sampleRate=current.sampleRate,
+            channelCount=current.channelCount,
+            encoding=current.encoding,
+            contentHash=current.contentHash,
+            duplicateOf=current.duplicateOf,
+            sourceUri=current.sourceUri,
+            isAvailable=current.isAvailable,
+            fileName=current.fileName
+        ))
+    }
     fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null):Int =
         repository.updateSongsMetadata(ids,title,artist,album,genre)
 
