@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -296,6 +297,7 @@ fun SoundprintNowPlayingScreen(
         SoundprintGenreInference.suggest(clapGenreProfile, lyricsForGenre)
     }
     var playlistOpen by remember { mutableStateOf(false) }
+    var playlistBusy by remember { mutableStateOf(false) }
     var playlists by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     var infoOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
@@ -659,7 +661,24 @@ fun SoundprintNowPlayingScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerQuickAction("Audio Lab", SoundprintIcons.Gauge, Modifier.weight(1f), proFeature = true) { audioLabOpen = true }
                         PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) { aura = true }
-                        PlayerQuickAction("Playlist", SoundprintIcons.Plus, Modifier.weight(1f)) { playlists = library.playlists(); playlistOpen = !playlistOpen }
+                        PlayerQuickAction("Playlist", SoundprintIcons.Plus, Modifier.weight(1f)) {
+                            if (playlistOpen) {
+                                playlistOpen = false
+                            } else {
+                                playlistOpen = true
+                                scope.launch {
+                                    try {
+                                        val available = withContext(Dispatchers.IO) { library.playlists() }
+                                        if (playlistOpen) playlists = available
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        playlistOpen = false
+                                        SoundprintNotificationCenter.error(failure.message ?: "Could not load your playlists.")
+                                    }
+                                }
+                            }
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerQuickAction("Song info", SoundprintIcons.Info, Modifier.weight(1f), selected = infoOpen) { infoOpen = !infoOpen }
@@ -861,10 +880,24 @@ fun SoundprintNowPlayingScreen(
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
-                            .clickable(enabled = !alreadyAdded) {
-                                library.addToPlaylist(list.id, if (alreadyAdded) list.trackIds else list.trackIds + trackId)
-                                SoundprintNotificationCenter.success(if (alreadyAdded) "Already in ${list.name}" else "Added to ${list.name}")
-                                playlistOpen = false
+                            .clickable(enabled = !alreadyAdded && !playlistBusy) {
+                                val selectedTrackId = trackId
+                                playlistBusy = true
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            library.addToPlaylist(list.id, list.trackIds + selectedTrackId)
+                                        }
+                                        SoundprintNotificationCenter.success("Added to ${list.name}")
+                                        playlistOpen = false
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        SoundprintNotificationCenter.error(failure.message ?: "Could not add this song to the playlist.")
+                                    } finally {
+                                        playlistBusy = false
+                                    }
+                                }
                             }
                             .padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
