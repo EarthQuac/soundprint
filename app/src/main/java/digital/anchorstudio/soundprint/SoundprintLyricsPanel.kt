@@ -380,7 +380,11 @@ fun SoundprintLyricsPanel(
                             matchedTitle = candidate.title,
                             matchedArtist = candidate.artist,
                             matchedAlbum = candidate.album,
-                            releaseYear = candidate.releaseYear
+                            releaseYear = candidate.releaseYear,
+                            durationSeconds = candidate.durationSeconds,
+                            instrumental = candidate.instrumental,
+                            hasWordSync = candidate.hasWordSync,
+                            lyricsFile = candidate.lyricsFile
                         )
                     } else {
                         repository.search(
@@ -394,14 +398,23 @@ fun SoundprintLyricsPanel(
                 if (found == null) {
                     error = "Lyrics weren't found in the available catalogs. Check the track's title and artist tags, or import an .lrc file."
                 } else {
+                    val lyricType = when {
+                        found.instrumental && found.lyrics.isBlank() -> " · Instrumental"
+                        found.hasWordSync -> " · Word timed"
+                        found.synced -> " · Synced"
+                        else -> " · Plain text"
+                    }
                     saveLyrics(
                         found.lyrics,
-                        found.source + if (found.synced) " · Synced" else " · Plain text",
+                        found.source + lyricType,
                         found.matchedTitle,
                         found.matchedArtist,
                         found.matchedAlbum,
                         found.releaseYear
                     )
+                    if (found.instrumental && found.lyrics.isBlank()) {
+                        error = "LRCLIB identifies this recording as instrumental. It has no lyrics to display."
+                    }
                     matches = emptyList()
                 }
             } catch (failure: Exception) {
