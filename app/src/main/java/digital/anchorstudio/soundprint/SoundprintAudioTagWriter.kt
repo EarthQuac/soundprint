@@ -25,12 +25,12 @@ data class SoundprintTagWriteRequest(
     val albumArtist: String,
     val year: Int,
     val genre: String,
-    val embedSoundprintArtwork: Boolean = false
+    val embedArtwork: Boolean = false
 )
 
 internal data class SoundprintTagWriteResult(
     val bytesWritten: Long,
-    val embeddedSoundprintArtwork: Boolean
+    val embeddedArtwork: Boolean
 )
 
 internal data class SoundprintAudioTagRecoveryBackup(
@@ -133,17 +133,29 @@ private fun copyFileToUri(
 }
 
 private fun selectedArtworkAsJpeg(context: Context, uri: String): ByteArray {
-    require(SoundprintArtwork.isBundledUri(context, uri)) {
-        "Only Soundprint-provided artwork can be embedded. Artwork selected from your own files stays in Soundprint."
+    val parsed = Uri.parse(uri)
+    require(parsed.scheme == "content" || parsed.scheme == "android.resource" || parsed.scheme == "file") {
+        "Choose artwork from SoundPrint or your device."
     }
-    val input = context.contentResolver.openInputStream(Uri.parse(uri))
-        ?: error("Soundprint artwork could not be opened.")
-    val bitmap = input.use { BitmapFactory.decodeStream(it) }
-        ?: error("Soundprint artwork could not be decoded.")
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: error("The selected artwork could not be opened.")
+    require(bounds.outWidth in 1..12_000 && bounds.outHeight in 1..12_000 &&
+        bounds.outWidth.toLong() * bounds.outHeight.toLong() <= 80_000_000L) {
+        "That image is too large to embed safely. Choose a smaller image."
+    }
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > 1_600 || bounds.outHeight / sampleSize > 1_600) {
+        sampleSize *= 2
+    }
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val bitmap = context.contentResolver.openInputStream(parsed)?.use {
+        BitmapFactory.decodeStream(it, null, options)
+    } ?: error("The selected artwork could not be decoded.")
     return try {
         ByteArrayOutputStream().use { output ->
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
-                "Soundprint artwork could not be prepared for the audio file."
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
+                "The selected artwork could not be prepared for the audio file."
             }
             output.toByteArray()
         }
@@ -228,10 +240,10 @@ private fun applyTagsToStagedFile(
 
     // This second, process-wide check prevents a stale UI entitlement or a forged
     // request parameter from unlocking Soundprint artwork writes.
-    val embedArtwork = request.embedSoundprintArtwork &&
+    val embedArtwork = request.embedArtwork &&
         canEmbedArtwork &&
         SoundprintProGate.hasVerifiedArtworkWriteAccess() &&
-        SoundprintArtwork.isBundledUri(context, request.track.artworkUri)
+        !request.track.artworkUri.isNullOrBlank()
 
     var expectedArtwork: ByteArray? = null
     if (embedArtwork) {
@@ -242,7 +254,7 @@ private fun applyTagsToStagedFile(
         val artwork = ArtworkFactory.getNew().apply {
             binaryData = jpegArtwork
             mimeType = "image/jpeg"
-            description = "Soundprint artwork"
+            description = if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint artwork" else "Custom artwork"
             pictureType = 3 // Front cover
         }
         tag.deleteArtworkField()
