@@ -385,12 +385,44 @@ class MusicLibraryManager(context:Context) {
     fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null):Int =
         repository.updateSongsMetadata(ids,title,artist,album,genre)
 
-    fun albums():List<LibraryAlbum> = repository.tracks().groupBy { it.album.trim().lowercase()+"::"+it.albumArtist.ifBlank { it.artist }.trim().lowercase() }
-        .values.map { group ->
-            val ordered=group.sortedWith(compareBy<MusicTrack> { it.discNumber }.thenBy { it.trackNumber }.thenBy { it.title.lowercase() })
-            val first=ordered.first()
-            LibraryAlbum(first.album+"::"+first.albumArtist.ifBlank { first.artist },first.album,first.albumArtist.ifBlank { first.artist },ordered,ordered.firstNotNullOfOrNull { it.artworkUri },ordered.sumOf { it.durationMs })
+    fun albums():List<LibraryAlbum> {
+        // First isolate releases by album title. Within a release, Album Artist is the
+        // canonical identity when present. If only one explicit Album Artist exists,
+        // tracks with missing Album Artist tags inherit it (common on featured tracks).
+        // If the release has no Album Artist tags, keep the track-artist fallback so
+        // unrelated albums that happen to share a title are never merged.
+        val byAlbum=repository.tracks().groupBy {
+            it.album.trim().ifBlank { "Unknown album" }.lowercase(java.util.Locale.ROOT)
+        }
+        return byAlbum.values.flatMap { albumTracks ->
+            val explicitArtists=albumTracks.map { it.albumArtist.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+            val groups=albumTracks.groupBy { track ->
+                val explicit=track.albumArtist.trim()
+                when {
+                    explicit.isNotBlank() -> explicit.lowercase(java.util.Locale.ROOT)
+                    explicitArtists.size==1 -> explicitArtists.single().lowercase(java.util.Locale.ROOT)
+                    else -> track.artist.trim().ifBlank { "Unknown artist" }.lowercase(java.util.Locale.ROOT)
+                }
+            }
+            groups.values.map { group ->
+                val ordered=group.sortedWith(
+                    compareBy<MusicTrack> { if(it.discNumber>0) it.discNumber else Int.MAX_VALUE }
+                        .thenBy { if(it.trackNumber>0) it.trackNumber else Int.MAX_VALUE }
+                        .thenBy { it.title.lowercase(java.util.Locale.ROOT) }
+                )
+                val first=ordered.first()
+                val displayArtist=first.albumArtist.trim().ifBlank {
+                    if(explicitArtists.size==1) explicitArtists.single()
+                    else first.artist.trim().ifBlank { "Unknown artist" }
+                }
+                val displayAlbum=first.album.trim().ifBlank { "Unknown album" }
+                val id=displayAlbum.lowercase(java.util.Locale.ROOT)+"::"+displayArtist.lowercase(java.util.Locale.ROOT)
+                LibraryAlbum(id,displayAlbum,displayArtist,ordered,ordered.firstNotNullOfOrNull { it.artworkUri },ordered.sumOf { it.durationMs })
+            }
         }.sortedWith(compareBy<LibraryAlbum> { it.name.lowercase() }.thenBy { it.artist.lowercase() })
+    }
     fun albumTracks(albumId:String)=albums().firstOrNull { it.id==albumId }?.tracks.orEmpty()
     fun artists():List<LibraryArtist> = repository.tracks().groupBy { it.artist.trim().ifBlank { "Unknown artist" } }
         .map { (name,tracks) -> LibraryArtist(name,tracks.sortedBy { it.title.lowercase() },tracks.map { it.album.lowercase() }.distinct().size) }.sortedBy { it.name.lowercase() }
