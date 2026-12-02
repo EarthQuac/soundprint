@@ -1191,61 +1191,14 @@ private fun SoundprintFloatingDialog(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
-    androidx.compose.ui.window.Dialog(
+    SoundprintTab(
+        title = title,
+        subtitle = subtitle,
+        context = SoundprintTabContext.NOW_PLAYING,
         onDismissRequest = onDismissRequest,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        ApplyCadenceDialogWindow(blurRadiusDp = 3.dp)
-        Box(
-            Modifier.fillMaxSize()
-                .background(if (LocalSoundprintDarkTheme.current) Color.Black.copy(alpha = .36f) else Color.Black.copy(alpha = .18f))
-                .clickable(onClick = onDismissRequest),
-            contentAlignment = Alignment.Center
-        ) {
-            AnimatedVisibility(
-                visible = true,
-                enter = fadeIn(tween(180)) +
-                    androidx.compose.animation.scaleIn(initialScale = .96f, animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                    slideInVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { it / 18 }
-            ) {
-                Surface(
-                    onClick = {},
-                    modifier = Modifier.fillMaxWidth().widthIn(max = maxWidth).padding(16.dp).shadow(30.dp, RoundedCornerShape(32.dp))
-                        .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .82f),
-                    shape = RoundedCornerShape(32.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 8.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f)),
-                ) {
-                    Column(Modifier.padding(20.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.25).sp)
-                                if (!subtitle.isNullOrBlank()) {
-                                    Text(subtitle, Modifier.padding(top = 3.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp)
-                                }
-                            }
-                            IconButton(onClick = onDismissRequest, modifier = Modifier.size(36.dp)) {
-                                SoundprintIcon(SoundprintIcons.X, "Close", modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        Column(content = content)
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 14.dp),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                            content = actions
-                        )
-                    }
-                }
-            }
-        }
-    }
+        content = content,
+        actionsContent = actions
+    )
 }
 
 /** Decodes artwork no larger than [maxEdge] px so huge embedded covers cannot exhaust memory or exceed the draw limit. */
