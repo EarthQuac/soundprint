@@ -359,7 +359,7 @@ internal fun SoundprintSongsLibraryScreen(
                             Text(track.artist.ifBlank { "Unknown artist" } + if (track.album.isNotBlank() && track.album != "Unknown album") " · ${track.album}" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (track.isFavorite && !selectionMode) {
-                            SoundprintIcon(SoundprintIcons.Heart, null, Modifier.size(14.dp), MaterialTheme.colorScheme.primary)
+                            SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(8.dp))
                         }
                         if (!selectionMode) {
