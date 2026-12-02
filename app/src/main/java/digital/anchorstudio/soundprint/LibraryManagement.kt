@@ -415,6 +415,16 @@ class MusicLibraryManager(context:Context) {
         ))
         if (artworkChanged) notifyArtworkChanged()
     }
+    /** Refresh file identity data after Audio Tag Editor rewrites the tag container. */
+    fun updateAudioTagFileStats(id:String, sizeBytes:Long) {
+        val current = repository.track(id) ?: return
+        repository.updateTrack(current.copy(
+            sizeBytes = sizeBytes.coerceAtLeast(0L),
+            modifiedAt = System.currentTimeMillis(),
+            contentHash = null
+        ))
+    }
+
     fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null):Int =
         repository.updateSongsMetadata(ids,title,artist,album,genre)
 
