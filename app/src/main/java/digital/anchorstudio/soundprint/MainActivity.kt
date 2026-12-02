@@ -426,7 +426,7 @@ class MainActivity : ComponentActivity() {
                 val entitled = SoundprintProAccess.hasSession() && SoundprintProGate.isResolved && SoundprintProGate.hasPro
                 val allowed = useArtwork && entitled
                 if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).apply()
+                getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", entitled).apply()
                 pendingArtworkImport = null
                 pending.enqueue(allowed)
                 if (allowed) scope.launch { withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) } }
@@ -1233,7 +1233,7 @@ private fun SoundprintApp(
                 // A different account signed in: drop the previous account's grant before checking.
                 SoundprintProGate.beginVerification()
                 proStatus = SoundprintProStatus()
-                playbackPrefs.edit().putBoolean("pro_entitled", false).remove("pro_entitled_user").apply()
+                playbackPrefs.edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").apply()
             }
             runCatching { SoundprintProAccess.refresh() }
                 .onSuccess {
