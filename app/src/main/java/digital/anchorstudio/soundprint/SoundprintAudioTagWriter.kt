@@ -247,6 +247,7 @@ internal suspend fun saveTaggedAudioCopy(
         copyOriginalToFile(context, source, staged)
         val originalArtwork = readArtworkBytes(staged)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
+        ensureArtworkWriteStillAuthorized(embedded)
         copyFileToUri(context, staged, destination) { destinationMayHaveChanged = true }
         copyOriginalToFile(context, destination, verification)
         verifyWrittenTags(
