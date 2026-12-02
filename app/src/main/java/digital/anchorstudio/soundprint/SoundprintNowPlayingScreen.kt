@@ -698,12 +698,14 @@ fun SoundprintNowPlayingScreen(
                             },
                         contentAlignment = Alignment.CenterStart
                     ) {
+                        val volumeTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                        val volumeActiveColor = MaterialTheme.colorScheme.primary
                         Canvas(Modifier.fillMaxWidth().height(16.dp)) {
                             val h = 5.dp.toPx()
                             val cy = size.height / 2f
-                            drawRoundRect(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width, h), CornerRadius(h / 2f))
-                            drawRoundRect(MaterialTheme.colorScheme.primary, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width * volume, h), CornerRadius(h / 2f))
-                            drawCircle(MaterialTheme.colorScheme.primary, 7.dp.toPx(), androidx.compose.ui.geometry.Offset((size.width * volume).coerceIn(7.dp.toPx(), size.width - 7.dp.toPx()), cy))
+                            drawRoundRect(volumeTrackColor, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width, h), CornerRadius(h / 2f))
+                            drawRoundRect(volumeActiveColor, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width * volume, h), CornerRadius(h / 2f))
+                            drawCircle(volumeActiveColor, 7.dp.toPx(), androidx.compose.ui.geometry.Offset((size.width * volume).coerceIn(7.dp.toPx(), size.width - 7.dp.toPx()), cy))
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Muted", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Maximum app volume", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
