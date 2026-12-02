@@ -1990,6 +1990,7 @@ private fun HomeScreen(
     val homeScope = rememberCoroutineScope()
     var newPlaylistName by remember { mutableStateOf("") }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var editSaving by remember { mutableStateOf(false) }
     var editTitle by remember { mutableStateOf("") }
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
@@ -2311,11 +2312,22 @@ private fun HomeScreen(
     editTrack?.let { track ->
         SoundprintEditSongInfoPanel(
             track = track,
-            onDismiss = { editTrack = null },
+            busy = editSaving,
+            suggestions = editGenreSuggestions,
+            onDismiss = { if (!editSaving) editTrack = null },
             onSave = { updated ->
-                runCatching { libraryManager.updateSongMetadata(updated) }
-                    .onSuccess { editTrack = null; refreshVersion++ }
-                    .onFailure { SoundprintToast.error(it.message ?: "Could not save song information.") }
+                homeScope.launch {
+                    editSaving = true
+                    runCatching {
+                        withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) }
+                    }.onSuccess {
+                        editTrack = null
+                        refreshVersion++
+                    }.onFailure {
+                        SoundprintToast.error(it.message ?: "Could not save song information.")
+                    }
+                    editSaving = false
+                }
             }
         )
     }
