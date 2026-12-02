@@ -1,5 +1,6 @@
 package digital.anchorstudio.soundprint
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,6 +65,12 @@ fun SoundprintAlbumsScreen(
     var query by remember { mutableStateOf("") }
     var selectedAlbumId by remember { mutableStateOf<String?>(null) }
     var albumsRefreshKey by remember { mutableStateOf(0) }
+
+    // Android system Back closes the album detail first; the next Back leaves Albums.
+    BackHandler(enabled = selectedAlbumId != null) {
+        selectedAlbumId = null
+        albumsRefreshKey++
+    }
 
     LaunchedEffect(initialAlbumId) {
         if (initialAlbumId != null) {
