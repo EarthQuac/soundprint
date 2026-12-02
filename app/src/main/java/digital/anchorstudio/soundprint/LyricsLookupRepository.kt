@@ -8,6 +8,47 @@ import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.abs
 
+internal fun cleanLyricsTrackText(value: String): String = value.trim()
+    .replace(Regex("""\.(mp3|m4a|aac|flac|wav|ogg|opus|wma|aiff?)$""", RegexOption.IGNORE_CASE), "")
+    .replace(Regex("""\s*[([]\s*(?:official\s+(?:music\s+)?video|official\s+audio|lyrics?|audio|hd|4k|1080p|720p|\d{3,4}p|\d{2,3}\s*k(?:bps)?|\d{3,4}\s*kbps)[^)]*[)\]]""", RegexOption.IGNORE_CASE), " ")
+    .replace(Regex("""\s+"""), " ")
+    .trim()
+
+internal fun cleanLyricsArtist(value: String): String = cleanLyricsTrackText(value)
+    .replace(Regex("""\s*\((?:feat(?:uring)?|with)\s+[^)]+\)\s*$""", RegexOption.IGNORE_CASE), "")
+    .trim()
+
+internal fun scoreLyricsCandidate(
+    candidate: LyricsLookupCandidate,
+    title: String,
+    artist: String,
+    album: String = "",
+    durationMs: Long = 0L
+): Int {
+    fun normalized(value: String) = value.lowercase(Locale.ROOT)
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim().replace(Regex("""\s+"""), " ")
+    val foundTitle = normalized(candidate.title)
+    val wantedTitle = normalized(title)
+    val foundArtist = normalized(candidate.artist)
+    val wantedArtist = normalized(artist)
+    val foundAlbum = normalized(candidate.album)
+    val wantedAlbum = normalized(album)
+    var points = 0
+    if (wantedTitle.isNotBlank() && foundTitle == wantedTitle) points += 5
+    else if (wantedTitle.isNotBlank() && foundTitle.isNotBlank() &&
+        (foundTitle.contains(wantedTitle) || wantedTitle.contains(foundTitle))) points += 3
+    if (wantedArtist.isBlank()) points += 2
+    else if (foundArtist == wantedArtist) points += 5
+    else if (foundArtist.isNotBlank() && (foundArtist.contains(wantedArtist) || wantedArtist.contains(foundArtist))) points += 3
+    if (wantedAlbum.isNotBlank() && foundAlbum == wantedAlbum) points += 1
+    if (durationMs > 0L && candidate.durationSeconds > 0.0) {
+        val delta = abs(candidate.durationSeconds - durationMs / 1000.0)
+        points += when { delta <= 3.0 -> 2; delta <= 8.0 -> 1; else -> 0 }
+    }
+    if (candidate.syncedLyrics != null) points += 1 else if (candidate.plainLyrics != null) points += 1
+    return points
+}
+
 data class LyricsLookupResult(
     val lyrics: String,
     val source: String,
@@ -49,105 +90,217 @@ class LyricsLookupRepository(
         album: String = "",
         durationMs: Long = 0L
     ): LyricsLookupResult? {
-        require(title.isNotBlank()) { "A song title is required to search for lyrics." }
+        val cleanTitle = cleanLyricsTrackText(title)
+        val cleanArtist = cleanLyricsArtist(artist)
+        require(cleanTitle.isNotBlank()) { "A song title is required to search for lyrics." }
 
-        val params = buildList {
-            add("track_name" to title)
-            if (artist.isNotBlank()) add("artist_name" to artist)
+        val exactParams = buildList {
+            add("track_name" to cleanTitle)
+            if (cleanArtist.isNotBlank()) add("artist_name" to cleanArtist)
             if (album.isNotBlank()) add("album_name" to album)
             if (durationMs > 0L) add("duration" to (durationMs / 1000L).toString())
         }
-        val exactUrl = baseUrl.trimEnd('/') + "/get?" + params.joinToString("&") {
+        val exactUrl = baseUrl.trimEnd('/') + "/get?" + exactParams.joinToString("&") {
             encode(it.first) + "=" + encode(it.second)
         }
 
-        // The exact endpoint is best when the local metadata is accurate.
-        val exact = if (artist.isNotBlank()) {
+        if (cleanArtist.isNotBlank()) {
             try {
-                JSONObject(request(exactUrl)).let(::parseTrack)
+                val exact = JSONObject(request(exactUrl)).let(::parseTrack)
                     ?.takeIf { it.lyrics.isNotBlank() || it.instrumental }
+                if (exact != null) return exact
             } catch (failure: IllegalStateException) {
-                // A genuine miss falls through to search; throttling and server errors do not.
-                if (failure.message?.contains("No exact lyrics match") == true) null else throw failure
+                // A strict exact miss falls through to ranked search and the second provider.
+                // Exact endpoint failures are not terminal: search and Lyrics.ovh
+                // remain useful when LRCLIB is offline or local tags differ.
             }
-        } else null
-        if (exact != null) return exact
-
-        // LRCLIB asks clients to serialize requests and leave a short gap between them.
-        // Search endpoint provides alternatives when tags differ from LRCLIB metadata.
-        Thread.sleep(250L)
-        val query = encode(if (artist.isBlank()) title else "$title $artist")
-        val results = requestJsonArray(baseUrl.trimEnd('/') + "/search?q=$query")
-        val candidates = mutableListOf<Pair<Int, LyricsLookupResult>>()
-        for (i in 0 until results.length()) {
-            val item = results.optJSONObject(i) ?: continue
-            val parsed = parseTrack(item) ?: continue
-            if (parsed.lyrics.isBlank() && !parsed.instrumental) continue
-            val score = score(item, title, artist, album, durationMs)
-            candidates += score to parsed
         }
-        return candidates.maxByOrNull { it.first }?.second
+
+        val primaryArtist = cleanArtist.split(Regex("""\s+(?:feat(?:uring)?|ft\.?|with)\s+|\s*[&,/]\s*""", RegexOption.IGNORE_CASE))
+            .firstOrNull()?.trim().orEmpty()
+        val searchTitle = cleanTitle
+            .replace(Regex("""\s*[([]\s*(?:feat(?:uring)?|ft\.?|with)\s+[^)\]]+[)\]]""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s+"""), " ").trim()
+        val variants = mutableListOf<List<Pair<String, String>>>()
+        if (cleanArtist.isNotBlank()) {
+            variants += listOf("track_name" to cleanTitle, "artist_name" to cleanArtist)
+            variants += listOf("q" to "$cleanTitle $cleanArtist")
+            if (searchTitle != cleanTitle && primaryArtist.isNotBlank()) {
+                variants += listOf("track_name" to searchTitle, "artist_name" to primaryArtist)
+            }
+            if (primaryArtist.isNotBlank()) variants += listOf("q" to "$primaryArtist $searchTitle")
+        }
+        variants += listOf("track_name" to searchTitle)
+        variants += listOf("q" to searchTitle)
+        val uniqueVariants = variants.distinctBy { params ->
+            params.joinToString("&") { encode(it.first) + "=" + encode(it.second) }
+        }
+
+        val candidates = mutableListOf<Pair<Int, LyricsLookupResult>>()
+        var lastSearchFailure: Throwable? = null
+        uniqueVariants.forEachIndexed { index, params ->
+            if (index > 0) Thread.sleep(250L)
+            val url = baseUrl.trimEnd('/') + "/search?" + params.joinToString("&") {
+                encode(it.first) + "=" + encode(it.second)
+            }
+            try {
+                val results = requestJsonArray(url)
+                for (i in 0 until results.length()) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val parsed = parseTrack(item) ?: continue
+                    if (parsed.lyrics.isBlank() && !parsed.instrumental) continue
+                    candidates += score(item, cleanTitle, cleanArtist, album, durationMs) to parsed
+                }
+                val exactHit = candidates.any { (_, result) ->
+                    normalize(result.matchedTitle) == normalize(cleanTitle) &&
+                        (cleanArtist.isBlank() || normalize(result.matchedArtist) == normalize(cleanArtist))
+                }
+                if (exactHit) return candidates.maxByOrNull { it.first }?.second
+            } catch (failure: IllegalStateException) {
+                lastSearchFailure = failure
+                if (failure.message?.contains("rate limit", true) == true) break
+            }
+        }
+
+        val best = candidates.maxByOrNull { it.first }
+        if (best != null && best.first >= 6) return best.second
+
+        // LRCLIB does not cover every recording. Try Lyrics.ovh's direct endpoint
+        // with cleaned tags and a primary-artist fallback before reporting a miss.
+        val artistVariants = listOf(cleanArtist, primaryArtist).filter { it.isNotBlank() }.distinct()
+        val titleVariants = listOf(cleanTitle, searchTitle).filter { it.isNotBlank() }.distinct()
+        for (artistName in artistVariants) {
+            for (trackName in titleVariants) {
+                val plain = fetchLyricsOvh(trackName, artistName)
+                if (!plain.isNullOrBlank()) {
+                    return LyricsLookupResult(
+                        lyrics = plain,
+                        source = "Lyrics.ovh",
+                        synced = false,
+                        matchedTitle = cleanTitle,
+                        matchedArtist = cleanArtist.ifBlank { artistName },
+                        matchedAlbum = album,
+                        durationSeconds = durationMs / 1000.0
+                    )
+                }
+            }
+        }
+        if (lastSearchFailure?.message?.contains("rate limit", true) == true) throw lastSearchFailure
+        return null
     }
 
-    fun discover(query: String): List<LyricsLookupCandidate> {
-        if (query.isBlank()) return emptyList()
-        val variants = linkedSetOf(query.trim(), "${query.trim()} soundtrack")
+    fun discover(
+        query: String,
+        title: String = "",
+        artist: String = "",
+        album: String = "",
+        durationMs: Long = 0L
+    ): List<LyricsLookupCandidate> {
+        val cleanQuery = query.trim()
+            .replace(Regex("""\.(mp3|m4a|aac|flac|wav|ogg|opus|wma|aiff?)$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*[([](?:official\s+(?:music\s+)?video|official\s+audio|lyrics?|audio|hd|4k|1080p|720p|256k|320kbps?)[^)]*[)\]]""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s*[-–—|]\s*(?:youtube|official video).*$""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""[()[\]]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleanQuery.isBlank()) return emptyList()
+
+        // The panel's default query is "Song title - Artist". Preserve those
+        // metadata fields for ranking instead of treating the combined string as
+        // an opaque title when the caller did not pass explicit tags.
+        val splitQuery = Regex("""\s+[-–—|]\s+""").find(cleanQuery)
+        val queryTitle = title.trim().ifBlank { splitQuery?.let { cleanQuery.substring(0, it.range.first).trim() } ?: cleanQuery }
+        val queryArtist = artist.trim().ifBlank {
+            splitQuery?.let { cleanQuery.substring(it.range.last + 1).trim() }.orEmpty()
+        }
+        val primaryArtist = queryArtist.split(Regex("""\s+(?:feat(?:uring)?|ft\.?|with)\s+|\s*[&,/]\s*""", RegexOption.IGNORE_CASE))
+            .firstOrNull()?.trim().orEmpty()
+        val variants = linkedSetOf(cleanQuery)
+        if (queryTitle.isNotBlank() && queryArtist.isNotBlank()) {
+            variants += "$queryTitle $queryArtist"
+            if (primaryArtist.isNotBlank()) variants += "$primaryArtist $queryTitle"
+        }
+        if (queryTitle.isNotBlank()) variants += "$queryTitle soundtrack"
+        if (Regex("""spider[ -]?verse|spider-man""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery)) {
+            variants += "Spider-Man Into the Spider-Verse soundtrack"
+        }
+
         val found = linkedMapOf<String, LyricsLookupCandidate>()
+        var successfulRequests = 0
+        var lastFailure: Throwable? = null
         variants.forEachIndexed { index, variant ->
             if (index > 0) Thread.sleep(250L)
             runCatching {
                 val results = requestJsonArray(baseUrl.trimEnd('/') + "/search?q=" + encode(variant))
+                successfulRequests++
                 for (i in 0 until results.length()) {
                     val item = results.optJSONObject(i) ?: continue
-                    val title = item.optString("trackName").trim()
-                    val artist = item.optString("artistName").trim()
-                    if (title.isBlank() || artist.isBlank()) continue
+                    val trackTitle = item.optString("trackName").trim()
+                    val trackArtist = item.optString("artistName").trim()
+                    if (trackTitle.isBlank() || trackArtist.isBlank()) continue
+                    val lyricsFile = item.optString("lyricsfile").takeIf { it.isNotBlank() }
+                    val wordTimed = lyricsFile?.let(::parseLyricsFileWordSync)
                     val candidate = LyricsLookupCandidate(
-                        title = title,
-                        artist = artist,
+                        title = trackTitle,
+                        artist = trackArtist,
                         album = item.optString("albumName"),
                         durationSeconds = item.optDouble("duration", 0.0).coerceAtLeast(0.0),
-                        syncedLyrics = parseLyricsFileWordSync(item.optString("lyricsfile"))
-                            ?: item.optString("syncedLyrics").takeIf { it.isNotBlank() },
+                        syncedLyrics = wordTimed ?: item.optString("syncedLyrics").takeIf { it.isNotBlank() },
                         plainLyrics = item.optString("plainLyrics").takeIf { it.isNotBlank() },
-                        releaseYear = 0,
+                        provider = "LRCLIB",
                         instrumental = item.optBoolean("instrumental", false),
-                        hasWordSync = item.optBoolean("hasWordSync", false),
-                        lyricsFile = item.optString("lyricsfile").takeIf { it.isNotBlank() }
+                        hasWordSync = item.optBoolean("hasWordSync", false) || wordTimed != null,
+                        lyricsFile = lyricsFile
                     )
-                    val key = normalize(title) + "|" + normalize(artist) + "|" + normalize(candidate.album)
-                    found.putIfAbsent(key, candidate)
+                    val key = normalize(trackTitle) + "|" + normalize(trackArtist) + "|" + normalize(candidate.album)
+                    val previous = found[key]
+                    if (previous == null || (previous.syncedLyrics == null && candidate.syncedLyrics != null) ||
+                        (previous.plainLyrics == null && candidate.plainLyrics != null)) {
+                        found[key] = candidate
+                    }
                 }
-            }
+            }.onFailure { lastFailure = it }
+
             runCatching {
                 val body = request("https://api.lyrics.ovh/suggest/" + encode(variant))
+                successfulRequests++
                 val data = runCatching { JSONArray(body) }.getOrNull()
                     ?: JSONObject(body).optJSONArray("data")
                     ?: JSONArray()
                 for (i in 0 until data.length()) {
                     val item = data.optJSONObject(i) ?: continue
-                    val title = item.optString("title").trim()
-                    val artist = item.optJSONObject("artist")?.optString("name").orEmpty().trim()
-                    if (title.isBlank() || artist.isBlank()) continue
+                    val trackTitle = item.optString("title").trim()
+                    val trackArtist = item.optJSONObject("artist")?.optString("name").orEmpty().trim()
+                    if (trackTitle.isBlank() || trackArtist.isBlank()) continue
                     val albumInfo = item.optJSONObject("album")
-                    val album = albumInfo?.optString("title").orEmpty()
+                    val trackAlbum = albumInfo?.optString("title").orEmpty()
                     val candidate = LyricsLookupCandidate(
-                        title = title,
-                        artist = artist,
-                        album = album,
+                        title = trackTitle,
+                        artist = trackArtist,
+                        album = trackAlbum,
                         durationSeconds = item.optDouble("duration", 0.0).coerceAtLeast(0.0),
                         syncedLyrics = null,
                         plainLyrics = null,
                         provider = "Music catalog",
-                        releaseYear = extractReleaseYear(item.optString("release_date").ifBlank { item.optString("releaseDate").ifBlank { albumInfo?.optString("release_date").orEmpty() } })
+                        releaseYear = extractReleaseYear(
+                            item.optString("release_date").ifBlank {
+                                item.optString("releaseDate").ifBlank { albumInfo?.optString("release_date").orEmpty() }
+                            }
+                        )
                     )
-                    val key = normalize(title) + "|" + normalize(artist) + "|" + normalize(album)
+                    val key = normalize(trackTitle) + "|" + normalize(trackArtist) + "|" + normalize(trackAlbum)
                     found.putIfAbsent(key, candidate)
                 }
-            }
+            }.onFailure { lastFailure = it }
+        }
+
+        if (successfulRequests == 0 && found.isEmpty()) {
+            throw IllegalStateException(lastFailure?.message ?: "Couldn't search for lyrics. Check your connection.")
         }
         return found.values.sortedWith(
-            compareByDescending<LyricsLookupCandidate> { it.syncedLyrics != null }
+            compareByDescending<LyricsLookupCandidate> {
+                scoreLyricsCandidate(it, queryTitle, queryArtist, album, durationMs)
+            }.thenByDescending { it.syncedLyrics != null }
                 .thenByDescending { it.plainLyrics != null }
         ).take(10)
     }
@@ -257,27 +410,29 @@ class LyricsLookupRepository(
         val foundTitle = normalize(item.optString("trackName"))
         val foundArtist = normalize(item.optString("artistName"))
         val foundAlbum = normalize(item.optString("albumName"))
-        var score = 0
-        if (foundTitle == normalize(title)) score += 100
-        else if (foundTitle.contains(normalize(title)) || normalize(title).contains(foundTitle)) score += 45
-        if (artist.isNotBlank()) {
-            if (foundArtist == normalize(artist)) score += 100
-            else if (foundArtist.contains(normalize(artist)) || normalize(artist).contains(foundArtist)) score += 45
-        }
-        if (album.isNotBlank() && foundAlbum == normalize(album)) score += 35
+        val wantedTitle = normalize(title)
+        val wantedArtist = normalize(artist)
+        val wantedAlbum = normalize(album)
+        var points = 0
+        if (foundTitle == wantedTitle) points += 5
+        else if (foundTitle.isNotBlank() && wantedTitle.isNotBlank() &&
+            (foundTitle.contains(wantedTitle) || wantedTitle.contains(foundTitle))) points += 3
+        if (wantedArtist.isBlank()) points += 2
+        else if (foundArtist == wantedArtist) points += 5
+        else if (foundArtist.isNotBlank() && (foundArtist.contains(wantedArtist) || wantedArtist.contains(foundArtist))) points += 3
+        if (wantedAlbum.isNotBlank() && foundAlbum == wantedAlbum) points += 1
         val foundDuration = item.optDouble("duration", -1.0)
         if (durationMs > 0L && foundDuration >= 0.0) {
             val difference = abs(foundDuration - durationMs / 1000.0)
-            score += when {
-                difference <= 2.0 -> 30
-                difference <= 5.0 -> 20
-                difference <= 12.0 -> 8
-                else -> -20
+            points += when {
+                difference <= 3.0 -> 2
+                difference <= 8.0 -> 1
+                else -> 0
             }
         }
-        if (item.optString("syncedLyrics").isNotBlank()) score += 10
-        if (item.optString("plainLyrics").isNotBlank()) score += 2
-        return score
+        if (item.optString("syncedLyrics").isNotBlank()) points += 1
+        else if (item.optString("plainLyrics").isNotBlank()) points += 1
+        return points
     }
 
     private fun parseTrack(item: JSONObject): LyricsLookupResult? {
@@ -300,7 +455,7 @@ class LyricsLookupRepository(
             releaseYear = 0,
             durationSeconds = item.optDouble("duration", 0.0).coerceAtLeast(0.0),
             instrumental = instrumental,
-            hasWordSync = item.optBoolean("hasWordSync", false),
+            hasWordSync = item.optBoolean("hasWordSync", false) || wordTimed != null,
             lyricsFile = item.optString("lyricsfile").takeIf { it.isNotBlank() }
         )
     }
@@ -373,6 +528,15 @@ class LyricsLookupRepository(
             }
         }
         return timedLines.takeIf { it.isNotEmpty() }?.joinToString("\n")
+    }
+
+    private fun fetchLyricsOvh(title: String, artist: String): String? {
+        val artistPath = encode(artist).replace("+", "%20")
+        val titlePath = encode(title).replace("+", "%20")
+        return runCatching {
+            val payload = JSONObject(request("https://api.lyrics.ovh/v1/$artistPath/$titlePath"))
+            payload.optString("lyrics").trim().takeIf { it.length > 20 }
+        }.getOrNull()
     }
 
     private fun requestJsonArray(url: String): JSONArray {

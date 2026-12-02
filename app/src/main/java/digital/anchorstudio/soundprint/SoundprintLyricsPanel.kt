@@ -199,6 +199,7 @@ fun SoundprintLyricsPanel(
     var matchedAlbum by remember(trackId) { mutableStateOf("") }
     var error by remember(trackId) { mutableStateOf("") }
     var loading by remember(trackId) { mutableStateOf(false) }
+    var lookupRequestId by remember { mutableIntStateOf(0) }
     var matches by remember(trackId) { mutableStateOf(emptyList<LyricsLookupCandidate>()) }
     var searchQuery by remember(trackId, title, artist) {
         mutableStateOf(soundprintLyricsSearchLabel(title, artist))
@@ -235,6 +236,10 @@ fun SoundprintLyricsPanel(
     }
 
     LaunchedEffect(trackId, stableLyricsId) {
+        // Invalidate in-flight lookups before restoring another track's lyrics.
+        lookupRequestId += 1
+        loading = false
+        matches = emptyList()
         // Prefer the durable song identity. Fall back to the original track-ID cache and
         // migrate it so lyrics saved by older app versions remain available after re-import.
         val savedLyrics = prefs.getString(stableLyricsPrefix, null)
@@ -355,6 +360,8 @@ fun SoundprintLyricsPanel(
     }
 
     fun clearLyrics() {
+        lookupRequestId += 1
+        loading = false
         lyrics = ""
         onLyricsChanged("")
         source = ""
@@ -388,6 +395,7 @@ fun SoundprintLyricsPanel(
 
     fun findLyrics(candidate: LyricsLookupCandidate?) {
         if (loading) return
+        val requestId = ++lookupRequestId
         loading = true
         error = ""
         scope.launch {
@@ -416,6 +424,7 @@ fun SoundprintLyricsPanel(
                         )
                     }
                 }
+                if (requestId != lookupRequestId) return@launch
                 if (found == null) {
                     error = "Lyrics weren't found in the available catalogs. Check the track's title and artist tags, or import an .lrc file."
                 } else {
@@ -423,6 +432,7 @@ fun SoundprintLyricsPanel(
                         found.instrumental && found.lyrics.isBlank() -> " · Instrumental"
                         found.hasWordSync -> " · Word timed"
                         found.synced -> " · Synced"
+                        parseSoundprintLrc(found.lyrics).isNotEmpty() -> " · Synced"
                         else -> " · Plain text"
                     }
                     if (found.instrumental && found.lyrics.isBlank()) {
@@ -447,9 +457,11 @@ fun SoundprintLyricsPanel(
                     matches = emptyList()
                 }
             } catch (failure: Exception) {
-                error = failure.message ?: "Couldn't fetch lyrics. Check your connection."
+                if (requestId == lookupRequestId) {
+                    error = failure.message ?: "Couldn't fetch lyrics. Check your connection."
+                }
             } finally {
-                loading = false
+                if (requestId == lookupRequestId) loading = false
             }
         }
     }
@@ -485,18 +497,24 @@ fun SoundprintLyricsPanel(
             error = "Enter a song, artist, movie or soundtrack name."
             return
         }
+        val requestId = ++lookupRequestId
         loading = true
         error = ""
         matches = emptyList()
         scope.launch {
             try {
-                val found = withContext(Dispatchers.IO) { repository.discover(clean) }
+                val found = withContext(Dispatchers.IO) {
+                    repository.discover(clean, title, artist, album, duration)
+                }
+                if (requestId != lookupRequestId) return@launch
                 matches = found
                 error = if (found.isEmpty()) "No matches found. Try a song title, artist, or soundtrack name separately." else ""
             } catch (failure: Exception) {
-                error = failure.message ?: "Couldn't search for lyrics. Check your connection."
+                if (requestId == lookupRequestId) {
+                    error = failure.message ?: "Couldn't search for lyrics. Check your connection."
+                }
             } finally {
-                loading = false
+                if (requestId == lookupRequestId) loading = false
             }
         }
     }
@@ -573,7 +591,7 @@ fun SoundprintLyricsPanel(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 TextButton(
-                    onClick = { importLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
+                    onClick = { importLauncher.launch(arrayOf("text/plain", "application/x-subrip", "application/octet-stream")) },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     SoundprintIcon(SoundprintIcons.Download, null, modifier = Modifier.size(16.dp))
