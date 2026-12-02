@@ -675,7 +675,7 @@ fun SoundprintLyricsPanel(
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Synced lyrics · ${lines.size} lines", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        SoundprintProUnlockReveal(featureKey = "lyrics_karaoke_action") {
+                        ProFeatureGate(Modifier, featureKey = "lyrics_karaoke_action") {
                             TextButton(
                                 onClick = { if (SoundprintProGate.require("Synced lyrics & karaoke")) openKaraoke() },
                                 enabled = !karaokeLoading,
@@ -871,7 +871,7 @@ fun SoundprintLyricsPanel(
                                         val proUi = LocalSoundprintProUiAccess.current
                                         val darkTheme = LocalSoundprintDarkTheme.current
                                         val lockedColors = soundprintProLockedTokens(darkTheme)
-                                        SoundprintProUnlockReveal(featureKey = "lyrics_strongest_match_autofill") {
+                                        ProFeatureGate(Modifier, featureKey = "lyrics_strongest_match_autofill") {
                                             Row(
                                                 Modifier
                                                     .then(
