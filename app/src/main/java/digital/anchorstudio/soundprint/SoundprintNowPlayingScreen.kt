@@ -265,12 +265,8 @@ fun SoundprintNowPlayingScreen(
             .putBoolean("disc-tonearm", tonearm).putBoolean("disc-glow", ambientGlow).apply()
     }
     var customizerOpen by remember { mutableStateOf(false) }
-    var editOpen by remember { mutableStateOf(false) }
-    var editTitle by remember(title) { mutableStateOf(title) }
-    var editArtist by remember(artist) { mutableStateOf(artist) }
-    var editAlbum by remember(album) { mutableStateOf(album) }
-    var editGenre by remember(genre) { mutableStateOf(genre) }
-    var editYear by remember(year) { mutableStateOf(year.takeIf { it > 0 }?.toString().orEmpty()) }
+    var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var editSaving by remember { mutableStateOf(false) }
     var lyricsForGenre by remember(trackId) { mutableStateOf("") }
     var clapGenreProfile by remember(trackId) { mutableStateOf<ClapMoodProfile?>(null) }
     LaunchedEffect(trackId) {
@@ -519,7 +515,7 @@ fun SoundprintNowPlayingScreen(
                         Text(title.ifBlank { "Nothing playing" }, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("$artist · $album", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(onClick = { editTitle=title; editArtist=artist; editAlbum=album; editGenre=genre; editYear=year.takeIf { it > 0 }?.toString().orEmpty(); editOpen=true }) { SoundprintIcon(SoundprintIcons.Pencil, "Edit song info", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton(onClick = { track?.let { editTrack = it } }) { SoundprintIcon(SoundprintIcons.Pencil, "Edit song info", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     IconButton(onClick = { library.toggleFavorite(trackId); favorite = library.isFavorite(trackId) }) {
                         SoundprintFavoriteIcon(filled = favorite, modifier = Modifier.size(24.dp), tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1011,40 +1007,31 @@ fun SoundprintNowPlayingScreen(
             onDismiss = { customizerOpen = false }
         )
     }
-    if (editOpen) SoundprintFloatingDialog(
-        onDismissRequest = { editOpen = false },
-        title = "Edit song info",
-        subtitle = "Update the details saved in your local library.",
-        actions = {
-            TextButton(onClick = { editOpen = false }) { Text("Cancel") }
-            Spacer(Modifier.weight(1f))
-            Button(onClick = {
-                val parsedYear = editYear.toIntOrNull()?.takeIf { it in 1000..2100 } ?: year
-                library.updateSongMetadata(trackId, editTitle, editArtist, editAlbum, editGenre, parsedYear)
-                title = editTitle
-                artist = editArtist
-                album = editAlbum
-                genre = editGenre
-                year = parsedYear
-                editOpen = false
-            }) { Text("Save changes") }
-        }
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(editTitle, { editTitle = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                colors = soundprintOutlinedFieldColors()
-            )
-            OutlinedTextField(editArtist, { editArtist = it }, label = { Text("Artist") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                colors = soundprintOutlinedFieldColors()
-            )
-            OutlinedTextField(editAlbum, { editAlbum = it }, label = { Text("Album") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                colors = soundprintOutlinedFieldColors()
-            )
-            SoundprintGenrePicker(editGenre, { editGenre = it }, genreSuggestions, Modifier.fillMaxWidth())
-            OutlinedTextField(editYear, { editYear = it.filter(Char::isDigit).take(4) }, label = { Text("Release year") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                colors = soundprintOutlinedFieldColors()
-            )
-        }
+    editTrack?.let { editing ->
+        SoundprintEditSongInfoPanel(
+            track = editing,
+            busy = editSaving,
+            onDismiss = { if (!editSaving) editTrack = null },
+            onSave = { updated ->
+                scope.launch {
+                    editSaving = true
+                    runCatching {
+                        withContext(Dispatchers.IO) { library.updateSongMetadata(updated) }
+                    }.onSuccess {
+                        title = updated.title
+                        artist = updated.artist
+                        genre = updated.genre
+                        year = updated.year
+                        artwork = updated.artworkUri
+                        artworkRevision++
+                        editTrack = null
+                    }.onFailure {
+                        SoundprintToast.error(it.message ?: "Could not save song information.")
+                    }
+                    editSaving = false
+                }
+            }
+        )
     }
     if (sleepOpen) SoundprintFloatingDialog(
         onDismissRequest = { sleepOpen = false },
