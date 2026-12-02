@@ -2119,6 +2119,7 @@ private fun HomeScreen(
         ArtistHomeScreen(
             artist = openArtist,
             tracks = artistTracks,
+            libraryManager = libraryManager,
             playback = playback,
             onBack = { selectedArtist = null }
         )
@@ -2573,9 +2574,18 @@ private fun SoundprintHomeShortcutScreen(
 private fun ArtistHomeScreen(
     artist: String,
     tracks: List<MusicTrack>,
+    libraryManager: MusicLibraryManager,
     playback: SoundprintPlaybackConnection,
     onBack: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var favoriteRefresh by remember { mutableIntStateOf(0) }
+    var currentTracks by remember(tracks) { mutableStateOf(tracks) }
+    LaunchedEffect(tracks, favoriteRefresh) {
+        currentTracks = withContext(Dispatchers.IO) {
+            tracks.mapNotNull { libraryManager.song(it.id) }
+        }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
@@ -2587,18 +2597,18 @@ private fun ArtistHomeScreen(
             Column(Modifier.weight(1f)) {
                 Text("ARTIST", fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(artist, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${tracks.size} songs", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${currentTracks.size} songs", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (tracks.isEmpty()) {
+        if (currentTracks.isEmpty()) {
             Text("No songs by this artist are currently in your library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(tracks, key = { it.id }) { track ->
+                items(currentTracks, key = { it.id }) { track ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surface)
-                            .clickable { playback.playTracks(tracks, tracks.indexOf(track)) }
+                            .clickable { playback.playTracks(currentTracks, currentTracks.indexOf(track)) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2608,10 +2618,18 @@ private fun ArtistHomeScreen(
                             Text(track.title, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.album, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        if (track.isFavorite) {
+                            SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(6.dp))
+                        }
                         SoundprintCompactTrackMenu(track) { action ->
                             when (action) {
                                 "Play next" -> playback.enqueue(listOf(track), next = true)
                                 "Add to queue" -> playback.enqueue(listOf(track))
+                                "Favorite" -> scope.launch {
+                                    withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) }
+                                    favoriteRefresh++
+                                }
                             }
                         }
                     }
@@ -2626,12 +2644,13 @@ private fun HomeSearchScreen(library: MusicLibraryManager, playback: SoundprintP
     val context = LocalContext.current
     val playlistPresetStore = remember(context) { PlaylistPlaybackPresetStore(context) }
     var query by remember { mutableStateOf("") }
+    var favoriteRefresh by remember { mutableIntStateOf(0) }
     var songs by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var albums by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
     var artists by remember { mutableStateOf(emptyList<LibraryArtist>()) }
     var playlists by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, favoriteRefresh) {
         val term = query.trim()
         if (term.isBlank()) {
             songs = emptyList(); albums = emptyList(); artists = emptyList(); playlists = emptyList()
@@ -2681,10 +2700,18 @@ private fun HomeSearchScreen(library: MusicLibraryManager, playback: SoundprintP
                                 Text(track.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${track.artist} · ${track.album}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            if (track.isFavorite) {
+                                SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(6.dp))
+                            }
                             SoundprintCompactTrackMenu(track) { action ->
                                 when (action) {
                                     "Play next" -> playback.enqueue(listOf(track), next = true)
                                     "Add to queue" -> playback.enqueue(listOf(track))
+                                    "Favorite" -> {
+                                        library.toggleFavorite(track.id)
+                                        favoriteRefresh++
+                                    }
                                 }
                             }
                         }
