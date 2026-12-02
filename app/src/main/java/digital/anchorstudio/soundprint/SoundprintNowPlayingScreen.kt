@@ -843,8 +843,8 @@ fun SoundprintNowPlayingScreen(
         actionsContent = {
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { playlistOpen = false }) { Text("Done") }
-        }
-    ) {
+        },
+        content = {
         if (playlists.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SoundprintIcon(SoundprintIcons.ListMusic, null, modifier = Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -880,7 +880,8 @@ fun SoundprintNowPlayingScreen(
                 }
             }
         }
-    }
+        }
+    )
 
     if (infoOpen) {
                 SoundprintTab(
