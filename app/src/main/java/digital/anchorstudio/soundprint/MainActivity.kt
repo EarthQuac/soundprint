@@ -918,6 +918,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (linkImportDialogOpen) {
                     SoundprintDialog(
+            context = SoundprintTabContext.SETTINGS,
                         title = "Import from link",
                         icon = SoundprintIcons.Link,
                         onDismissRequest = { linkImportDialogOpen = false; linkImportText = "" },
@@ -2289,6 +2290,7 @@ private fun HomeScreen(
 
     playlistTrack?.let { track ->
         SoundprintDialog(
+            context = SoundprintTabContext.SETTINGS,
             title = "Add to playlist",
             icon = SoundprintIcons.ListMusic,
             onDismissRequest = { playlistTrack = null },
@@ -2363,6 +2365,7 @@ private fun HomeScreen(
 
     recycleConfirmationTrack?.let { track ->
         SoundprintDialog(
+            context = SoundprintTabContext.SETTINGS,
             title = "Move song to Recycle Bin?",
             icon = SoundprintIcons.Trash2,
             onDismissRequest = { recycleConfirmationTrack = null },
