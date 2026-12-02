@@ -223,17 +223,10 @@ fun SoundprintPlaylistsScreen(
     val playlists = current?.playlists.orEmpty()
     val searchTerm = query.trim()
     val filtered = playlists.filter { it.name.contains(searchTerm, ignoreCase = true) }
-    val playlistSongMatches = if (searchTerm.isBlank() || current == null) emptyList() else {
-        playlists.mapNotNull { playlist ->
-            val playlistTracks = playlist.trackIds.mapNotNull { id -> current.tracks.firstOrNull { it.id == id } }
-            val matchingTracks = playlistTracks.filter { track ->
-                "${track.title} ${track.artist} ${track.album}".contains(searchTerm, ignoreCase = true)
-            }
-            if (matchingTracks.isNotEmpty() || playlist.name.contains(searchTerm, ignoreCase = true)) {
-                playlist to if (matchingTracks.isNotEmpty()) matchingTracks else playlistTracks
-            } else null
-        }
-    }
+    val matchingSongs = if (searchTerm.isBlank()) emptyList() else current?.tracks.orEmpty()
+        .filter { "${it.title} ${it.artist}".contains(searchTerm, ignoreCase = true) }
+    val matchingSmartPlaylists = if (searchTerm.isBlank()) emptyList() else current?.smartPlaylists.orEmpty()
+        .filter { it.name.contains(searchTerm, ignoreCase = true) }
     val showPlaylistRecommendations = SoundprintListeningPreferences.playlistRecommendationsEnabled(androidx.compose.ui.platform.LocalContext.current)
     val mixes = current?.let {
         listOf(
@@ -253,7 +246,7 @@ fun SoundprintPlaylistsScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = if (LocalSoundprintDarkTheme.current) 26.dp else 54.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            PlaylistSearchBox(query, { query = it }, "Search songs, playlists, artists or albums…")
+            SoundprintSearchField(query, { query = it }, "Search any song or playlist", compact = true)
             if (searchTerm.isBlank() && showPlaylistRecommendations) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("SMART MIXES", fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -424,10 +417,10 @@ fun SoundprintPlaylistsScreen(
             if (current == null) {
                 Text("Loading your playlists…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (searchTerm.isNotBlank()) {
-                // Search results stay expanded beneath the search field as the user types.
-                if (playlistSongMatches.isEmpty()) {
+                val hasPro = proAccess.entitled
+                if (filtered.isEmpty() && matchingSongs.isEmpty() && matchingSmartPlaylists.isEmpty()) {
                     Text(
-                        "No playlists or songs match this search.",
+                        "No songs or playlists match this search.",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -437,58 +430,72 @@ fun SoundprintPlaylistsScreen(
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surface).padding(9.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        playlistSongMatches.forEach { (playlist, matchedTracks) ->
-                            Column(Modifier.fillMaxWidth()) {
-                                val cover = playlist.trackIds.firstNotNullOfOrNull { id ->
-                                    current?.tracks?.firstOrNull { it.id == id }?.artworkUri
+                        filtered.forEach { playlist ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectedPlaylistIdChange(playlist.id) }
+                                    .padding(horizontal = 5.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                NativeArtwork(
+                                    playlist.trackIds.firstNotNullOfOrNull { id -> current?.tracks?.firstOrNull { it.id == id }?.artworkUri },
+                                    playlist.id,
+                                    Modifier.size(42.dp),
+                                    9
+                                )
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(playlist.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${playlist.trackIds.size} songs · Playlist", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                        matchingSongs.forEach { track ->
+                            NativeTrackRow(
+                                track = track,
+                                onClick = {
+                                    val index = current?.tracks.orEmpty().indexOfFirst { it.id == track.id }
+                                    if (index >= 0) playback.playTracks(current?.tracks.orEmpty(), index)
+                                }
+                            )
+                        }
+                        if (matchingSmartPlaylists.isNotEmpty()) {
+                            HorizontalDivider(Modifier.padding(vertical = 5.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                            Text(
+                                "SMART PLAYLISTS",
+                                Modifier.padding(start = 8.dp, top = 3.dp, bottom = 2.dp),
+                                fontSize = 10.sp,
+                                letterSpacing = 1.1.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            matchingSmartPlaylists.forEach { smart ->
                                 Row(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
-                                        .clickable { onSelectedPlaylistIdChange(playlist.id) }
-                                        .padding(horizontal = 4.dp, vertical = 7.dp),
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .then(if (hasPro) Modifier.clickable { selectedSmartId = smart.id } else Modifier)
+                                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                                        .graphicsLayer(alpha = if (hasPro) 1f else 0.42f),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    NativeArtwork(cover, playlist.id, Modifier.size(42.dp), 9)
-                                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                        Text(
-                                            playlist.name,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            "${matchedTracks.size} matching ${if (matchedTracks.size == 1) "song" else "songs"}",
-                                            fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    Box(
+                                        Modifier.size(40.dp).clip(RoundedCornerShape(11.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
                                     }
-                                    SoundprintIcon(
-                                        SoundprintIcons.ChevronRight,
-                                        null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                matchedTracks.forEach { track ->
-                                    NativeTrackRow(
-                                        track = track,
-                                        onClick = {
-                                            val allPlaylistTracks = playlist.trackIds.mapNotNull { id ->
-                                                current?.tracks?.firstOrNull { it.id == id }
-                                            }
-                                            val index = allPlaylistTracks.indexOfFirst { it.id == track.id }
-                                            if (index >= 0) {
-                                                val profile = playlistPresetStore.get(playlist.id)
-                                                if (profile.enabled && proAccess.entitled) playback.playTracks(allPlaylistTracks, index, shuffle = profile.shuffle, playlistPreset = profile)
-                                                else playback.playTracks(allPlaylistTracks, index)
-                                            }
-                                        },
-                                        modifier = Modifier.padding(start = 18.dp)
-                                    )
+                                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                        Text(smart.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${current?.smartResults?.get(smart.id)?.size ?: 0} songs · Smart playlist", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (!hasPro) {
+                                        SoundprintIcon(SoundprintIcons.Lock, "Pro feature", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                                    } else {
+                                        SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
@@ -1518,18 +1525,7 @@ private fun PlaylistPageHeader(title: String, subtitle: String, action: (() -> U
 
 @Composable
 private fun PlaylistSearchBox(value: String, onValueChange: (String) -> Unit, placeholder: String) {
-    Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
-        .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        SoundprintIcon(SoundprintIcons.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(9.dp))
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicTextField(value, onValueChange, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface), modifier = Modifier.fillMaxWidth())
-        }
-        if (value.isNotEmpty()) SoundprintIcon(SoundprintIcons.X, "Clear search", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp).clickable { onValueChange("") })
-    }
+    SoundprintSearchField(value, onValueChange, placeholder, compact = true)
 }
 
 @Composable
