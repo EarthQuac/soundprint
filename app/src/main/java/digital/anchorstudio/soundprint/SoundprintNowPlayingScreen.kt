@@ -243,7 +243,8 @@ fun SoundprintNowPlayingScreen(
         }
     }
     val artworkRevision by library.artworkRevision.collectAsState()
-    LaunchedEffect(trackId, artworkRevision) {
+    val metadataRevision by library.metadataRevision.collectAsState()
+    LaunchedEffect(trackId, artworkRevision, metadataRevision) {
         val loaded = withContext(Dispatchers.IO) { library.ensureArtwork(trackId) ?: library.song(trackId) }
         if (loaded != null) {
             title = loaded.title; artist = loaded.artist; album = loaded.album; genre = loaded.genre; year = loaded.year
@@ -341,7 +342,7 @@ fun SoundprintNowPlayingScreen(
     val animatedProgress by animateFloatAsState(progress, tween(90, easing = LinearEasing), label = "player-progress")
     var favorite by remember { mutableStateOf(false) }
     LaunchedEffect(trackId) { favorite = withContext(Dispatchers.IO) { library.isFavorite(trackId) } }
-    val track = produceState<MusicTrack?>(null, trackId, title, artist, album, genre, artwork, duration, artworkRevision) {
+    val track = produceState<MusicTrack?>(null, trackId, title, artist, album, genre, artwork, duration, artworkRevision, metadataRevision) {
         val loaded = withContext(Dispatchers.IO) { library.ensureArtwork(trackId) ?: library.song(trackId) }
         value = loaded?.copy(title = title, artist = artist, album = album, genre = genre, year = year, artworkUri = artwork ?: loaded.artworkUri, durationMs = duration)
     }.value
@@ -769,11 +770,11 @@ fun SoundprintNowPlayingScreen(
                 val lastPlayedLabel = lastPlayed?.let { java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it)) } ?: "Not played yet"
                 val detailSections = listOf(
                     "TRACK" to listOf(
-                        "Title" to title,
-                        "Artist" to artist,
-                        "Album" to album,
-                        "Genre" to genre,
-                        "Year" to if (year > 0) year.toString() else "Unknown",
+                        "Title" to title.ifBlank { "No title" },
+                        "Artist" to artist.ifBlank { "No artist" },
+                        "Album" to album.ifBlank { "No album" },
+                        "Genre" to genre.ifBlank { "No genre" },
+                        "Year" to if (year > 0) year.toString() else "No year",
                         "Duration" to if (duration > 0L) formatPlayerTime(duration) else "Indexing…",
                         "Date added" to dateAdded
                     ),
@@ -794,8 +795,8 @@ fun SoundprintNowPlayingScreen(
                 Column(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Track details", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Local file metadata", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Track details", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Current song information", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
@@ -818,7 +819,7 @@ fun SoundprintNowPlayingScreen(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
                                 
-                                .padding(13.dp)
+                                .padding(11.dp)
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Box(
@@ -848,7 +849,7 @@ fun SoundprintNowPlayingScreen(
                                             Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                                                 .background(MaterialTheme.colorScheme.surface)
                                                 
-                                                .padding(horizontal = 11.dp, vertical = 10.dp)
+                                                .padding(horizontal = 9.dp, vertical = 8.dp)
                                         ) {
                                             Text(
                                                 label.uppercase(),
@@ -857,19 +858,15 @@ fun SoundprintNowPlayingScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1
                                             )
-                                            if (label == "Genre") {
-                                                SoundprintGenreMenu(
-                                                    value = value,
-                                                    suggestions = genreSuggestions,
-                                                    onSelect = { selected ->
-                                                        genre = selected
-                                                        library.updateSongMetadata(trackId, title, artist, album, selected, year)
-                                                    },
-                                                    modifier = Modifier.padding(top = 2.dp)
-                                                )
-                                            } else {
-                                                Text(value.ifBlank { "Unknown" }, Modifier.padding(top = 4.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            }
+                                            Text(
+                                                value.ifBlank { "Not available" },
+                                                Modifier.padding(top = 3.dp),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                     if (pair.size == 1) Spacer(Modifier.weight(1f))
