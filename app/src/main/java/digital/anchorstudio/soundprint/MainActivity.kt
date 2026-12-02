@@ -1318,6 +1318,9 @@ private fun SoundprintApp(
         }
     }
     var homeAlbumToOpen by remember { mutableStateOf<String?>(null) }
+    // Detail destinations must outlive AnimatedContent replacing a tab with Now Playing.
+    var activeAlbumDetailId by remember { mutableStateOf<String?>(null) }
+    var activePlaylistDetailId by remember { mutableStateOf<String?>(null) }
     var albumsOpenedFromHome by remember { mutableStateOf(false) }
 
     // Keep Android system Back aligned with the app's own screen hierarchy.
@@ -1584,9 +1587,15 @@ private fun SoundprintApp(
                                 libraryManager, playbackConnection, { addMusicDialogOpen = true }, libraryTrackCount,
                                 initialAlbumId = homeAlbumToOpen,
                                 onInitialAlbumConsumed = { homeAlbumToOpen = null },
-                                onBackToHome = if (albumsOpenedFromHome) ({ albumsOpenedFromHome = false; homeAlbumToOpen = null; selectedTab = 0 }) else null
+                                onBackToHome = if (albumsOpenedFromHome) ({ albumsOpenedFromHome = false; homeAlbumToOpen = null; selectedTab = 0 }) else null,
+                                selectedAlbumId = activeAlbumDetailId,
+                                onSelectedAlbumIdChange = { activeAlbumDetailId = it }
                             )
-                            3 -> SoundprintPlaylistsScreen(libraryManager, playbackConnection, clapScanner)
+                            3 -> SoundprintPlaylistsScreen(
+                                libraryManager, playbackConnection, clapScanner,
+                                selectedPlaylistId = activePlaylistDetailId,
+                                onSelectedPlaylistIdChange = { activePlaylistDetailId = it }
+                            )
                             else -> ClapDiscoverScreen(libraryManager, clapScanner, playbackConnection) { selectedTab = 0 }
                         }
                     }
@@ -1662,6 +1671,8 @@ private fun SoundprintApp(
                                     tagEditorOpen = false
                                     nowPlayingOpen = false
                                     if (index == 2) albumsOpenedFromHome = false
+                                    activeAlbumDetailId = null
+                                    activePlaylistDetailId = null
                                     selectedTab = index
                                 }
                                 .padding(vertical = 10.dp),
