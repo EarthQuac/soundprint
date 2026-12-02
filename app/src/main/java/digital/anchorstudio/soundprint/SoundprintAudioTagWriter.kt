@@ -362,7 +362,7 @@ internal suspend fun overwriteOriginalAudioTags(
         verifyWrittenTags(
             verification,
             request,
-            expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri!!) else null,
+            expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri ?: error("Soundprint artwork is no longer available.")) else null,
             preservedArtwork = if (embedded) null else originalArtwork
         )
 
