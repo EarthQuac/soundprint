@@ -155,7 +155,7 @@ private fun TwinSenseAdvancedSpotlight() {
                 Text("TwinSense Advanced Scan", fontSize = 17.sp, lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
             }
-            Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = scheme.primary)
+            ProFeatureBadge()
         }
         Text(
             "Go beyond obvious file copies. Advanced Scan decodes your tracks on your device and compares deeper audio characteristics, helping TwinSense surface likely duplicates and alternate versions even when tags do not match.",
@@ -214,7 +214,7 @@ private fun ProHero() {
         .padding(22.dp)) {
         Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
             .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            ProFeatureBadge()
             Spacer(Modifier.width(7.dp))
             Text("Your music. Your way.", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         }
