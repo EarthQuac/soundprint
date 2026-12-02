@@ -239,7 +239,7 @@ fun SoundprintNowPlayingScreen(
             volume = player.volume
             currentIndex = player.currentMediaItemIndex
             queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-            delay(250)
+            delay(100)
         }
     }
     val artworkRevision by library.artworkRevision.collectAsState()
@@ -339,7 +339,7 @@ fun SoundprintNowPlayingScreen(
     }
 
     val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val animatedProgress by animateFloatAsState(progress, tween(180, easing = FastOutSlowInEasing), label = "player-progress")
+    val animatedProgress by animateFloatAsState(progress, tween(90, easing = LinearEasing), label = "player-progress")
     var favorite by remember { mutableStateOf(false) }
     LaunchedEffect(trackId) { favorite = withContext(Dispatchers.IO) { library.isFavorite(trackId) } }
     val track = produceState<MusicTrack?>(null, trackId, title, artist, album, genre, artwork, duration, artworkRevision) {
