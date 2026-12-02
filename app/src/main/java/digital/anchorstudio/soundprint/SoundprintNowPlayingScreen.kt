@@ -1829,9 +1829,11 @@ internal fun SoundprintGenreMenu(
                     enabled = false
                 )
             }
-            SoundprintGenreInference.commonGenres.forEach { option ->
-                DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false })
-            }
+            SoundprintGenreInference.commonGenres
+                .filterNot { option -> suggestions.any { it.genre.equals(option, ignoreCase = true) } }
+                .forEach { option ->
+                    DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false })
+                }
         }
     }
 }
