@@ -51,6 +51,7 @@ import androidx.compose.ui.window.DialogProperties
 internal fun SoundprintEditSongInfoPanel(
     track: MusicTrack,
     busy: Boolean = false,
+    suggestions: List<SoundprintGenreSuggestion> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (MusicTrack) -> Unit
 ) {
@@ -169,7 +170,7 @@ internal fun SoundprintEditSongInfoPanel(
                         )
                         SoundprintGenreMenu(
                             value = genre,
-                            suggestions = emptyList(),
+                            suggestions = suggestions,
                             onSelect = { genre = it },
                             modifier = Modifier.fillMaxWidth()
                         )
