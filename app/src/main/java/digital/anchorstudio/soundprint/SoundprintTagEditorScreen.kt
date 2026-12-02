@@ -69,7 +69,10 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         embedArt = hasSoundprintArt && access.canWriteSoundprintArtworkToFile
     }
 
-    suspend fun writeOriginal(request: SoundprintTagWriteRequest) {
+    suspend fun writeOriginal(
+        request: SoundprintTagWriteRequest,
+        libraryTrack: MusicTrack = request.track
+    ) {
         saving = true
         status = "Preparing a protected update…"
         try {
@@ -78,7 +81,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             }
             val synced = runCatching {
                 withContext(Dispatchers.IO) {
-                    library.updateSongMetadata(request.track.copy(
+                    library.updateSongMetadata(libraryTrack.copy(
                         title = request.title.trim(), artist = request.artist.trim(), album = request.album.trim(),
                         albumArtist = request.albumArtist.trim(), year = request.year.takeIf { it in 1000..2100 } ?: 0,
                         genre = request.genre.trim()
@@ -136,7 +139,12 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 require(sameFile) { "The selected file does not match the original song. Nothing was changed." }
                 val flags = result.data?.flags?.and(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) ?: 0
                 if (flags != 0) runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
-                writeOriginal(request.copy(track = request.track.copy(uri = uri.toString())))
+                // Use the alternate SAF URI only for the physical write. Keep the original
+                // library URI when syncing Soundprint's database after the file is updated.
+                writeOriginal(
+                    request.copy(track = request.track.copy(uri = uri.toString())),
+                    libraryTrack = request.track
+                )
             } catch (e: Exception) { status = e.message ?: "The selected original file could not be updated." }
             finally { pendingWrite = null; saving = false }
         } else { pendingWrite = null; status = "File access cancelled. The original was not changed." }
