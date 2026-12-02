@@ -94,19 +94,22 @@ internal fun SoundprintSongsLibraryScreen(
 
     suspend fun refreshLibrary() {
         val loaded = withContext(Dispatchers.IO) {
-            library.allSongs(query = query.trim()) to library.recycleBin()
+            library.allSongs() to library.recycleBin()
         }
         tracks = loaded.first
         recycleItems = loaded.second
     }
 
-    LaunchedEffect(query) {
-        loading = true
-        tracks = withContext(Dispatchers.IO) { library.allSongs(query = query.trim()) }
-        loading = false
-    }
+    // Keep the complete library in memory and filter it with the shared search
+    // matcher. This avoids query-dependent database refresh races while typing.
     LaunchedEffect(library) {
-        recycleItems = withContext(Dispatchers.IO) { library.recycleBin() }
+        loading = true
+        val loaded = withContext(Dispatchers.IO) {
+            library.allSongs() to library.recycleBin()
+        }
+        tracks = loaded.first
+        recycleItems = loaded.second
+        loading = false
     }
     LaunchedEffect(initialRecycleBinOpen) {
         if (initialRecycleBinOpen) {
@@ -118,23 +121,39 @@ internal fun SoundprintSongsLibraryScreen(
 
     BackHandler(enabled = recycleOpen) { recycleOpen = false }
 
-    val visibleTracks = remember(tracks, sortBy, descending, query) {
+    val matchingTracks = remember(tracks, query) {
+        tracks.filter { track ->
+            soundprintSearchMatches(
+                query,
+                track.title,
+                track.artist,
+                track.album,
+                track.albumArtist,
+                track.genre,
+                track.folder,
+                track.fileName
+            )
+        }
+    }
+    val visibleTracks = remember(matchingTracks, sortBy, descending, query) {
+        val phrase = query.trim().replace(Regex("\\s+"), " ")
         val sorted = when {
-            query.isNotBlank() && sortBy == "Title" -> tracks.sortedWith(
+            query.isNotBlank() && sortBy == "Title" -> matchingTracks.sortedWith(
                 compareBy<MusicTrack> {
                     when {
-                        it.title.equals(query.trim(), ignoreCase = true) -> 0
-                        it.title.startsWith(query.trim(), ignoreCase = true) -> 1
-                        soundprintSearchMatches(query, it.title) -> 2
-                        else -> 3
+                        it.title.equals(phrase, ignoreCase = true) -> 0
+                        it.title.startsWith(phrase, ignoreCase = true) -> 1
+                        it.title.contains(phrase, ignoreCase = true) -> 2
+                        soundprintSearchMatches(query, it.title) -> 3
+                        else -> 4
                     }
                 }.thenBy { it.title.lowercase() }
             )
-            sortBy == "Artist" -> tracks.sortedWith(compareBy<MusicTrack> { it.artist.lowercase() }.thenBy { it.title.lowercase() })
-            sortBy == "Album" -> tracks.sortedWith(compareBy<MusicTrack> { it.album.lowercase() }.thenBy { it.trackNumber })
-            sortBy == "Date added" -> tracks.sortedBy { it.addedAt }
-            sortBy == "Duration" -> tracks.sortedBy { it.durationMs }
-            else -> tracks.sortedBy { it.title.lowercase() }
+            sortBy == "Artist" -> matchingTracks.sortedWith(compareBy<MusicTrack> { it.artist.lowercase() }.thenBy { it.title.lowercase() })
+            sortBy == "Album" -> matchingTracks.sortedWith(compareBy<MusicTrack> { it.album.lowercase() }.thenBy { it.trackNumber })
+            sortBy == "Date added" -> matchingTracks.sortedBy { it.addedAt }
+            sortBy == "Duration" -> matchingTracks.sortedBy { it.durationMs }
+            else -> matchingTracks.sortedBy { it.title.lowercase() }
         }
         if (descending) sorted.asReversed() else sorted
     }
