@@ -186,6 +186,21 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         try { db.delete("managed_playlist_tracks","playlist_id=? AND track_id=?",arrayOf(id,trackId));normalizePositions(db,id);db.execSQL("UPDATE managed_playlists SET updated_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),id));db.setTransactionSuccessful() }
         finally { db.endTransaction() }
     }
+    /** Atomically move a song into one playlist and out of every other managed playlist. */
+    fun moveTrackToPlaylist(id:String,trackId:String) {
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            db.rawQuery("SELECT 1 FROM managed_playlists WHERE id=?",arrayOf(id)).use { check(it.moveToFirst()) { "Playlist not found." } }
+            db.delete("managed_playlist_tracks","track_id=? AND playlist_id<>?",arrayOf(trackId,id))
+            val exists=db.rawQuery("SELECT 1 FROM managed_playlist_tracks WHERE playlist_id=? AND track_id=?",arrayOf(id,trackId)).use { it.moveToFirst() }
+            if(!exists) {
+                val position=db.rawQuery("SELECT COALESCE(MAX(position),-1)+1 FROM managed_playlist_tracks WHERE playlist_id=?",arrayOf(id)).use { if(it.moveToFirst()) it.getInt(0) else 0 }
+                db.insertOrThrow("managed_playlist_tracks",null,ContentValues().apply { put("playlist_id",id);put("track_id",trackId);put("position",position) })
+            }
+            db.execSQL("UPDATE managed_playlists SET updated_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),id))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     fun reorderPlaylist(id:String,from:Int,to:Int) {
         val db=writableDatabase;db.beginTransaction()
         try {
@@ -553,6 +568,10 @@ class MusicLibraryManager(context:Context) {
         require(trackIds.all { repository.track(it)!=null }) { "A selected song no longer exists in the library." };state.addToPlaylist(id,trackIds)
     }
     fun removeFromPlaylist(id:String,trackId:String)=state.removeFromPlaylist(id,trackId)
+    fun moveTrackToPlaylist(id:String,trackId:String) {
+        require(repository.track(trackId)!=null) { "Song not found." }
+        state.moveTrackToPlaylist(id,trackId)
+    }
     fun reorderPlaylist(id:String,from:Int,to:Int)=state.reorderPlaylist(id,from,to)
     fun playlistTracks(id:String):List<MusicTrack> {
         val ids=state.playlists().firstOrNull { it.id==id }?.trackIds ?: return emptyList()
