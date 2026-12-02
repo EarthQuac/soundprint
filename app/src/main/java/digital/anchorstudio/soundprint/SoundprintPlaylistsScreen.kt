@@ -574,6 +574,7 @@ private fun PlaylistDetailNative(
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var artistSongs by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(playlistId, refresh) {
@@ -743,7 +744,11 @@ private fun PlaylistDetailNative(
                                                 albumPickerTrack = track
                                             }
                                             "Edit" -> editTrack = track
-                                            "Artist" -> artistTrack = track
+                                            "Artist" -> {
+                                                artistTrack = track
+                                                val artistName = track.albumArtist.ifBlank { track.artist }
+                                                artistSongs = libraryManager.artistTracks(artistName)
+                                            }
                                             "Recycle" -> recycleTrack = track
                                         }
                                     } catch (error: Exception) {
@@ -869,11 +874,11 @@ private fun PlaylistDetailNative(
             title = artistName,
             icon = SoundprintIcons.User,
             onDismissRequest = { artistTrack = null },
-            subtitle = "Open the artist's songs from the Artists page.",
+            subtitle = artistSongs.size.toString() + " songs by this artist.",
             content = { Spacer(Modifier.height(1.dp)) },
             actions = {
                 TextButton(onClick = { artistTrack = null }) { Text("Close") }
-                TextButton(onClick = { artistTrack = null; SoundprintToast.info("Open Artists to browse " + artistName) }) { Text("OK") }
+                TextButton(enabled = artistSongs.isNotEmpty(), onClick = { playback.playTracks(artistSongs); artistTrack = null }) { Text("Play artist", fontWeight = FontWeight.SemiBold) }
             }
         )
     }
