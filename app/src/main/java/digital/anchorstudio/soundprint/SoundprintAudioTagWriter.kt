@@ -222,6 +222,7 @@ internal suspend fun saveTaggedAudioCopy(
     var destinationMayHaveChanged = false
     try {
         copyOriginalToFile(context, source, staged)
+        val originalArtwork = readArtworkBytes(staged)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
         destinationMayHaveChanged = true
         copyFileToUri(context, staged, destination)
@@ -230,11 +231,7 @@ internal suspend fun saveTaggedAudioCopy(
             verification,
             request,
             expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri!!) else null,
-            preservedArtwork = if (embedded) null else readArtworkBytes(source.let { original ->
-                File.createTempFile("soundprint-copy-art-verify-", ".$extension", context.cacheDir).also { temp ->
-                    try { copyOriginalToFile(context, original, temp) } catch (error: Exception) { temp.delete(); throw error }
-                }
-            })
+            preservedArtwork = if (embedded) null else originalArtwork
         )
         return SoundprintTagWriteResult(staged.length(), embedded)
     } catch (error: Exception) {
