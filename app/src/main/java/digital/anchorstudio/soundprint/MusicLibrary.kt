@@ -243,14 +243,23 @@ class MusicLibraryDatabase(context: Context) :
         val args=mutableListOf<String>()
         if(availableOnly) clauses += "is_available=1"
         if(favoritesOnly) clauses += "is_favorite=1"
-        if(query.isNotBlank()) {
-            clauses += "(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\' OR album_artist LIKE ? ESCAPE '\\' OR genre LIKE ? ESCAPE '\\' OR folder LIKE ? ESCAPE '\\')"
-            // Treat %, _ and \ typed by the user literally instead of as SQL wildcards.
-            val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            repeat(6) { args += "%$escaped%" }
+        val searchTokens = soundprintSearchTokens(query)
+        searchTokens.forEach { token ->
+            clauses += "(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\' OR album_artist LIKE ? ESCAPE '\\' OR genre LIKE ? ESCAPE '\\' OR folder LIKE ? ESCAPE '\\' OR file_name LIKE ? ESCAPE '\\')"
+            // Every typed word must match somewhere in the song metadata. Escape SQL wildcards
+            // so searches such as "100% Love" and file names remain literal.
+            val escaped = token.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            repeat(7) { args += "%$escaped%" }
         }
         val direction=if(ascending) "ASC" else "DESC"
-        return readableDatabase.rawQuery("SELECT * FROM tracks WHERE ${clauses.joinToString(" AND ")} ORDER BY $order $direction",args.toTypedArray())
+        val searchOrder = if (searchTokens.isEmpty()) "$order $direction" else {
+            val phrase = query.trim().replace(Regex("\\s+"), " ")
+            val escapedPhrase = phrase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            args += phrase
+            args += "%$escapedPhrase%"
+            "CASE WHEN title = ? COLLATE NOCASE THEN 0 WHEN title LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, $order $direction"
+        }
+        return readableDatabase.rawQuery("SELECT * FROM tracks WHERE ${clauses.joinToString(" AND ")} ORDER BY $searchOrder",args.toTypedArray())
             .use { c -> buildList { while(c.moveToNext()) add(c.toMusicTrack()) } }
     }
 
