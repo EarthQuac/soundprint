@@ -1480,7 +1480,11 @@ private fun SoundprintApp(
                                                 }
                                             }
                                             runCatching { SoundprintProAccess.refresh() }
-                                                .onSuccess { proStatus = it; SoundprintProGate.updateEntitlement(it.hasPro) }
+                                                .onSuccess {
+                                                    proStatus = it
+                                                    SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
+                                                    if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
+                                                }
                                             proMessage = when {
                                                 result.optBoolean("already_entitled") -> "This account already has active Pro access."
                                                 result.optBoolean("claimed") -> "Founder Access claimed. Lifetime Pro is now active on this account."
