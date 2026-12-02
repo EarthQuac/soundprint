@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.audiofx.BassBoost
 import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.Equalizer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -184,8 +185,10 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var standbyLoudnessEnhancer: LoudnessEnhancer? = null
     private var standbyLoudnessSessionId = 0
     private var playlistBassBoost: BassBoost? = null
+    private var playlistBassEqualizer: Equalizer? = null
     private var playlistBassSessionId = 0
     private var standbyPlaylistBassBoost: BassBoost? = null
+    private var standbyPlaylistBassEqualizer: Equalizer? = null
     private var standbyPlaylistBassSessionId = 0
     private var activeTrackId: String? = null
     private var activeOccurrenceKey: String? = null
@@ -351,9 +354,13 @@ class SoundprintPlaybackService : MediaSessionService() {
         standbyLoudnessSessionId = 0
         runCatching { playlistBassBoost?.release() }
         playlistBassBoost = null
+        runCatching { playlistBassEqualizer?.release() }
+        playlistBassEqualizer = null
         playlistBassSessionId = 0
         runCatching { standbyPlaylistBassBoost?.release() }
         standbyPlaylistBassBoost = null
+        runCatching { standbyPlaylistBassEqualizer?.release() }
+        standbyPlaylistBassEqualizer = null
         standbyPlaylistBassSessionId = 0
         drainListeningWrites()
         // Let queued history writes finish, then stop the scope so nothing outlives the service.
@@ -627,29 +634,77 @@ class SoundprintPlaybackService : MediaSessionService() {
         if (currentSessionId != sessionId) {
             if (standby) {
                 runCatching { standbyPlaylistBassBoost?.release() }
-                standbyPlaylistBassBoost = runCatching {
-                    BassBoost(0, sessionId).also { effect ->
-                        effect.setStrength(700.toShort())
-                        effect.enabled = enabled
-                    }
-                }.onFailure { Log.w("SoundprintPlayback", "Crossfade bass boost is not supported by this session.", it) }
-                    .getOrNull()
-                standbyPlaylistBassSessionId = sessionId
+                runCatching { standbyPlaylistBassEqualizer?.release() }
+                standbyPlaylistBassBoost = null
+                standbyPlaylistBassEqualizer = null
             } else {
                 runCatching { playlistBassBoost?.release() }
-                playlistBassBoost = runCatching {
-                    BassBoost(0, sessionId).also { effect ->
-                        effect.setStrength(700.toShort())
-                        effect.enabled = enabled
+                runCatching { playlistBassEqualizer?.release() }
+                playlistBassBoost = null
+                playlistBassEqualizer = null
+            }
+
+            // Prefer Android's dedicated low-frequency processor when the device exposes a
+            // controllable implementation. Several OEM effects silently report unsupported;
+            // in that case use a session-bound Equalizer low shelf instead of a no-op toggle.
+            val nativeBoost = runCatching {
+                BassBoost(0, sessionId).also { effect ->
+                    if (!effect.hasControl || !effect.strengthSupported) {
+                        effect.release()
+                        throw IllegalStateException("BassBoost is not controllable on this audio session")
                     }
-                }.onFailure { Log.w("SoundprintPlayback", "Playlist bass boost is not supported by this audio session.", it) }
-                    .getOrNull()
+                    effect.setStrength(850.toShort())
+                    effect.enabled = enabled
+                }
+            }.onFailure {
+                Log.w("SoundprintPlayback", "Native BassBoost unavailable; using low-frequency EQ fallback.", it)
+            }.getOrNull()
+
+            val fallbackEq = if (nativeBoost == null) runCatching {
+                Equalizer(0, sessionId).also { eq ->
+                    if (!eq.hasControl || eq.numberOfBands <= 0) {
+                        eq.release()
+                        throw IllegalStateException("No controllable equalizer bands are available")
+                    }
+                    val range = eq.bandLevelRange
+                    val boost = minOf(range[1].toInt(), 600).coerceAtLeast(0).toShort()
+                    var configuredBands = 0
+                    for (band in 0 until eq.numberOfBands.toInt()) {
+                        if (eq.getCenterFreq(band.toShort()) <= 250_000) {
+                            eq.setBandLevel(band.toShort(), boost)
+                            configuredBands++
+                        }
+                    }
+                    if (configuredBands == 0) {
+                        eq.release()
+                        throw IllegalStateException("The device equalizer exposes no bass bands")
+                    }
+                    eq.enabled = enabled
+                }
+            }.onFailure {
+                Log.e("SoundprintPlayback", "Neither native BassBoost nor EQ fallback could attach to the audio session.", it)
+            }.getOrNull() else null
+
+            if (standby) {
+                standbyPlaylistBassBoost = nativeBoost
+                standbyPlaylistBassEqualizer = fallbackEq
+                standbyPlaylistBassSessionId = sessionId
+            } else {
+                playlistBassBoost = nativeBoost
+                playlistBassEqualizer = fallbackEq
                 playlistBassSessionId = sessionId
             }
         } else {
             runCatching {
-                if (standby) standbyPlaylistBassBoost?.enabled = enabled
-                else playlistBassBoost?.enabled = enabled
+                if (standby) {
+                    standbyPlaylistBassBoost?.enabled = enabled
+                    standbyPlaylistBassEqualizer?.enabled = enabled
+                } else {
+                    playlistBassBoost?.enabled = enabled
+                    playlistBassEqualizer?.enabled = enabled
+                }
+            }.onFailure {
+                Log.w("SoundprintPlayback", "Could not update the active playlist bass processor.", it)
             }
         }
     }
