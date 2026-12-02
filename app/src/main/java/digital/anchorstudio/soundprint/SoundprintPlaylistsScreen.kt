@@ -360,8 +360,8 @@ fun SoundprintPlaylistsScreen(
                                         SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                     }
                                     Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(rule.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (!hasPro && !darkTheme) lockedColors.text else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("$count songs", fontSize = 11.sp, color = if (!hasPro && !darkTheme) lockedColors.muted else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(rule.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("$count songs", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 if (rule.preset) {
