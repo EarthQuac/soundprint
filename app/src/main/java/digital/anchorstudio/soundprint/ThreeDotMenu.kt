@@ -71,7 +71,7 @@ internal fun SoundprintThreeDotMenu(
                 expanded = false
                 onAction("Edit")
             }
-            SoundprintMenuItem("Edit file tags", SoundprintIcons.FileMusic) {
+            SoundprintMenuItem("Edit File Tags", SoundprintIcons.FileMusic) {
                 expanded = false
                 LocalSoundprintTagEditorNavigation.current.onOpen(track)
             }
