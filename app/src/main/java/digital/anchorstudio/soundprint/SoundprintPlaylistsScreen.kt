@@ -233,11 +233,11 @@ fun SoundprintPlaylistsScreen(
 
     val playlists = current?.playlists.orEmpty()
     val searchTerm = query.trim()
-    val filtered = playlists.filter { it.name.contains(searchTerm, ignoreCase = true) }
+    val filtered = playlists.filter { soundprintSearchMatches(searchTerm, it.name) }
     val matchingSongs = if (searchTerm.isBlank()) emptyList() else current?.tracks.orEmpty()
-        .filter { "${it.title} ${it.artist}".contains(searchTerm, ignoreCase = true) }
+        .filter { soundprintSearchMatches(searchTerm, it.title, it.artist) }
     val matchingSmartPlaylists = if (searchTerm.isBlank()) emptyList() else current?.smartPlaylists.orEmpty()
-        .filter { it.name.contains(searchTerm, ignoreCase = true) }
+        .filter { soundprintSearchMatches(searchTerm, it.name) }
     val showPlaylistRecommendations = SoundprintListeningPreferences.playlistRecommendationsEnabled(androidx.compose.ui.platform.LocalContext.current)
     val mixes = current?.let {
         listOf(
@@ -247,7 +247,7 @@ fun SoundprintPlaylistsScreen(
         )
     }.orEmpty()
     val matchingMixes = if (searchTerm.isBlank()) emptyList() else mixes
-        .filter { it.title.contains(searchTerm, ignoreCase = true) }
+        .filter { soundprintSearchMatches(searchTerm, it.title) }
 
     Column(Modifier.fillMaxSize()) {
         PlaylistPageHeader(
@@ -1508,7 +1508,9 @@ private fun AddSongsDialog(
     onAdd: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val candidates = allTracks.filter { it.id !in existingIds && "${it.title} ${it.artist} ${it.album}".contains(query.trim(), ignoreCase = true) }
+    val candidates = allTracks.filter {
+        it.id !in existingIds && soundprintSearchMatches(query, it.title, it.artist, it.album)
+    }
     SoundprintAlertTab(
             context = SoundprintTabContext.PLAYLIST,
         onDismissRequest = onDismiss,
