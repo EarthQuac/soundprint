@@ -1521,7 +1521,6 @@ private fun SoundprintApp(
                             onMinimize = {
                                 // The X action is the explicit "turn into mini-player" action.
                                 miniPlayerExpanded = false
-                                miniPlayerVisible = true
                                 nowPlayingOpen = false
                             }
                         )
