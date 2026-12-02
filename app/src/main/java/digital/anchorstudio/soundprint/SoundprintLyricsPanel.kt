@@ -557,20 +557,23 @@ fun SoundprintLyricsPanel(
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
-            val importedResult = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader -> readBoundedSoundprintLyrics(reader) }.orEmpty()
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                        readBoundedSoundprintLyrics(reader)
+                    }.orEmpty()
                 }
-            }
-            val imported = importedResult.getOrNull().orEmpty()
-            if (importedResult.isFailure) {
-                error = importedResult.exceptionOrNull()?.message ?: "That lyrics file could not be imported."
-            } else if (imported.isBlank()) {
-                error = "That file is empty or unavailable."
-            } else {
-                saveLyrics(imported, "Imported file", "", "", "", 0)
-                editorOpen = false
-                error = ""
+                if (imported.isBlank()) {
+                    error = "That file is empty or unavailable."
+                } else {
+                    saveLyrics(imported, "Imported file", "", "", "", 0)
+                    editorOpen = false
+                    error = ""
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "That lyrics file could not be imported."
             }
         }
     }

@@ -1138,9 +1138,8 @@ fun SoundprintNowPlayingScreen(
             onSave = { updated ->
                 scope.launch {
                     editSaving = true
-                    runCatching {
+                    try {
                         withContext(Dispatchers.IO) { library.updateSongMetadata(updated) }
-                    }.onSuccess {
                         title = updated.title
                         artist = updated.artist
                         album = updated.album
@@ -1148,10 +1147,13 @@ fun SoundprintNowPlayingScreen(
                         year = updated.year
                         artwork = updated.artworkUri
                         editTrack = null
-                    }.onFailure {
-                        SoundprintNotificationCenter.error(it.message ?: "Could not save song information.")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        SoundprintNotificationCenter.error(failure.message ?: "Could not save song information.")
+                    } finally {
+                        editSaving = false
                     }
-                    editSaving = false
                 }
             }
         )
