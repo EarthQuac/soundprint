@@ -299,6 +299,7 @@ class MainActivity : ComponentActivity() {
         val activityWindow = window
         setContent {
             var showSplash by remember { mutableStateOf(true) }
+            var favoriteRefreshSignal by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxSize()) {
             val preferences = remember { getSharedPreferences("soundprint_native_preferences", MODE_PRIVATE) }
             var backgroundActivityEnabled by remember {
@@ -1524,6 +1525,7 @@ private fun SoundprintApp(
                                 miniPlayerExpanded = false
                                 nowPlayingOpen = false
                             },
+                            onFavoriteChanged = { favoriteRefreshSignal++ }
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
@@ -1634,6 +1636,7 @@ private fun SoundprintApp(
                             0 -> HomeScreen(
                                 libraryManager = libraryManager,
                                 playback = playbackConnection,
+                                favoriteRefreshSignal = favoriteRefreshSignal,
                                 libraryTrackCount = libraryTrackCount,
                                 onSettings = { settingsOpen = true },
                                 onImportAudio = { addMusicDialogOpen = true },
@@ -2057,6 +2060,7 @@ private fun PublicHomeScreen(onContinue: () -> Unit) {
 private fun HomeScreen(
     libraryManager: MusicLibraryManager,
     playback: SoundprintPlaybackConnection,
+    favoriteRefreshSignal: Int,
     libraryTrackCount: Int,
     onSettings: () -> Unit,
     onImportAudio: () -> Unit,
@@ -2086,6 +2090,7 @@ private fun HomeScreen(
     var editGenreSuggestions by remember { mutableStateOf(emptyList<SoundprintGenreSuggestion>()) }
     var searchOpen by remember { mutableStateOf(false) }
     var refreshVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(favoriteRefreshSignal) { refreshVersion++ }
     var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     val homeScope = rememberCoroutineScope()
