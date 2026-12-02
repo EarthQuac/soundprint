@@ -10,7 +10,7 @@ All paths below are repository-relative and were checked against the current `ma
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Soundprint tab/modal surface | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintTab.kt` | Shared adaptive tab/modal surface, context sizing, entrance animation, scroll behavior, header and actions | Use `SoundprintTab` for standard tab/dialog surfaces. Use its context, title, content, and action APIs; do not build a competing dialog shell. |
+| Soundprint tab/modal surface | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintTab.kt` | Shared adaptive tab/modal surface, context sizing, entrance animation, scroll behavior, header and actions | Use `SoundprintTab` for standard tab/dialog surfaces, artwork selection, Help, upgrade prompts and player settings. Use its context, title, content, and action APIs; do not build a competing dialog shell. |
 | Soundprint alert tab | `SoundprintTab.kt` | Alert-dialog-compatible surface | Use `SoundprintAlertTab` rather than a new custom alert shell. |
 | Dialog compatibility entry point | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintOverlays.kt` | `SoundprintDialog` forwards standard dialogs through `SoundprintTab` | Preserve this bridge and use it where its API fits. |
 | Add Music dialog | `SoundprintOverlays.kt` | Shared import-source chooser | Reuse `SoundprintAddMusicDialog` rather than creating a separate import chooser. |
@@ -60,7 +60,7 @@ All paths below are repository-relative and were checked against the current `ma
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
 | Universal notification center | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNotificationCenter.kt` | Single entry point for in-app success/error/warning/info/loading feedback and Android system-notification channel creation, palette accent, permission-aware dispatch and cancellation | Route every app feedback call through `SoundprintNotificationCenter`. System notifications must use its channel/post/cancel/accent helpers. Feature-specific builders may supply their own content/progress, but must not bypass the center for dispatch. |
-| In-app notification renderer | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintToast.kt` | `SoundprintToastHost` animated in-app notification presentation and queue state | `SoundprintNotificationHost` in `SoundprintNotificationCenter.kt` mounts this renderer. Do not call it directly from feature screens or MainActivity. |
+| In-app notification renderer | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintToast.kt` | Internal `SoundprintToastHost` animated in-app notification presentation, bounded queue, duplicate suppression and loading-to-result replacement | `SoundprintNotificationHost` in `SoundprintNotificationCenter.kt` mounts this renderer. Feature screens must call only `SoundprintNotificationCenter`; never call the renderer/state object directly. |
 | Theme tokens and palette | `app/src/main/java/digital/anchorstudio/soundprint/MainActivity.kt` (inspect the theme/token declarations and CompositionLocals there) | Active palette, dark-theme state and theme tokens consumed by shared components | Before adding colors, inspect the theme/token source and use MaterialTheme/Soundprint tokens. Do not hard-code screen-specific replacements for shared theme colors. |
 | Shared menu and dialog visuals | `SoundprintOverlays.kt` | Shared rounded surfaces, borders, palette-aware dropdowns and dialog routing | Prefer these primitives over locally recreated surfaces. |
 
@@ -90,7 +90,12 @@ Before writing code, answer these questions:
 - [ ] If I introduced a new reusable master, did I update this registry in the same commit?
 - [ ] Have I tested and verified the exact commit before reporting completion?
 
-## 9. Registry maintenance
+## 9. Intentional presentation exceptions
+
+- Full-screen, time-synchronized karaoke playback in `SoundprintLyricsPanel.kt` uses an immersive edge-to-edge surface rather than the content-sized `SoundprintTab`. This is an intentional playback experience, not a competing standard dialog. Keep its exit behavior, full-screen layout and lyric timing intact; any future shared immersive-surface master must preserve those requirements.
+- Android system notifications use platform `Notification` objects because WorkManager foreground services require them. Feature code may build the notification content/progress, but channel creation, accent, posting and cancellation must go through `SoundprintNotificationCenter`.
+
+## 10. Registry maintenance
 
 This registry must be updated in the same commit whenever:
 - a new shared/master component is introduced;
