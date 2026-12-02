@@ -81,20 +81,35 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         }
     }
 
+    val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val persisted = runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (persisted.isSuccess) {
+                artworkUri = uri.toString()
+                embedArt = access.canWriteSoundprintArtworkToFile
+                artworkError = null
+            } else {
+                artworkError = "Could not keep access to that image. Please choose another."
+            }
+        }
+    }
+
     val tracks = remember(query, refresh) { library.searchSongs(query).take(100) }
     val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
     val hasSoundprintArt = remember(selected?.artworkUri) {
         selected?.artworkUri?.let { SoundprintArtwork.isBundledUri(context, it) } == true
     }
 
-    LaunchedEffect(selectedId, selected?.title, selected?.artist, selected?.album, selected?.albumArtist, selected?.year, selected?.genre) {
+    LaunchedEffect(selectedId, selected?.title, selected?.artist, selected?.album, selected?.albumArtist, selected?.year, selected?.genre, selected?.artworkUri) {
         selected?.let {
             title = it.title; artist = it.artist; album = it.album; albumArtist = it.albumArtist
             year = it.year.takeIf { y -> y in 1000..2100 }?.toString().orEmpty(); genre = it.genre
+            artworkUri = it.artworkUri
+            artworkError = null
+            embedArt = !it.artworkUri.isNullOrBlank() && access.canWriteSoundprintArtworkToFile
         }
-    }
-    LaunchedEffect(selectedId, hasSoundprintArt, access.canWriteSoundprintArtworkToFile) {
-        embedArt = hasSoundprintArt && access.canWriteSoundprintArtworkToFile
     }
 
     suspend fun writeOriginal(
