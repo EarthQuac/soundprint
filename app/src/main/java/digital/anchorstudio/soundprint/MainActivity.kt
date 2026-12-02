@@ -1342,6 +1342,7 @@ private fun SoundprintApp(
             else -> null
         }
         proFocusFeature = feature
+        miniPlayerExpanded = false
         nowPlayingOpen = false
         tagEditorOpen = false
         settingsOpen = false
