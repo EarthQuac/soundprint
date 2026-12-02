@@ -101,7 +101,8 @@ class LyricsLookupRepository(
                         artist = artist,
                         album = item.optString("albumName"),
                         durationSeconds = item.optDouble("duration", 0.0).coerceAtLeast(0.0),
-                        syncedLyrics = item.optString("syncedLyrics").takeIf { it.isNotBlank() },
+                        syncedLyrics = parseLyricsFileWordSync(item.optString("lyricsfile"))
+                            ?: item.optString("syncedLyrics").takeIf { it.isNotBlank() },
                         plainLyrics = item.optString("plainLyrics").takeIf { it.isNotBlank() },
                         releaseYear = 0,
                         instrumental = item.optBoolean("instrumental", false),
@@ -275,9 +276,10 @@ class LyricsLookupRepository(
 
     private fun parseTrack(item: JSONObject): LyricsLookupResult? {
         val synced = item.optString("syncedLyrics").takeIf { it.isNotBlank() }
+        val wordTimed = parseLyricsFileWordSync(item.optString("lyricsfile"))
         val plain = item.optString("plainLyrics").takeIf { it.isNotBlank() }
         val instrumental = item.optBoolean("instrumental", false)
-        val text = synced ?: plain ?: ""
+        val text = wordTimed ?: synced ?: plain ?: ""
         if (text.isBlank() && !instrumental) return null
         val artist = item.optString("artistName").ifBlank { "Unknown artist" }
         val title = item.optString("trackName").ifBlank { "Unknown track" }
@@ -285,7 +287,7 @@ class LyricsLookupRepository(
         return LyricsLookupResult(
             lyrics = text,
             source = "LRCLIB · $artist",
-            synced = synced != null,
+            synced = synced != null || wordTimed != null,
             matchedTitle = title,
             matchedArtist = artist,
             matchedAlbum = album,
@@ -295,6 +297,73 @@ class LyricsLookupRepository(
             hasWordSync = item.optBoolean("hasWordSync", false),
             lyricsFile = item.optString("lyricsfile").takeIf { it.isNotBlank() }
         )
+    }
+
+    /**
+     * LRCLIB's Lyricsfile YAML is the only LRCLIB field that carries word-level
+     * timestamps. Convert its lines[].words into the inline LRC word tags already
+     * understood by Soundprint's karaoke renderer.
+     */
+    private fun parseLyricsFileWordSync(raw: String): String? {
+        if (raw.isBlank()) return null
+        data class Word(val text: String, var startMs: Long? = null)
+        data class Line(val text: String, var startMs: Long? = null, val words: MutableList<Word> = mutableListOf())
+
+        fun scalar(value: String): String {
+            val clean = value.trim()
+            return when {
+                clean.startsWith("\\\"") && clean.endsWith("\\\"") && clean.length >= 2 ->
+                    clean.substring(1, clean.length - 1).replace("\\\\\"", "\\\"").replace("\\\\n", "\\n").replace("\\\\\\\\", "\\\\")
+                clean.startsWith("'") && clean.endsWith("'") && clean.length >= 2 ->
+                    clean.substring(1, clean.length - 1).replace("''", "'")
+                else -> clean.substringBefore(" #").trim()
+            }
+        }
+        fun timestamp(ms: Long): String {
+            val centiseconds = ms.coerceAtLeast(0L) / 10L
+            return "[%02d:%02d.%02d]".format(Locale.ROOT, centiseconds / 6000L, (centiseconds % 6000L) / 100L, centiseconds % 100L)
+        }
+
+        val lines = mutableListOf<Line>()
+        var currentLine: Line? = null
+        var currentWord: Word? = null
+        var insideLines = false
+        var insideWords = false
+        raw.lineSequence().forEach { source ->
+            val indent = source.takeWhile { it == ' ' }.length
+            val value = source.trim()
+            when {
+                indent == 0 && value == "lines:" -> { insideLines = true; insideWords = false }
+                indent == 0 && value.startsWith("plain:") -> { insideLines = false; insideWords = false }
+                insideLines && indent == 2 && value.startsWith("- text:") -> {
+                    currentLine = Line(scalar(value.substringAfter("text:"))).also(lines::add)
+                    currentWord = null
+                    insideWords = false
+                }
+                insideLines && indent == 4 && value == "words:" -> { insideWords = true; currentWord = null }
+                insideLines && indent == 4 && value.startsWith("start_ms:") && !insideWords -> {
+                    currentLine?.startMs = value.substringAfter("start_ms:").trim().toLongOrNull()
+                }
+                insideLines && indent == 6 && value.startsWith("- text:") && insideWords -> {
+                    currentWord = Word(scalar(value.substringAfter("text:"))).also { currentLine?.words?.add(it) }
+                }
+                insideLines && indent == 8 && value.startsWith("start_ms:") && insideWords -> {
+                    currentWord?.startMs = value.substringAfter("start_ms:").trim().toLongOrNull()
+                }
+                insideLines && indent <= 2 && value.startsWith("- ") -> insideWords = false
+            }
+        }
+
+        val timedLines = lines.mapNotNull { line ->
+            val timedWords = line.words.filter { it.text.isNotEmpty() && it.startMs != null }
+            if (timedWords.isEmpty()) return@mapNotNull null
+            val lineStart = line.startMs ?: timedWords.first().startMs ?: return@mapNotNull null
+            timestamp(lineStart) + timedWords.joinToString("") { word ->
+                val time = timestamp(word.startMs ?: lineStart).removePrefix("[").removeSuffix("]")
+                "<" + time + ">" + word.text
+            }
+        }
+        return timedLines.takeIf { it.isNotEmpty() }?.joinToString("\\n")
     }
 
     private fun requestJsonArray(url: String): JSONArray {
