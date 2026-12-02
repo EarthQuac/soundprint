@@ -316,7 +316,7 @@ fun SoundprintPlaylistsScreen(
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    ProFeatureBadge(sparkleSize = 11.dp)
+                                    ProFeatureBadge()
                                 }
                                 Text(
                                     if (SoundprintListeningPreferences.automaticPlaylistsEnabled(androidx.compose.ui.platform.LocalContext.current)) "Auto-updating" else "Paused in Settings · rules saved",
