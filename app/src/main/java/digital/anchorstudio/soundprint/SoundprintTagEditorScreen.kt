@@ -52,6 +52,21 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var confirmOverwrite by remember { mutableStateOf(false) }
     var pendingCopy by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
     var pendingWrite by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
+    var recoveryBackups by remember { mutableStateOf(emptyList<SoundprintAudioTagRecoveryBackup>()) }
+    var pendingRecoveryBackup by remember { mutableStateOf<SoundprintAudioTagRecoveryBackup?>(null) }
+
+    LaunchedEffect(Unit) {
+        recoveryBackups = withContext(Dispatchers.IO) {
+            listSoundprintAudioTagRecoveryBackups(context.applicationContext)
+        }
+    }
+    LaunchedEffect(status) {
+        if (status?.contains("recovery backup", ignoreCase = true) == true) {
+            recoveryBackups = withContext(Dispatchers.IO) {
+                listSoundprintAudioTagRecoveryBackups(context.applicationContext)
+            }
+        }
+    }
 
     val tracks = remember(query, refresh) { library.searchSongs(query).take(100) }
     val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
@@ -115,6 +130,28 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             } catch (e: Exception) { status = e.message ?: "The tagged copy could not be saved." }
             finally { saving = false }
         } else if (request != null) status = "Copy export cancelled. The original was not changed."
+    }
+
+    val recoverySaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destination ->
+        val recovery = pendingRecoveryBackup
+        pendingRecoveryBackup = null
+        if (destination != null && recovery != null) scope.launch {
+            saving = true
+            try {
+                withContext(Dispatchers.IO) {
+                    exportSoundprintAudioTagRecoveryBackup(context.applicationContext, recovery, destination)
+                    discardSoundprintAudioTagRecoveryBackup(recovery)
+                }
+                recoveryBackups = withContext(Dispatchers.IO) {
+                    listSoundprintAudioTagRecoveryBackups(context.applicationContext)
+                }
+                status = "Recovery copy saved. Keep it somewhere safe in case you need to restore the original audio file."
+            } catch (error: Exception) {
+                status = error.message ?: "The recovery copy could not be exported."
+            } finally {
+                saving = false
+            }
+        }
     }
 
     val mediaWritePermission = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -205,6 +242,49 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+            if (recoveryBackups.isNotEmpty()) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Audio recovery backup available", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "A previous tag update could not be fully rolled back or was interrupted. Export this original-file backup and keep it safe before trying another edit.",
+                            fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        recoveryBackups.forEach { recovery ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    recovery.originalFileName.ifBlank { "Audio file recovery backup" },
+                                    Modifier.weight(1f),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                TextButton(
+                                    enabled = !saving,
+                                    onClick = {
+                                        pendingRecoveryBackup = recovery
+                                        val original = recovery.originalFileName.ifBlank { "Audio" }
+                                        val dot = original.lastIndexOf('.')
+                                        val base = if (dot > 0) original.substring(0, dot) else original
+                                        val ext = if (dot > 0) original.substring(dot) else ".audio"
+                                        recoverySaver.launch("$base Recovery Copy$ext")
+                                    }
+                                ) { Text("Export backup") }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             OutlinedTextField(query, { query = it; selectedId = null; status = null }, Modifier.fillMaxWidth(),
                 singleLine = true, leadingIcon = { SoundprintIcon(SoundprintIcons.Search, null) },
                 placeholder = { Text("Find a track…") }, shape = RoundedCornerShape(14.dp), colors = soundprintOutlinedFieldColors())
