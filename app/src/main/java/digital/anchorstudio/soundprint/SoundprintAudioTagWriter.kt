@@ -1,0 +1,217 @@
+package digital.anchorstudio.soundprint
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.images.ArtworkFactory
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Metadata-only audio file editing. Jaudiotagger rewrites the container's tag blocks;
+ * it does not decode, process, or re-encode the audio stream.
+ */
+data class SoundprintTagWriteRequest(
+    val track: MusicTrack,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumArtist: String,
+    val year: Int,
+    val genre: String,
+    val embedSoundprintArtwork: Boolean = false
+)
+
+internal data class SoundprintTagWriteResult(
+    val bytesWritten: Long,
+    val embeddedSoundprintArtwork: Boolean
+)
+
+private val SOUNDPRINT_TAG_FORMATS = setOf(
+    "mp3", "flac", "ogg", "oga", "m4a", "m4b", "m4p", "mp4",
+    "wma", "wav", "aif", "ra", "rm"
+)
+
+private fun SoundprintTagWriteRequest.extension(): String {
+    val fromName = File(track.fileName).extension.lowercase(Locale.ROOT)
+    if (fromName in SOUNDPRINT_TAG_FORMATS) return fromName
+    val fromUri = File(Uri.parse(track.uri).lastPathSegment.orEmpty()).extension.lowercase(Locale.ROOT)
+    if (fromUri in SOUNDPRINT_TAG_FORMATS) return fromUri
+    return when (track.mimeType.lowercase(Locale.ROOT)) {
+        "audio/mpeg" -> "mp3"
+        "audio/flac" -> "flac"
+        "audio/ogg", "application/ogg" -> "ogg"
+        "audio/mp4", "audio/x-m4a" -> "m4a"
+        "audio/x-ms-wma", "audio/wma" -> "wma"
+        "audio/wav", "audio/x-wav" -> "wav"
+        "audio/aiff", "audio/x-aiff" -> "aif"
+        else -> error("This audio format is not supported for tag writing yet.")
+    }
+}
+
+private fun copyOriginalToFile(context: Context, uri: Uri, destination: File) {
+    val input = context.contentResolver.openInputStream(uri)
+        ?: error("Soundprint could not read the original audio file.")
+    input.use { source ->
+        destination.outputStream().buffered().use { target ->
+            source.copyTo(target, 128 * 1024)
+            target.flush()
+        }
+    }
+    require(destination.length() > 0L) { "The selected audio file is empty or unavailable." }
+}
+
+private fun copyFileToUri(context: Context, source: File, destination: Uri) {
+    val output = context.contentResolver.openOutputStream(destination, "wt")
+        ?: error("Android did not allow Soundprint to write to this audio file.")
+    output.use { target ->
+        source.inputStream().buffered().use { input -> input.copyTo(target, 128 * 1024) }
+        target.flush()
+    }
+}
+
+private fun bundledArtworkAsJpeg(context: Context, uri: String): ByteArray {
+    require(SoundprintArtwork.isBundledUri(context, uri)) {
+        "Only Soundprint-provided artwork can be embedded. Artwork selected from your own files stays in Soundprint."
+    }
+    val input = context.contentResolver.openInputStream(Uri.parse(uri))
+        ?: error("Soundprint artwork could not be opened.")
+    val bitmap = input.use { BitmapFactory.decodeStream(it) }
+        ?: error("Soundprint artwork could not be decoded.")
+    return try {
+        ByteArrayOutputStream().use { output ->
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)) {
+                "Soundprint artwork could not be prepared for the audio file."
+            }
+            output.toByteArray()
+        }
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+private fun applyTagsToStagedFile(
+    context: Context,
+    stagedFile: File,
+    request: SoundprintTagWriteRequest,
+    canEmbedSoundprintArtwork: Boolean
+): Boolean {
+    require(request.title.isNotBlank()) { "A song title is required." }
+    val audioFile = AudioFileIO.read(stagedFile)
+    val tag = audioFile.getTagOrCreateAndSetDefault()
+
+    fun replaceField(key: FieldKey, value: String) {
+        tag.deleteField(key)
+        if (value.isNotBlank()) tag.setField(key, value.trim())
+    }
+
+    replaceField(FieldKey.TITLE, request.title)
+    replaceField(FieldKey.ARTIST, request.artist)
+    replaceField(FieldKey.ALBUM, request.album)
+    replaceField(FieldKey.ALBUM_ARTIST, request.albumArtist)
+    replaceField(FieldKey.YEAR, request.year.takeIf { it in 1000..2100 }?.toString().orEmpty())
+    replaceField(FieldKey.GENRE, request.genre)
+
+    val embedArtwork = request.embedSoundprintArtwork &&
+        canEmbedSoundprintArtwork &&
+        SoundprintArtwork.isBundledUri(context, request.track.artworkUri)
+
+    if (embedArtwork) {
+        val jpeg = bundledArtworkAsJpeg(context, request.track.artworkUri!!)
+        val artwork = ArtworkFactory.getNew().apply {
+            binaryData = jpeg
+            mimeType = "image/jpeg"
+            description = "Soundprint artwork"
+            pictureType = 3 // Front cover
+        }
+        tag.deleteArtworkField()
+        tag.setField(artwork)
+    }
+
+    audioFile.commit()
+
+    // Re-open the staged result before touching the user's original file.
+    val verification = AudioFileIO.read(stagedFile)
+    val savedTitle = verification.tag?.getFirst(FieldKey.TITLE)?.trim().orEmpty()
+    check(savedTitle == request.title.trim()) {
+        "The updated audio tags could not be verified. The original file has not been changed."
+    }
+    return embedArtwork
+}
+
+/** Writes a tagged copy to the user-selected destination. The source file is never opened for writing. */
+suspend fun saveTaggedAudioCopy(
+    context: Context,
+    request: SoundprintTagWriteRequest,
+    destination: Uri,
+    canEmbedSoundprintArtwork: Boolean
+): SoundprintTagWriteResult {
+    val extension = request.extension()
+    val staged = File.createTempFile("soundprint-tag-", ".$extension", context.cacheDir)
+    try {
+        copyOriginalToFile(context, Uri.parse(request.track.uri), staged)
+        val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
+        copyFileToUri(context, staged, destination)
+        return SoundprintTagWriteResult(staged.length(), embedded)
+    } finally {
+        staged.delete()
+    }
+}
+
+/**
+ * Safely replaces only the tag data in the original URI. A private backup is retained
+ * until the replacement has been re-opened and its written title verified. If anything
+ * fails after the destination starts changing, the backup is copied back before failing.
+ */
+suspend fun overwriteOriginalAudioTags(
+    context: Context,
+    request: SoundprintTagWriteRequest,
+    canEmbedSoundprintArtwork: Boolean
+): SoundprintTagWriteResult {
+    val extension = request.extension()
+    val source = Uri.parse(request.track.uri)
+    val backup = File.createTempFile("soundprint-tag-backup-", ".$extension", context.cacheDir)
+    val staged = File.createTempFile("soundprint-tag-stage-", ".$extension", context.cacheDir)
+    val verification = File.createTempFile("soundprint-tag-verify-", ".$extension", context.cacheDir)
+    var destinationMayHaveChanged = false
+    try {
+        copyOriginalToFile(context, source, backup)
+        backup.copyTo(staged, overwrite = true)
+        val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
+
+        destinationMayHaveChanged = true
+        copyFileToUri(context, staged, source)
+        copyOriginalToFile(context, source, verification)
+        val written = AudioFileIO.read(verification)
+        check(written.tag?.getFirst(FieldKey.TITLE)?.trim() == request.title.trim()) {
+            "The updated file did not pass verification."
+        }
+
+        return SoundprintTagWriteResult(staged.length(), embedded)
+    } catch (error: Exception) {
+        if (destinationMayHaveChanged && backup.exists()) {
+            try {
+                copyFileToUri(context, backup, source)
+                backup.delete()
+            } catch (restoreError: Exception) {
+                // Keep the private backup for recovery rather than deleting the only safe copy.
+                error.addSuppressed(restoreError)
+                throw IllegalStateException(
+                    "The tag update failed and Android could not restore the original automatically. " +
+                        "A recovery backup has been retained inside Soundprint's private storage.",
+                    error
+                )
+            }
+        }
+        throw error
+    } finally {
+        staged.delete()
+        verification.delete()
+        backup.delete()
+    }
+}
