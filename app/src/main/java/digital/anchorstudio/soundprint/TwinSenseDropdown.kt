@@ -198,9 +198,9 @@ internal fun TwinSenseDropdown(
                             onClick = { startScan(false) }
                         )
                     }
-                    SoundprintProUnlockReveal(
+                    ProFeatureGate(
+                        modifier = Modifier.weight(1f),
                         featureKey = "twinsense_advanced_scan",
-                        modifier = Modifier.weight(1f)
                     ) {
                         TwinSenseScanButton(
                             title = "Advanced scan",
