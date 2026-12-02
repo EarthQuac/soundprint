@@ -15,16 +15,16 @@ All paths below are repository-relative and were checked against the current `ma
 | Dialog compatibility entry point | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintOverlays.kt` | `SoundprintDialog` forwards standard dialogs through `SoundprintTab` | Preserve this bridge and use it where its API fits. |
 | Add Music dialog | `SoundprintOverlays.kt` | Shared import-source chooser | Reuse `SoundprintAddMusicDialog` rather than creating a separate import chooser. |
 
-## 2. Pro access, badges, gates and unlock animation
+## 2. Pro entitlement without lock or sparkle visuals
+
+Pro entitlement and feature enforcement remain part of Soundprint, but **the interface must never display lock icons, lock overlays, dimmed/greyed lock states, Pro sparkle glyphs, Pro badge animations, or unlock-reveal effects**. Pro access is enforced only by the existing account/entitlement checks at feature action and data boundaries. Do not use a visual lock as an access-control mechanism.
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Pro feature badge | `app/src/main/java/digital/anchorstudio/soundprint/ProAccess.kt` | `ProFeatureBadge` animated shared Pro sparkle/visual indicator at a consistent 16dp size | Always use `ProFeatureBadge`; it owns the shared badge appearance and entrance animation. Never draw or invent a local Pro badge/sparkle. |
-| Pro feature gate and lock treatment | `ProAccess.kt` | `ProFeatureGate`, shared dimmed/locked state, tappable lock indicator and shared reveal invocation | Wrap every gated feature surface with this gate. It provides the common lock visual and opens Pro. Enforce entitlement again in the action/controller/data boundary; a visual overlay alone is not authorization. |
-| Pro sparkle | `ProAccess.kt` | `SoundprintProSparkle` shared Pro glyph | Reuse for Pro identity; do not draw a separate sparkle. |
-| Pro unlock reveal animation | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProUnlockAnimation.kt` | `SoundprintProUnlockReveal`, first-view reveal and per-feature seen state | All gated surfaces should receive the shared reveal through `ProFeatureGate`; do not create per-screen unlock animations. |
-| Pro upgrade prompt/card | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintUpgradePrompt.kt` | Shared upgrade prompt, benefit copy and `UpgradeCardContent` | Reuse the shared prompt/card for Pro upgrade entry points; do not build a parallel upsell card. |
-| Pro access state and enforcement | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt` and `ProAccess.kt` | Pro entitlement/gate state and UI access contract | Inspect both the state/enforcement implementation and UI gate before changing access behavior. Do not treat badge visibility as access control. |
+| Pro entitlement state and enforcement | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt` and `ProAccess.kt` | Verified Pro entitlement and sensitive feature authorization | Keep server-backed entitlement checks at action/controller/data boundaries. Do not add lock indicators, lock overlays, dimming, sparkle badges, or unlock animations. |
+| Pro upgrade prompt | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintUpgradePrompt.kt` | Shared Pro upgrade prompt and benefit copy | Reuse the shared prompt when an action requires Pro, but present it without lock or sparkle artwork. |
+
+**Retired:** `SoundprintProUnlockAnimation.kt` was removed. `ProFeatureBadge` and `ProFeatureGate` remain source-compatible no-op visual wrappers only; they must not draw, dim, disable, or decorate content. Feature access checks belong in the action/controller/data layer.
 
 ## 3. Menus and contextual actions
 
@@ -85,6 +85,7 @@ Before writing code, answer these questions:
 - [ ] Have I searched for existing master components and consumers?
 - [ ] Have I read the complete source of every relevant master?
 - [ ] Am I reusing the master rather than reproducing its UI or behavior?
+- [ ] Have I verified that no lock icon, lock overlay, dimmed lock state, Pro sparkle, Pro badge animation, or unlock-reveal effect was introduced?
 - [ ] If a master needs work, am I extending it and checking all consumers?
 - [ ] Have I preserved page-specific action scope, access checks, state, and accessibility?
 - [ ] If I introduced a new reusable master, did I update this registry in the same commit?
