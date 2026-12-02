@@ -1468,8 +1468,17 @@ private fun PlayerQuickAction(
             verticalArrangement = Arrangement.Center
         ) {
             SoundprintIcon(icon, null, modifier = Modifier.size(21.dp), tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(9.dp))
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(7.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                if (proFeature) {
+                    Spacer(Modifier.width(4.dp))
+                    ProFeatureBadge()
+                }
+            }
         }
     }
 }
