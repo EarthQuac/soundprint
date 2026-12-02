@@ -369,7 +369,7 @@ private fun TwinSenseScanButton(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (locked) {
-                    ProFeatureBadge(sparkleSize = 13.dp)
+                    ProFeatureBadge()
                 }
             }
         }
