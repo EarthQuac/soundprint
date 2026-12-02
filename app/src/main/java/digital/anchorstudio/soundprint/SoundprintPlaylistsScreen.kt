@@ -331,7 +331,7 @@ fun SoundprintPlaylistsScreen(
                             ) {
                                 SoundprintIcon(SoundprintIcons.Plus, null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("New playlist", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                Text("New smart playlist", fontSize = 12.sp, maxLines = 1, softWrap = false)
                             }
                         }
                         current?.smartPlaylists.orEmpty().forEach { rule ->
@@ -381,6 +381,7 @@ fun SoundprintPlaylistsScreen(
                                         }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Spacer(Modifier.width(8.dp))
                                         SoundprintIcon(SoundprintIcons.Trash2, "Delete ${rule.name}", Modifier.size(17.dp).clip(RoundedCornerShape(8.dp)).clickable {
+                                            presetStore.delete(rule.id)
                                             libraryManager.deleteSmartPlaylist(rule.id)
                                             refreshVersion++
                                         }.padding(4.dp), tint = MaterialTheme.colorScheme.error)
@@ -596,6 +597,7 @@ private fun PlaylistDetailNative(
         presetStore.set(playlistId, next)
     }
     var renameOpen by remember { mutableStateOf(false) }
+    var deleteConfirmOpen by remember { mutableStateOf(false) }
     var playlistMenuExpanded by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
@@ -736,7 +738,7 @@ private fun PlaylistDetailNative(
                     Text("⋮", modifier = Modifier.size(42.dp).clip(CircleShape).clickable { playlistMenuExpanded = true }.padding(top = 5.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     DropdownMenu(expanded = playlistMenuExpanded, onDismissRequest = { playlistMenuExpanded = false }) {
                         DropdownMenuItem(text = { Text("Rename playlist") }, onClick = { playlistMenuExpanded = false; name = selected.name; renameOpen = true })
-                        DropdownMenuItem(text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }, onClick = { playlistMenuExpanded = false; presetStore.delete(selected.id); libraryManager.deletePlaylist(selected.id); onBack(); onChanged() })
+                        DropdownMenuItem(text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) }, onClick = { playlistMenuExpanded = false; deleteConfirmOpen = true })
                     }
                 }
             }
@@ -797,6 +799,13 @@ private fun PlaylistDetailNative(
             }
         }
     }
+    if (deleteConfirmOpen) AlertDialog(
+        onDismissRequest = { deleteConfirmOpen = false },
+        title = { Text("Delete playlist?") },
+        text = { Text("Delete ${selected.name}? Its songs will remain in your library.") },
+        confirmButton = { TextButton(onClick = { presetStore.delete(selected.id); libraryManager.deletePlaylist(selected.id); deleteConfirmOpen = false; onBack(); onChanged() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { deleteConfirmOpen = false }) { Text("Cancel") } }
+    )
     if (renameOpen) AlertDialog(
         onDismissRequest = { renameOpen = false }, title = { Text("Rename playlist") },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
