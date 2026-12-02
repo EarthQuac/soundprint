@@ -649,7 +649,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             // in that case use a session-bound Equalizer low shelf instead of a no-op toggle.
             val nativeBoost = runCatching {
                 BassBoost(0, sessionId).also { effect ->
-                    if (!effect.hasControl || !effect.strengthSupported) {
+                    if (!effect.hasControl() || !effect.strengthSupported) {
                         effect.release()
                         throw IllegalStateException("BassBoost is not controllable on this audio session")
                     }
@@ -662,7 +662,7 @@ class SoundprintPlaybackService : MediaSessionService() {
 
             val fallbackEq = if (nativeBoost == null) runCatching {
                 Equalizer(0, sessionId).also { eq ->
-                    if (!eq.hasControl || eq.numberOfBands <= 0) {
+                    if (!eq.hasControl() || eq.numberOfBands <= 0) {
                         eq.release()
                         throw IllegalStateException("No controllable equalizer bands are available")
                     }
