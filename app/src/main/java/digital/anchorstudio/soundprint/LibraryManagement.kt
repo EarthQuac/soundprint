@@ -384,8 +384,9 @@ class MusicLibraryManager(context:Context) {
     }
 
     private fun hasVerifiedProArtworkAccess(): Boolean =
-        appContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
-            .getBoolean("pro_artwork_entitled", false)
+        SoundprintProGate.hasVerifiedProAccess() &&
+            appContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
+                .getBoolean("pro_artwork_entitled", false)
 
     /** Save the complete editable tag set used by the shared song-info panel. */
     fun updateSongMetadata(updated:MusicTrack) {
