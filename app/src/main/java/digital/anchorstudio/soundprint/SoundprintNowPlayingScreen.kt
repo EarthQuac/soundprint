@@ -1601,38 +1601,15 @@ private fun ArtworkCustomizerDialog(
     onAmbientGlow: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    androidx.compose.ui.window.Dialog(
+    SoundprintTab(
+        title = "Customize player",
+        subtitle = "Make the player feel like yours.",
+        icon = SoundprintIcons.Settings2,
+        context = SoundprintTabContext.NOW_PLAYING,
+        maxWidthOverride = 420.dp,
         onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        ApplyCadenceDialogWindow(blurRadiusDp = 2.dp)
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = .42f)).clickable(onClick = onDismiss),
-            contentAlignment = if (LocalConfiguration.current.screenWidthDp < 600) Alignment.BottomCenter else Alignment.Center
-        ) {
-            Surface(
-                onClick = {},
-                modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-                    .shadow(28.dp, RoundedCornerShape(30.dp)),
-                shape = RoundedCornerShape(30.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 7.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))
-            ) {
-                Column(
-                    Modifier.padding(18.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Customize player", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Make the player feel like yours.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
-                            SoundprintIcon(SoundprintIcons.X, "Close artwork options", modifier = Modifier.size(18.dp))
-                        }
-                    }
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("PLAYER STYLE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         listOf(
@@ -1700,26 +1677,24 @@ private fun ArtworkCustomizerDialog(
                         Text("BACKGROUND", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         PlayerToggle("Ambient glow", "Soft colour drawn from the album artwork", ambientGlow, onChange = onAmbientGlow)
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = {
-                            onDiscStyle(PlayerDiscStyle.VINYL)
-                            onDiscFinish(PlayerDiscFinish.CLASSIC)
-                            onSpin(true)
-                            onSpinSpeed(4)
-                            onTonearm(true)
-                            onAmbientGlow(true)
-                        }) { Text("Reset") }
-                        Spacer(Modifier.weight(1f))
-                        Button(onClick = onDismiss, shape = CircleShape) {
-                            Text("Done", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
             }
-        }
-    }
+        },
+        actions = listOf(
+            SoundprintTabAction(
+                "Reset",
+                onClick = {
+                    onDiscStyle(PlayerDiscStyle.VINYL)
+                    onDiscFinish(PlayerDiscFinish.CLASSIC)
+                    onSpin(true)
+                    onSpinSpeed(4)
+                    onTonearm(true)
+                    onAmbientGlow(true)
+                }
+            ),
+            SoundprintTabAction("Done", style = SoundprintTabActionStyle.PRIMARY, onClick = onDismiss)
+        )
+    )
 }
-
 
 @Composable
 private fun SoundprintGenrePicker(
