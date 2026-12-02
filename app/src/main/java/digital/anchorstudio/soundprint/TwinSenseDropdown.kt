@@ -63,6 +63,11 @@ internal class TwinSenseScanController(
 
     fun startScan(advanced: Boolean, totalTracks: Int) {
         if (scanning || totalTracks < 2) return
+        // Enforce entitlement at the controller boundary too; UI locking alone is not an access check.
+        if (advanced && !SoundprintProGate.hasVerifiedProAccess()) {
+            SoundprintProGate.require("TwinSense Advanced Scan")
+            return
+        }
         error = ""
         scanning = true
         advancedScanning = advanced
