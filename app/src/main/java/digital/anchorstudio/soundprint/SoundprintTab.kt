@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
@@ -217,7 +218,7 @@ internal fun SoundprintTabActionButton(
             .heightIn(min = 46.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(if (action.enabled) container else container.copy(alpha = 0.42f))
-            .clickable(enabled = action.enabled, onClick = action.onClick)
+            .clickable(enabled = action.enabled, role = Role.Button, onClick = action.onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
