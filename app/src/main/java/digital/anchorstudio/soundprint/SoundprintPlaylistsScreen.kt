@@ -1181,7 +1181,13 @@ private fun EmptyPlaylistState(onAdd: () -> Unit) {
 }
 
 @Composable
-private fun NativeTrackRow(track: MusicTrack, onClick: () -> Unit, onRemove: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+private fun NativeTrackRow(
+    track: MusicTrack,
+    onClick: () -> Unit,
+    onRemove: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
+) {
     Row(modifier.weightlessClickRow(onClick), verticalAlignment = Alignment.CenterVertically) {
         NativeArtwork(track.artworkUri, track.id, Modifier.size(44.dp), 8)
         Column(Modifier.weight(1f).padding(start = 10.dp, end = 7.dp)) {
@@ -1192,6 +1198,7 @@ private fun NativeTrackRow(track: MusicTrack, onClick: () -> Unit, onRemove: (()
         if (onRemove != null) {
             SoundprintIcon(SoundprintIcons.X, "Remove", Modifier.padding(start = 7.dp).size(17.dp).clickable(onClick = onRemove), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        trailing?.invoke()
     }
 }
 
