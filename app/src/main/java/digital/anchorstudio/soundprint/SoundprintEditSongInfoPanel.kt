@@ -182,8 +182,13 @@ internal fun SoundprintEditSongInfoPanel(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                TextButton(enabled = !busy, onClick = { showArtworkPicker = true }) {
-                                    Text("Change")
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = { showArtworkPicker = true },
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Text("Change", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
