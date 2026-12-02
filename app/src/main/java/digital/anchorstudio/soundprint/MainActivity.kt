@@ -977,8 +977,9 @@ class MainActivity : ComponentActivity() {
                                     libraryStatus = "Custom artwork enabled. Updated $changed songs in your library."
                                 }
                             } else {
-                                proFocusFeature = "Custom artwork"
-                                proOpen = true
+                                // Route through the shared locked-feature gate. This dialog lives
+                                // in the activity shell, outside the library navigation state.
+                                SoundprintProGate.lockedFeature = "Custom artwork"
                             }
                         }) { Text("Enable artwork") }
                     },
