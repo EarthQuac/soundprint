@@ -151,6 +151,10 @@ internal fun ProFeatureGate(
 
 @Composable
 private fun ProFeatureLockOverlay(onClick: () -> Unit) {
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        reveal.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+    }
     Box(
         Modifier.matchParentSize().clickable(onClick = onClick).semantics {
             contentDescription = "Locked Pro feature. Tap to explore Pro."
@@ -159,7 +163,11 @@ private fun ProFeatureLockOverlay(onClick: () -> Unit) {
         contentAlignment = Alignment.TopEnd
     ) {
         Box(
-            Modifier.padding(9.dp).size(27.dp).clip(RoundedCornerShape(10.dp))
+            Modifier.padding(9.dp).size(27.dp).graphicsLayer {
+                scaleX = 0.72f + 0.28f * reveal.value
+                scaleY = 0.72f + 0.28f * reveal.value
+                alpha = reveal.value
+            }.clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
