@@ -1088,7 +1088,7 @@ class MusicLibraryRepository(context:Context) {
         val previousNonCustomArtwork=old?.artworkUri?.takeUnless { SoundprintArtwork.isBundledUri(app,it) }
         val artwork=embeddedArt?.let { cacheArtwork(it,uri.toString()) }
             ?: previousNonCustomArtwork
-            ?: if(useCustomArtwork) SoundprintArtwork.uri(app,trackId) else null
+            ?: if(useCustomArtwork && isProArtworkEntitled()) SoundprintArtwork.uri(app,trackId) else null
         return MusicTrack(
             id=trackId,
             uri=uri.toString(),title=title.trim().ifBlank { "Unknown title" },artist=artist.trim().ifBlank { "Unknown artist" },
