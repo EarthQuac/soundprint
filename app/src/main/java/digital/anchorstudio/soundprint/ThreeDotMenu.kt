@@ -18,13 +18,16 @@ internal data class SoundprintTagEditorNavigation(
 
 internal val LocalSoundprintTagEditorNavigation = staticCompositionLocalOf { SoundprintTagEditorNavigation() }
 
+internal enum class SoundprintSongMenuContext { LIBRARY, ALBUM, PLAYLIST }
+
 /**
- * The one shared song overflow menu used by Home, Songs, search and artist views.
- * Keep menu order, labels, iconography and destructive styling in this component.
+ * Shared song overflow menu. Membership actions are deliberately scoped to the
+ * detail page that owns the track row; library-wide lists never expose removals.
  */
 @Composable
 internal fun SoundprintThreeDotMenu(
     track: MusicTrack,
+    context: SoundprintSongMenuContext = SoundprintSongMenuContext.LIBRARY,
     onAction: (String) -> Unit
 ) {
     var expanded by remember(track.id) { mutableStateOf(false) }
@@ -63,9 +66,41 @@ internal fun SoundprintThreeDotMenu(
                 expanded = false
                 onAction("Favorite")
             }
-            SoundprintMenuItem("Add to playlist", SoundprintIcons.Plus) {
-                expanded = false
-                onAction("Playlist")
+            when (context) {
+                SoundprintSongMenuContext.LIBRARY -> {
+                    SoundprintMenuItem("Add to playlist", SoundprintIcons.Plus) {
+                        expanded = false
+                        onAction("Playlist")
+                    }
+                }
+                SoundprintSongMenuContext.ALBUM -> {
+                    SoundprintMenuItem("Remove from album", SoundprintIcons.X, destructive = true) {
+                        expanded = false
+                        onAction("Remove from album")
+                    }
+                    SoundprintMenuItem("Move to this album", SoundprintIcons.Disc3) {
+                        expanded = false
+                        onAction("Move to this album")
+                    }
+                    SoundprintMenuItem("Add to playlist", SoundprintIcons.Plus) {
+                        expanded = false
+                        onAction("Playlist")
+                    }
+                }
+                SoundprintSongMenuContext.PLAYLIST -> {
+                    SoundprintMenuItem("Remove from playlist", SoundprintIcons.X, destructive = true) {
+                        expanded = false
+                        onAction("Remove from playlist")
+                    }
+                    SoundprintMenuItem("Move to this playlist", SoundprintIcons.ListMusic) {
+                        expanded = false
+                        onAction("Move to this playlist")
+                    }
+                    SoundprintMenuItem("Add to album", SoundprintIcons.Disc3) {
+                        expanded = false
+                        onAction("Add to album")
+                    }
+                }
             }
             SoundprintMenuDivider()
             SoundprintMenuItem("Edit song info", SoundprintIcons.Pencil) {
