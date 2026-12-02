@@ -174,12 +174,106 @@ internal fun SoundprintSongsLibraryScreen(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            SoundprintSearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = "Search songs, artists, albums",
-                compact = true
+            Row(
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SoundprintIcon(SoundprintIcons.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            "Search songs, artists, albums",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary)
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(24.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
+                        SoundprintIcon(SoundprintIcons.ArrowDownUp, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sort: $sortBy", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, softWrap = false)
+                    }
+                    DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                        listOf("Title", "Artist", "Album", "Date added", "Duration").forEach { option ->
+                            DropdownMenuItem(text = { Text(if (sortBy == option) "✓ $option" else option) }, onClick = { sortBy = option; sortMenuExpanded = false })
+                        }
+                    }
+                }
+                OutlinedButton(onClick = {
+                    pendingScrollAnchorId = songsListState.layoutInfo.visibleItemsInfo.firstOrNull()
+                        ?.let { visibleTracks.getOrNull(it.index)?.id }
+                    descending = !descending
+                }, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(24.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
+                    SoundprintIcon(SoundprintIcons.ArrowDownUp, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (descending) "Descending" else "Ascending", fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            TwinSenseDropdown(
+                library = library,
+                controller = twinSenseController,
+                onLibraryChanged = { scope.launch { refreshLibrary() } },
+                onOpenRecycleBin = {
+                    recycleOpen = true
+                    scope.launch { recycleItems = withContext(Dispatchers.IO) { library.recycleBin() } }
+                }
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks) },
+                    enabled = visibleTracks.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(28.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                ) {
+                    SoundprintIcon(SoundprintIcons.Play, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Play all", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                Button(
+                    onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks, shuffle = true) },
+                    enabled = visibleTracks.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(28.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
+                ) {
+                    SoundprintIcon(SoundprintIcons.Shuffle, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Shuffle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (status.isNotBlank()) Text(status, Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            if (query.isNotBlank()) Text("${visibleTracks.size} matches", Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        if (loading) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+        } else if (visibleTracks.isEmpty()) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 28.dp, vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoundprintIcon(SoundprintIcons.Music2, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
+                Text(if (query.isBlank()) "No music found" else "No matches", fontWeight = FontWeight.SemiBold)
+                Text(if (query.isBlank()) "Add music to your device to see your songs here." else "Try another title, artist or album.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
             LazyColumn(
                 state = songsListState,
                 modifier = Modifier.weight(1f),
@@ -195,12 +289,7 @@ internal fun SoundprintSongsLibraryScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (SoundprintProGate.isResolved && SoundprintProGate.hasPro) {
-                            NativeArtwork(track.artworkUri, track.id, Modifier.size(48.dp), 10)
-                        } else {
-                            Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                                SoundprintIcon(SoundprintIcons.Music2, "No artwork", Modifier.size(24.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                        NativeArtwork(track.artworkUri, track.id, Modifier.size(48.dp), 10)
                         }
                         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                             Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -266,8 +355,7 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     playlistTrack?.let { track ->
-        SoundprintAlertTab(
-            context = SoundprintTabContext.LIBRARY,
+        AlertDialog(
             onDismissRequest = { playlistTrack = null },
             title = { Text("Add to playlist") },
             text = {
@@ -318,8 +406,7 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     artistTrack?.let { track ->
-        SoundprintAlertTab(
-            context = SoundprintTabContext.LIBRARY,
+        AlertDialog(
             onDismissRequest = { artistTrack = null },
             title = { Text(track.artist.ifBlank { "Unknown artist" }) },
             text = {
@@ -342,8 +429,7 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     recycleTrackToConfirm?.let { track ->
-        SoundprintAlertTab(
-            context = SoundprintTabContext.LIBRARY,
+        AlertDialog(
             onDismissRequest = { recycleTrackToConfirm = null },
             title = { Text("Move song to Recycle Bin?") },
             text = { Text("${track.title} will be removed from your library and playback queue. You can restore it for 30 days. The original audio file will remain untouched.") },
@@ -362,8 +448,7 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     if (confirmEmptyBin) {
-        SoundprintAlertTab(
-            context = SoundprintTabContext.LIBRARY,
+        AlertDialog(
             onDismissRequest = { confirmEmptyBin = false },
             title = { Text("Empty Recycle Bin?") },
             text = { Text("This permanently removes the selected tracks from Soundprint's library and history. Original audio files on your device are not deleted.") },
@@ -439,8 +524,7 @@ private fun SoundprintTrackInformationDialog(track: MusicTrack, onDismiss: () ->
             "Times played" to track.playCount.toString()
         )
     )
-    SoundprintAlertTab(
-            context = SoundprintTabContext.LIBRARY,
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
