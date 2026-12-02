@@ -963,7 +963,8 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                if (customArtworkOfferOpen) AlertDialog(
+                if (customArtworkOfferOpen) SoundprintAlertTab(
+            context = SoundprintTabContext.SETTINGS,
                     onDismissRequest = { customArtworkOfferOpen = false },
                     title = { Text("Custom artwork is now available") },
                     text = { Text("Your Pro account includes Soundprint artwork for songs without embedded covers. Enable it for your existing library now? Original audio files and embedded covers stay untouched.", color = MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -3606,14 +3607,16 @@ private fun SettingsScreen(
             }
         }
     }
-    if (clearDialog) AlertDialog(
+    if (clearDialog) SoundprintAlertTab(
+            context = SoundprintTabContext.SETTINGS,
         onDismissRequest = { clearDialog = false },
         title = { Text("Clear your library?") },
         text = { Text("This removes imported song entries, playlists, favourites, listening history, and library analysis data. Your saved folder and file locations and their Android access grants are kept, so you can use Rescan folders to rebuild the library. Your original audio files are never deleted or moved. Folder auto-watch is paused.") },
         confirmButton = { TextButton(onClick = { clearDialog = false; onClearLibrary() }) { Text("Clear everything", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { clearDialog = false }) { Text("Cancel") } }
     )
-    if (historyDialog) AlertDialog(
+    if (historyDialog) SoundprintAlertTab(
+            context = SoundprintTabContext.SETTINGS,
         onDismissRequest = { historyDialog = false },
         title = { Text("Clear playback history?") },
         text = { Text("This clears recently played songs, play counts, listening time and streaks on this device. Your audio files, library, playlists and favourites will remain.") },
