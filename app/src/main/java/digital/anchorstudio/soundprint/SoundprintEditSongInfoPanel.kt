@@ -66,6 +66,7 @@ internal fun SoundprintEditSongInfoPanel(
     var artworkError by remember(track.id) { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val artworkAccess = LocalSoundprintProUiAccess.current
     val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val persisted = runCatching {
@@ -191,35 +192,40 @@ internal fun SoundprintEditSongInfoPanel(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Surface(
+                            ProFeatureGate(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(17.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                onClick = { if (!busy) artworkPicker.launch(arrayOf("image/*")) }
+                                featureKey = "song_custom_artwork"
                             ) {
-                                Row(
-                                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(17.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    onClick = { if (!busy) artworkPicker.launch(arrayOf("image/*")) }
                                 ) {
-                                    NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12)
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            if (artworkUri.isNullOrBlank()) "Choose artwork"
-                                            else "Custom artwork selected",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            "Pick an image from your device",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    Row(
+                                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                if (artworkUri.isNullOrBlank()) "Choose artwork"
+                                                else "Custom artwork selected",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                "Pick an image from your device",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        TextButton(enabled = !busy, onClick = {
+                                            artworkPicker.launch(arrayOf("image/*"))
+                                        }) { Text("Change") }
                                     }
-                                    TextButton(enabled = !busy, onClick = {
-                                        artworkPicker.launch(arrayOf("image/*"))
-                                    }) { Text("Change") }
                                 }
                             }
                             artworkError?.let {
@@ -252,7 +258,7 @@ internal fun SoundprintEditSongInfoPanel(
                                                 albumArtist = albumArtist.trim(),
                                                 year = year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0,
                                                 genre = genre.trim(),
-                                                artworkUri = artworkUri
+                                                artworkUri = if (artworkAccess.entitled) artworkUri else track.artworkUri
                                             )
                                         )
                                     }
