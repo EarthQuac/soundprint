@@ -410,6 +410,7 @@ private fun ProFeaturesGrid() {
             Text("The tools included with Soundprint Pro.", modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         proFeatures.forEach { feature ->
+            SoundprintProUnlockReveal(featureKey = "pro_catalog:${feature.title}") {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.52f), RoundedCornerShape(18.dp))
                 .padding(16.dp),
@@ -425,6 +426,7 @@ private fun ProFeaturesGrid() {
                     }
                     Text(feature.description, modifier = Modifier.padding(top = 6.dp), fontSize = 11.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
             }
         }
     }
