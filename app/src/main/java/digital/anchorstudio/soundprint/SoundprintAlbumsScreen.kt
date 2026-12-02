@@ -297,6 +297,7 @@ private fun AlbumDetailNative(
     }
     playlistTarget?.let { target ->
         SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
             title = "Add to playlist",
             icon = SoundprintIcons.ListMusic,
             onDismissRequest = { if (!busy) playlistTarget = null },
@@ -364,6 +365,7 @@ private fun AlbumDetailNative(
     }
     recycleTrack?.let { track ->
         SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
             title = "Move to Recycle Bin?",
             icon = SoundprintIcons.Trash2,
             onDismissRequest = { if (!busy) recycleTrack = null },
@@ -388,6 +390,7 @@ private fun AlbumDetailNative(
         var artistSongs by remember(track.id) { mutableStateOf(emptyList<MusicTrack>()) }
         LaunchedEffect(track.id) { artistSongs = withContext(Dispatchers.IO) { libraryManager.artistTracks(artistName) } }
         SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
             title = artistName,
             icon = SoundprintIcons.User,
             onDismissRequest = { artistTrack = null },
@@ -401,6 +404,7 @@ private fun AlbumDetailNative(
     }
     actionError?.let { message ->
         SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
             title = "Could not complete that action",
             icon = SoundprintIcons.CircleAlert,
             onDismissRequest = { actionError = null },
@@ -411,6 +415,7 @@ private fun AlbumDetailNative(
     }
     if (showAlbumInfo) {
         SoundprintDialog(
+            context = SoundprintTabContext.LIBRARY,
             title = "Album information",
             icon = SoundprintIcons.Info,
             onDismissRequest = { showAlbumInfo = false },
