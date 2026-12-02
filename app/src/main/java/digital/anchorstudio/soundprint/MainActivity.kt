@@ -353,7 +353,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(proEntitlementLoaded, proEntitled) {
                 getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
                     .putBoolean("pro_entitled", proEntitlementLoaded && proEntitled)
-                    .putBoolean("pro_artwork_entitled", proEntitlementLoaded && proEntitled)
+                    .putBoolean("pro_artwork_entitled", proEntitlementLoaded && SoundprintProGate.canWriteSoundprintArtworkToFile)
                     .apply()
             }
             val folderWatchMutex = remember { Mutex() }
@@ -412,10 +412,10 @@ class MainActivity : ComponentActivity() {
             }
             fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false): Boolean {
                 val entitled = SoundprintProAccess.hasSession() && SoundprintProGate.isResolved && SoundprintProGate.hasPro
-                val allowed = useArtwork && entitled
+                val allowed = useArtwork && SoundprintProGate.hasVerifiedArtworkWriteAccess()
                 val result = runCatching {
                     if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                    getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", entitled).apply()
+                    getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", SoundprintProGate.hasVerifiedArtworkWriteAccess()).apply()
                     SoundprintMusicImportQueue.enqueueUrl(applicationContext, url, allowed)
                 }
                 result.onSuccess { libraryStatus = "Link import queued. SoundPrint will download the audio and add it to your library." }
@@ -424,9 +424,9 @@ class MainActivity : ComponentActivity() {
             }
             fun finishArtworkImportChoice(pending: PendingArtworkImport, useArtwork: Boolean) {
                 val entitled = SoundprintProAccess.hasSession() && SoundprintProGate.isResolved && SoundprintProGate.hasPro
-                val allowed = useArtwork && entitled
+                val allowed = useArtwork && SoundprintProGate.hasVerifiedArtworkWriteAccess()
                 if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", entitled).apply()
+                getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", SoundprintProGate.hasVerifiedArtworkWriteAccess()).apply()
                 pendingArtworkImport = null
                 pending.enqueue(allowed)
                 if (allowed) scope.launch { withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) } }
@@ -447,7 +447,7 @@ class MainActivity : ComponentActivity() {
                         SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
                         getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
                             .putBoolean("pro_entitled", status.hasPro).putBoolean("pro_artwork_entitled", status.hasPro).apply()
-                        if (status.hasPro) {
+                        if (status.canWriteSoundprintArtworkToFile) {
                             SoundprintProAccess.currentUserId()?.let { userId ->
                                 preferences.edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
                             }
@@ -1189,11 +1189,11 @@ private fun SoundprintApp(
         }
         clapScanner.setAutoScanEnabled(false)
     }
-    fun rememberVerifiedPro() {
+    fun rememberVerifiedPro(canWriteArtwork: Boolean) {
         val nativePrefs = appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
         appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE).edit()
             .putBoolean("pro_entitled", true)
-            .putBoolean("pro_artwork_entitled", true)
+            .putBoolean("pro_artwork_entitled", canWriteArtwork)
             .putString("pro_entitled_user", SoundprintProAccess.currentUserId())
             .apply()
         // If covers were hidden while Pro was off and the user's choice is still on, put them back.
@@ -1223,10 +1223,17 @@ private fun SoundprintApp(
     LaunchedEffect(authSessionState) {
         // Never unlock features from a cached grant while auth is initializing or failed.
         // Keep the user's saved preferences intact; a successful status refresh will restore access.
-        if (authSessionState is SessionStatus.Initializing) return@LaunchedEffect
+        if (authSessionState is SessionStatus.Initializing) {
+            SoundprintProGate.beginVerification()
+            proStatus = SoundprintProStatus()
+            return@LaunchedEffect
+        }
         if (authSessionState is SessionStatus.RefreshFailure) {
             SoundprintProGate.beginVerification()
             proStatus = SoundprintProStatus()
+            appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").apply()
+            enforceFreeTierRestrictions()
             return@LaunchedEffect
         }
         val playbackPrefs = appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
@@ -1243,7 +1250,7 @@ private fun SoundprintApp(
                 .onSuccess {
                     proStatus = it
                     SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
-                    if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
+                    if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
                 }
                 .onFailure {
                     // A failed first verification never grants access. A same-account,
@@ -1279,7 +1286,7 @@ private fun SoundprintApp(
                     .onSuccess {
                         proStatus = it
                         SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
-                        if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
+                        if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
                     }
                     .onFailure {
                         proMessage = it.message ?: "Could not verify Pro access. Try again."
@@ -1484,7 +1491,7 @@ private fun SoundprintApp(
                                                 .onSuccess {
                                                     proStatus = it
                                                     SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
-                                                    if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
+                                                    if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
                                                 }
                                             proMessage = when {
                                                 result.optBoolean("already_entitled") -> "This account already has active Pro access."

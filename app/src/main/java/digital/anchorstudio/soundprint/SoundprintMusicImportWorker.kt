@@ -66,7 +66,7 @@ object SoundprintMusicImportQueue {
         // currently verified Pro entitlement. The worker independently rechecks it.
         val authorizedCustomArtwork = useCustomArtwork &&
             SoundprintProAccess.hasSession() &&
-            SoundprintProGate.isResolved && SoundprintProGate.hasPro
+            SoundprintProGate.hasVerifiedArtworkWriteAccess()
         val payload = JSONObject()
             .put("type", type)
             .put("useCustomArtwork", authorizedCustomArtwork)
@@ -228,8 +228,21 @@ class SoundprintMusicImportWorker(
                     false
                 } else {
                     runCatching {
-                        SoundprintProAccess.hasSession() && SoundprintProAccess.refresh().hasPro
-                    }.getOrDefault(false)
+                        if (!SoundprintProAccess.hasSession()) {
+                            SoundprintProGate.updateEntitlement(false)
+                            false
+                        } else {
+                            val verifiedStatus = SoundprintProAccess.refresh()
+                            SoundprintProGate.updateEntitlement(
+                                verifiedStatus.hasPro,
+                                verifiedStatus.canWriteSoundprintArtworkToFile
+                            )
+                            verifiedStatus.canWriteSoundprintArtworkToFile
+                        }
+                    }.getOrElse {
+                        SoundprintProGate.revokeArtworkWriteAccess()
+                        false
+                    }
                 }
                 applicationContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
                     .edit().putBoolean("pro_artwork_entitled", verified).apply()

@@ -1138,8 +1138,7 @@ class MusicLibraryRepository(context:Context) {
     }
 
     private fun isProArtworkEntitled(): Boolean =
-        app.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
-            .getBoolean("pro_artwork_entitled", false)
+        SoundprintProGate.hasVerifiedArtworkWriteAccess()
 
     private fun isCustomArtworkEnabled():Boolean =
         isProArtworkEntitled() &&

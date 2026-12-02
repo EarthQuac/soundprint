@@ -132,48 +132,44 @@ internal object SoundprintProAccess {
 }
 
 internal object SoundprintProGate {
-    @Volatile
-    private var verifiedProAccess = false
-    var hasPro by mutableStateOf(false)
-        private set
+    private var verifiedProState by mutableStateOf(false)
+    val hasPro: Boolean
+        get() = verifiedProState && SoundprintProAccess.hasSession()
     var isResolved by mutableStateOf(false)
         private set
-    @Volatile
-    private var verifiedArtworkWriteAccess = false
-    var canWriteSoundprintArtworkToFile by mutableStateOf(false)
-        private set
+    private var artworkWriteState by mutableStateOf(false)
+    val canWriteSoundprintArtworkToFile: Boolean
+        get() = artworkWriteState && hasPro
     var lockedFeature by mutableStateOf<String?>(null)
 
     fun beginVerification() {
         // Revoke the previous in-memory grant before checking a possibly changed account.
-        hasPro = false
-        verifiedProAccess = false
-        canWriteSoundprintArtworkToFile = false
-        verifiedArtworkWriteAccess = false
+        verifiedProState = false
+        artworkWriteState = false
         isResolved = false
         lockedFeature = null
     }
 
     fun updateEntitlement(entitled: Boolean, canWriteSoundprintArtwork: Boolean = false) {
-        hasPro = entitled
-        verifiedProAccess = entitled
-        canWriteSoundprintArtworkToFile = entitled && canWriteSoundprintArtwork
-        verifiedArtworkWriteAccess = entitled && canWriteSoundprintArtwork
+        // A cached flag or stale screen state is never enough: require a live signed-in account.
+        val verified = entitled && SoundprintProAccess.hasSession()
+        verifiedProState = verified
+        artworkWriteState = verified && canWriteSoundprintArtwork
         isResolved = true
-        if (entitled) lockedFeature = null
+        if (verified) lockedFeature = null
     }
 
     fun revokeArtworkWriteAccess() {
-        canWriteSoundprintArtworkToFile = false
-        verifiedArtworkWriteAccess = false
+        artworkWriteState = false
     }
 
-    fun hasVerifiedProAccess(): Boolean = verifiedProAccess
+    fun hasVerifiedProAccess(): Boolean = isResolved && hasPro
 
-    fun hasVerifiedArtworkWriteAccess(): Boolean = verifiedArtworkWriteAccess
+    fun hasVerifiedArtworkWriteAccess(): Boolean =
+        isResolved && canWriteSoundprintArtworkToFile
 
     fun require(feature: String): Boolean {
-        if (isResolved && hasPro) return true
+        if (isResolved && hasVerifiedProAccess()) return true
         lockedFeature = feature
         return false
     }
