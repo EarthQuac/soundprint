@@ -1048,7 +1048,10 @@ class SoundprintPlaybackConnection(
     private fun startPlayback(player: MediaController, request: PendingPlay) {
         if (closed || request.tracks.isEmpty()) return
         runCatching {
-            if (pausePreferences.getBoolean("playlist_preset_active", false)) {
+            // Apply the stored mode after a delayed MediaController connection too.
+            // restorePlaylistPreset() writes the user's pre-playlist repeat mode here, so
+            // a normal Play tap cannot accidentally inherit Workout/Chill repeat settings.
+            if (pausePreferences.contains("playlist_repeat_mode")) {
                 val repeatPreset = runCatching {
                     PlaylistRepeatPreset.valueOf(pausePreferences.getString("playlist_repeat_mode", "OFF") ?: "OFF")
                 }.getOrDefault(PlaylistRepeatPreset.OFF)
