@@ -1060,15 +1060,32 @@ private fun SoundprintKaraokeLine(
             }
         }
     }
-    Text(
-        text,
-        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-        fontSize = 36.sp,
-        lineHeight = 42.sp,
-        fontWeight = FontWeight.ExtraBold,
-        color = MaterialTheme.colorScheme.primary,
-        textAlign = TextAlign.Center,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis
-    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Keep the lyric phrase readable on narrow phones instead of letting
+        // oversized karaoke type collapse into a tall, word-by-word column.
+        val lyricFontSize = when {
+            maxWidth < 300.dp -> 24.sp
+            maxWidth < 360.dp -> 28.sp
+            maxWidth < 420.dp -> 32.sp
+            else -> 36.sp
+        }
+        val lyricLineHeight = when {
+            maxWidth < 300.dp -> 30.sp
+            maxWidth < 360.dp -> 34.sp
+            maxWidth < 420.dp -> 38.sp
+            else -> 42.sp
+        }
+        Text(
+            text = text,
+            modifier = Modifier.fillMaxWidth().widthIn(min = 0.dp).padding(horizontal = 2.dp),
+            fontSize = lyricFontSize,
+            lineHeight = lyricLineHeight,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center,
+            softWrap = true,
+            maxLines = 4,
+            overflow = TextOverflow.Clip
+        )
+    }
 }

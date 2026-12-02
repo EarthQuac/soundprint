@@ -1657,8 +1657,16 @@ private fun ArtworkCustomizerDialog(
                                     FilterChip(
                                         selected = discFinish == finish,
                                         onClick = { onDiscFinish(finish) },
-                                        label = { Text(label, fontSize = 11.sp) },
-                                        modifier = Modifier.weight(1f)
+                                        label = {
+                                            Text(
+                                                label,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 40.dp)
                                     )
                                 }
                             }
