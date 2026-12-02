@@ -64,6 +64,7 @@ object SoundprintMusicImportQueue {
         // Never persist a caller-supplied Pro flag unless this process has a
         // currently verified Pro entitlement. The worker independently rechecks it.
         val authorizedCustomArtwork = useCustomArtwork &&
+            SoundprintProAccess.hasSession() &&
             SoundprintProGate.isResolved && SoundprintProGate.hasPro
         val payload = JSONObject()
             .put("type", type)
@@ -217,19 +218,23 @@ class SoundprintMusicImportWorker(
             val type = payload.getString("type")
             // Import jobs can outlive the screen that queued them. Revalidate against the
             // entitlement service before granting generated artwork to a background import.
-            val sessionState = SoundprintSupabase.client.auth.sessionStatus.first {
-                it !is SessionStatus.Initializing
-            }
-            val proArtworkEntitled = if (sessionState is SessionStatus.RefreshFailure) {
-                false
-            } else {
-                runCatching {
-                    SoundprintProAccess.hasSession() && SoundprintProAccess.refresh().hasPro
-                }.getOrDefault(false)
-            }
-            applicationContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
-                .edit().putBoolean("pro_entitled", proArtworkEntitled).apply()
-            val useCustomArtwork = payload.optBoolean("useCustomArtwork", false) && proArtworkEntitled
+            val requestedCustomArtwork = payload.optBoolean("useCustomArtwork", false)
+            val proArtworkEntitled = if (requestedCustomArtwork) {
+                val sessionState = SoundprintSupabase.client.auth.sessionStatus.first {
+                    it !is SessionStatus.Initializing
+                }
+                val verified = if (sessionState is SessionStatus.RefreshFailure) {
+                    false
+                } else {
+                    runCatching {
+                        SoundprintProAccess.hasSession() && SoundprintProAccess.refresh().hasPro
+                    }.getOrDefault(false)
+                }
+                applicationContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
+                    .edit().putBoolean("pro_artwork_entitled", verified).apply()
+                verified
+            } else false
+            val useCustomArtwork = requestedCustomArtwork && proArtworkEntitled
             val urisJson = payload.getJSONArray("uris")
             val uris = buildList {
                 for (index in 0 until urisJson.length()) add(Uri.parse(urisJson.getString(index)))
