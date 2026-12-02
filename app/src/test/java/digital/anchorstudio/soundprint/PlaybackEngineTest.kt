@@ -41,6 +41,16 @@ class PlaybackEngineTest {
         isFavorite = false, playCount = 0, lastPlayedAt = null, contentHash = "hash"
     )
 
+    @Test fun gaplessPreferenceNeverPausesAtEndWhenStopAfterCurrentIsOff() {
+        assertFalse(shouldPauseAtEndOfMediaItems(proEntitled = true, stopAfterCurrent = false))
+        assertFalse(shouldPauseAtEndOfMediaItems(proEntitled = false, stopAfterCurrent = false))
+    }
+
+    @Test fun stopAfterCurrentPausesOnlyForEntitledUsersWhenEnabled() {
+        assertTrue(shouldPauseAtEndOfMediaItems(proEntitled = true, stopAfterCurrent = true))
+        assertFalse(shouldPauseAtEndOfMediaItems(proEntitled = false, stopAfterCurrent = true))
+    }
+
     @Test fun queueSnapshotRoundTripsOrderDuplicatesResumePositionAndModes() {
         val store = PlaybackQueueStore(context)
         val expected = PlaybackQueueSnapshot(

@@ -92,7 +92,7 @@ fun SoundprintExpandedMiniPlayer(
                 IconButton(onClick = { if (controller?.isPlaying == true) controller.pause() else controller?.play() }, modifier = Modifier.size(44.dp)) {
                     SoundprintIcon(if (controller?.isPlaying == true) SoundprintIcons.Pause else SoundprintIcons.Play, if (controller?.isPlaying == true) "Pause" else "Play", modifier = Modifier.size(24.dp))
                 }
-                IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = { skipToNextAndPreservePlaybackState(controller) }, modifier = Modifier.size(40.dp)) {
                     SoundprintIcon(SoundprintIcons.SkipForward, "Next track", modifier = Modifier.size(21.dp))
                 }
                 IconButton(onClick = { controller?.stop() }, modifier = Modifier.size(36.dp)) {

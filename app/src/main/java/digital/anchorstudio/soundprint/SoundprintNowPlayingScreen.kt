@@ -632,7 +632,7 @@ fun SoundprintNowPlayingScreen(
                     ) {
                         SoundprintIcon(if (playing) SoundprintIcons.Pause else SoundprintIcons.Play, if (playing) "Pause" else "Play", modifier = Modifier.size(30.dp))
                     }
-                    IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = { skipToNextAndPreservePlaybackState(controller) }, modifier = Modifier.size(48.dp)) {
                         SoundprintIcon(SoundprintIcons.SkipForward, "Next track", modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface)
                     }
                     IconButton(onClick = {

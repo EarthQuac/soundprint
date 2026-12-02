@@ -39,6 +39,19 @@ import kotlinx.coroutines.withContext
 
 enum class SoundprintRepeatMode { OFF, ALL, ONE }
 
+internal fun shouldPauseAtEndOfMediaItems(proEntitled: Boolean, stopAfterCurrent: Boolean): Boolean =
+    proEntitled && stopAfterCurrent
+
+/** Advance to the next queued item without losing an active playback state. */
+internal fun skipToNextAndPreservePlaybackState(player: Player?) {
+    val activePlayer = player ?: return
+    if (activePlayer.nextMediaItemIndex == C.INDEX_UNSET) return
+    val shouldResume = activePlayer.playWhenReady || activePlayer.isPlaying
+    activePlayer.seekToNextMediaItem()
+    if (shouldResume) activePlayer.play()
+}
+
+
 data class PlaybackQueueSnapshot(
     val queueIds: List<String> = emptyList(),
     val currentIndex: Int = -1,
@@ -539,11 +552,11 @@ class SoundprintPlaybackService : MediaSessionService() {
         val proEntitled = SoundprintProGate.hasPro
         val endAt = playbackOptions.getLong(KEY_SLEEP_ENDS_AT, 0L)
         val stopAfterCurrent = proEntitled && playbackOptions.getBoolean(KEY_STOP_AFTER_CURRENT, false)
-        // ExoPlayer playlist transitions are gapless by default; do not pause between items.
-        // Stop-after-current deliberately pauses at the end boundary instead.
-        val gaplessEnabled = proEntitled && playbackOptions.getBoolean(KEY_GAPLESS_ENABLED, false)
-        player.pauseAtEndOfMediaItems = stopAfterCurrent || !gaplessEnabled
-        if (::standbyPlayer.isInitialized) standbyPlayer.pauseAtEndOfMediaItems = stopAfterCurrent || !gaplessEnabled
+        // Gapless being disabled must never pause the playlist. Only the explicit
+        // Stop after current option may pause at an item boundary.
+        val pauseAtEnd = shouldPauseAtEndOfMediaItems(proEntitled, stopAfterCurrent)
+        player.pauseAtEndOfMediaItems = pauseAtEnd
+        if (::standbyPlayer.isInitialized) standbyPlayer.pauseAtEndOfMediaItems = pauseAtEnd
         applyLoudnessLeveling()
         applyPlaylistBassBoost()
 
@@ -1168,7 +1181,7 @@ class SoundprintPlaybackConnection(
         if (restoreVolume) controller?.volume = pauseFadeBaseVolume
     }
 
-    fun next() { controller?.seekToNextMediaItem() }
+    fun next() { skipToNextAndPreservePlaybackState(controller) }
 
     fun previous() {
         val player = controller ?: return
