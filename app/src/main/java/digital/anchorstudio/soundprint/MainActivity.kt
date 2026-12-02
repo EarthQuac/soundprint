@@ -1523,7 +1523,8 @@ private fun SoundprintApp(
                                 // The X action is the explicit "turn into mini-player" action.
                                 miniPlayerExpanded = false
                                 nowPlayingOpen = false
-                            }
+                            },
+                            onFavoriteChanged = { refreshVersion++ }
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
