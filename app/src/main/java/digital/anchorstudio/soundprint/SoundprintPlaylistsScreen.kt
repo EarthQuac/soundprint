@@ -288,12 +288,10 @@ fun SoundprintPlaylistsScreen(
                 val proUi = LocalSoundprintProUiAccess.current
                 val hasPro = proUi.entitled
                 val darkTheme = LocalSoundprintDarkTheme.current
-                val lockedColors = soundprintProLockedTokens(darkTheme)
                 ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "smart_playlists") {
                 Box(Modifier.fillMaxWidth()) {
                     Column(
-                        Modifier.fillMaxWidth()
-                            .graphicsLayer(alpha = if (hasPro || !darkTheme) 1f else 0.46f),
+                        Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -311,7 +309,7 @@ fun SoundprintPlaylistsScreen(
                                         modifier = Modifier.weight(1f, fill = true),
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (!hasPro && !darkTheme) lockedColors.text else MaterialTheme.colorScheme.onSurface,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -322,7 +320,7 @@ fun SoundprintPlaylistsScreen(
                                     if (SoundprintListeningPreferences.automaticPlaylistsEnabled(androidx.compose.ui.platform.LocalContext.current)) "Auto-updating" else "Paused in Settings · rules saved",
                                     fontSize = 10.sp,
                                     lineHeight = 13.sp,
-                                    color = if (!hasPro && !darkTheme) lockedColors.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -333,8 +331,8 @@ fun SoundprintPlaylistsScreen(
                                 modifier = Modifier.height(36.dp),
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (!hasPro && !darkTheme) lockedColors.iconContainer else MaterialTheme.colorScheme.primary,
-                                    contentColor = if (!hasPro && !darkTheme) lockedColors.text else MaterialTheme.colorScheme.onPrimary
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                             ) {
@@ -350,18 +348,16 @@ fun SoundprintPlaylistsScreen(
                                 Modifier.fillMaxWidth()
                                     .then(if (darkTheme) Modifier else Modifier.shadow(3.dp, RoundedCornerShape(18.dp), ambientColor = LocalSoundprintThemeTokens.current.shadow, spotColor = LocalSoundprintThemeTokens.current.shadow))
                                     .clip(RoundedCornerShape(18.dp))
-                                    .background(if (!hasPro && !darkTheme) lockedColors.surface else LocalSoundprintThemeTokens.current.card)
+                                    .background(LocalSoundprintThemeTokens.current.card)
                                     .then(
-                                        if (!hasPro && !darkTheme) Modifier.border(1.dp, lockedColors.border, RoundedCornerShape(18.dp))
-                                        else if (darkTheme) Modifier
-                                        else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                                        if (darkTheme) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
                                     )
                                     .padding(start = 13.dp, end = 7.dp, top = 13.dp, bottom = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { selectedSmartId = rule.id }, verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(if (!hasPro && !darkTheme) lockedColors.iconContainer else MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-                                        SoundprintIcon(SoundprintIcons.ListMusic, null, tint = if (!hasPro && !darkTheme) lockedColors.icon else MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                                        SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                     }
                                     Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(rule.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (!hasPro && !darkTheme) lockedColors.text else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -520,11 +516,7 @@ fun SoundprintPlaylistsScreen(
                                         Text(smart.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text("${current?.smartResults?.get(smart.id)?.size ?: 0} songs · Smart playlist", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    if (!hasPro) {
-                                        SoundprintIcon(SoundprintIcons.Lock, "Pro feature", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                                    } else {
-                                        SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                                    }
+                                    SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
