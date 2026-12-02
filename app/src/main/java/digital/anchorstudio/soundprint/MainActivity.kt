@@ -2379,7 +2379,7 @@ private fun HomeRecentlyAddedRow(
             )
         }
         if (track.isFavorite) {
-            SoundprintIcon(SoundprintIcons.Heart, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+            SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
         }
         val duration = (track.durationMs.coerceAtLeast(0L) / 1000L).toInt()
