@@ -1243,10 +1243,14 @@ private fun decodeArtworkSampled(context: android.content.Context, uri: String?,
 @Composable
 internal fun TrackArtwork(uri: String?, title: String, modifier: Modifier = Modifier, seed: String = title) {
     val context = LocalContext.current
-    var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(uri) {
+    val access = LocalSoundprintProUiAccess.current
+    // Local cached embedded covers remain free. Bundled Soundprint covers and
+    // user-selected artwork are only displayed while the account has verified Pro.
+    val visibleUri = uri?.takeIf { access.entitled || it.startsWith("/") }
+    var bitmap by remember(visibleUri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(visibleUri) {
         bitmap = withContext(Dispatchers.IO) {
-            runCatching { decodeArtworkSampled(context, uri) }.getOrNull()
+            runCatching { decodeArtworkSampled(context, visibleUri) }.getOrNull()
         }
     }
     val loadedBitmap = bitmap
