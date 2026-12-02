@@ -1011,6 +1011,7 @@ fun SoundprintNowPlayingScreen(
         SoundprintEditSongInfoPanel(
             track = editing,
             busy = editSaving,
+            suggestions = genreSuggestions,
             onDismiss = { if (!editSaving) editTrack = null },
             onSave = { updated ->
                 scope.launch {
