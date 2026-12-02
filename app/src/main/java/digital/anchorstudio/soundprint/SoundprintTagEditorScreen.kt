@@ -130,6 +130,10 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 require(expected.isBlank() || name.equals(expected, true)) {
                     "Choose the same original audio file (" + expected + "). Nothing was changed."
                 }
+                val sameFile = withContext(Dispatchers.IO) {
+                    isSameAudioFile(context, Uri.parse(request.track.uri), uri)
+                }
+                require(sameFile) { "The selected file does not match the original song. Nothing was changed." }
                 val flags = result.data?.flags?.and(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) ?: 0
                 if (flags != 0) runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
                 writeOriginal(request.copy(track = request.track.copy(uri = uri.toString())))
