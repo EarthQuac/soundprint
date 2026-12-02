@@ -352,6 +352,9 @@ class MusicLibraryManager(context:Context) {
     // playing can reload its cover immediately instead of waiting for the next track.
     private val artworkRevisionState=MutableStateFlow(0)
     val artworkRevision:StateFlow<Int> = artworkRevisionState.asStateFlow()
+    private val metadataRevisionState=MutableStateFlow(0)
+    val metadataRevision:StateFlow<Int> = metadataRevisionState.asStateFlow()
+    private fun notifyMetadataChanged() { metadataRevisionState.value = metadataRevisionState.value + 1 }
     suspend fun setCustomArtworkEnabled(enabled:Boolean):Int {
         val changed=repository.setCustomArtworkEnabled(enabled)
         artworkRevisionState.value=artworkRevisionState.value+1
@@ -396,6 +399,7 @@ class MusicLibraryManager(context:Context) {
             genre = genre.trim(),
             year = year?.takeIf { it in 1000..2100 } ?: current.year
         ))
+        notifyMetadataChanged()
     }
 
     private fun hasVerifiedProArtworkAccess(): Boolean =
@@ -437,8 +441,15 @@ class MusicLibraryManager(context:Context) {
             fileName=current.fileName
         ))
         if (artworkChanged) notifyArtworkChanged()
+        notifyMetadataChanged()
     }
     /** Refresh file identity data after Audio Tag Editor rewrites the tag container. */
+    fun addTaggedCopyToLibrary(track: MusicTrack) {
+        require(track.uri.isNotBlank()) { "The saved copy has no file location." }
+        require(repository.tracks().none { it.uri == track.uri }) { "This audio copy is already in your Soundprint library." }
+        repository.upsert(track)
+        notifyMetadataChanged()
+    }
     fun updateAudioTagFileStats(id:String, sizeBytes:Long) {
         val current = repository.track(id) ?: return
         repository.updateTrack(current.copy(
@@ -446,6 +457,7 @@ class MusicLibraryManager(context:Context) {
             modifiedAt = System.currentTimeMillis(),
             contentHash = null
         ))
+        notifyMetadataChanged()
     }
 
     fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null):Int =
