@@ -465,29 +465,16 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     editTrack?.let { track ->
-        AlertDialog(
-            onDismissRequest = { editTrack = null },
-            title = { Text("Edit song information") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    OutlinedTextField(editTitle, { editTitle = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
-                    OutlinedTextField(editArtist, { editArtist = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Artist") }, singleLine = true)
-                    OutlinedTextField(editAlbum, { editAlbum = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Album") }, singleLine = true)
-                    OutlinedTextField(editGenre, { editGenre = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Genre") }, singleLine = true)
+        SoundprintEditSongInfoPanel(
+            track = track,
+            onDismiss = { editTrack = null },
+            onSave = { updated ->
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { library.updateSongMetadata(updated) } }
+                        .onSuccess { editTrack = null; refreshLibrary() }
+                        .onFailure { status = it.message ?: "Could not save song information." }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            library.updateSongMetadata(track.id, editTitle, editArtist, editAlbum, editGenre)
-                        }
-                        editTrack = null
-                        refreshLibrary()
-                    }
-                }) { Text("Save changes", fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = { TextButton(onClick = { editTrack = null }) { Text("Cancel") } }
+            }
         )
     }
 
