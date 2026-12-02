@@ -1012,26 +1012,6 @@ class MainActivity : ComponentActivity() {
                             SoundprintTabAction("Add artwork", { finishArtworkImportChoice(pending, true) }, SoundprintTabActionStyle.PRIMARY)
                         )
                     )
-                },
-                        content = {
-                            Box(
-                                Modifier.fillMaxWidth().padding(top = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                SoundprintIcon(SoundprintIcons.Image, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
-                            Text(
-                                "Your library can have a little more personality. Soundprint can add artwork to tracks that don't have a cover yet.",
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        actions = listOf(
-                            SoundprintTabAction("Not now", { finishArtworkImportChoice(pending, false) }, SoundprintTabActionStyle.SECONDARY),
-                            SoundprintTabAction("Add artwork", { finishArtworkImportChoice(pending, true) }, SoundprintTabActionStyle.PRIMARY)
-                        )
-                    )
                 }
                 }
                 }
