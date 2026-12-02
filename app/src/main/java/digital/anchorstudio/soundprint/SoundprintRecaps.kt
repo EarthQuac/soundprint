@@ -12,7 +12,6 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -302,7 +301,7 @@ fun SoundprintRecapScreen(libraryManager: MusicLibraryManager, onBack: () -> Uni
             }
             sharing = false
             val shared = file != null && launchRecapShare(context, file, summary.label)
-            if (!shared) Toast.makeText(context, "Couldn't create the recap image.", Toast.LENGTH_SHORT).show()
+            if (!shared) SoundprintNotificationCenter.error("Couldn't create the recap image.")
         }
     }
 
