@@ -451,7 +451,7 @@ class MainActivity : ComponentActivity() {
                     if (!SoundprintProAccess.hasSession()) {
                         enqueue(false)
                     } else if (status != null) {
-                        SoundprintProGate.updateEntitlement(status.hasPro)
+                        SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
                         getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
                             .putBoolean("pro_entitled", status.hasPro).apply()
                         if (status.hasPro) {
@@ -1234,16 +1234,20 @@ private fun SoundprintApp(
             if (verifiedUser != null && userId != null && verifiedUser != userId) {
                 // A different account signed in: drop the previous account's grant before checking.
                 SoundprintProGate.beginVerification()
+                proStatus = SoundprintProStatus()
                 playbackPrefs.edit().putBoolean("pro_entitled", false).remove("pro_entitled_user").apply()
             }
             runCatching { SoundprintProAccess.refresh() }
                 .onSuccess {
                     proStatus = it
-                    SoundprintProGate.updateEntitlement(it.hasPro)
+                    SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
                     if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
                 }
                 .onFailure {
-                    // Could not reach the Pro service. Keep the last verified state.
+                    // A failed first verification never grants access. A same-account,
+                    // previously verified Pro session may retain its cached Pro-only settings,
+                    // but Founder/Lifetime artwork writing is revoked until the tier is rechecked.
+                    SoundprintProGate.canWriteSoundprintArtworkToFile = false
                     if (!SoundprintProGate.isResolved) SoundprintProGate.updateEntitlement(false)
                 }
         } else {
@@ -1354,7 +1358,7 @@ private fun SoundprintApp(
     CompositionLocalProvider(
         LocalSoundprintProUiAccess provides SoundprintProUiAccess(
             entitled = SoundprintProGate.isResolved && SoundprintProGate.hasPro,
-            canWriteSoundprintArtworkToFile = proStatus.isFounder || proStatus.isLifetime,
+            canWriteSoundprintArtworkToFile = SoundprintProGate.isResolved && SoundprintProGate.hasPro && SoundprintProGate.canWriteSoundprintArtworkToFile && proStatus.canWriteSoundprintArtworkToFile,
             accessLabel = when {
                 proStatus.isFounder -> "Founder"
                 proStatus.isLifetime -> "Lifetime"
