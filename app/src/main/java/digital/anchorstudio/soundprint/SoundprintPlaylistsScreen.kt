@@ -500,9 +500,8 @@ fun SoundprintPlaylistsScreen(
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .then(if (hasPro) Modifier.clickable { selectedSmartId = smart.id } else Modifier)
-                                        .padding(horizontal = 8.dp, vertical = 10.dp)
-                                        .graphicsLayer(alpha = if (hasPro) 1f else 0.42f),
+                                        .clickable { if (hasPro) selectedSmartId = smart.id else proAccess.onOpenPro() }
+                                        .padding(horizontal = 8.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
