@@ -852,13 +852,13 @@ private fun PlaylistDetailNative(
                                                 playback.removeTrackFromQueue(track.id)
                                                 refresh++
                                                 onChanged()
-                                                SoundprintToast.success("Removed from playlist")
+                                                SoundprintNotificationCenter.success("Removed from playlist")
                                             }
                                             "Move to this playlist" -> {
                                                 libraryManager.moveTrackToPlaylist(selected.id, track.id)
                                                 refresh++
                                                 onChanged()
-                                                SoundprintToast.success("Moved to " + selected.name)
+                                                SoundprintNotificationCenter.success("Moved to " + selected.name)
                                             }
                                             "Add to album" -> {
                                                 albumChoices = libraryManager.albums()
@@ -935,7 +935,7 @@ private fun PlaylistDetailNative(
                                         albumPickerTrack = null
                                         refresh++
                                         onChanged()
-                                        SoundprintToast.success("Added to " + albumChoice.name)
+                                        SoundprintNotificationCenter.success("Added to " + albumChoice.name)
                                     }.onFailure {
                                         actionError = it.message ?: "Could not add song to album."
                                     }
