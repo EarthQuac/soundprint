@@ -821,7 +821,8 @@ fun ClapDiscoverScreen(
     }
 
     if (editingTrack != null) {
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { editingTrack = null },
             title = { Text("Correct this song's mood") },
             text = {
