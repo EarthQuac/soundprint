@@ -133,12 +133,17 @@ fun SoundprintNowPlayingScreen(
     var shuffle by remember { mutableStateOf(false) }
     var originalQueueIds by remember { mutableStateOf(emptyList<String>()) }
     var repeatMode by remember { mutableIntStateOf(controller?.repeatMode ?: Player.REPEAT_MODE_OFF) }
-    var volume by remember(audioManager) { mutableFloatStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMediaVolume.toFloat()) }
+    // Keep the raw framework index: some OEM volume panels can temporarily report
+    // an index above getStreamMaxVolume() when their extra-volume mode is enabled.
+    var mediaVolumeIndex by remember(audioManager) {
+        mutableIntStateOf(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0))
+    }
+    val volume = (mediaVolumeIndex.toFloat() / maxMediaVolume.toFloat()).coerceIn(0f, 1f)
 
     fun setDeviceMediaVolume(value: Float) {
         val target = (value.coerceIn(0f, 1f) * maxMediaVolume).roundToInt().coerceIn(0, maxMediaVolume)
         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-        volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMediaVolume.toFloat()
+        mediaVolumeIndex = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0)
     }
     var queueIds by remember { mutableStateOf(emptyList<String>()) }
     var currentIndex by remember { mutableIntStateOf(-1) }
@@ -246,7 +251,7 @@ fun SoundprintNowPlayingScreen(
             duration = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: 0L
             playing = player.isPlaying
             repeatMode = player.repeatMode
-            volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxMediaVolume.toFloat()
+            mediaVolumeIndex = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0)
             currentIndex = player.currentMediaItemIndex
             queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
             delay(100)
@@ -693,7 +698,15 @@ fun SoundprintNowPlayingScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(14.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Phone media volume", fontSize = 12.sp, fontWeight = FontWeight.Medium); Text("${(volume * maxMediaVolume).roundToInt()} / $maxMediaVolume", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Phone media volume", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("$mediaVolumeIndex / $maxMediaVolume", fontSize = 12.sp, color = if (mediaVolumeIndex > maxMediaVolume) Color(0xFFE07A68) else MaterialTheme.colorScheme.primary)
+                            if (mediaVolumeIndex > maxMediaVolume) {
+                                Text("${(mediaVolumeIndex * 100f / maxMediaVolume).roundToInt()}% · Above system range", fontSize = 9.sp, color = Color(0xFFE07A68))
+                            }
+                        }
+                    }
                     Box(
                         Modifier.fillMaxWidth().height(30.dp)
                             .pointerInput(Unit) {
@@ -727,7 +740,11 @@ fun SoundprintNowPlayingScreen(
                             val h = 5.dp.toPx()
                             val cy = size.height / 2f
                             drawRoundRect(volumeTrackColor, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width, h), CornerRadius(h / 2f))
-                            drawRoundRect(volumeRangeBrush, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width * volume, h), CornerRadius(h / 2f))
+                            // Clamp the visual fill independently from the raw system index.
+                            // OEM extra-volume modes can report values greater than the
+                            // framework's normal stream maximum.
+                            val displayedProgress = volume.coerceIn(0f, 1f)
+                            drawRoundRect(volumeRangeBrush, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width * displayedProgress, h), CornerRadius(h / 2f))
                             val thumbColor = when {
                                 volume >= 0.97f -> Color(0xFFE07A68)
                                 volume >= 0.88f -> Color(0xFFE0B15B)
