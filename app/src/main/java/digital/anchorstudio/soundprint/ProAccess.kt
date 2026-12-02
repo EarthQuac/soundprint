@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 
 internal data class SoundprintProUiAccess(
     val entitled: Boolean = false,
+    val canWriteSoundprintArtworkToFile: Boolean = false,
+    val accessLabel: String = "Free",
     val onOpenPro: () -> Unit = {}
 )
 
