@@ -389,7 +389,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             return
         }
 
-        val fadeSeconds = if (playbackOptionsSoundprintProGate.hasPro) {
+        val fadeSeconds = if (SoundprintProGate.hasPro) {
             playbackOptions.getInt(KEY_CROSSFADE_SECONDS, 0).coerceIn(0, 8)
         } else 0
         if (fadeSeconds <= 0 || !player.isPlaying ||
@@ -521,7 +521,7 @@ class SoundprintPlaybackService : MediaSessionService() {
      */
     private fun applyPlaybackOptions() {
         if (!::player.isInitialized) return
-        val proEntitled = playbackOptionsSoundprintProGate.hasPro
+        val proEntitled = SoundprintProGate.hasPro
         val endAt = playbackOptions.getLong(KEY_SLEEP_ENDS_AT, 0L)
         val stopAfterCurrent = proEntitled && playbackOptions.getBoolean(KEY_STOP_AFTER_CURRENT, false)
         // ExoPlayer playlist transitions are gapless by default; do not pause between items.
@@ -569,7 +569,7 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     private fun applyLoudnessLeveling() {
         if (!::player.isInitialized) return
-        val enabled = playbackOptionsSoundprintProGate.hasPro &&
+        val enabled = SoundprintProGate.hasPro &&
             playbackOptions.getBoolean(KEY_LOUDNESS_LEVELING, false)
         applyLoudnessToSession(player.audioSessionId, enabled, standby = false)
         if (::standbyPlayer.isInitialized) {
@@ -613,7 +613,7 @@ class SoundprintPlaybackService : MediaSessionService() {
     /** Playlist bass is attached to both player sessions so crossfade keeps the same sound. */
     private fun applyPlaylistBassBoost() {
         if (!::player.isInitialized) return
-        val entitled = playbackOptionsSoundprintProGate.hasPro
+        val entitled = SoundprintProGate.hasPro
         val enabled = entitled && playbackOptions.getBoolean("playlist_bass_boost_enabled", false)
         applyBassBoostToSession(player.audioSessionId, enabled, standby = false)
         if (::standbyPlayer.isInitialized) {
@@ -917,7 +917,7 @@ class SoundprintPlaybackConnection(
         playlistPreset: PlaylistPlaybackPreset? = null
     ) {
         if (tracks.isEmpty() || closed) return
-        val presetEntitled = pausePreferencesSoundprintProGate.hasPro
+        val presetEntitled = SoundprintProGate.hasPro
         if (playlistPreset != null && presetEntitled) applyPlaylistPreset(playlistPreset)
         else restorePlaylistPreset()
         val requestedIndex = startIndex.coerceIn(tracks.indices)
@@ -1154,7 +1154,7 @@ class SoundprintPlaybackConnection(
 
     /** Apply an explicit per-playlist Pro preset before starting that playlist's queue. */
     internal fun applyPlaylistPreset(preset: PlaylistPlaybackPreset) {
-        val entitled = pausePreferencesSoundprintProGate.hasPro
+        val entitled = SoundprintProGate.hasPro
         if (!entitled) {
             restorePlaylistPreset()
             return
