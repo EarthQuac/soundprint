@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import org.json.JSONObject
 
 /**
  * Metadata-only audio file editing. Jaudiotagger rewrites the container's tag blocks;
@@ -31,6 +32,55 @@ internal data class SoundprintTagWriteResult(
     val bytesWritten: Long,
     val embeddedSoundprintArtwork: Boolean
 )
+
+internal data class SoundprintAudioTagRecoveryBackup(
+    val backupFile: File,
+    val originalFileName: String,
+    val createdAtMs: Long
+)
+
+internal fun listSoundprintAudioTagRecoveryBackups(context: Context): List<SoundprintAudioTagRecoveryBackup> {
+    val directory = File(context.filesDir, "audio-tag-recovery")
+    return directory.listFiles()
+        ?.filter { it.name.endsWith(".recovery.json") }
+        ?.mapNotNull { manifest ->
+            runCatching {
+                val data = JSONObject(manifest.readText(Charsets.UTF_8))
+                val backup = File(directory, data.getString("backup_file"))
+                if (!backup.isFile || backup.length() <= 0L) return@runCatching null
+                SoundprintAudioTagRecoveryBackup(
+                    backupFile = backup,
+                    originalFileName = data.optString("original_file_name"),
+                    createdAtMs = data.optLong("created_at_ms", 0L)
+                )
+            }.getOrNull()
+        }
+        ?.sortedByDescending { it.createdAtMs }
+        .orEmpty()
+}
+
+internal fun exportSoundprintAudioTagRecoveryBackup(
+    context: Context,
+    recovery: SoundprintAudioTagRecoveryBackup,
+    destination: Uri
+) {
+    require(recovery.backupFile.isFile && recovery.backupFile.length() > 0L) {
+        "The recovery backup is no longer available."
+    }
+    val output = context.contentResolver.openOutputStream(destination, "wt")
+        ?: error("Android could not create the recovery copy.")
+    output.use { target ->
+        recovery.backupFile.inputStream().buffered().use { input ->
+            input.copyTo(target, 128 * 1024)
+        }
+        target.flush()
+    }
+}
+
+internal fun discardSoundprintAudioTagRecoveryBackup(recovery: SoundprintAudioTagRecoveryBackup) {
+    recovery.backupFile.delete()
+    File(recovery.backupFile.parentFile, recovery.backupFile.name + ".recovery.json").delete()
+}
 
 private val SOUNDPRINT_TAG_FORMATS = setOf(
     "mp3", "flac", "ogg", "m4a", "m4b", "m4p", "mp4",
@@ -280,12 +330,23 @@ internal suspend fun overwriteOriginalAudioTags(
     val source = Uri.parse(request.track.uri)
     val recoveryDirectory = File(context.filesDir, "audio-tag-recovery").apply { mkdirs() }
     val backup = File.createTempFile("soundprint-tag-backup-", ".$extension", recoveryDirectory)
+    val recoveryManifest = File(recoveryDirectory, backup.name + ".recovery.json")
     val staged = File.createTempFile("soundprint-tag-stage-", ".$extension", context.cacheDir)
     val verification = File.createTempFile("soundprint-tag-verify-", ".$extension", context.cacheDir)
     var destinationMayHaveChanged = false
     var retainRecoveryBackup = false
     try {
         copyOriginalToFile(context, source, backup)
+        // This manifest makes the backup discoverable after a process death mid-write.
+        recoveryManifest.writeText(
+            JSONObject()
+                .put("backup_file", backup.name)
+                .put("original_file_name", request.track.fileName)
+                .put("original_uri", source.toString())
+                .put("created_at_ms", System.currentTimeMillis())
+                .toString(),
+            Charsets.UTF_8
+        )
         val originalArtwork = readArtworkBytes(backup)
         backup.copyTo(staged, overwrite = true)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
@@ -305,6 +366,7 @@ internal suspend fun overwriteOriginalAudioTags(
         if (destinationMayHaveChanged && backup.exists()) {
             try {
                 copyFileToUri(context, backup, source)
+                recoveryManifest.delete()
                 backup.delete()
             } catch (restoreError: Exception) {
                 // Keep the private backup for recovery rather than deleting the only safe copy.
@@ -321,6 +383,9 @@ internal suspend fun overwriteOriginalAudioTags(
     } finally {
         staged.delete()
         verification.delete()
-        if (!retainRecoveryBackup) backup.delete()
+        if (!retainRecoveryBackup) {
+            recoveryManifest.delete()
+            backup.delete()
+        }
     }
 }
