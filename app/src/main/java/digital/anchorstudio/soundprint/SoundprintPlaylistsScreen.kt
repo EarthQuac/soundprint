@@ -394,12 +394,6 @@ fun SoundprintPlaylistsScreen(
                                                 draft = rule.copy(groups = rule.groups.map { it.copy(conditions = it.conditions.toList()) })
                                                 editorOpen = true
                                             }
-                                            SoundprintMenuItem("Edit smart rules", SoundprintIcons.Pencil) {
-                                                ruleMenuExpanded = false
-                                                editingId = rule.id
-                                                draft = rule.copy(groups = rule.groups.map { it.copy(conditions = it.conditions.toList()) })
-                                                editorOpen = true
-                                            }
                                             SoundprintMenuItem("Duplicate playlist", SoundprintIcons.Copy) {
                                                 ruleMenuExpanded = false
                                                 val copy = rule.copy(
@@ -1061,6 +1055,7 @@ private fun SmartPlaylistDetailNative(
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var title by remember { mutableStateOf("") }
     var isRule by remember { mutableStateOf(false) }
+    var canManageRule by remember { mutableStateOf(false) }
     var intelligenceOpen by remember(smartId) { mutableStateOf(showIntelligenceOnOpen) }
     var menuExpanded by remember(smartId) { mutableStateOf(false) }
     LaunchedEffect(showIntelligenceOnOpen) {
@@ -1081,6 +1076,9 @@ private fun SmartPlaylistDetailNative(
         title = loaded.first
         tracks = loaded.second
         isRule = loaded.third
+        canManageRule = if (loaded.third) withContext(Dispatchers.IO) {
+            libraryManager.smartPlaylists().firstOrNull { it.id == smartId }?.preset == false
+        } else false
     }
     Column(Modifier.fillMaxSize()) {
         PlaylistPageHeader(
@@ -1106,12 +1104,8 @@ private fun SmartPlaylistDetailNative(
                             menuExpanded = false
                             intelligenceOpen = true
                         }
-                        if (isRule) {
+                        if (canManageRule) {
                             SoundprintMenuItem("Add more songs", SoundprintIcons.Plus) {
-                                menuExpanded = false
-                                onEditRules()
-                            }
-                            SoundprintMenuItem("Edit smart rules", SoundprintIcons.Pencil) {
                                 menuExpanded = false
                                 onEditRules()
                             }
