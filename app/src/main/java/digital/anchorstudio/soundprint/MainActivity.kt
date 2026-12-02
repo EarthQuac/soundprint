@@ -1247,7 +1247,7 @@ private fun SoundprintApp(
                     // A failed first verification never grants access. A same-account,
                     // previously verified Pro session may retain its cached Pro-only settings,
                     // but Founder/Lifetime artwork writing is revoked until the tier is rechecked.
-                    SoundprintProGate.canWriteSoundprintArtworkToFile = false
+                    SoundprintProGate.revokeArtworkWriteAccess()
                     if (!SoundprintProGate.isResolved) SoundprintProGate.updateEntitlement(false)
                 }
         } else {
