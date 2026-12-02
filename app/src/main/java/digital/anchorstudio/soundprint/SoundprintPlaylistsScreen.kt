@@ -871,6 +871,7 @@ private fun PlaylistDetailNative(
     )
     albumPickerTrack?.let { target ->
         SoundprintDialog(
+            context = SoundprintTabContext.PLAYLIST,
             title = "Add to album",
             icon = SoundprintIcons.Disc3,
             onDismissRequest = { if (!busy) albumPickerTrack = null },
@@ -930,6 +931,7 @@ private fun PlaylistDetailNative(
     }
     recycleTrack?.let { target ->
         SoundprintDialog(
+            context = SoundprintTabContext.PLAYLIST,
             title = "Move to Recycle Bin?",
             icon = SoundprintIcons.Trash2,
             onDismissRequest = { if (!busy) recycleTrack = null },
@@ -958,6 +960,7 @@ private fun PlaylistDetailNative(
     artistTrack?.let { target ->
         val artistName = target.albumArtist.ifBlank { target.artist }.ifBlank { "Unknown artist" }
         SoundprintDialog(
+            context = SoundprintTabContext.PLAYLIST,
             title = artistName,
             icon = SoundprintIcons.User,
             onDismissRequest = { artistTrack = null },
@@ -971,6 +974,7 @@ private fun PlaylistDetailNative(
     }
     actionError?.let { message ->
         SoundprintDialog(
+            context = SoundprintTabContext.PLAYLIST,
             title = "Could not complete that action",
             icon = SoundprintIcons.CircleAlert,
             onDismissRequest = { actionError = null },
