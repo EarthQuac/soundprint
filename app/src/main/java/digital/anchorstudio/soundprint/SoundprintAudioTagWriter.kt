@@ -235,7 +235,9 @@ private fun applyTagsToStagedFile(
 
     var expectedArtwork: ByteArray? = null
     if (embedArtwork) {
-        val jpegArtwork = bundledArtworkAsJpeg(context, request.track.artworkUri!!)
+        val artworkUri = request.track.artworkUri
+            ?: error("Soundprint artwork is no longer available. No audio file was changed.")
+        val jpegArtwork = bundledArtworkAsJpeg(context, artworkUri)
         expectedArtwork = jpegArtwork
         val artwork = ArtworkFactory.getNew().apply {
             binaryData = jpegArtwork
@@ -287,7 +289,9 @@ internal suspend fun saveTaggedAudioCopy(
 ): SoundprintTagWriteResult {
     val source = Uri.parse(request.track.uri)
     require(destination != source) { "Choose a new destination. The original file cannot be used as its own copy." }
-    require(!runCatching { isSameAudioFile(context, source, destination) }.getOrDefault(false)) {
+    // Fail closed: if Android cannot read either URI for identity verification,
+    // do not risk opening a destination that may be another handle to the source.
+    require(!isSameAudioFile(context, source, destination)) {
         "The destination points to the original audio file. Choose a different location for the copy."
     }
     val extension = request.extension()
@@ -304,7 +308,7 @@ internal suspend fun saveTaggedAudioCopy(
         verifyWrittenTags(
             verification,
             request,
-            expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri!!) else null,
+            expectedArtwork = if (embedded) bundledArtworkAsJpeg(context, request.track.artworkUri ?: error("Soundprint artwork is no longer available.")) else null,
             preservedArtwork = if (embedded) null else originalArtwork
         )
         return SoundprintTagWriteResult(staged.length(), embedded)
