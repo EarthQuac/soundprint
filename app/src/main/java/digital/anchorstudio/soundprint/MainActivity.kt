@@ -133,6 +133,8 @@ import kotlinx.coroutines.sync.withLock
 import java.text.DateFormat
 import java.util.Date
 
+private val soundprintFavoriteRefreshSignal = mutableIntStateOf(0)
+
 private val SoundprintFontFamily = FontFamily(Font(R.font.inter_tight_variable))
 private val SoundprintShapes = Shapes(
     extraSmall = RoundedCornerShape(14.dp),
@@ -276,7 +278,6 @@ private data class PendingArtworkImport(val enqueue: (Boolean) -> Unit)
 
 class MainActivity : ComponentActivity() {
     private val accountReturnRequestCount = mutableIntStateOf(0)
-    private val favoriteRefreshSignal = mutableIntStateOf(0)
     private val proCelebrationViewModel by lazy {
         ViewModelProvider(this)[SoundprintProCelebrationViewModel::class.java]
     }
@@ -1525,7 +1526,7 @@ private fun SoundprintApp(
                                 miniPlayerExpanded = false
                                 nowPlayingOpen = false
                             },
-                            onFavoriteChanged = { this@MainActivity.favoriteRefreshSignal.intValue++ }
+                            onFavoriteChanged = { soundprintFavoriteRefreshSignal.intValue++ }
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
@@ -1636,7 +1637,7 @@ private fun SoundprintApp(
                             0 -> HomeScreen(
                                 libraryManager = libraryManager,
                                 playback = playbackConnection,
-                                favoriteRefreshSignal = this@MainActivity.favoriteRefreshSignal.intValue,
+                                favoriteRefreshSignal = soundprintFavoriteRefreshSignal.intValue,
                                 libraryTrackCount = libraryTrackCount,
                                 onSettings = { settingsOpen = true },
                                 onImportAudio = { addMusicDialogOpen = true },
