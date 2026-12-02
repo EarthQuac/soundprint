@@ -164,7 +164,7 @@ internal fun SoundprintTab(
                             )
                         }
                     }
-                    IconButton(onClick = onDismissRequest, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onDismissRequest, enabled = dismissEnabled, modifier = Modifier.size(36.dp)) {
                         SoundprintIcon(SoundprintIcons.X, "Close", modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
