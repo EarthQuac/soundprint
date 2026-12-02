@@ -1,0 +1,54 @@
+package digital.anchorstudio.soundprint
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SoundprintLyricsParserTest {
+    @Test
+    fun parsesOrdinaryTimestampedLinesAndIgnoresLrcMetadata() {
+        val lines = parseSoundprintLrc(
+            "[ar:Artist]\r\n[ti:Song]\r\n[00:01.25]First lyric line\r\n[00:03.5]Second lyric line"
+        )
+        assertEquals(2, lines.size)
+        assertEquals(1_250L, lines[0].timeMs)
+        assertEquals("First lyric line", lines[0].text)
+        assertEquals(3_500L, lines[1].timeMs)
+        assertEquals("Second lyric line", lines[1].text)
+    }
+
+    @Test
+    fun supportsMultipleLineTimestampsAndStableChronologicalOrder() {
+        val lines = parseSoundprintLrc("[00:04.00][00:02.00]Repeated line\n[01:03.125]Later line")
+        assertEquals(listOf(2_000L, 4_000L, 63_125L), lines.map { it.timeMs })
+        assertEquals(listOf("Repeated line", "Repeated line", "Later line"), lines.map { it.text })
+    }
+
+    @Test
+    fun appliesSignedDocumentOffsetToLineAndWordTimestamps() {
+        val lines = parseSoundprintLrc("[offset:+1500]\n[00:01.00]<00:01.10>Hello <00:01.50>world")
+        assertEquals(2_500L, lines.single().timeMs)
+        assertEquals(listOf(2_600L, 3_000L), lines.single().words.map { it.timeMs })
+        assertEquals("Hello world", lines.single().text)
+    }
+
+    @Test
+    fun clampsNegativeOffsetAndAcceptsMillisecondPrecisionAndLongMinuteFields() {
+        val lines = parseSoundprintLrc("[offset:-2000]\n[123:04.125]Long song\n[00:01.250]Early line")
+        assertEquals(listOf(0L, 7_382_125L), lines.map { it.timeMs })
+        assertEquals("Early line", lines.first().text)
+    }
+
+    @Test
+    fun preservesSpacesBetweenWordTimedSegments() {
+        val lines = parseSoundprintLrc("[00:10.00]<00:10.00>I love <00:10.50>it and <00:11.00>hate it")
+        assertEquals("I love it and hate it", lines.single().text)
+        assertEquals(listOf("I love ", "it and ", "hate it"), lines.single().words.map { it.text })
+    }
+
+    @Test
+    fun ignoresInvalidSecondsAndDoesNotMistakePlainTextForSyncedLyrics() {
+        assertTrue(parseSoundprintLrc("[00:75.00]Invalid timestamp").isEmpty())
+        assertTrue(parseSoundprintLrc("I love it and I hate it at the same time").isEmpty())
+    }
+}

@@ -57,8 +57,8 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-private data class SoundprintLyricWord(val timeMs: Long, val text: String)
-private data class SoundprintLyricLine(
+internal data class SoundprintLyricWord(val timeMs: Long, val text: String)
+internal data class SoundprintLyricLine(
     val timeMs: Long,
     val text: String,
     val words: List<SoundprintLyricWord> = emptyList()
@@ -82,7 +82,7 @@ private fun soundprintLyricsIdentity(title: String, artist: String, durationMs: 
         .joinToString("") { byte -> "%02x".format(byte) }
 }
 
-private fun parseSoundprintLyricTime(minutes: String, seconds: String, fraction: String): Long {
+internal fun parseSoundprintLyricTime(minutes: String, seconds: String, fraction: String): Long {
     val fractionMs = when (fraction.length) {
         1 -> (fraction.toIntOrNull() ?: 0) * 100
         2 -> (fraction.toIntOrNull() ?: 0) * 10
@@ -92,32 +92,40 @@ private fun parseSoundprintLyricTime(minutes: String, seconds: String, fraction:
         ((seconds.toLongOrNull() ?: 0L) * 1_000L) + fractionMs
 }
 
-private fun parseSoundprintLrc(value: String): List<SoundprintLyricLine> {
+internal fun parseSoundprintLrc(value: String): List<SoundprintLyricLine> {
     val result = mutableListOf<SoundprintLyricLine>()
-    val lineTimeRegex = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
-    val wordTimeRegex = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
-    value.replace("\r", "").lineSequence().forEach { raw ->
-        val lineTimes = lineTimeRegex.findAll(raw).toList()
+    // LRC permits long minute fields, centiseconds or milliseconds, repeated
+    // timestamps on one lyric row, and a document-wide signed millisecond offset.
+    val lineTimeRegex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    val wordTimeRegex = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
+    val normalized = value.removePrefix("\uFEFF").replace("\r", "")
+    val offsetMs = Regex("""(?im)^\s*\[offset\s*:\s*([+-]?\d+)\s*]\s*$""")
+        .find(normalized)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+
+    fun timestamp(match: MatchResult): Long? {
+        val seconds = match.groupValues[2].toIntOrNull() ?: return null
+        if (seconds !in 0..59) return null
+        return (parseSoundprintLyricTime(match.groupValues[1], match.groupValues[2], match.groupValues[3]) + offsetMs)
+            .coerceAtLeast(0L)
+    }
+
+    normalized.lineSequence().forEach { raw ->
+        val lineTimes = lineTimeRegex.findAll(raw).mapNotNull { match -> timestamp(match)?.let { match to it } }.toList()
         if (lineTimes.isEmpty()) return@forEach
         val lyricText = lineTimeRegex.replace(raw, "").trim()
         val wordMatches = wordTimeRegex.findAll(lyricText).toList()
         val words = wordMatches.mapIndexedNotNull { index, match ->
             val start = match.range.last + 1
             val end = wordMatches.getOrNull(index + 1)?.range?.first ?: lyricText.length
-            val text = lyricText.substring(start, end).replace(wordTimeRegex, "").ifBlank { return@mapIndexedNotNull null }
-            SoundprintLyricWord(
-                parseSoundprintLyricTime(match.groupValues[1], match.groupValues[2], match.groupValues[3]),
-                text
-            )
+            val text = lyricText.substring(start, end).ifBlank { return@mapIndexedNotNull null }
+            val seconds = match.groupValues[2].toIntOrNull() ?: return@mapIndexedNotNull null
+            if (seconds !in 0..59) return@mapIndexedNotNull null
+            val time = (parseSoundprintLyricTime(match.groupValues[1], match.groupValues[2], match.groupValues[3]) + offsetMs)
+                .coerceAtLeast(0L)
+            SoundprintLyricWord(time, text)
         }
         val plainText = if (words.isNotEmpty()) words.joinToString("") { it.text } else lyricText
-        lineTimes.forEach { match ->
-            result += SoundprintLyricLine(
-                parseSoundprintLyricTime(match.groupValues[1], match.groupValues[2], match.groupValues[3]),
-                plainText,
-                words
-            )
-        }
+        lineTimes.forEach { (_, timeMs) -> result += SoundprintLyricLine(timeMs, plainText, words) }
     }
     return result.sortedBy { it.timeMs }
 }
@@ -702,10 +710,53 @@ fun SoundprintLyricsPanel(
                                         text = if (karaokeLoading) "Finding timed lyrics…" else "Karaoke mode",
                                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                                     )
-                                    if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) {
-                                        ProFeatureBadge()
-                                    }
+                                    if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) ProFeatureBadge()
                                 }
+                            }
+                        }
+                    }
+                } else if (lines.isNotEmpty()) {
+                    // Timestamped lyrics remain readable for every listener. Pro
+                    // unlocks playback-following emphasis, line seeking and karaoke.
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .heightIn(max = lyricsViewportHeight)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        lines.forEachIndexed { index, line ->
+                            val upcoming = index == activeIndex + 1
+                            Text(
+                                line.text.ifBlank { "♪" },
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (upcoming) MaterialTheme.colorScheme.primary.copy(alpha = .045f) else Color.Transparent)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                fontSize = if (upcoming) 16.sp else 14.sp,
+                                lineHeight = if (upcoming) 24.sp else 22.sp,
+                                fontWeight = if (upcoming) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (upcoming) MaterialTheme.colorScheme.onSurface.copy(alpha = .90f)
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "lyrics_sync_preview") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Synced lyrics", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                    ProFeatureBadge()
+                                }
+                                Text(
+                                    "Lyrics are shown without timestamp codes. Upgrade to follow playback, tap lines to seek and use karaoke.",
+                                    Modifier.padding(top = 4.dp), fontSize = 11.sp, lineHeight = 16.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -716,14 +767,6 @@ fun SoundprintLyricsPanel(
                         fontSize = 14.sp, lineHeight = 28.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f),
                         textAlign = TextAlign.Center
                     )
-                    if (lines.isNotEmpty()) {
-                        ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "lyrics_synced_karaoke") {
-                            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Synced lyrics", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                ProFeatureBadge()
-                            }
-                        }
-                    }
                 }
 
                 TextButton(
