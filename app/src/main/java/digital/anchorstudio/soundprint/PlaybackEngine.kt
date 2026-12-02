@@ -1015,14 +1015,18 @@ class SoundprintPlaybackConnection(
     ) {
         if (tracks.isEmpty() || closed) return
         val presetEntitled = SoundprintProGate.hasPro
-        if (playlistPreset != null && presetEntitled) applyPlaylistPreset(playlistPreset)
-        else restorePlaylistPreset()
         val requestedIndex = startIndex.coerceIn(tracks.indices)
         val ignoreClips = pausePreferences.getBoolean("ignore_short_tracks", false)
         val eligible = tracks.withIndex().filter { !ignoreClips || it.value.durationMs >= 30_000L }
         if (eligible.isEmpty()) return
+
+        // Do not mutate global playback settings until a playable queue is guaranteed.
+        if (playlistPreset != null && presetEntitled) applyPlaylistPreset(playlistPreset)
+        else restorePlaylistPreset()
+
         val mappedStartIndex = eligible.indexOfFirst { it.index >= requestedIndex }.takeIf { it >= 0 } ?: eligible.lastIndex
-        val effectiveShuffle = shuffle
+        // Keep the preset authoritative even if a future UI caller forgets to pass shuffle separately.
+        val effectiveShuffle = if (playlistPreset != null && presetEntitled) playlistPreset.shuffle else shuffle
         val selectedTrackId = eligible[mappedStartIndex].value.id
         val playbackTracks = if (effectiveShuffle) eligible.map { it.value }.distinctBy { it.id } else eligible.map { it.value }
         val playbackStartIndex = playbackTracks.indexOfFirst { it.id == selectedTrackId }.coerceAtLeast(0)
