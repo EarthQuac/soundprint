@@ -659,7 +659,7 @@ fun SoundprintNowPlayingScreen(
                         PlayerQuickAction("Playlist", SoundprintIcons.Plus, Modifier.weight(1f)) { playlists = library.playlists(); playlistOpen = !playlistOpen }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerQuickAction("Info", SoundprintIcons.Info, Modifier.weight(1f), selected = infoOpen) { infoOpen = !infoOpen }
+                        PlayerQuickAction("Song info", SoundprintIcons.Info, Modifier.weight(1f), selected = infoOpen) { infoOpen = !infoOpen }
                         PlayerQuickAction("Lyrics", SoundprintIcons.BookOpenText, Modifier.weight(1f)) { lyricsExpanded = true; scope.launch { delay(80); lyricsPanelRequester.bringIntoView() } }
                         PlayerQuickAction(displaySleep, if (sleepRemaining > 0L) SoundprintIcons.TimerReset else SoundprintIcons.Moon, Modifier.weight(1f), selected = sleepOpen) {
                             sleepMinutes = if (sleepRemaining > 0L) ((sleepRemaining + 59_999L) / 60_000L).toString() else "30"
@@ -756,13 +756,133 @@ fun SoundprintNowPlayingScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Muted", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Maximum phone volume", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
-            if (playlistOpen) item {
-                PlayerPanel("Add to playlist", onClose = { playlistOpen=false }) {
-                    if (playlists.isEmpty()) Text("Create a playlist first from the Playlists section.", color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=12.sp)
-                    playlists.forEach { list -> Row(Modifier.fillMaxWidth().clickable { library.addToPlaylist(list.id, list.trackIds + trackId); playlistOpen=false }.padding(10.dp), verticalAlignment=Alignment.CenterVertically) { SoundprintIcon(SoundprintIcons.ListMusic,null,tint=MaterialTheme.colorScheme.primary); Spacer(Modifier.width(10.dp)); Text(list.name,Modifier.weight(1f)); Text(list.trackIds.size.toString(),fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant) } }
+            item {
+                Box(Modifier.bringIntoViewRequester(lyricsPanelRequester)) {
+                    SoundprintLyricsPanel(
+                        trackId = trackId,
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        duration = duration,
+                        position = position,
+                        expanded = lyricsExpanded,
+                        onExpandedChange = { lyricsExpanded = it },
+                        seek = { target -> controller?.seekTo(target) },
+                        onLyricsChanged = { lyricsForGenre = it },
+                        onMetadataMatch = { matchedTitle, matchedArtist, matchedAlbum, matchedYear ->
+                            if (SoundprintProGate.require("Automatic song-info autofill")) {
+                                val nextTitle = matchedTitle.ifBlank { title }
+                                val nextArtist = matchedArtist.ifBlank { artist }
+                                val nextAlbum = matchedAlbum.ifBlank { album }
+                                val nextYear = matchedYear.takeIf { it in 1000..2100 } ?: year
+                                library.updateSongMetadata(trackId, nextTitle, nextArtist, nextAlbum, genre, nextYear)
+                                title = nextTitle; artist = nextArtist; album = nextAlbum; year = nextYear
+                            }
+                        }
+                    )
                 }
             }
-            if (infoOpen) item {
+            item {
+                SoundprintNowPlayingMoodSection(
+                    library = library,
+                    scanner = scanner,
+                    playback = playback,
+                    currentTrackId = trackId,
+                    queueCount = queueTracks.size,
+                    onOpenQueue = { queueOpen = true }
+                )
+            }
+            if (queueTracks.isNotEmpty()) item {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 18.dp).clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = .72f))
+                        .padding(15.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Up next", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.2).sp)
+                            Text("${queueTracks.size} ${if (queueTracks.size == 1) "track" else "tracks"} in line", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { queueOpen = true }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)) {
+                            Text("Manage queue", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    queueTracks.take(5).forEachIndexed { index, entry ->
+                        val (queueIndex, queuedTrack) = entry
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .clickable { controller?.seekTo(queueIndex, 0L) }
+                                .padding(horizontal = 5.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text((index + 1).toString().padStart(2, '0'), modifier = Modifier.width(25.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f), fontWeight = FontWeight.Medium)
+                            TrackArtwork(queuedTrack.artworkUri, queuedTrack.title, Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)), seed = queuedTrack.id)
+                            Column(Modifier.weight(1f).padding(start = 11.dp, end = 8.dp)) {
+                                Text(queuedTrack.title, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(queuedTrack.artist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (queuedTrack.durationMs > 0L) Text(formatPlayerTime(queuedTrack.durationMs), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            SoundprintIcon(SoundprintIcons.Play, null, modifier = Modifier.padding(start = 8.dp).size(16.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = .8f))
+                        }
+                    }
+                    if (queueTracks.size > 5) TextButton(onClick = { queueOpen = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Show all ${queueTracks.size} tracks", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (playlistOpen) SoundprintTab(
+        title = "Add to playlist",
+        subtitle = "Save “${title}” to one of your playlists.",
+        icon = SoundprintIcons.ListMusic,
+        context = SoundprintTabContext.NOW_PLAYING,
+        maxWidthOverride = 420.dp,
+        onDismissRequest = { playlistOpen = false },
+        actionsContent = {
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { playlistOpen = false }) { Text("Done") }
+        }
+    ) {
+        if (playlists.isEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoundprintIcon(SoundprintIcons.ListMusic, null, modifier = Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No playlists yet", fontWeight = FontWeight.SemiBold)
+                Text("Create a playlist in the Playlists section, then return here to add this song.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                playlists.forEach { list ->
+                    val alreadyAdded = trackId in list.trackIds
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+                            .clickable(enabled = !alreadyAdded) {
+                                library.addToPlaylist(list.id, if (alreadyAdded) list.trackIds else list.trackIds + trackId)
+                                SoundprintNotificationCenter.success(if (alreadyAdded) "Already in ${list.name}" else "Added to ${list.name}")
+                                playlistOpen = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SoundprintIcon(SoundprintIcons.ListMusic, null, modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                            Text(list.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${list.trackIds.size} songs", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (alreadyAdded) {
+                            Text("Added", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            SoundprintIcon(SoundprintIcons.Plus, "Add to ${list.name}", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (infoOpen) {
                 SoundprintTab(
                     title = "Track details",
                     subtitle = "Current song information",
@@ -903,83 +1023,6 @@ fun SoundprintNowPlayingScreen(
                     }
                 )
             }
-            item {
-                Box(Modifier.bringIntoViewRequester(lyricsPanelRequester)) {
-                    SoundprintLyricsPanel(
-                        trackId = trackId,
-                        title = title,
-                        artist = artist,
-                        album = album,
-                        duration = duration,
-                        position = position,
-                        expanded = lyricsExpanded,
-                        onExpandedChange = { lyricsExpanded = it },
-                        seek = { target -> controller?.seekTo(target) },
-                        onLyricsChanged = { lyricsForGenre = it },
-                        onMetadataMatch = { matchedTitle, matchedArtist, matchedAlbum, matchedYear ->
-                            if (SoundprintProGate.require("Automatic song-info autofill")) {
-                                val nextTitle = matchedTitle.ifBlank { title }
-                                val nextArtist = matchedArtist.ifBlank { artist }
-                                val nextAlbum = matchedAlbum.ifBlank { album }
-                                val nextYear = matchedYear.takeIf { it in 1000..2100 } ?: year
-                                library.updateSongMetadata(trackId, nextTitle, nextArtist, nextAlbum, genre, nextYear)
-                                title = nextTitle; artist = nextArtist; album = nextAlbum; year = nextYear
-                            }
-                        }
-                    )
-                }
-            }
-            item {
-                SoundprintNowPlayingMoodSection(
-                    library = library,
-                    scanner = scanner,
-                    playback = playback,
-                    currentTrackId = trackId,
-                    queueCount = queueTracks.size,
-                    onOpenQueue = { queueOpen = true }
-                )
-            }
-            if (queueTracks.isNotEmpty()) item {
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 18.dp).clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = .72f))
-                        .padding(15.dp)
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Up next", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-.2).sp)
-                            Text("${queueTracks.size} ${if (queueTracks.size == 1) "track" else "tracks"} in line", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { queueOpen = true }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp)) {
-                            Text("Manage queue", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    queueTracks.take(5).forEachIndexed { index, entry ->
-                        val (queueIndex, queuedTrack) = entry
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .clickable { controller?.seekTo(queueIndex, 0L) }
-                                .padding(horizontal = 5.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text((index + 1).toString().padStart(2, '0'), modifier = Modifier.width(25.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f), fontWeight = FontWeight.Medium)
-                            TrackArtwork(queuedTrack.artworkUri, queuedTrack.title, Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)), seed = queuedTrack.id)
-                            Column(Modifier.weight(1f).padding(start = 11.dp, end = 8.dp)) {
-                                Text(queuedTrack.title, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(queuedTrack.artist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (queuedTrack.durationMs > 0L) Text(formatPlayerTime(queuedTrack.durationMs), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            SoundprintIcon(SoundprintIcons.Play, null, modifier = Modifier.padding(start = 8.dp).size(16.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = .8f))
-                        }
-                    }
-                    if (queueTracks.size > 5) TextButton(onClick = { queueOpen = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Text("Show all ${queueTracks.size} tracks", fontSize = 11.sp)
-                    }
-                }
-            }
-        }
-    }
-
     if (queueOpen) SoundprintFloatingDialog(
         onDismissRequest = { queueOpen = false },
         title = "Queue · ${queueIds.size}",
