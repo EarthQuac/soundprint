@@ -19,8 +19,8 @@ All paths below are repository-relative and were checked against the current `ma
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Pro feature badge | `app/src/main/java/digital/anchorstudio/soundprint/ProAccess.kt` | `ProFeatureBadge` and shared Pro sparkle/visual indicator | Always use `ProFeatureBadge`; never draw or invent a local Pro badge/sparkle. |
-| Pro feature gate | `ProAccess.kt` | `ProFeatureGate`, locked-state presentation, access overlay and shared reveal invocation | Wrap gated feature surfaces with this gate. Enforce entitlement again in the action/controller/data boundary; a visual overlay alone is not authorization. |
+| Pro feature badge | `app/src/main/java/digital/anchorstudio/soundprint/ProAccess.kt` | `ProFeatureBadge` animated shared Pro sparkle/visual indicator | Always use `ProFeatureBadge`; it owns the shared badge appearance and entrance animation. Never draw or invent a local Pro badge/sparkle. |
+| Pro feature gate and lock treatment | `ProAccess.kt` | `ProFeatureGate`, shared dimmed/locked state, tappable lock indicator and shared reveal invocation | Wrap every gated feature surface with this gate. It provides the common lock visual and opens Pro. Enforce entitlement again in the action/controller/data boundary; a visual overlay alone is not authorization. |
 | Pro sparkle | `ProAccess.kt` | `SoundprintProSparkle` shared Pro glyph | Reuse for Pro identity; do not draw a separate sparkle. |
 | Pro unlock reveal animation | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProUnlockAnimation.kt` | `SoundprintProUnlockReveal`, first-view reveal and per-feature seen state | All gated surfaces should receive the shared reveal through `ProFeatureGate`; do not create per-screen unlock animations. |
 | Pro upgrade prompt/card | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintUpgradePrompt.kt` | Shared upgrade prompt, benefit copy and `UpgradeCardContent` | Reuse the shared prompt/card for Pro upgrade entry points; do not build a parallel upsell card. |
@@ -49,7 +49,7 @@ All paths below are repository-relative and were checked against the current `ma
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Artwork picker | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintArtworkPicker.kt` | `SoundprintArtworkPickerDialog`, bundled catalogue and device-image choice flow | Use the same picker wherever users select/change song artwork. Extend this picker for new sources/options; do not create another chooser. |
+| Artwork picker | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintArtworkPicker.kt` | `SoundprintArtworkPickerDialog`, bundled catalogue and device-image choice flow | Use the same picker wherever users select/change song artwork. Its chooser and catalogue now render through the master `SoundprintTab`; extend this picker for new sources/options and do not create another chooser. |
 | Artwork catalogue/model | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintArtwork.kt` | Shared artwork catalogue and URI helpers | Use the shared catalogue/data helpers rather than maintaining another list of covers. |
 | Audio metadata writer | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintAudioTagWriter.kt` | Metadata and artwork write behavior | Inspect before changing tag writing, copy/overwrite behavior, or embedded artwork. Preserve the guarantee that audio content itself is not re-encoded/altered unless explicitly requested. |
 | Song metadata editor | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintEditSongInfoPanel.kt` | Shared song-info editing flow | Inspect and reuse its established editor patterns when adding metadata fields or entry points. |
