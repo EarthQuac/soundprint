@@ -2776,10 +2776,10 @@ private fun HomeSearchScreen(library: MusicLibraryManager, playback: SoundprintP
             val result = withContext(Dispatchers.IO) {
                 Triple(
                     library.searchSongs(term),
-                    library.albums().filter { "${it.name} ${it.artist}".contains(term, true) }.take(8),
+                    library.albums().filter { soundprintSearchMatches(term, it.name, it.artist) }.take(8),
                     Pair(
-                        library.artists().filter { it.name.contains(term, true) }.take(8),
-                        library.playlists().filter { it.name.contains(term, true) }.take(8)
+                        library.artists().filter { soundprintSearchMatches(term, it.name) }.take(8),
+                        library.playlists().filter { soundprintSearchMatches(term, it.name) }.take(8)
                     )
                 )
             }
@@ -3371,8 +3371,7 @@ private fun SettingsScreen(
     var helpDialog by remember { mutableStateOf(false) }
     val needle = query.trim().lowercase()
     fun matches(vararg words: String): Boolean =
-        needle.isEmpty() || needle.split(Regex("\\s+")).filter(String::isNotBlank)
-            .all { token -> words.any { it.lowercase().contains(token) } }
+        soundprintSearchMatches(needle, *words)
     val settingRequesters = remember {
         listOf(
             "theme", "palette", "gapless", "fade", "loudness", "equalizer", "crossfade", "mood-scan",
@@ -3426,8 +3425,7 @@ private fun SettingsScreen(
         Triple("Version", "version", "about app build")
     )
     val settingSearchResults = if (needle.isBlank()) emptyList() else settingSearchEntries.filter { (label, _, keywords) ->
-        val haystack = "$label $keywords".lowercase()
-        needle.split(Regex("\\s+")).filter(String::isNotBlank).all { token -> haystack.contains(token) }
+        soundprintSearchMatches(needle, label, keywords)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
