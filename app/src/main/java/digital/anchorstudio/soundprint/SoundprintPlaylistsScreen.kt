@@ -688,25 +688,18 @@ private fun PlaylistDetailNative(
                     }
                     ProFeatureBadge()
                 }
-                Text("Playlist style", Modifier.padding(top = 12.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Text("Apply a sound and playback setup for this playlist", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                NativeChoice("Choose a style", listOf(
+                Text("Sound profile", Modifier.padding(top = 12.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("Choose a ready-made setup, then fine-tune it below", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                NativeChoice(preset.style, listOf(
                     "custom" to "Custom",
                     "workout" to "Workout · Bass + energy",
-                    "bass" to "Bass Boost",
-                    "party" to "Party · Shuffle",
+                    "party" to "Party · High energy",
                     "chill" to "Chill · Smooth",
-                    "focus" to "Focus · Levelled"
+                    "focus" to "Focus · Consistent level",
+                    "night-drive" to "Night drive",
+                    "sleep" to "Sleep · Gentle"
                 )) { style ->
-                    val next = when (style) {
-                        "workout" -> preset.copy(enabled = true, extraBass = true, shuffle = true, loudnessLeveling = true, repeat = PlaylistRepeatPreset.ALL)
-                        "bass" -> preset.copy(enabled = true, extraBass = true, shuffle = false, loudnessLeveling = false, repeat = PlaylistRepeatPreset.OFF)
-                        "party" -> preset.copy(enabled = true, extraBass = true, shuffle = true, loudnessLeveling = true, repeat = PlaylistRepeatPreset.ALL)
-                        "chill" -> preset.copy(enabled = true, extraBass = false, shuffle = false, loudnessLeveling = true, repeat = PlaylistRepeatPreset.ALL)
-                        "focus" -> preset.copy(enabled = true, extraBass = false, shuffle = false, loudnessLeveling = true, repeat = PlaylistRepeatPreset.OFF)
-                        else -> preset.copy(enabled = true)
-                    }
-                    updatePreset(next)
+                    updatePreset(if (style == "custom") preset.copy(enabled = true, style = "custom") else playlistPresetForStyle(style))
                 }
                 PlaylistPresetSwitch("Use preset", "Automatically apply these settings on Play", preset.enabled) { updatePreset(preset.copy(enabled = it)) }
                 PlaylistPresetSwitch("Extra Bass", "Adds low-end punch", preset.extraBass) { updatePreset(preset.copy(enabled = true, extraBass = it)) }
@@ -935,6 +928,16 @@ private fun SmartPlaylistDetailNative(
     refreshVersion: Int
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val proAccess = LocalSoundprintProUiAccess.current
+    val presetStore = remember(context) { PlaylistPlaybackPresetStore(context) }
+    val defaultPreset = remember(smartId) { defaultSmartPlaylistPreset(smartId) }
+    var preset by remember(smartId) { mutableStateOf(presetStore.get(smartId, defaultPreset ?: PlaylistPlaybackPreset())) }
+    LaunchedEffect(smartId) { preset = presetStore.get(smartId, defaultPreset ?: PlaylistPlaybackPreset()) }
+    fun updateSmartPreset(next: PlaylistPlaybackPreset) {
+        if (!proAccess.entitled) { proAccess.onOpenPro(); return }
+        preset = next
+        presetStore.set(smartId, next)
+    }
     val scan by clapScanner.state.collectAsState()
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var title by remember { mutableStateOf("") }
@@ -963,11 +966,11 @@ private fun SmartPlaylistDetailNative(
             Text(title, Modifier.fillMaxWidth().padding(top = 13.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Text("${tracks.size} songs${if (isRule) " · Updates automatically" else ""}", Modifier.fillMaxWidth().padding(top = 3.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Button(onClick = { playback.playTracks(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape) {
+                Button(onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape) {
                     SoundprintIcon(SoundprintIcons.Play, null); Spacer(Modifier.width(5.dp)); Text("Play")
                 }
                 Button(
-                    onClick = { playback.playTracks(tracks, shuffle = true) },
+                    onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, shuffle = true, playlistPreset = preset.copy(shuffle = true)) else playback.playTracks(tracks, shuffle = true) },
                     enabled = tracks.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     shape = CircleShape,
@@ -977,6 +980,23 @@ private fun SmartPlaylistDetailNative(
                     )
                 ) {
                     SoundprintIcon(SoundprintIcons.Shuffle, null); Spacer(Modifier.width(5.dp)); Text("Shuffle")
+                }
+            }
+            ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "playlist_intelligence") {
+                Column(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .46f)).padding(15.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Playlist Intelligence", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(if (defaultPreset != null) "This smart mix starts with a matching sound profile" else "Give this smart playlist its own playback style", modifier = Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        ProFeatureBadge()
+                    }
+                    NativeChoice(preset.style, listOf("custom" to "Custom", "workout" to "Workout · Bass + energy", "party" to "Party · High energy", "chill" to "Chill · Smooth", "focus" to "Focus · Consistent level", "night-drive" to "Night drive", "sleep" to "Sleep · Gentle")) { style ->
+                        updateSmartPreset(if (style == "custom") preset.copy(enabled = true, style = "custom") else playlistPresetForStyle(style))
+                    }
+                    PlaylistPresetSwitch("Use intelligence", "Apply this sound profile whenever you play this smart playlist", preset.enabled) { updateSmartPreset(preset.copy(enabled = it)) }
+                    PlaylistPresetSwitch("Bass enhancement", "Strengthen low frequencies in the actual audio", preset.extraBass) { updateSmartPreset(preset.copy(enabled = true, extraBass = it)) }
+                    PlaylistPresetSwitch("Loudness leveling", "Reduce volume jumps between tracks", preset.loudnessLeveling) { updateSmartPreset(preset.copy(enabled = true, loudnessLeveling = it)) }
                 }
             }
             Spacer(Modifier.height(12.dp))
