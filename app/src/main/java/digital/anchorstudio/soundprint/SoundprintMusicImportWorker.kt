@@ -16,6 +16,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import io.github.jan.supabase.auth.status.SessionStatus
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -59,9 +61,13 @@ object SoundprintMusicImportQueue {
         val directory = File(app.filesDir, "music-import-requests").apply { mkdirs() }
         val destination = File(directory, "$id.json")
         val temporary = File(directory, "$id.json.tmp")
+        // Never persist a caller-supplied Pro flag unless this process has a
+        // currently verified Pro entitlement. The worker independently rechecks it.
+        val authorizedCustomArtwork = useCustomArtwork &&
+            SoundprintProGate.isResolved && SoundprintProGate.hasPro
         val payload = JSONObject()
             .put("type", type)
-            .put("useCustomArtwork", useCustomArtwork)
+            .put("useCustomArtwork", authorizedCustomArtwork)
             .put("sourceUrl", sourceUrl ?: JSONObject.NULL)
             .put("uris", JSONArray().apply { uris.forEach { put(it.toString()) } })
         temporary.writeText(payload.toString(), Charsets.UTF_8)
@@ -209,9 +215,20 @@ class SoundprintMusicImportWorker(
             }
             val payload = JSONObject(requestFile.readText(Charsets.UTF_8))
             val type = payload.getString("type")
-            val proArtworkEntitled = applicationContext
-                .getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
-                .getBoolean("pro_entitled", false)
+            // Import jobs can outlive the screen that queued them. Revalidate against the
+            // entitlement service before granting generated artwork to a background import.
+            val sessionState = SoundprintSupabase.client.auth.sessionStatus.first {
+                it !is SessionStatus.Initializing
+            }
+            val proArtworkEntitled = if (sessionState is SessionStatus.RefreshFailure) {
+                false
+            } else {
+                runCatching {
+                    SoundprintProAccess.hasSession() && SoundprintProAccess.refresh().hasPro
+                }.getOrDefault(false)
+            }
+            applicationContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
+                .edit().putBoolean("pro_entitled", proArtworkEntitled).apply()
             val useCustomArtwork = payload.optBoolean("useCustomArtwork", false) && proArtworkEntitled
             val urisJson = payload.getJSONArray("uris")
             val uris = buildList {
