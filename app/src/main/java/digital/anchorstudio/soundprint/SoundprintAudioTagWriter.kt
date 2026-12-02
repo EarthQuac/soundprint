@@ -147,6 +147,12 @@ private fun verifyWrittenTags(
     }
 }
 
+private fun ensureArtworkWriteStillAuthorized(embeddedArtwork: Boolean) {
+    check(!embeddedArtwork || SoundprintProGate.hasVerifiedArtworkWriteAccess()) {
+        "Founder or Lifetime artwork permission changed before the file could be saved. No audio file was changed."
+    }
+}
+
 private fun applyTagsToStagedFile(
     context: Context,
     stagedFile: File,
@@ -282,6 +288,7 @@ internal suspend fun overwriteOriginalAudioTags(
         val originalArtwork = readArtworkBytes(backup)
         backup.copyTo(staged, overwrite = true)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedSoundprintArtwork)
+        ensureArtworkWriteStillAuthorized(embedded)
 
         copyFileToUri(context, staged, source) { destinationMayHaveChanged = true }
         copyOriginalToFile(context, source, verification)
