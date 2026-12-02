@@ -45,11 +45,11 @@ import kotlinx.coroutines.withContext
 fun SoundprintTagEditorScreen(
     library: MusicLibraryManager,
     onBack: () -> Unit,
-    initialTrackId: String? = null,
+    initialTrack: MusicTrack? = null,
     onExportMp3: (SoundprintTagExportRequest) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    var selectedId by remember(initialTrackId) { mutableStateOf(initialTrackId) }
+    var selectedId by remember(initialTrack?.id) { mutableStateOf(initialTrack?.id) }
     var refreshVersion by remember { mutableIntStateOf(0) }
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
@@ -59,7 +59,7 @@ fun SoundprintTagEditorScreen(
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val tracks = remember(query, refreshVersion) { library.searchSongs(query).take(100) }
-    val selected = tracks.firstOrNull { it.id == selectedId }
+    val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
 
     LaunchedEffect(selectedId, selected?.title, selected?.artist, selected?.album, selected?.genre) {
         selected?.let {
