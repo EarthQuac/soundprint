@@ -394,14 +394,19 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                                     fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            TextButton(enabled = !saving, onClick = { showArtworkPicker = true }) { Text("Choose") }
+                            OutlinedButton(
+                                enabled = !saving,
+                                onClick = { showArtworkPicker = true },
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
+                            ) { Text("Choose", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Embed artwork in audio file", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                                 Text("Replaces the existing embedded cover when saved", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Switch(embedArt, { embedArt = it }, enabled = !saving && !artworkUri.isNullOrBlank())
+                            SoundprintSwitch(checked = embedArt, onCheckedChange = { embedArt = it }, enabled = !saving && !artworkUri.isNullOrBlank())
                         }
                         artworkError?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
                     } else {
@@ -410,7 +415,13 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                             fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Button(onClick = { chooseSave = true }, enabled = !saving && title.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { chooseSave = true },
+                        enabled = !saving && title.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                    ) {
                         SoundprintIcon(SoundprintIcons.Save, null)
                         Text(if (saving) "Writing…" else "Save audio tag changes")
                     }
