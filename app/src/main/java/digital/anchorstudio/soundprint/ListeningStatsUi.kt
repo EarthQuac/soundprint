@@ -168,7 +168,8 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
             }
         }
     }
-    if(resetDialog) AlertDialog(
+    if(resetDialog) SoundprintAlertTab(
+            context = SoundprintTabContext.SETTINGS,
         onDismissRequest={resetDialog=false},
         title={Text("Reset listening statistics?")},
         text={Text("This clears listening time, play counts, activity and streaks on this device. Your music files, library, playlists and favourites will remain untouched.")},
