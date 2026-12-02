@@ -20,6 +20,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -99,9 +104,12 @@ internal fun ProFeatureGate(
         val locked = soundprintProLockedTokens(dark)
         if (dark) {
             Box(modifier) {
-                Box(Modifier.fillMaxWidth().graphicsLayer(alpha = 0.42f)) { content() }
+                Box(Modifier.fillMaxWidth().graphicsLayer(alpha = 0.42f).semantics { invisibleToUser() }) { content() }
                 Box(
-                    Modifier.matchParentSize().clickable(onClick = access.onOpenPro),
+                    Modifier.matchParentSize().clickable(onClick = access.onOpenPro).semantics {
+                        contentDescription = "Locked Pro feature. Tap to explore Pro."
+                        role = Role.Button
+                    },
                     contentAlignment = Alignment.TopEnd
                 ) {}
             }
@@ -123,11 +131,16 @@ internal fun ProFeatureGate(
                     .background(locked.surface)
                     .border(1.dp, locked.border, RoundedCornerShape(16.dp))
             ) {
-                MaterialTheme(colorScheme = lockedScheme) {
-                    content()
+                Box(Modifier.semantics { invisibleToUser() }) {
+                    MaterialTheme(colorScheme = lockedScheme) {
+                        content()
+                    }
                 }
                 Box(
-                    Modifier.matchParentSize().clickable(onClick = access.onOpenPro),
+                    Modifier.matchParentSize().clickable(onClick = access.onOpenPro).semantics {
+                        contentDescription = "Locked Pro feature. Tap to explore Pro."
+                        role = Role.Button
+                    },
                     contentAlignment = Alignment.TopEnd
                 ) {}
             }
