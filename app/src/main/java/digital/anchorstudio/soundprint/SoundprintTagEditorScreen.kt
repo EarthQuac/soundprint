@@ -58,6 +58,7 @@ fun SoundprintTagEditorScreen(
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val artworkAccess = LocalSoundprintProUiAccess.current
     val tracks = remember(query, refreshVersion) { library.searchSongs(query).take(100) }
     val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
 
@@ -129,6 +130,19 @@ fun SoundprintTagEditorScreen(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Edit audio details", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            when {
+                                artworkAccess.canWriteSoundprintArtworkToFile ->
+                                    "${artworkAccess.accessLabel} access includes Soundprint artwork file-embedding privileges. The current editor does not yet provide artwork embedding."
+                                artworkAccess.entitled ->
+                                    "Pro artwork is displayed inside Soundprint only; it is not written into audio files."
+                                else ->
+                                    "Soundprint artwork is a Pro feature for in-app display. Embedding it into audio files is reserved for Founder and Lifetime access."
+                            },
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(12.dp),
                             colors = soundprintOutlinedFieldColors()
                         )
