@@ -45,10 +45,11 @@ import kotlinx.coroutines.withContext
 fun SoundprintTagEditorScreen(
     library: MusicLibraryManager,
     onBack: () -> Unit,
+    initialTrackId: String? = null,
     onExportMp3: (SoundprintTagExportRequest) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    var selectedId by remember { mutableStateOf<String?>(null) }
+    var selectedId by remember(initialTrackId) { mutableStateOf(initialTrackId) }
     var refreshVersion by remember { mutableIntStateOf(0) }
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
@@ -79,8 +80,8 @@ fun SoundprintTagEditorScreen(
                 Text("Back", modifier = Modifier.padding(start = 6.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text("Tag Editor", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                Text("Edit song details in your library", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Audio Tag Editor", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+                Text("Edit tags and export an updated MP3 copy", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
@@ -127,7 +128,7 @@ fun SoundprintTagEditorScreen(
                     shape = RoundedCornerShape(18.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Edit track details", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Edit audio details", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(12.dp),
                             colors = soundprintOutlinedFieldColors()
                         )
@@ -162,7 +163,7 @@ fun SoundprintTagEditorScreen(
                             },
                             enabled = !saving && title.isNotBlank(),
                             modifier = Modifier.fillMaxWidth()
-                        ) { SoundprintIcon(SoundprintIcons.Save, null); Text(if (saving) "Saving…" else "Save library details") }
+                        ) { SoundprintIcon(SoundprintIcons.Save, null); Text(if (saving) "Saving…" else "Save to Soundprint library") }
                         if (selected.mimeType.contains("mpeg", true)) {
                             Button(
                                 onClick = { onExportMp3(SoundprintTagExportRequest(selected, title, artist, album, genre)) },
@@ -170,13 +171,13 @@ fun SoundprintTagEditorScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) { SoundprintIcon(SoundprintIcons.Download, null); Text("Export updated MP3 copy") }
                         } else {
-                            Text("MP3 export is available for MP3 files. Save library details for other formats.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("MP3 export is available for MP3 files. This editor does not overwrite the original audio file; export creates a separate copy. Other formats can currently be updated in Soundprint’s library only.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         status?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             } else {
-                Text("Choose a track above to edit its details.", modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Choose a track above to edit its tags. Saving to Soundprint changes only your library record; exporting an MP3 creates a separate tagged copy.", modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
