@@ -270,6 +270,7 @@ fun SoundprintPlaylistsScreen(
                 val hasPro = proUi.entitled
                 val darkTheme = LocalSoundprintDarkTheme.current
                 val lockedColors = soundprintProLockedTokens(darkTheme)
+                SoundprintProUnlockReveal(featureKey = "smart_playlists") {
                 Box(Modifier.fillMaxWidth()) {
                     Column(
                         Modifier.fillMaxWidth()
@@ -384,7 +385,7 @@ fun SoundprintPlaylistsScreen(
                         )
                     }
                 }
-    
+                }
             }
             if (current == null) {
                 Text("Loading your playlists…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
