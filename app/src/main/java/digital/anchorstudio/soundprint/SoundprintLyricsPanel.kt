@@ -828,18 +828,13 @@ fun SoundprintLyricsPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
                 )
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    SoundprintSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
+                        placeholder = "Song, artist, movie or soundtrack",
                         modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text("Song, artist, movie or soundtrack", fontSize = 11.sp) },
-                        shape = CircleShape,
-                        textStyle = MaterialTheme.typography.bodySmall,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { discoverCandidates(searchQuery) })
-                    ,
-                        colors = soundprintOutlinedFieldColors()
+                        compact = true,
+                        onSearch = { if (!loading && searchQuery.isNotBlank()) discoverCandidates(searchQuery) }
                     )
                     OutlinedButton(
                         onClick = { discoverCandidates(searchQuery) },
