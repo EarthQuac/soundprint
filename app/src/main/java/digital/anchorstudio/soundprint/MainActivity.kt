@@ -1220,9 +1220,12 @@ private fun SoundprintApp(
         }
     }
     LaunchedEffect(authSessionState) {
-        // Wait for the saved session to load, and ignore temporary refresh/network problems.
-        // Neither is evidence that the account lost Pro, so neither may reset any setting.
-        if (authSessionState is SessionStatus.Initializing || authSessionState is SessionStatus.RefreshFailure) {
+        // Never unlock features from a cached grant while auth is initializing or failed.
+        // Keep the user's saved preferences intact; a successful status refresh will restore access.
+        if (authSessionState is SessionStatus.Initializing) return@LaunchedEffect
+        if (authSessionState is SessionStatus.RefreshFailure) {
+            SoundprintProGate.beginVerification()
+            proStatus = SoundprintProStatus()
             return@LaunchedEffect
         }
         val playbackPrefs = appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
