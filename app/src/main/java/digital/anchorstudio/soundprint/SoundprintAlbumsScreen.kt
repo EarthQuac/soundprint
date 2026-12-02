@@ -324,42 +324,18 @@ private fun AlbumDetailNative(
         )
     }
     editTrack?.let { track ->
-        SoundprintDialog(
-            title = "Edit song information",
-            icon = SoundprintIcons.Pencil,
-            onDismissRequest = { if (!busy) editTrack = null },
-            subtitle = "Update the details saved in your music library.",
-            content = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    androidx.compose.material3.OutlinedTextField(
-                        value = editTitle, onValueChange = { editTitle = it },
-                        modifier = Modifier.fillMaxWidth(), label = { Text("Song title") }, singleLine = true,
-                        colors = soundprintOutlinedFieldColors()
-                    )
-                    androidx.compose.material3.OutlinedTextField(
-                        value = editArtist, onValueChange = { editArtist = it },
-                        modifier = Modifier.fillMaxWidth(), label = { Text("Artist") }, singleLine = true,
-                        colors = soundprintOutlinedFieldColors()
-                    )
-                    androidx.compose.material3.OutlinedTextField(
-                        value = editAlbum, onValueChange = { editAlbum = it },
-                        modifier = Modifier.fillMaxWidth(), label = { Text("Album") }, singleLine = true,
-                        colors = soundprintOutlinedFieldColors()
-                    )
-                    SoundprintGenreMenu(value = editGenre, suggestions = emptyList(), onSelect = { editGenre = it }, modifier = Modifier.fillMaxWidth())
+        SoundprintEditSongInfoPanel(
+            track = track,
+            busy = busy,
+            onDismiss = { if (!busy) editTrack = null },
+            onSave = { updated ->
+                scope.launch {
+                    busy = true
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) } }
+                        .onSuccess { editTrack = null; reloadAlbum() }
+                        .onFailure { actionError = it.message ?: "Could not save song information." }
+                    busy = false
                 }
-            },
-            actions = {
-                androidx.compose.material3.TextButton(enabled = !busy, onClick = { editTrack = null }) { Text("Cancel") }
-                androidx.compose.material3.TextButton(enabled = !busy && editTitle.isNotBlank(), onClick = {
-                    scope.launch {
-                        busy = true
-                        runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.id, editTitle.trim(), editArtist.trim(), editAlbum.trim(), editGenre) } }
-                            .onSuccess { editTrack = null; reloadAlbum() }
-                            .onFailure { actionError = it.message ?: "Could not save song information." }
-                        busy = false
-                    }
-                }) { Text(if (busy) "Saving…" else "Save changes", fontWeight = FontWeight.SemiBold) }
             }
         )
     }
