@@ -651,7 +651,7 @@ fun SoundprintNowPlayingScreen(
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = .6f))
-                        .clickable { moreOpen = !moreOpen }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        .clickable { moreOpen = !moreOpen }.padding(horizontal = 16.dp, vertical = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -665,12 +665,12 @@ fun SoundprintNowPlayingScreen(
                     exit = fadeOut(tween(130)) + shrinkVertically(animationSpec = tween(180)) +
                         slideOutVertically(animationSpec = tween(180)) { -it / 16 }
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerAction("Share track", SoundprintIcons.Share2, Modifier.weight(1f)) { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Listening to “$title” by $artist on Soundprint."), "Share track")) }
                             PlayerAction("Restart track", SoundprintIcons.RotateCcw, Modifier.weight(1f)) { controller?.seekTo(0L) }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerAction("Playback options", SoundprintIcons.Settings2, Modifier.weight(1f)) { optionsOpen = true }
                             PlayerAction("Queue", SoundprintIcons.ListMusic, Modifier.weight(1f)) { queueOpen = true }
                         }
@@ -1520,7 +1520,7 @@ private fun PlayerQuickAction(
 @Composable
 private fun PlayerAction(label: String, icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        modifier.height(68.dp).clip(RoundedCornerShape(14.dp))
+        modifier.height(76.dp).clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .78f))
             .clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1530,7 +1530,7 @@ private fun PlayerAction(label: String, icon: Int, modifier: Modifier = Modifier
             SoundprintIcon(icon, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(5.dp))
-        Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 10.sp, overflow = TextOverflow.Ellipsis)
+        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 12.sp, overflow = TextOverflow.Ellipsis)
     }
 }
 @Composable
