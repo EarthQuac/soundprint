@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -119,12 +118,22 @@ internal fun SoundprintSongsLibraryScreen(
 
     BackHandler(enabled = recycleOpen) { recycleOpen = false }
 
-    val visibleTracks = remember(tracks, sortBy, descending) {
-        val sorted = when (sortBy) {
-            "Artist" -> tracks.sortedWith(compareBy<MusicTrack> { it.artist.lowercase() }.thenBy { it.title.lowercase() })
-            "Album" -> tracks.sortedWith(compareBy<MusicTrack> { it.album.lowercase() }.thenBy { it.trackNumber })
-            "Date added" -> tracks.sortedBy { it.addedAt }
-            "Duration" -> tracks.sortedBy { it.durationMs }
+    val visibleTracks = remember(tracks, sortBy, descending, query) {
+        val sorted = when {
+            query.isNotBlank() && sortBy == "Title" -> tracks.sortedWith(
+                compareBy<MusicTrack> {
+                    when {
+                        it.title.equals(query.trim(), ignoreCase = true) -> 0
+                        it.title.startsWith(query.trim(), ignoreCase = true) -> 1
+                        soundprintSearchMatches(query, it.title) -> 2
+                        else -> 3
+                    }
+                }.thenBy { it.title.lowercase() }
+            )
+            sortBy == "Artist" -> tracks.sortedWith(compareBy<MusicTrack> { it.artist.lowercase() }.thenBy { it.title.lowercase() })
+            sortBy == "Album" -> tracks.sortedWith(compareBy<MusicTrack> { it.album.lowercase() }.thenBy { it.trackNumber })
+            sortBy == "Date added" -> tracks.sortedBy { it.addedAt }
+            sortBy == "Duration" -> tracks.sortedBy { it.durationMs }
             else -> tracks.sortedBy { it.title.lowercase() }
         }
         if (descending) sorted.asReversed() else sorted
@@ -174,39 +183,13 @@ internal fun SoundprintSongsLibraryScreen(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SoundprintIcon(SoundprintIcons.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(
-                            "Search songs, artists, albums",
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary)
-                    )
-                }
-            }
+            SoundprintSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "Search songs, artists, albums",
+                modifier = Modifier.fillMaxWidth(),
+                compact = true
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
                     OutlinedButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(24.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
@@ -291,7 +274,7 @@ internal fun SoundprintSongsLibraryScreen(
                     ) {
                         NativeArtwork(track.artworkUri, track.id, Modifier.size(48.dp), 10)
                         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                            Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (query.isNotBlank() && soundprintSearchMatches(query, track.title)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist.ifBlank { "Unknown artist" } + if (track.album.isNotBlank() && track.album != "Unknown album") " · ${track.album}" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (track.isFavorite) {
