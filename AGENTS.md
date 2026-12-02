@@ -23,10 +23,17 @@ That document is the authoritative index of Soundprint's shared/master component
 ## Mandatory universal UI governors
 
 - Standard tabs, sheets and dialogs must use `SoundprintTab` (or its compatibility wrappers `SoundprintDialog` / `SoundprintAlertTab`). Do not add a custom standard dialog surface. An intentional immersive full-screen playback experience is documented in the master registry.
-- Every Pro indicator must use `ProFeatureBadge`; every gated feature surface must use `ProFeatureGate` so the shared lock and unlock reveal remain consistent. Keep entitlement checks at the action/data boundary too.
+- Never display lock icons, lock overlays, dimmed/greyed lock states, Pro sparkle glyphs, Pro badges, or unlock-reveal animations anywhere in the app. `ProFeatureBadge` and `ProFeatureGate` are visual no-ops retained only for source compatibility; they must never decorate or dim UI.
+- Preserve verified Pro entitlement checks at the action/controller/data boundary. Removing lock visuals does not remove security or Pro access enforcement.
 - Every in-app success, error, warning, info or loading message must go through `SoundprintNotificationCenter`. Do not call the toast renderer directly or create local toast/snackbar styles.
 - Every Android system notification must use `SoundprintNotificationCenter` for channel creation, accent color, dispatch and cancellation. Feature-specific notification builders may supply only their content and progress details.
 - Artwork selection must reuse `SoundprintArtworkPickerDialog`, which already combines the SoundPrint catalogue and Android gallery/file picker inside `SoundprintTab`.
+
+## Explicit visual prohibition
+
+- No lock glyphs (including emoji), lock icons, lock overlays, lock badges, locked/dimmed feature cards, Pro sparkle glyphs, Pro badge animations, or unlock-reveal effects may appear anywhere in Soundprint.
+- Do not add a replacement lock or sparkle asset under another name. Keep access enforcement invisible and enforce it in the relevant action/controller/data layer.
+- Do not alter unrelated screens while applying shared architecture. In particular, preserve the complete Songs page and all of its existing actions, selection, sorting, Recycle Bin access, and navigation unless the user explicitly requests a Songs-page change.
 
 ## Required implementation workflow
 
@@ -39,7 +46,7 @@ Before coding:
 During implementation:
 - Preserve all existing sections, functionality, state, navigation, styling, animations, accessibility, and edge cases unless the request explicitly changes them.
 - Prefer extending shared components over adding duplicate implementations.
-- Keep Pro entitlement enforcement at both UI and action/controller boundaries where applicable; visual locking alone is not security.
+- Keep verified Pro entitlement enforcement at action/controller/data boundaries. Never use visual locking or badges as access control.
 - Do not silently substitute partial pages or reduced functionality.
 
 Before reporting completion:
