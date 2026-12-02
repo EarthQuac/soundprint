@@ -150,13 +150,19 @@ internal fun UpgradeCardContent(
     val darkTheme = LocalSoundprintDarkTheme.current
     val proGold = LocalSoundprintThemeTokens.current.proGold
     val shape = RoundedCornerShape(28.dp)
-    val benefits = if (feature.equals("Discover music for your mood", ignoreCase = true)) {
-        listOf(
+    val benefits = when {
+        feature.startsWith("TwinSense", ignoreCase = true) -> listOf(
+            "TwinSense finds duplicates beyond matching tags",
+            "Spots alternate versions using audio matching",
+            "Shows match confidence before you review cleanup"
+        )
+        feature.equals("Discover music for your mood", ignoreCase = true) -> listOf(
             "Find songs in your library by mood",
             "Choose from moods like chill, focus or workout",
             "Play songs that match the mood you pick"
         )
-    } else upgradeBenefits
+        else -> upgradeBenefits
+    }
 
     Column(
         modifier = modifier
@@ -180,14 +186,14 @@ internal fun UpgradeCardContent(
                     )
                 }
             }
-            .padding(horizontal = 24.dp)
-            .padding(top = 28.dp, bottom = 16.dp),
+            .padding(horizontal = 20.dp)
+            .padding(top = 18.dp, bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Emblem
         Box(
             Modifier
-                .size(68.dp)
+                .size(52.dp)
                 .clip(CircleShape)
                 .background(
                     if (darkTheme) Brush.radialGradient(
@@ -200,7 +206,7 @@ internal fun UpgradeCardContent(
             SoundprintProSparkle(Modifier.size(30.dp))
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
 
         Text(
             "PRO FEATURE",
@@ -231,15 +237,15 @@ internal fun UpgradeCardContent(
             color = scheme.onSurfaceVariant
         )
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(14.dp))
 
         Column(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(scheme.surfaceVariant.copy(alpha = 0.55f))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             benefits.forEach { line ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -260,13 +266,13 @@ internal fun UpgradeCardContent(
             }
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(12.dp))
 
         // Pick a label colour that always contrasts with the button, whatever the palette.
         val buttonLabelColor = if (scheme.primary.luminance() > 0.35f) Color(0xFF1A0F05) else Color.White
         Button(
             onClick = onPrimary,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
             shape = RoundedCornerShape(28.dp),
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
             colors = ButtonDefaults.buttonColors(
@@ -286,7 +292,7 @@ internal fun UpgradeCardContent(
         }
 
         if (secondaryLabel != null && onSecondary != null) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(0.dp))
             TextButton(onClick = onSecondary, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)) {
                 Text(
                     secondaryLabel,

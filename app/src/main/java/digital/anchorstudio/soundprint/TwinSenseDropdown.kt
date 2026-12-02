@@ -95,8 +95,7 @@ internal fun TwinSenseDropdown(
     library: MusicLibraryManager,
     controller: TwinSenseScanController,
     onLibraryChanged: () -> Unit,
-    selectionMode: Boolean,
-    onSelectSongs: () -> Unit
+    onOpenRecycleBin: () -> Unit
 ) {
     val pro = LocalSoundprintProUiAccess.current
     val scope = rememberCoroutineScope()
@@ -159,18 +158,18 @@ internal fun TwinSenseDropdown(
                 }
             }
             Surface(
-                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable(onClick = onSelectSongs),
+                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable(onClick = onOpenRecycleBin),
                 shape = CircleShape,
-                color = if (selectionMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
-                    SoundprintIcon(if (selectionMode) SoundprintIcons.Check else SoundprintIcons.ListMusic, null,
-                        Modifier.size(17.dp), tint = if (selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(7.dp))
-                    Text(if (selectionMode) "Done" else "Select", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        color = if (selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    Text("Recycle Bin", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
