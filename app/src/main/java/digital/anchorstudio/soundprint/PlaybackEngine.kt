@@ -704,7 +704,7 @@ class SoundprintPlaybackService : MediaSessionService() {
 
             val fallbackEq = if (nativeBoost == null) runCatching {
                 Equalizer(0, sessionId).also { eq ->
-                    if (!eq.hasControl() || eq.numberOfBands <= 0) {
+                    if (!eq.hasControl() || eq.numberOfBands.toInt() <= 0) {
                         eq.release()
                         throw IllegalStateException("No controllable equalizer bands are available")
                     }
