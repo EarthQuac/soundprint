@@ -4,12 +4,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+
+internal data class SoundprintTagEditorNavigation(
+    val onOpen: (MusicTrack) -> Unit = {}
+)
+
+internal val LocalSoundprintTagEditorNavigation = staticCompositionLocalOf { SoundprintTagEditorNavigation() }
 
 /**
  * The one shared song overflow menu used by Home, Songs, search and artist views.
@@ -63,6 +70,10 @@ internal fun SoundprintThreeDotMenu(
             SoundprintMenuItem("Edit song info", SoundprintIcons.Pencil) {
                 expanded = false
                 onAction("Edit")
+            }
+            SoundprintMenuItem("Edit file tags", SoundprintIcons.FileMusic) {
+                expanded = false
+                LocalSoundprintTagEditorNavigation.current.onOpen(track)
             }
             SoundprintMenuItem("Go to artist", SoundprintIcons.User) {
                 expanded = false
