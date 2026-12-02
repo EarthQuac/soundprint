@@ -680,7 +680,33 @@ fun SoundprintNowPlayingScreen(
                 Spacer(Modifier.height(12.dp))
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(14.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Volume", fontSize = 12.sp, fontWeight = FontWeight.Medium); Text("${(volume*15).toInt()} / 15", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
-                    Slider(value = volume, onValueChange = { volume=it; controller?.volume=it })
+                    Box(
+                        Modifier.fillMaxWidth().height(30.dp)
+                            .pointerInput(Unit) {
+                                detectTapGestures { point ->
+                                    val next = (point.x / size.width).coerceIn(0f, 1f)
+                                    volume = next
+                                    controller?.volume = next
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectDragGestures(onDrag = { change, _ ->
+                                    change.consume()
+                                    val next = (change.position.x / size.width).coerceIn(0f, 1f)
+                                    volume = next
+                                    controller?.volume = next
+                                })
+                            },
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Canvas(Modifier.fillMaxWidth().height(16.dp)) {
+                            val h = 5.dp.toPx()
+                            val cy = size.height / 2f
+                            drawRoundRect(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width, h), CornerRadius(h / 2f))
+                            drawRoundRect(MaterialTheme.colorScheme.primary, androidx.compose.ui.geometry.Offset(0f, cy - h / 2f), androidx.compose.ui.geometry.Size(size.width * volume, h), CornerRadius(h / 2f))
+                            drawCircle(MaterialTheme.colorScheme.primary, 7.dp.toPx(), androidx.compose.ui.geometry.Offset((size.width * volume).coerceIn(7.dp.toPx(), size.width - 7.dp.toPx()), cy))
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Muted", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text("Maximum app volume", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
