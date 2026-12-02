@@ -62,9 +62,15 @@ class LyricsLookupRepository(
         }
 
         // The exact endpoint is best when the local metadata is accurate.
-        val exact = if (artist.isNotBlank()) runCatching { JSONObject(request(exactUrl)) }.getOrNull()
-            ?.let(::parseTrack)
-            ?.takeIf { it.lyrics.isNotBlank() || it.instrumental } else null
+        val exact = if (artist.isNotBlank()) {
+            try {
+                JSONObject(request(exactUrl)).let(::parseTrack)
+                    ?.takeIf { it.lyrics.isNotBlank() || it.instrumental }
+            } catch (failure: IllegalStateException) {
+                // A genuine miss falls through to search; throttling and server errors do not.
+                if (failure.message?.contains("No exact lyrics match") == true) null else throw failure
+            }
+        } else null
         if (exact != null) return exact
 
         // LRCLIB asks clients to serialize requests and leave a short gap between them.
@@ -371,7 +377,7 @@ class LyricsLookupRepository(
         return JSONArray(body)
     }
 
-    private fun request(url: String): String {
+    private fun request(url: String, retryCount: Int = 0): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 12_000
@@ -384,10 +390,19 @@ class LyricsLookupRepository(
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
+                if ((status == 429 || status == 503) && retryCount == 0) {
+                    val retryAfterSeconds = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                    if (retryAfterSeconds != null && retryAfterSeconds > 0L) {
+                        connection.disconnect()
+                        Thread.sleep(retryAfterSeconds * 1_000L)
+                        return request(url, retryCount + 1)
+                    }
+                }
                 throw IllegalStateException(
                     when (status) {
                         404 -> "No exact lyrics match was found."
-                        429 -> "LRCLIB is receiving too many requests. Try again shortly."
+                        429 -> "LRCLIB rate limit reached. Wait before trying again."
+                        503 -> "LRCLIB is temporarily overloaded. Try again shortly."
                         in 500..599 -> "LRCLIB is temporarily unavailable. Try again later."
                         else -> "Lyrics lookup failed (HTTP $status)."
                     }
