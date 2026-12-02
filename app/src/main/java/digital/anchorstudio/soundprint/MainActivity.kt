@@ -1306,6 +1306,7 @@ private fun SoundprintApp(
     }
     // Each Now Playing exit action sets the intended mini-player presentation explicitly.
     var tagEditorOpen by remember { mutableStateOf(false) }
+    var tagEditorTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var resumePrompt by remember { mutableStateOf<PlaybackResumePrompt?>(null) }
     val playbackQueueStore = remember { PlaybackQueueStore(appContext) }
     LaunchedEffect(playbackConnection, appReady, enteredLibrary) {
@@ -1368,10 +1369,25 @@ private fun SoundprintApp(
     }
 
     CompositionLocalProvider(
-        LocalSoundprintProUiAccess provides SoundprintProUiAccess(SoundprintProGate.isResolved && SoundprintProGate.hasPro) {
+        LocalSoundprintProUiAccess provides SoundprintProUiAccess(
+            entitled = SoundprintProGate.isResolved && SoundprintProGate.hasPro,
+            canWriteSoundprintArtworkToFile = proStatus.isFounder || proStatus.isLifetime,
+            accessLabel = when {
+                proStatus.isFounder -> "Founder"
+                proStatus.isLifetime -> "Lifetime"
+                proStatus.hasPro -> "Pro"
+                else -> "Free"
+            }
+        ) {
             nowPlayingOpen = false
             tagEditorOpen = false
             proOpen = true
+        },
+        LocalSoundprintTagEditorNavigation provides SoundprintTagEditorNavigation { track ->
+            tagEditorTrack = track
+            settingsOpen = false
+            nowPlayingOpen = false
+            tagEditorOpen = true
         }
     ) {
     Surface(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars), color = MaterialTheme.colorScheme.background) {
@@ -1439,7 +1455,8 @@ private fun SoundprintApp(
                         )
                         "tag-editor" -> SoundprintTagEditorScreen(
                             library = libraryManager,
-                            onBack = { tagEditorOpen = false; settingsOpen = true },
+                            onBack = { tagEditorOpen = false; tagEditorTrack = null; settingsOpen = true },
+                            initialTrack = tagEditorTrack,
                             onExportMp3 = onExportTaggedMp3
                         )
                         "pro" -> ProScreen(
@@ -1463,7 +1480,7 @@ private fun SoundprintApp(
                                         .onSuccess { result ->
                                             if (result.optBoolean("claimed") || result.optBoolean("already_entitled")) {
                                                 val source = result.optString("source").takeUnless { it == "null" }
-                                                proStatus = proStatus.copy(hasPro = true, source = source, isFounder = source == "founder")
+                                                proStatus = proStatus.copy(hasPro = true, source = source, isFounder = source == "founder", isLifetime = source == "lifetime")
                                                 SoundprintProGate.updateEntitlement(true)
                                                 // Celebrate only a newly completed Founder claim, never a retry
                                                 // that reports this account was already entitled.
@@ -1517,7 +1534,7 @@ private fun SoundprintApp(
                             onToggleFolderWatch = { enabled -> if (!enabled || SoundprintProGate.require("Folder auto-watch")) onToggleFolderWatch(enabled) },
                             onForgetWatchedFolder = onForgetWatchedFolder,
                             onScanWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onScanWatchedFolder() },
-                            onOpenTagEditor = { settingsOpen = false; tagEditorOpen = true },
+                            onOpenTagEditor = { tagEditorTrack = null; settingsOpen = false; tagEditorOpen = true },
                             onImportMusic = onImportMusic,
                             onImportFiles = { addMusicDialogOpen = true },
                             onRescan = onRescan,
