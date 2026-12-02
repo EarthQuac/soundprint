@@ -719,29 +719,15 @@ fun SoundprintNowPlayingScreen(
                 }
             }
             if (infoOpen) item {
-                androidx.compose.ui.window.Dialog(
+                SoundprintTab(
+                    title = "Track details",
+                    subtitle = "Current song information",
+                    icon = SoundprintIcons.Info,
+                    context = SoundprintTabContext.NOW_PLAYING,
+                    maxWidthOverride = 440.dp,
                     onDismissRequest = { infoOpen = false },
-                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-                ) {
-                    ApplyCadenceDialogWindow(blurRadiusDp = 2.dp)
-                    Box(
-                        Modifier.fillMaxSize().background((if (LocalSoundprintDarkTheme.current) Color.Black.copy(alpha = .42f) else Color.Black.copy(alpha = .18f))).clickable { infoOpen = false },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn(tween(180)) + androidx.compose.animation.scaleIn(initialScale = .96f, animationSpec = tween(220)) +
-                                slideInVertically(animationSpec = tween(220)) { it / 18 }
-                        ) {
-                            Surface(
-                                onClick = {},
-                                modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp).padding(18.dp).shadow(24.dp, RoundedCornerShape(28.dp))
-                                    .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * .82f),
-                                shape = RoundedCornerShape(28.dp),
-                                color = MaterialTheme.colorScheme.background,
-                                tonalElevation = 8.dp,
-                            ) {
-                                Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+                    content = {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 val fileName = track?.uri?.let { runCatching { Uri.parse(it).lastPathSegment.orEmpty() }.getOrDefault("") }.orEmpty()
                 val extension = fileName.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()
                 val mime = track?.mimeType.orEmpty()
@@ -793,27 +779,18 @@ fun SoundprintNowPlayingScreen(
                     )
                 )
                 Column(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Track details", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Current song information", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    val copied = listOf(title, artist, album, genre, format).filter { it.isNotBlank() }.joinToString(" · ")
-                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Track details", copied))
-                                    android.widget.Toast.makeText(context, "Track info copied", android.widget.Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) { SoundprintIcon(SoundprintIcons.Copy, "Copy track details", modifier = Modifier.size(17.dp)) }
-                            IconButton(onClick = { infoOpen = false }, modifier = Modifier.size(36.dp)) {
-                                SoundprintIcon(SoundprintIcons.X, "Hide track details", modifier = Modifier.size(17.dp))
-                            }
-                        }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        IconButton(
+                            onClick = {
+                                val copied = listOf(title, artist, album, genre, format).filter { it.isNotBlank() }.joinToString(" · ")
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Track details", copied))
+                                android.widget.Toast.makeText(context, "Track info copied", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(36.dp)
+                        ) { SoundprintIcon(SoundprintIcons.Copy, "Copy track details", modifier = Modifier.size(17.dp)) }
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(6.dp))
                     detailSections.forEach { (sectionTitle, rows) ->
                         Column(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
@@ -877,11 +854,10 @@ fun SoundprintNowPlayingScreen(
                         if (sectionTitle != detailSections.last().first) Spacer(Modifier.height(9.dp))
                     }
                 }
+                        
                         }
                     }
-                }
-            }
-            }
+                )
             }
             item {
                 Box(Modifier.bringIntoViewRequester(lyricsPanelRequester)) {
