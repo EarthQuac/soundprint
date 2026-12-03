@@ -15,7 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 MODEL_ID="laion/clap2-small-audioxl-s1B"; MODEL_DIR=ROOT/"clapmodels"
 FP32_PATH=MODEL_DIR/"clap2_audio_fp32.onnx"; INT8_PATH=MODEL_DIR/"clap2_audio_int8.onnx"
 SHA_PATH=MODEL_DIR/"model.sha256"; MOOD_PATH=ROOT/"app/src/main/assets/mood_embeddings.json"
-SAMPLE_RATE=32000; MAX_SECONDS=30; PATCH_SIZE=16; PATCH_HOP=320; MAX_TIME_PATCHES=188
+SAMPLE_RATE=32000; MAX_SECONDS=30; PATCH_SIZE=16; PATCH_HOP=320; MAX_FREQ_PATCHES=8; MAX_TIME_PATCHES=188
 MOODS={
 "Workout":"High energy fast tempo electronic, hip-hop, or rock workout music with heavy driving drums, punchy bass, and motivating rhythm.",
 "Chill":"Relaxed slow to mid-tempo lo-fi chill music with warm electric piano, smooth bassline, and mellow laid-back atmosphere.",
