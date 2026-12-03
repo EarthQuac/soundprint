@@ -5,6 +5,7 @@ import hashlib,json
 from pathlib import Path
 from types import MethodType
 import onnxruntime as ort
+import onnx
 import open_clip,torch
 import torch.nn.functional as F
 from onnxruntime.quantization import QuantType,quantize_dynamic
@@ -79,7 +80,18 @@ def make_export_friendly(model):
   if "rmsnorm" in module.__class__.__name__.lower() and hasattr(module,"normalized_shape"):
    module.forward=MethodType(rms_norm,module)
 def validate_dynamic(model,path,dim):
- session=ort.InferenceSession(str(path),providers=["CPUExecutionProvider"]); inputs=session.get_inputs()
+ try:
+  session=ort.InferenceSession(str(path),providers=["CPUExecutionProvider"])
+ except Exception:
+  graph=onnx.load(str(path)).graph
+  shapes={}
+  for info in list(graph.input)+list(graph.value_info)+list(graph.output):
+   shapes[info.name]=[d.dim_value if d.HasField("dim_value") else d.dim_param for d in info.type.tensor_type.shape.dim]
+  for node in graph.node:
+   if node.name.endswith("Concat_4") or "/Concat_4" in node.name:
+    print(f"ONNX diagnostic {node.name}: inputs={[(n,shapes.get(n)) for n in node.input]} outputs={[(n,shapes.get(n)) for n in node.output]}",flush=True)
+  raise
+ inputs=session.get_inputs()
  if len(inputs)!=1 or inputs[0].name!="audio" or len(inputs[0].shape)!=2:
   raise RuntimeError(f"Bad ONNX input signature: {[(x.name,x.shape) for x in inputs]}")
  if isinstance(inputs[0].shape[1],int): raise RuntimeError(f"ONNX sample axis is fixed: {inputs[0].shape}")
@@ -114,7 +126,12 @@ def main():
  elif hasattr(text_features,"text_embeds"): text_features=text_features.text_embeds
  elif isinstance(text_features,(tuple,list)): text_features=text_features[0]
  vectors=normalize_rows(text_features); dim=len(vectors[0])
+ onnx.checker.check_model(str(FP32_PATH))
+ print("Validating unquantized ONNX in ONNX Runtime",flush=True)
+ validate_dynamic(audio_model,FP32_PATH,dim)
  quantize_dynamic(str(FP32_PATH),str(INT8_PATH),weight_type=QuantType.QInt8)
+ onnx.checker.check_model(str(INT8_PATH))
+ print("Validating quantized ONNX in ONNX Runtime",flush=True)
  validate_dynamic(audio_model,INT8_PATH,dim); FP32_PATH.unlink()
  payload={"model":MODEL_ID,"embedding_dimension":dim,"moods":{
   label:{"prompt":prompt,"embedding":vector} for (label,prompt),vector in zip(MOODS.items(),vectors,strict=True)}}
