@@ -124,26 +124,52 @@ def validate_dynamic(model,path,dim):
   raise RuntimeError(f"Bad ONNX input signature: {[(x.name,x.shape) for x in inputs]}")
  if isinstance(inputs[0].shape[1],int): raise RuntimeError(f"ONNX sample axis is fixed: {inputs[0].shape}")
  reference=AudioOnly(model.model,model.cfg,pad_to_max=False).eval()
+ vit=model.model.audio.encoder.vit
+ patched_rope=vit._generate_rope_naflex
+ original_rope=vit._soundprint_original_rope
  for seconds in (1,6,20,MAX_SECONDS):
   audio=torch.randn((1,seconds*SAMPLE_RATE),generator=torch.Generator().manual_seed(seconds))*0.05
   with torch.inference_mode():
    expected=model(audio).cpu()
+   vit._generate_rope_naflex=original_rope
    unpadded=reference(audio).cpu()
+   vit._generate_rope_naflex=patched_rope
   reference_cos=F.cosine_similarity(expected,unpadded,dim=-1).item()
   if reference_cos<0.999:
-   raise RuntimeError(f"{seconds}s padded patch grid changed model semantics (cosine={reference_cos:.6f})")
+   raise RuntimeError(f"{seconds}s coordinate-gather RoPE changed model semantics (cosine={reference_cos:.6f})")
   actual=session.run(["audio_embedding"],{"audio":audio.numpy()})[0]
   if actual.shape!=(1,dim) or not torch.isfinite(torch.from_numpy(actual)).all():
    raise RuntimeError(f"Invalid {seconds}s ONNX output: {actual.shape}")
   cosine=F.cosine_similarity(expected,torch.from_numpy(actual),dim=-1).item()
   if cosine<0.98: raise RuntimeError(f"{seconds}s ONNX parity failed: cosine={cosine:.5f}")
   print(f"Validated {seconds}s dynamic input; ONNX cosine={cosine:.5f}, masked-grid cosine={reference_cos:.5f}",flush=True)
+def patch_dynamic_rope(model):
+ vit=model.audio.encoder.vit
+ rope=vit.rope
+ if vit.rope_is_mixed:
+  raise RuntimeError("CLAP2 export requires axial, non-mixed RoPE")
+ if getattr(rope,"grid_type",None)!="index" or getattr(rope,"ref_feat_shape",None) is not None:
+  raise RuntimeError("Coordinate-gather RoPE requires index coordinates without reference-grid rescaling")
+ original=vit._generate_rope_naflex
+ def gather_rope(self,x,patch_coord):
+  # The stock NaFlex implementation loops over tensor-derived grid sizes.
+  # Precompute the index-grid embedding once, then gather by each patch's
+  # explicit (frequency,time) coordinates. This keeps sequence length dynamic.
+  base=self.rope.get_embed(shape=[MAX_FREQ_PATCHES,MAX_TIME_PATCHES],dtype=x.dtype)
+  indices=patch_coord[...,0].to(torch.long)*MAX_TIME_PATCHES+patch_coord[...,1].to(torch.long)
+  selected=base.index_select(0,indices.reshape(-1))
+  return selected.reshape(patch_coord.shape[0],patch_coord.shape[1],-1).unsqueeze(1)
+ vit._soundprint_original_rope=original
+ vit._generate_rope_naflex=MethodType(gather_rope,vit)
+ print("Installed dynamic coordinate-gather RoPE (index grid)",flush=True)
+
 def main():
  MODEL_DIR.mkdir(parents=True,exist_ok=True); MOOD_PATH.parent.mkdir(parents=True,exist_ok=True)
  print(f"Loading {MODEL_ID} through official OpenCLIP API",flush=True)
  model,_=open_clip.create_model_from_pretrained(f"hf-hub:{MODEL_ID}"); model=model.cpu().eval()
  tokenizer=open_clip.get_tokenizer(f"hf-hub:{MODEL_ID}")
  cfg=AudioNaFlexCfg.from_clip_audio_cfg(model.audio.cfg); audio_model=AudioOnly(model,cfg).eval()
+ patch_dynamic_rope(model)
  make_export_friendly(model)
  print(f"Audio config: n_mels={cfg.n_mels}, patch_freq={cfg.patch_freq}, patch_time={cfg.patch_time}, in_chans={cfg.in_chans}, patch_dim={cfg.patch_dim}",flush=True)
  encoder=getattr(getattr(getattr(model,"audio",None),"encoder",None),"vit",None)
