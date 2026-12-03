@@ -90,15 +90,12 @@ fun SoundprintNowPlayingMoodSection(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(context)) }
-    var backgroundActivityEnabled by remember { mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(context)) }
     DisposableEffect(context) {
         val prefs = SoundprintListeningPreferences.preferences(context)
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
                 SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED ->
                     musicRecommendationsEnabled = SoundprintListeningPreferences.musicRecommendationsEnabled(context)
-                SoundprintListeningPreferences.KEY_BACKGROUND_ACTIVITY_ENABLED ->
-                    backgroundActivityEnabled = SoundprintListeningPreferences.backgroundActivityEnabled(context)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -273,7 +270,7 @@ fun SoundprintNowPlayingMoodSection(
                                         .clickable {
                                             selectedMood = mood
                                             moodStatus = "Finding " + mood.label.lowercase() + " songs in your library…"
-                                            if (!scan.running && backgroundActivityEnabled) scanner.startScan()
+                                            if (!scan.running) scanner.startScan()
                                         }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically

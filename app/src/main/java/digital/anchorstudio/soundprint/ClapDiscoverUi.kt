@@ -671,7 +671,10 @@ fun ClapDiscoverScreen(
                             if (active) MaterialTheme.colorScheme.primaryContainer
                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f)
                         )
-                        .clickable { selectedMood = mood }
+                        .clickable {
+                            selectedMood = mood
+                            if (!scan.running) scanner.startScan()
+                        }
                         .padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
