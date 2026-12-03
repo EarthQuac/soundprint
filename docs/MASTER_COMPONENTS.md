@@ -15,16 +15,16 @@ All paths below are repository-relative and were checked against the current `ma
 | Dialog compatibility entry point | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintOverlays.kt` | `SoundprintDialog` forwards standard dialogs through `SoundprintTab` | Preserve this bridge and use it where its API fits. |
 | Add Music dialog | `SoundprintOverlays.kt` | Shared import-source chooser | Reuse `SoundprintAddMusicDialog` rather than creating a separate import chooser. |
 
-## 2. Pro entitlement without lock or sparkle visuals
+## 2. Pro entitlement, sparkle marker and greyed-out feature presentation
 
-Pro entitlement and feature enforcement remain part of Soundprint. **The only permitted Pro marker is the shared, static, star-marked `ProFeatureBadge` (PRO).** It must look identical everywhere and remain readable in every theme. Never display lock icons, lock overlays, dimmed/greyed lock states, sparkle glyphs, badge animations, or unlock-reveal effects. Pro access is enforced by account/entitlement checks at feature action and data boundaries; the badge is informational, never security.
+Pro entitlement and feature enforcement remain part of Soundprint. **The only permitted Pro marker is the shared `ProFeatureBadge`: the original four-pointed Soundprint sparkle with four sharp curved arms, theme-primary fill and a champagne-gold `#E2BE68` outline.** Render the 16 dp sparkle alone for non-entitled users. Never use a star glyph, a `PRO` pill, or adjacent `PRO` text as the feature marker. Every Pro feature must reuse this exact component. Non-entitled Pro content must be consistently greyed out by `ProFeatureGate` (alpha 0.42) and route taps to the shared upgrade entry point without a lock icon, lock overlay or animation. Pro access is still enforced by account/entitlement checks at feature action and data boundaries; neither the marker nor dimming is security.
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Pro entitlement state and enforcement | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt` and `ProAccess.kt` | Verified Pro entitlement and sensitive feature authorization | Keep server-backed entitlement checks at action/controller/data boundaries. Use the one shared static `ProFeatureBadge` (PRO) to identify Pro features. Never add lock visuals, dimming, sparkle art, or unlock animations. |
+| Pro entitlement and feature presentation | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt` and `ProAccess.kt` | Verified Pro entitlement, shared four-point sparkle marker, greyed-out non-entitled presentation and upgrade tap target | Use the one shared `ProFeatureBadge` (16 dp, theme fill, champagne-gold outline) on every Pro feature. `ProFeatureGate` greys non-entitled content consistently and opens the upgrade prompt when tapped. Keep server-backed checks at action/controller/data boundaries. |
 | Pro upgrade prompt | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintUpgradePrompt.kt` | Shared Pro upgrade prompt and benefit copy | Reuse the shared prompt when an action requires Pro, but present it without lock or sparkle artwork. |
 
-**Retired:** `SoundprintProUnlockAnimation.kt` and the `SoundprintProSparkle` artwork were removed. `ProFeatureBadge` is the single static PRO pill. `ProFeatureGate` may provide an invisible upgrade click target for non-entitled users, but it must never draw a lock, dim content, or animate/reveal a feature. Protected operations must still verify entitlement at the action/controller/data boundary.
+**Retired:** lock overlays, Pro badge reveal animations and unlock-reveal animations remain retired. `SoundprintProSparkle` is the canonical marker and is used by `ProFeatureBadge`; do not replace it with text or a star. `ProFeatureGate` dims non-entitled content and supplies a transparent upgrade click target, without lock artwork. Protected operations must still verify entitlement at the action/controller/data boundary.
 
 ## 3. Menus and contextual actions
 
@@ -86,7 +86,7 @@ Before writing code, answer these questions:
 - [ ] Have I searched for existing master components and consumers?
 - [ ] Have I read the complete source of every relevant master?
 - [ ] Am I reusing the master rather than reproducing its UI or behavior?
-- [ ] Have I verified that every Pro feature uses the exact shared static PRO badge and that no lock icon/overlay, dimming, sparkle art, badge animation, or unlock-reveal effect was introduced?
+- [ ] Have I verified that every Pro feature uses the exact shared four-point Soundprint sparkle, that non-entitled gated content is greyed out, and that no star/PRO pill, lock icon/overlay, badge animation, or unlock-reveal effect was introduced?
 - [ ] If a master needs work, am I extending it and checking all consumers?
 - [ ] Have I preserved page-specific action scope, access checks, state, and accessibility?
 - [ ] If I introduced a new reusable master, did I update this registry in the same commit?

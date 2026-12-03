@@ -1,22 +1,24 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.matchParentSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 internal data class SoundprintProUiAccess(
     val entitled: Boolean = false,
@@ -27,29 +29,50 @@ internal data class SoundprintProUiAccess(
 
 internal val LocalSoundprintProUiAccess = staticCompositionLocalOf { SoundprintProUiAccess() }
 
-/** The single, quiet static Pro badge. No sparkle artwork or reveal animation. */
+/** The canonical Soundprint Pro marker: a four-pointed, theme-filled sparkle with a gold outline. */
 @Composable
 internal fun ProFeatureBadge(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-    ) {
-        Text(
-            text = "PRO",
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.45.sp,
-            maxLines = 1
+    val access = LocalSoundprintProUiAccess.current
+    if (!access.entitled) {
+        SoundprintProSparkle(
+            modifier = modifier.size(16.dp),
+            contentDescription = "Pro feature"
         )
     }
 }
 
+@Composable
+internal fun SoundprintProSparkle(
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null
+) {
+    val themeFill = MaterialTheme.colorScheme.primary
+    val goldOutline = Color(0xFFE2BE68)
+    val accessibleModifier = if (contentDescription == null) modifier else {
+        modifier.semantics { this.contentDescription = contentDescription }
+    }
+    Canvas(accessibleModifier) {
+        val radius = size.minDimension * 0.48f
+        val waist = radius * 0.16f
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        val sparkle = Path().apply {
+            moveTo(centerX, centerY - radius)
+            quadraticTo(centerX + waist, centerY - waist, centerX + radius, centerY)
+            quadraticTo(centerX + waist, centerY + waist, centerX, centerY + radius)
+            quadraticTo(centerX - waist, centerY + waist, centerX - radius, centerY)
+            quadraticTo(centerX - waist, centerY - waist, centerX, centerY - radius)
+            close()
+        }
+        drawPath(sparkle, themeFill)
+        drawPath(sparkle, goldOutline, style = Stroke(width = size.minDimension * 0.095f))
+    }
+}
+
 /**
- * Keeps the Pro upgrade entry point without any lock icon, dimming, sparkle or overlay artwork.
- * The actual protected operation must independently verify entitlement before it executes.
+ * Keeps Pro features visibly unavailable to free users without lock artwork.
+ * The whole feature is dimmed and taps open the shared Pro upgrade entry point.
+ * Protected operations must still independently verify entitlement.
  */
 @Composable
 internal fun ProFeatureGate(
@@ -59,14 +82,23 @@ internal fun ProFeatureGate(
     content: @Composable () -> Unit
 ) {
     val access = LocalSoundprintProUiAccess.current
-    Box(modifier) {
-        content()
-        if (enabled && !access.entitled) {
+    if (!enabled || access.entitled) {
+        Box(modifier) { content() }
+    } else {
+        Box(modifier) {
             Box(
-                Modifier.matchParentSize()
+                Modifier
+                    .graphicsLayer(alpha = 0.42f)
+                    .semantics { invisibleToUser() }
+            ) {
+                content()
+            }
+            Box(
+                Modifier
+                    .matchParentSize()
                     .clickable(onClick = access.onOpenPro)
                     .semantics {
-                        contentDescription = "Explore Soundprint Pro feature"
+                        contentDescription = "Pro feature. Tap to explore Soundprint Pro."
                         role = Role.Button
                     }
             )
