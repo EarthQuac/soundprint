@@ -50,6 +50,20 @@ class PlaybackEngineTest {
         }
     }
 
+    @Test fun explicitShuffleStartAvoidsBothPreviousStartAndCurrentlyPlayingTrackWhenPossible() {
+        val ids = listOf("track-a", "track-b", "track-c")
+        repeat(100) {
+            val next = chooseShuffleStartIndex(
+                ids,
+                previousStartTrackId = "track-a",
+                currentlyPlayingTrackId = "track-b",
+                random = java.util.Random(it.toLong())
+            )
+            assertTrue(next in ids.indices)
+            assertTrue(ids[next] == "track-c")
+        }
+    }
+
     @Test fun explicitShuffleStartWorksWithOneTrackAndEmptyLists() {
         assertEquals(-1, chooseShuffleStartIndex(emptyList(), null))
         assertEquals(0, chooseShuffleStartIndex(listOf("only"), "only", java.util.Random(1L)))
