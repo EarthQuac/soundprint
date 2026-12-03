@@ -96,6 +96,26 @@ def strip_intermediate_value_info(path):
  onnx.save(graph,str(path))
  print(f"Removed {removed} stale intermediate shape annotations from {path.name}",flush=True)
 
+def freeze_export_rope(model):
+ # NaFlex's eager RoPE builder converts tensor grid sizes to Python ints and
+ # traces a second concatenated axis. The audio tower uses index-grid RoPE:
+ # precompute the exact 8x188 grid once, then broadcast it over the fixed
+ # masked token sequence. Valid patches retain identical coordinates at
+ # every sample length; patch_valid still controls attention and pooling.
+ vit=model.audio.encoder.vit
+ grid=(128//PATCH_SIZE,MAX_TIME_PATCHES)
+ rope=vit.rope.get_embed(shape=grid,dtype=torch.float32)
+ expected=grid[0]*grid[1]
+ if rope.shape[0]!=expected:
+  raise RuntimeError(f"Unexpected CLAP2 RoPE grid: {tuple(rope.shape)} for {grid}")
+ vit.register_buffer("_clap_export_rope",rope.reshape(1,1,expected,-1),persistent=False)
+ def fixed_rope(self,x,patch_coord):
+  if x.shape[1]-self.num_prefix_tokens!=expected:
+   raise RuntimeError(f"Unexpected CLAP2 token count for frozen RoPE: {x.shape[1]}")
+  return self._clap_export_rope.to(device=x.device,dtype=x.dtype).expand(x.shape[0],-1,-1,-1)
+ vit._generate_rope_naflex=MethodType(fixed_rope,vit)
+ print(f"Using exact fixed-grid RoPE {grid} with dynamic patch_valid mask",flush=True)
+
 def validate_dynamic(model,path,dim):
  try:
   session=ort.InferenceSession(str(path),providers=["CPUExecutionProvider"])
@@ -171,6 +191,7 @@ def main():
  cfg=AudioNaFlexCfg.from_clip_audio_cfg(model.audio.cfg); audio_model=AudioOnly(model,cfg).eval()
  patch_dynamic_rope(model)
  make_export_friendly(model)
+ freeze_export_rope(model)
  print(f"Audio config: n_mels={cfg.n_mels}, patch_freq={cfg.patch_freq}, patch_time={cfg.patch_time}, in_chans={cfg.in_chans}, patch_dim={cfg.patch_dim}",flush=True)
  encoder=getattr(getattr(getattr(model,"audio",None),"encoder",None),"vit",None)
  patch_embed=getattr(encoder,"patch_embed",None)
