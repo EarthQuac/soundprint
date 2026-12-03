@@ -82,7 +82,7 @@ object SoundprintGenreInference {
             }
         }
         return scores.entries
-            .filter { it.value >= .18f }
+            .filter { it.value >= .17f }
             .sortedByDescending { it.value }
             .distinctBy { it.key.lowercase() }
             .take(5)
