@@ -84,6 +84,7 @@ internal fun SoundprintSongsLibraryScreen(
     var status by remember { mutableStateOf("") }
     var informationTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var playlistBatchIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     var newPlaylistName by remember { mutableStateOf("") }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -332,6 +333,7 @@ internal fun SoundprintSongsLibraryScreen(
                                     "Playlist" -> scope.launch {
                                         playlistChoices = withContext(Dispatchers.IO) { library.playlists() }
                                         newPlaylistName = ""
+                                        playlistBatchIds = listOf(track.id)
                                         playlistTrack = track
                                     }
                                     "Edit" -> {
@@ -361,7 +363,7 @@ internal fun SoundprintSongsLibraryScreen(
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp) {
             Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { batchEditOpen = true }, modifier = Modifier.weight(1f)) { Text("Edit") }
-                OutlinedButton(onClick = { scope.launch { playlistChoices = withContext(Dispatchers.IO) { library.playlists() }; newPlaylistName = ""; playlistTrack = selectedTracks.firstOrNull() } }, modifier = Modifier.weight(1f)) { Text("Add to playlist") }
+                OutlinedButton(onClick = { scope.launch { playlistChoices = withContext(Dispatchers.IO) { library.playlists() }; newPlaylistName = ""; playlistBatchIds = selectedTracks.map { it.id }; playlistTrack = selectedTracks.firstOrNull() } }, modifier = Modifier.weight(1f)) { Text("Add to playlist") }
                 OutlinedButton(onClick = { scope.launch { selectedTracks.forEach { library.moveToRecycleBin(it.id, "Batch delete") }; selectedIds = emptySet(); refreshLibrary() } }, modifier = Modifier.weight(1f)) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             }
         }
@@ -425,8 +427,9 @@ internal fun SoundprintSongsLibraryScreen(
                             TextButton(
                                 onClick = {
                                     scope.launch {
-                                        withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, listOf(track.id)) }
+                                        withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, playlistBatchIds.ifEmpty { listOf(track.id) }) }
                                         playlistTrack = null
+                                        selectedIds = emptySet()
                                         status = "Added to ${playlist.name}"
                                     }
                                 },
@@ -452,8 +455,9 @@ internal fun SoundprintSongsLibraryScreen(
                     enabled = newPlaylistName.isNotBlank(),
                     onClick = {
                         scope.launch {
-                            withContext(Dispatchers.IO) { library.createPlaylist(newPlaylistName.trim(), listOf(track.id)) }
+                            withContext(Dispatchers.IO) { library.createPlaylist(newPlaylistName.trim(), playlistBatchIds.ifEmpty { listOf(track.id) }) }
                             playlistTrack = null
+                            selectedIds = emptySet()
                             status = "Playlist created"
                         }
                     }
