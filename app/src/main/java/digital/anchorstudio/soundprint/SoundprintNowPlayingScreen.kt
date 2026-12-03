@@ -177,8 +177,9 @@ fun SoundprintNowPlayingScreen(
             originalQueueIds = emptyList()
             return
         }
-        // PlaybackEngine installs NoRepeatShuffleOrder starting with the selected track,
-        // then visits every remaining queue entry once before the cycle can wrap.
+        // Force a fresh shuffle cycle even if the service restored shuffle as enabled
+        // while this screen's local toggle was still false.
+        player.shuffleModeEnabled = false
         player.shuffleModeEnabled = true
         shuffle = true
     }
