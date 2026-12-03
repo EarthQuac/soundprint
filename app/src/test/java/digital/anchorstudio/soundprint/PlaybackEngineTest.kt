@@ -66,7 +66,7 @@ class PlaybackEngineTest {
 
     @Test fun explicitShuffleStartWorksWithOneTrackAndEmptyLists() {
         assertEquals(-1, chooseShuffleStartIndex(emptyList(), null))
-        assertEquals(0, chooseShuffleStartIndex(listOf("only"), "only", java.util.Random(1L)))
+        assertEquals(0, chooseShuffleStartIndex(listOf("only"), "only", random = java.util.Random(1L)))
     }
 
     @Test fun gaplessPreferenceNeverPausesAtEndWhenStopAfterCurrentIsOff() {
