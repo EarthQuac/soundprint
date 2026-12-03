@@ -87,9 +87,9 @@ internal suspend fun applySoundprintBatchMetadata(context: Context, library: Mus
         try {
             val next = changes.apply(original, index)
             require(next.title.isNotBlank()) { "Title cannot be blank." }
-            val request = SoundprintTagWriteRequest(original, next.title, next.artist, next.album, next.albumArtist, next.year, next.genre, false)
+            val request = SoundprintTagWriteRequest(original, next.title, next.artist, next.album, next.albumArtist, next.year, next.genre, false, if (changes.autoNumber) next.trackNumber else null)
             overwriteOriginalAudioTags(context.applicationContext, request, false)
-            library.updateSongMetadata(next)
+            library.updateSongMetadata(next, updateTrackNumber = changes.autoNumber)
             succeeded.add(original)
         } catch (error: Exception) {
             failed.add(original to (error.message ?: "Android could not write this file."))
@@ -97,4 +97,18 @@ internal suspend fun applySoundprintBatchMetadata(context: Context, library: Mus
         progress(index + 1, tracks.size)
     }
     succeeded to failed
+}
+
+internal suspend fun restoreSoundprintBatchMetadata(context: Context, library: MusicLibraryManager, originals: List<MusicTrack>): List<Pair<MusicTrack, String>> = withContext(Dispatchers.IO) {
+    val failures = mutableListOf<Pair<MusicTrack, String>>()
+    originals.forEach { original ->
+        try {
+            val request = SoundprintTagWriteRequest(original, original.title, original.artist, original.album, original.albumArtist, original.year, original.genre, false, original.trackNumber)
+            overwriteOriginalAudioTags(context.applicationContext, request, false)
+            library.updateSongMetadata(original, updateTrackNumber = true)
+        } catch (error: Exception) {
+            failures += original to (error.message ?: "Could not undo this file.")
+        }
+    }
+    failures
 }
