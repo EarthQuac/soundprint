@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,6 +94,15 @@ internal fun SoundprintSongsLibraryScreen(
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var recycleTrackToConfirm by remember { mutableStateOf<MusicTrack?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var batchEditOpen by remember { mutableStateOf(false) }
+    var batchBusy by remember { mutableStateOf(false) }
+    var batchProgress by remember { mutableStateOf(0f) }
+    var batchFailures by remember { mutableStateOf(emptyList<Pair<MusicTrack, String>>()) }
+    val context = LocalContext.current
+    val selectionMode = selectedIds.isNotEmpty()
+    val selectedTracks = remember(tracks, selectedIds) { tracks.filter { it.id in selectedIds } }
+    fun toggleSelection(track: MusicTrack) { selectedIds = if (track.id in selectedIds) selectedIds - track.id else selectedIds + track.id }
 
     suspend fun refreshLibrary() {
         val loaded = withContext(Dispatchers.IO) {
@@ -176,15 +188,16 @@ internal fun SoundprintSongsLibraryScreen(
     } else Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
-                    SoundprintIcon(SoundprintIcons.ArrowLeft, "Back")
+                androidx.compose.material3.IconButton(onClick = { if (selectionMode) selectedIds = emptySet() else onBack() }, modifier = Modifier.size(38.dp)) {
+                    SoundprintIcon(if (selectionMode) SoundprintIcons.X else SoundprintIcons.ArrowLeft, if (selectionMode) "Exit selection" else "Back")
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                    Text("${tracks.size} songs",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (selectionMode) "${selectedIds.size} selected" else "Songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+                    Text(if (selectionMode) "Select songs to edit or organize" else "${tracks.size} songs", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (selectionMode) TextButton(onClick = { selectedIds = if (selectedIds.size == visibleTracks.size) emptySet() else visibleTracks.map { it.id }.toSet() }) { Text("Select all") }
+                else TextButton(onClick = { selectedIds = visibleTracks.map { it.id }.toSet() }) { Text("Select") }
             }
             Button(
                 onClick = onImport,
@@ -287,10 +300,15 @@ internal fun SoundprintSongsLibraryScreen(
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable { playback.playTracks(visibleTracks, visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)) }
+                            .combinedClickable(onClick = { if (selectionMode) toggleSelection(track) else playback.playTracks(visibleTracks, visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)) }, onLongClick = { toggleSelection(track) })
+                            .background(if (track.id in selectedIds) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (selectionMode) {
+                            Checkbox(checked = track.id in selectedIds, onCheckedChange = { toggleSelection(track) })
+                            Spacer(Modifier.width(4.dp))
+                        }
                         NativeArtwork(track.artworkUri, track.id, Modifier.size(48.dp), 10)
                         Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                             Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (query.isNotBlank() && soundprintSearchMatches(query, track.title)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -302,7 +320,7 @@ internal fun SoundprintSongsLibraryScreen(
                         }
                         run {
                             Text(formatBatchDuration(track.durationMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            SoundprintThreeDotMenu(track = track) { action ->
+                            if (!selectionMode) SoundprintThreeDotMenu(track = track) { action ->
                                 when (action) {
                                     "Play next" -> playback.enqueue(listOf(track), next = true)
                                     "Add to queue" -> playback.enqueue(listOf(track))
@@ -337,6 +355,34 @@ internal fun SoundprintSongsLibraryScreen(
             }
         }
     }
+
+    if (selectionMode) {
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp) {
+            Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { batchEditOpen = true }, modifier = Modifier.weight(1f)) { Text("Edit") }
+                OutlinedButton(onClick = { scope.launch { playlistChoices = withContext(Dispatchers.IO) { library.playlists() }; newPlaylistName = ""; playlistTrack = selectedTracks.firstOrNull() } }, modifier = Modifier.weight(1f)) { Text("Add to playlist") }
+                OutlinedButton(onClick = { scope.launch { selectedTracks.forEach { library.moveToRecycleBin(it.id, "Batch delete") }; selectedIds = emptySet(); refreshLibrary() } }, modifier = Modifier.weight(1f)) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+    if (batchEditOpen) SoundprintBatchEditSheet(selectedTracks, onDismiss = { if (!batchBusy) batchEditOpen = false }) { changes ->
+        batchBusy = true; batchProgress = 0f
+        SoundprintNotificationCenter.loading("Updating songs", "Writing metadata safely…")
+        scope.launch {
+            val result = applySoundprintBatchMetadata(context, library, selectedTracks, changes) { done, total -> batchProgress = done.toFloat() / total.coerceAtLeast(1) }
+            batchFailures = result.second
+            batchBusy = false; batchEditOpen = false; selectedIds = emptySet(); refreshLibrary()
+            if (result.second.isEmpty()) SoundprintNotificationCenter.success(result.first.size.toString() + " songs updated")
+            else SoundprintNotificationCenter.warning(result.first.size.toString() + " updated · " + result.second.size + " failed", result.second.take(6).joinToString { it.first.title + ": " + it.second })
+        }
+    }
+    if (batchBusy) SoundprintTab(title = "Updating songs", subtitle = "Please keep Soundprint open while files are being written.", context = SoundprintTabContext.LIBRARY, onDismissRequest = {}, dismissEnabled = false, content = {
+        LinearProgressIndicator(progress = { batchProgress }, modifier = Modifier.fillMaxWidth())
+        Text((batchProgress * 100).toInt().toString() + "%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    })
+    if (batchFailures.isNotEmpty()) SoundprintTab(title = "Some songs could not be updated", subtitle = batchFailures.size.toString() + " file(s) failed", context = SoundprintTabContext.LIBRARY, onDismissRequest = { batchFailures = emptyList() }, content = {
+        batchFailures.forEach { (track, reason) -> Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) { Text(track.title, fontWeight = FontWeight.SemiBold); Text(reason, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) } }
+    }, actions = listOf(SoundprintTabAction("Done", { batchFailures = emptyList() }, SoundprintTabActionStyle.PRIMARY)))
 
     editTrack?.let { track ->
         SoundprintEditSongInfoPanel(
