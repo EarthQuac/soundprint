@@ -2,6 +2,8 @@ package digital.anchorstudio.soundprint
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -55,14 +57,14 @@ internal fun SoundprintBatchEditSheet(tracks: List<MusicTrack>, onDismiss: () ->
     val originalYear = batchValue(tracks.map { t -> t.year.takeIf { y -> y > 0 }?.toString().orEmpty() })
     val changedYear = if (year != originalYear && year != BATCH_MULTIPLE) (yearValue ?: 0) else null
     SoundprintTab(title = "Edit " + tracks.size + " songs", subtitle = "Only edited fields are written. Artwork is not included.", context = SoundprintTabContext.AUDIO_EDITOR, onDismissRequest = onDismiss, content = {
-        @Composable fun field(label: String, value: String, update: (String) -> Unit, numeric: Boolean = false) {
-            OutlinedTextField(value = if (value == BATCH_MULTIPLE) "" else value, onValueChange = update, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+        @Composable fun field(label: String, value: String, update: (String) -> Unit, edited: Boolean = false) {
+            OutlinedTextField(value = if (value == BATCH_MULTIPLE) "" else value, onValueChange = update, modifier = Modifier.fillMaxWidth(), label = { Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Text(label); if (edited) Box(Modifier.padding(start = 5.dp).size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) } }, singleLine = true,
                 placeholder = { if (value == BATCH_MULTIPLE) Text(BATCH_MULTIPLE) }, colors = soundprintOutlinedFieldColors())
         }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            field("Title", title, { title = it }); field("Artist", artist, { artist = it })
-            field("Album", album, { album = it }); field("Album artist", albumArtist, { albumArtist = it })
-            field("Genre", genre, { genre = it }); field("Year", year, { year = it.filter(Char::isDigit).take(4) }, true)
+            field("Title", title, { title = it }, changedTitle != null); field("Artist", artist, { artist = it }, changedArtist != null)
+            field("Album", album, { album = it }, changedAlbum != null); field("Album artist", albumArtist, { albumArtist = it }, changedAlbumArtist != null)
+            field("Genre", genre, { genre = it }, changedGenre != null); field("Year", year, { year = it.filter(Char::isDigit).take(4) }, changedYear != null)
             Text("Extras", color = MaterialTheme.colorScheme.primary)
             field("Find and replace in titles", find, { find = it })
             field("Replace with", replace, { replace = it })
