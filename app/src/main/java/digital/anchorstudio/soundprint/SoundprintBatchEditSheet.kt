@@ -46,13 +46,14 @@ internal fun SoundprintBatchEditSheet(tracks: List<MusicTrack>, onDismiss: () ->
     var find by remember { mutableStateOf("") }; var replace by remember { mutableStateOf("") }
     var capitalize by remember { mutableStateOf(false) }; var autoNumber by remember { mutableStateOf(false) }
     val yearValue = year.toIntOrNull()
-    val validYear = year.isBlank() || year == BATCH_MULTIPLE || yearValue in 1000..2100
+    val validYear = year.isBlank() || year == BATCH_MULTIPLE || (yearValue != null && yearValue in 1000..2100)
     val changedTitle = title.takeIf { it != batchValue(tracks.map { t -> t.title }) && it != BATCH_MULTIPLE }
     val changedArtist = artist.takeIf { it != batchValue(tracks.map { t -> t.artist }) && it != BATCH_MULTIPLE }
     val changedAlbum = album.takeIf { it != batchValue(tracks.map { t -> t.album }) && it != BATCH_MULTIPLE }
     val changedAlbumArtist = albumArtist.takeIf { it != batchValue(tracks.map { t -> t.albumArtist }) && it != BATCH_MULTIPLE }
     val changedGenre = genre.takeIf { it != batchValue(tracks.map { t -> t.genre }) && it != BATCH_MULTIPLE }
-    val changedYear = yearValue.takeIf { year != batchValue(tracks.map { t -> t.year.takeIf { y -> y > 0 }?.toString().orEmpty() }) }
+    val originalYear = batchValue(tracks.map { t -> t.year.takeIf { y -> y > 0 }?.toString().orEmpty() })
+    val changedYear = if (year != originalYear && year != BATCH_MULTIPLE) (yearValue ?: 0) else null
     SoundprintTab(title = "Edit " + tracks.size + " songs", subtitle = "Only edited fields are written. Artwork is not included.", context = SoundprintTabContext.AUDIO_EDITOR, onDismissRequest = onDismiss, content = {
         @Composable fun field(label: String, value: String, update: (String) -> Unit, numeric: Boolean = false) {
             OutlinedTextField(value = if (value == BATCH_MULTIPLE) "" else value, onValueChange = update, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
