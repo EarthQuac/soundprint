@@ -3407,7 +3407,7 @@ private fun SettingsScreen(
         Triple("Loudness leveling", "loudness", "audio volume consistent"),
         Triple("Equalizer", "equalizer", "audio eq bass treble sound"),
         Triple("Crossfade", "crossfade", "audio transition seconds"),
-        Triple("Background mood scan", "mood-scan", "music intelligence background offline CLAP analysis progress"),
+        Triple("Background mood scan", "mood-scan", "music intelligence background offline CLAP2 analysis progress"),
         Triple("Listening history", "history-enabled", "history recently played play count listening stats tracking privacy"),
         Triple("Music recommendations", "music-recommendations", "discover recommendations personalized music suggestions disable"),
         Triple("Playlist recommendations", "playlist-recommendations", "smart mixes playlist suggestions disable"),
@@ -3720,7 +3720,7 @@ private fun SettingsScreen(
                     )
                 }
             }
-            if (matches("music intelligence background mood scan offline clap analysis")) {
+            if (matches("music intelligence background mood scan offline clap2 analysis")) {
                 SettingsSection("MUSIC INTELLIGENCE") {
                     if (SoundprintProGate.hasPro) {
                         SettingsToggleRow(

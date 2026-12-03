@@ -195,7 +195,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                         completed = done, total = total, failed = errors.size, pending = pending,
                         failureMessages = errors.toMap(), currentTitle = "", currentTrackId = null,
                         stage = "Model download required",
-                        message = "Download the one-time CLAP model pack to enable offline mood discovery."
+                        message = "Download the one-time CLAP2 model pack to enable offline mood discovery."
                     )
                     return@launch
                 }
@@ -211,7 +211,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                     mutableState.value = mutableState.value.copy(
                         downloadingModel = true, modelPercent = progress.percent,
                         stage = "Downloading offline model",
-                        message = "Downloading the CLAP model from Google Play · " + progress.currentAsset
+                        message = "Downloading the CLAP2 model from Google Play · " + progress.currentAsset
                     )
                 }
                 mutableState.value = mutableState.value.copy(
@@ -350,22 +350,12 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
 
 private fun moodIcon(mood: SoundprintMood): Int = when (mood) {
     SoundprintMood.WORKOUT -> SoundprintIcons.Dumbbell
-    SoundprintMood.DRIVING -> SoundprintIcons.CarFront
     SoundprintMood.CHILL -> SoundprintIcons.Waves
     SoundprintMood.FOCUS -> SoundprintIcons.Brain
-    SoundprintMood.PARTY -> SoundprintIcons.PartyPopper
-    SoundprintMood.UPBEAT -> SoundprintIcons.Flame
-    SoundprintMood.HAPPY -> SoundprintIcons.Smile
     SoundprintMood.SAD -> SoundprintIcons.Frown
-    SoundprintMood.ROMANTIC -> SoundprintIcons.Music2
+    SoundprintMood.INSTRUMENTAL -> SoundprintIcons.Music2
     SoundprintMood.SLEEP -> SoundprintIcons.Moon
-    SoundprintMood.LATE_NIGHT -> SoundprintIcons.MoonStar
-    SoundprintMood.ANGRY -> SoundprintIcons.Zap
-    SoundprintMood.DREAMY -> SoundprintIcons.Cloud
-    SoundprintMood.PEACEFUL -> SoundprintIcons.Sprout
-    SoundprintMood.MELANCHOLY -> SoundprintIcons.Cloud
     SoundprintMood.CONFIDENT -> SoundprintIcons.ShieldCheck
-    SoundprintMood.NOSTALGIC -> SoundprintIcons.History
     SoundprintMood.INTENSE -> SoundprintIcons.Zap
 }
 
@@ -701,9 +691,9 @@ fun ClapDiscoverScreen(
         }
         if (scan.modelDownloadRequired) {
             Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp)) {
-                Text("One-time offline model download", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("One-time CLAP2 model download", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "Mood discovery needs a one-time ${scan.modelDownloadBytes?.let { "${(it + 999_999L) / 1_000_000L} MB" } ?: "about 204 MB"} download. Download it once while online; analysis then runs on this device without internet. Wi-Fi is recommended.",
+                    "Mood discovery needs a one-time ${scan.modelDownloadBytes?.let { "${(it + 999_999L) / 1_000_000L} MB" } ?: "about 200 MB"} download. Download it once while online; analysis then runs on this device without internet. Wi-Fi is recommended.",
                     modifier = Modifier.padding(top = 5.dp),
                     fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

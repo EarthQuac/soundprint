@@ -178,7 +178,7 @@ fun SoundprintNowPlayingMoodSection(
                 scan.failureMessages[song.id] == null
         }
         moodStatus = when {
-            scan.modelDownloadRequired -> "Download the offline CLAP model once to start matching your songs."
+            scan.modelDownloadRequired -> "Download the offline CLAP2 model once to start matching your songs."
             recommendations.isNotEmpty() && unanalysed > 0 ->
                 "Queue updated with " + recommendations.size + " matching songs. Checking " + unanalysed + " songs without saved CLAP profiles; new matches will join automatically."
             recommendations.isNotEmpty() ->

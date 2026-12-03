@@ -1,7 +1,7 @@
 package digital.anchorstudio.soundprint
 
 /**
- * Combines acoustic CLAP mood evidence with lyric-theme evidence. This is a
+ * Combines CLAP2 mood evidence with lyric-theme evidence. This is a
  * lightweight, explainable genre recommender; it never writes tags by itself.
  */
 data class SoundprintGenreSuggestion(
@@ -74,7 +74,7 @@ object SoundprintGenreInference {
                 val genre = key.removePrefix("genre:")
                 if (genre in genres) {
                     scores[genre] = (scores[genre] ?: 0f) + score.coerceIn(0f, 1f)
-                    evidence.getOrPut(genre) { linkedSetOf() }.add("CLAP audio model")
+                    evidence.getOrPut(genre) { linkedSetOf() }.add("Audio model")
                 }
             }
         }
@@ -82,7 +82,7 @@ object SoundprintGenreInference {
             moodGenres[mood].orEmpty().forEachIndexed { index, genre ->
                 val weight = score.coerceIn(0f, 1f) * (1f / (1f + index * .35f))
                 scores[genre] = (scores[genre] ?: 0f) + weight * .12f
-                evidence.getOrPut(genre) { linkedSetOf() }.add("CLAP mood")
+                    evidence.getOrPut(genre) { linkedSetOf() }.add("CLAP2 mood")
             }
         }
         val normalizedLyrics = lyrics.lowercase()

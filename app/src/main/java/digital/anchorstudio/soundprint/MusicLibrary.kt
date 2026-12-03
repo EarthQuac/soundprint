@@ -1284,7 +1284,7 @@ class MusicLibraryRepository(context:Context) {
         db.saveAnalysis(fingerprint,profileJson,size,mime)
     }
     fun saveClapMoodProfile(track:MusicTrack,modelVersion:String,scores:Map<String,Float>) {
-        require(scores.isNotEmpty() && scores.values.all { it.isFinite() && it in 0f..1f }) { "CLAP returned invalid mood scores." }
+        require(scores.values.all { it.isFinite() && it in 0f..1f }) { "CLAP2 returned invalid mood scores." }
         val contentHash=track.contentHash.orEmpty()
         val payload=JSONObject().put("trackId",track.id).put("sourceSize",track.sizeBytes)
             .put("sourceModifiedAt",track.modifiedAt).put("contentHash",contentHash).put("modelVersion",modelVersion)
