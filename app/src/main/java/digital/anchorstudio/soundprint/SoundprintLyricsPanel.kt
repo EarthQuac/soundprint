@@ -715,15 +715,27 @@ fun SoundprintLyricsPanel(
                         modifier = Modifier.fillMaxWidth().heightIn(max = lyricsViewportHeight)
                             .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.background),
                         contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        itemsIndexed(lines) { index, line ->
+                        // Keep a stable three-line window: outgoing, current and incoming.
+                        // The current line owns the primary highlight; incoming owns the softer
+                        // second highlight. Stable line keys let Compose animate each transition
+                        // instead of jumping the whole lyric list.
+                        val visibleLyricIndices = (activeIndex - 1..activeIndex + 1)
+                            .filter { it in lines.indices }
+                        itemsIndexed(
+                            visibleLyricIndices,
+                            key = { _, lyricIndex -> "lyric-$lyricIndex" }
+                        ) { _, index ->
+                            val line = lines[index]
+                            val outgoing = index == activeIndex - 1
                             val active = index == activeIndex
                             val upcoming = index == activeIndex + 1
                             val background by animateColorAsState(
                                 when {
                                     active -> MaterialTheme.colorScheme.primary.copy(alpha = .10f)
-                                    upcoming -> MaterialTheme.colorScheme.primary.copy(alpha = .045f)
+                                    upcoming -> MaterialTheme.colorScheme.primary.copy(alpha = .11f)
+                                    outgoing -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .42f)
                                     else -> Color.Transparent
                                 },
                                 tween(500, easing = FastOutSlowInEasing), label = "lyrics-line-background"
@@ -731,12 +743,13 @@ fun SoundprintLyricsPanel(
                             val color by animateColorAsState(
                                 when {
                                     active -> MaterialTheme.colorScheme.primary
-                                    upcoming -> MaterialTheme.colorScheme.onSurface.copy(alpha = .90f)
+                                    upcoming -> MaterialTheme.colorScheme.primary.copy(alpha = .86f)
+                                    outgoing -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f)
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f)
                                 },
                                 tween(500, easing = FastOutSlowInEasing), label = "lyrics-line-color"
                             )
-                            val lineScale = if (active) 1.035f else if (upcoming) 1.01f else 1f
+                            val lineScale = if (active) 1.035f else 1f
                             Surface(
                                 color = background,
                                 shape = RoundedCornerShape(12.dp),
@@ -746,10 +759,10 @@ fun SoundprintLyricsPanel(
                             ) {
                                 Text(
                                     line.text.ifBlank { "♪" },
-                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                    fontSize = if (active) 18.sp else if (upcoming) 16.sp else 14.sp,
-                                    lineHeight = if (active) 25.sp else 22.sp,
-                                    fontWeight = if (active) FontWeight.Bold else if (upcoming) FontWeight.SemiBold else FontWeight.Normal,
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (active) 16.dp else 13.dp),
+                                    fontSize = if (active) 19.sp else if (upcoming) 16.sp else 15.sp,
+                                    lineHeight = if (active) 28.sp else 24.sp,
+                                    fontWeight = if (active) FontWeight.Bold else if (upcoming) FontWeight.SemiBold else FontWeight.Medium,
                                     color = color,
                                     textAlign = TextAlign.Center
                                 )
@@ -1061,7 +1074,7 @@ fun SoundprintLyricsPanel(
                     // Match Cadence's compact, content-sized karaoke stack instead of
                     // reserving three oversized fixed-height lanes.
                     Column(
-                        Modifier.align(Alignment.Center).fillMaxWidth().verticalScroll(rememberScrollState()),
+                        Modifier.align(Alignment.Center).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         AnimatedContent(
@@ -1076,7 +1089,7 @@ fun SoundprintLyricsPanel(
                         ) { index ->
                             Text(
                                 lines.getOrNull(index)?.text ?: "♪",
-                                Modifier.fillMaxWidth().padding(bottom = 32.dp, start = 8.dp, end = 8.dp),
+                                Modifier.fillMaxWidth().padding(bottom = 40.dp, start = 12.dp, end = 12.dp),
                                 fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
                                 textAlign = TextAlign.Center, softWrap = true
@@ -1109,14 +1122,14 @@ fun SoundprintLyricsPanel(
                         ) { index ->
                             Text(
                                 lines.getOrNull(index)?.text ?: "♪",
-                                Modifier.fillMaxWidth().padding(top = 32.dp, start = 8.dp, end = 8.dp),
+                                Modifier.fillMaxWidth().padding(top = 40.dp, start = 12.dp, end = 12.dp),
                                 fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
                                 textAlign = TextAlign.Center, softWrap = true
                             )
                         }
                         Row(
-                            Modifier.padding(top = 48.dp),
+                            Modifier.padding(top = 56.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
