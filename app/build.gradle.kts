@@ -2,6 +2,7 @@ val ciDebugKeystorePath = System.getenv("SOUNDPRINT_DEBUG_KEYSTORE_PATH")
 val ciDebugKeystorePassword = System.getenv("SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD")
 val ciDebugKeyAlias = System.getenv("SOUNDPRINT_DEBUG_KEY_ALIAS")
 val ciDebugKeyPassword = System.getenv("SOUNDPRINT_DEBUG_KEY_PASSWORD")
+// Generated with the ONNX artifact after runtime validation across 1s, 6s, 20s and 30s audio.
 val clapModelSha256 = rootProject.file("clapmodels/model.sha256").readText().trim()
 val hasCiDebugSigning = listOf(
     ciDebugKeystorePath,
