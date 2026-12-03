@@ -54,6 +54,7 @@ Pro entitlement and feature enforcement remain part of Soundprint. **The only pe
 | Artwork catalogue/model | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintArtwork.kt` | Shared artwork catalogue and URI helpers | Use the shared catalogue/data helpers rather than maintaining another list of covers. |
 | Audio metadata writer | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintAudioTagWriter.kt` | Metadata and artwork write behavior | Inspect before changing tag writing, copy/overwrite behavior, or embedded artwork. Preserve the guarantee that audio content itself is not re-encoded/altered unless explicitly requested. |
 | Song metadata editor | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintEditSongInfoPanel.kt` | Shared song-info editing flow | Inspect and reuse its established editor patterns when adding metadata fields or entry points. |
+| Batch metadata editor | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintBatchEditSheet.kt` | Multi-selection metadata edits, mixed-value handling, previews, track numbering, find/replace and safe sequential writes | Use the shared `SoundprintTab`, `SoundprintAudioTagWriter` safe overwrite path and `SoundprintNotificationCenter`; artwork is explicitly excluded. |
 | Genre inference | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintGenreInference.kt` | Genre suggestions and normalized genre data | Reuse for genre suggestions; do not create another divergent genre list. |
 
 ## 6. Feedback, theme and reusable visual language
