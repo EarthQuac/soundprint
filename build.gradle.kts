@@ -19,8 +19,10 @@ plugins {
 val prepareClapModelAssets by tasks.registering {
     val assetsDirectory = layout.projectDirectory.dir("clapmodels/src/main/assets")
     val modelFile = layout.projectDirectory.file("clapmodels/clap2_audio_int8.onnx")
+    val checksumFile = layout.projectDirectory.file("clapmodels/model.sha256")
     outputs.dir(assetsDirectory)
     inputs.file(modelFile)
+    inputs.file(checksumFile)
 
     doLast {
         val root = assetsDirectory.asFile
@@ -44,7 +46,7 @@ val prepareClapModelAssets by tasks.registering {
         }
 
         val actualSha = digest(source)
-        val expectedSha = "3308aaefa907ad21fd4d2bb8824391ab5467628c0d6407eb816ef3767da1e16c"
+        val expectedSha = checksumFile.asFile.readText().trim()
         check(actualSha == expectedSha) {
             "CLAP2 model SHA-256 mismatch: expected $expectedSha, got $actualSha. Update the pinned checksum after export."
         }

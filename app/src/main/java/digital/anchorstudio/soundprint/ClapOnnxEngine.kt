@@ -46,13 +46,11 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         return withContext(Dispatchers.Default) {
             val session = audioSession ?: error("The CLAP2 audio model is not loaded.")
             val inputName = session.inputInfo.keys.firstOrNull() ?: error("The CLAP2 model has no input.")
-            require(waveform.size <= MODEL_WINDOW_SAMPLES) { "The decoded CLAP2 audio window is longer than 20 seconds." }
-            val modelWaveform = FloatArray(MODEL_WINDOW_SAMPLES)
-            waveform.copyInto(modelWaveform)
+            require(waveform.size <= MAX_WINDOW_SAMPLES) { "The decoded CLAP2 audio window is longer than 30 seconds." }
             val tensor = OnnxTensor.createTensor(
                 environment,
-                FloatBuffer.wrap(modelWaveform),
-                longArrayOf(1L, MODEL_WINDOW_SAMPLES.toLong())
+                FloatBuffer.wrap(waveform),
+                longArrayOf(1L, waveform.size.toLong())
             )
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
@@ -106,11 +104,11 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
     }
 
     private companion object {
-        const val MODEL_WINDOW_SAMPLES = 640_000
+        const val MAX_WINDOW_SAMPLES = 960_000
     }
 }
 
-/** Decodes a centered, at-most-20-second 32 kHz mono waveform for CLAP2. */
+/** Decodes a centered, at-most-30-second 32 kHz mono waveform for CLAP2. */
 private class ClapPcmDecoder(private val context: Context) {
     suspend fun decodeCenterWindow(track: MusicTrack): FloatArray = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
@@ -119,7 +117,7 @@ private class ClapPcmDecoder(private val context: Context) {
         var sampleRate = track.sampleRate.takeIf { it > 0 } ?: 44_100
         var channels = track.channelCount.takeIf { it > 0 } ?: 2
         val durationUs = track.durationMs.coerceAtLeast(0L) * 1000L
-        val targetDurationUs = 20_000_000L
+        val targetDurationUs = 30_000_000L
         val startUs = if (durationUs > targetDurationUs) durationUs / 2L - targetDurationUs / 2L else 0L
         val endUs = if (durationUs > 0L) min(durationUs, startUs + targetDurationUs) else Long.MAX_VALUE
         try {
@@ -181,7 +179,7 @@ private class ClapPcmDecoder(private val context: Context) {
                             if (buffer != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                                 appendWindow(buffer, info, outputChannels, encoding, outputRate, startUs, endUs, samples)
                             }
-                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || samples.size >= outputRate * 20) outputEnded = true
+                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || samples.size >= outputRate * 30) outputEnded = true
                         } finally {
                             decoder.releaseOutputBuffer(outputIndex, false)
                         }

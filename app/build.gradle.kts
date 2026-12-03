@@ -2,6 +2,7 @@ val ciDebugKeystorePath = System.getenv("SOUNDPRINT_DEBUG_KEYSTORE_PATH")
 val ciDebugKeystorePassword = System.getenv("SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD")
 val ciDebugKeyAlias = System.getenv("SOUNDPRINT_DEBUG_KEY_ALIAS")
 val ciDebugKeyPassword = System.getenv("SOUNDPRINT_DEBUG_KEY_PASSWORD")
+val clapModelSha256 = rootProject.file("clapmodels/model.sha256").readText().trim()
 val hasCiDebugSigning = listOf(
     ciDebugKeystorePath,
     ciDebugKeystorePassword,
@@ -26,6 +27,7 @@ android {
         targetSdk = 36
         versionCode = 6
         versionName = "0.1.5"
+        buildConfigField("String", "CLAP_MODEL_SHA256", "\"$clapModelSha256\"")
     }
 
     if (hasCiDebugSigning) {

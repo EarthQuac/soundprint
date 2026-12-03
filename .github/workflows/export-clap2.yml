@@ -1,0 +1,52 @@
+name: Export and validate CLAP2 ONNX
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/export_clap2.py"
+      - "scripts/requirements-clap2.txt"
+      - "app/src/main/java/digital/anchorstudio/soundprint/ClapMoodIntelligence.kt"
+      - "build.gradle.kts"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: soundprint-clap2-export
+  cancel-in-progress: false
+jobs:
+  export:
+    name: Export dynamic CLAP2 model
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: scripts/requirements-clap2.txt
+      - name: Install CPU export dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r scripts/requirements-clap2.txt
+      - name: Export, quantize, and validate multiple sample lengths
+        run: python scripts/export_clap2.py
+      - name: Commit validated ONNX artifact
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add clapmodels/clap2_audio_int8.onnx clapmodels/model.sha256 app/src/main/assets/mood_embeddings.json
+          if git diff --cached --quiet; then
+            echo "Validated CLAP2 artifact is already current."
+            exit 0
+          fi
+          git commit -m "Regenerate validated dynamic CLAP2 ONNX model"
+          git pull --rebase origin main
+          git push origin HEAD:main

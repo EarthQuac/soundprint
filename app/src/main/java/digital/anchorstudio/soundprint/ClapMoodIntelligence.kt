@@ -11,10 +11,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 
-const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-v1"
-const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-moods-32khz-20s-v1"
+const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v2"
+const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-moods-32khz-dynamic30-v2"
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
-private const val CLAP2_AUDIO_MODEL_SHA256 = "3308aaefa907ad21fd4d2bb8824391ab5467628c0d6407eb816ef3767da1e16c"
+private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
 enum class SoundprintMood(val id: String, val title: String) {
     WORKOUT("workout", "Workout"),
