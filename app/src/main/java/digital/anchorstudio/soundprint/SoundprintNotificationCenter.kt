@@ -28,6 +28,9 @@ internal object SoundprintNotificationCenter {
     fun success(title: String, description: String? = null) =
         SoundprintToast.success(title, description)
 
+    fun successWithAction(title: String, actionLabel: String, action: () -> Unit) =
+        SoundprintToast.successWithAction(title, actionLabel, action)
+
     fun error(title: String, description: String? = null) =
         SoundprintToast.error(title, description)
 
