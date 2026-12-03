@@ -33,10 +33,17 @@ internal val LocalSoundprintProUiAccess = staticCompositionLocalOf { SoundprintP
 internal fun ProFeatureBadge(modifier: Modifier = Modifier) {
     val access = LocalSoundprintProUiAccess.current
     if (!access.entitled) {
-        SoundprintProSparkle(
-            modifier = modifier.size(16.dp),
-            contentDescription = "Pro feature"
-        )
+        // Reserve a predictable touch/layout-independent slot so the sparkle is
+        // never compressed by tight control rows or clipped by adjacent labels.
+        Box(
+            modifier = modifier.size(20.dp),
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            SoundprintProSparkle(
+                modifier = Modifier.size(16.dp),
+                contentDescription = "Pro feature"
+            )
+        }
     }
 }
 
