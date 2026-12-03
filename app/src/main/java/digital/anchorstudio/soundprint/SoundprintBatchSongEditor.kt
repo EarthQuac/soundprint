@@ -2,6 +2,13 @@ package digital.anchorstudio.soundprint
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -359,10 +366,10 @@ internal fun SoundprintSongsLibraryScreen(
         }
     }
 
-    if (selectionMode) {
+    AnimatedVisibility(visible = selectionMode, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
         Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp) {
             Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { batchEditOpen = true }, modifier = Modifier.weight(1f)) { Text("Edit") }
+                Surface(modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(24.dp)).clickable { batchEditOpen = true }, shape = RoundedCornerShape(24.dp), color = Color.Transparent) { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF36D9E8), Color(0xFFE77BCB)))), contentAlignment = Alignment.Center) { Text("Edit", color = Color(0xFF1B1230), fontWeight = FontWeight.SemiBold) } }
                 OutlinedButton(onClick = { scope.launch { playlistChoices = withContext(Dispatchers.IO) { library.playlists() }; newPlaylistName = ""; playlistBatchIds = selectedTracks.map { it.id }; playlistTrack = selectedTracks.firstOrNull() } }, modifier = Modifier.weight(1f)) { Text("Add to playlist") }
                 OutlinedButton(onClick = { scope.launch { selectedTracks.forEach { library.moveToRecycleBin(it.id, "Batch delete") }; selectedIds = emptySet(); refreshLibrary() } }, modifier = Modifier.weight(1f)) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             }
