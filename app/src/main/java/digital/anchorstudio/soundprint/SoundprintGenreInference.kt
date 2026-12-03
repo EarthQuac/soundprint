@@ -26,25 +26,17 @@ object SoundprintGenreInference {
         "Soul", "Funk", "Disco", "Soundtrack"
     )
 
+    // These are the eight labels emitted by the CLAP2 checkpoint. Do not
+    // consume retired or hypothetical mood names as if the model predicted them.
     private val moodGenres = mapOf(
         "workout" to listOf("Electronic", "Hip-Hop", "Rock", "Metal"),
-        "driving" to listOf("Rock", "Electronic", "Pop"),
         "chill" to listOf("Ambient", "R&B", "Indie", "Trip-hop"),
-        "focus" to listOf("Classical", "Ambient", "Soundtrack"),
-        "party" to listOf("Dance", "House", "Pop", "Hip-Hop"),
-        "upbeat" to listOf("Pop", "Dance", "Funk"),
-        "happy" to listOf("Pop", "Funk", "Dance"),
-        "sad" to listOf("Indie", "R&B", "Alternative", "Soul"),
-        "romantic" to listOf("R&B", "Soul", "Pop"),
-        "sleep" to listOf("Ambient", "Classical"),
-        "late-night" to listOf("R&B", "Jazz", "Trip-hop"),
-        "angry" to listOf("Metal", "Punk", "Rock"),
-        "dreamy" to listOf("Dream Pop", "Shoegaze", "Ambient"),
-        "peaceful" to listOf("Ambient", "Folk", "Classical"),
-        "melancholy" to listOf("Alternative", "Indie", "Soul"),
+        "sleep" to listOf("Ambient", "Classical", "Soundtrack"),
+        "instrumental" to listOf("Ambient", "Classical", "Soundtrack", "Jazz"),
+        "intense" to listOf("Metal", "Hard Rock", "Electronic", "Alternative"),
         "confident" to listOf("Hip-Hop", "Rock", "R&B"),
-        "nostalgic" to listOf("Synth-pop", "Classic Rock", "Pop"),
-        "intense" to listOf("Metal", "Hard Rock", "Electronic", "Alternative")
+        "focus" to listOf("Classical", "Ambient", "Soundtrack"),
+        "sad" to listOf("Indie", "R&B", "Alternative", "Soul")
     )
 
     private val lyricSignals = listOf(
@@ -67,22 +59,13 @@ object SoundprintGenreInference {
     fun suggest(profile: ClapMoodProfile?, lyrics: String): List<SoundprintGenreSuggestion> {
         val scores = linkedMapOf<String, Float>()
         val evidence = linkedMapOf<String, MutableSet<String>>()
-        // Direct audio-to-genre similarity is the primary signal. Mood is only
-        // a weak prior because mood and genre are not interchangeable.
-        profile?.scores?.forEach { (key, score) ->
-            if (key.startsWith("genre:")) {
-                val genre = key.removePrefix("genre:")
-                if (genre in genres) {
-                    scores[genre] = (scores[genre] ?: 0f) + score.coerceIn(0f, 1f)
-                    evidence.getOrPut(genre) { linkedSetOf() }.add("Audio model")
-                }
-            }
-        }
+        // CLAP2 emits eight audio-mood embeddings, not genre logits.
+        // Mood is evidence for genre suggestions, never a fabricated direct genre prediction.
         profile?.scores?.forEach { (mood, score) ->
             moodGenres[mood].orEmpty().forEachIndexed { index, genre ->
                 val weight = score.coerceIn(0f, 1f) * (1f / (1f + index * .35f))
-                scores[genre] = (scores[genre] ?: 0f) + weight * .12f
-                    evidence.getOrPut(genre) { linkedSetOf() }.add("CLAP2 mood")
+                scores[genre] = (scores[genre] ?: 0f) + weight * .30f
+                evidence.getOrPut(genre) { linkedSetOf() }.add("CLAP2 mood")
             }
         }
         val normalizedLyrics = lyrics.lowercase()

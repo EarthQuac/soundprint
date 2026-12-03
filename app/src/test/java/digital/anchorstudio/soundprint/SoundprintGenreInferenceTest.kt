@@ -1,45 +1,48 @@
 package digital.anchorstudio.soundprint
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoundprintGenreInferenceTest {
-    @Test fun combinesClapMoodAndLyricThemes() {
-        val profile = ClapMoodProfile(
-            trackId = "track",
-            sourceSize = 1L,
-            sourceModifiedAt = 1L,
-            modelVersion = CLAP_PROFILE_VERSION,
-            analyzedAt = 1L,
-            scores = mapOf("intense" to 1f, "angry" to .7f)
-        )
+    private fun profile(scores: Map<String, Float>) = ClapMoodProfile(
+        trackId = "track",
+        sourceSize = 1L,
+        sourceModifiedAt = 1L,
+        modelVersion = CLAP_PROFILE_VERSION,
+        analyzedAt = 1L,
+        scores = scores
+    )
 
+    @Test fun combinesClapMoodAndLyricThemes() {
         val suggestions = SoundprintGenreInference.suggest(
-            profile,
+            profile(mapOf("intense" to 1f)),
             "I scream through the darkness, demons in my head, ready for war."
         )
 
         assertEquals("Metal", suggestions.first().genre)
-        assertTrue(suggestions.first().evidence.contains("CLAP mood"))
+        assertTrue(suggestions.first().evidence.contains("CLAP2 mood"))
         assertTrue(suggestions.first().evidence.contains("Lyric themes"))
     }
 
-
-    @Test fun directClapGenrePredictionLeadsTheSuggestions() {
-        val profile = ClapMoodProfile(
-            trackId = "track",
-            sourceSize = 1L,
-            sourceModifiedAt = 1L,
-            modelVersion = CLAP_PROFILE_VERSION,
-            analyzedAt = 1L,
-            scores = mapOf("genre:Metal" to 1f, "genre:Rock" to .42f, "intense" to .3f)
+    @Test fun onlyCheckpointMoodLabelsContributeAudioEvidence() {
+        val suggestions = SoundprintGenreInference.suggest(
+            profile(mapOf("genre:Metal" to 1f, "intense" to .9f, "unrecognized" to 1f)),
+            ""
         )
 
-        val suggestions = SoundprintGenreInference.suggest(profile, "")
-
         assertEquals("Metal", suggestions.first().genre)
-        assertTrue(suggestions.first().evidence.contains("CLAP audio model"))
+        assertTrue(suggestions.first().evidence.contains("CLAP2 mood"))
+        assertFalse(suggestions.first().evidence.contains("Audio model"))
+    }
+
+    @Test fun instrumentalMoodMapsToInstrumentalFriendlyGenres() {
+        val suggestions = SoundprintGenreInference.suggest(profile(mapOf("instrumental" to 1f)), "")
+
+        assertEquals("Ambient", suggestions.first().genre)
+        assertTrue(suggestions.any { it.genre == "Classical" })
+        assertTrue(suggestions.any { it.genre == "Soundtrack" })
     }
 
     @Test fun lyricsCanSuggestGenreBeforeClapProfileExists() {
@@ -49,6 +52,11 @@ class SoundprintGenreInferenceTest {
         )
 
         assertTrue(suggestions.any { it.genre == "Gospel" })
+    }
+
+    @Test fun weakOrUnknownMoodEvidenceDoesNotInventAGenre() {
+        assertTrue(SoundprintGenreInference.suggest(profile(mapOf("workout" to .1f)), "").isEmpty())
+        assertTrue(SoundprintGenreInference.suggest(profile(mapOf("unknown" to 1f)), "").isEmpty())
     }
 
     @Test fun noEvidenceDoesNotInventAGenre() {
