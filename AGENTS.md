@@ -23,7 +23,7 @@ That document is the authoritative index of Soundprint's shared/master component
 ## Mandatory universal UI governors
 
 - Standard tabs, sheets and dialogs must use `SoundprintTab` (or its compatibility wrappers `SoundprintDialog` / `SoundprintAlertTab`). Do not add a custom standard dialog surface. An intentional immersive full-screen playback experience is documented in the master registry.
-- Use the exact shared static `ProFeatureBadge` (★ PRO) wherever a feature is Pro. It is the only permitted Pro marker and must remain identical and theme-readable everywhere. Never display lock icons, lock overlays, dimmed/greyed lock states, sparkle glyphs, badge animations, or unlock-reveal animations. `ProFeatureGate` may provide an invisible upgrade click target for non-entitled users but must never draw or dim anything.
+- Use the exact shared static `ProFeatureBadge` (PRO) wherever a feature is Pro. It is the only permitted Pro marker and must remain identical and theme-readable everywhere. Never display lock icons, lock overlays, dimmed/greyed lock states, sparkle glyphs, badge animations, or unlock-reveal animations. `ProFeatureGate` may provide an invisible upgrade click target for non-entitled users but must never draw or dim anything.
 - Preserve verified Pro entitlement checks at the action/controller/data boundary. Removing lock visuals does not remove security or Pro access enforcement.
 - Every in-app success, error, warning, info or loading message must go through `SoundprintNotificationCenter`. Do not call the toast renderer directly or create local toast/snackbar styles.
 - Every Android system notification must use `SoundprintNotificationCenter` for channel creation, accent color, dispatch and cancellation. Feature-specific notification builders may supply only their content and progress details.
@@ -31,8 +31,8 @@ That document is the authoritative index of Soundprint's shared/master component
 
 ## Explicit visual prohibition
 
-- No lock glyphs (including emoji), lock icons, lock overlays, lock badges, locked/dimmed feature cards, Pro sparkle artwork, Pro badge animations, or unlock-reveal effects may appear anywhere in Soundprint. The static shared ★ PRO badge is explicitly allowed and required on Pro features.
-- Do not add a replacement lock or sparkle asset under another name. Keep access enforcement invisible and enforce it in the relevant action/controller/data layer. Do not replace, restyle, or omit the shared ★ PRO badge at individual call sites.
+- No lock glyphs (including emoji), lock icons, lock overlays, lock badges, locked/dimmed feature cards, Pro sparkle artwork, Pro badge animations, or unlock-reveal effects may appear anywhere in Soundprint. The static shared PRO badge is explicitly allowed and required on Pro features.
+- Do not add a replacement lock or sparkle asset under another name. Keep access enforcement invisible and enforce it in the relevant action/controller/data layer. Do not replace, restyle, or omit the shared PRO badge at individual call sites.
 - Do not alter unrelated screens while applying shared architecture. In particular, preserve the complete Songs page and all of its existing actions, selection, sorting, Recycle Bin access, and navigation unless the user explicitly requests a Songs-page change.
 
 ## Required implementation workflow

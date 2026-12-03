@@ -17,14 +17,14 @@ All paths below are repository-relative and were checked against the current `ma
 
 ## 2. Pro entitlement without lock or sparkle visuals
 
-Pro entitlement and feature enforcement remain part of Soundprint. **The only permitted Pro marker is the shared, static, star-marked `ProFeatureBadge` (★ PRO).** It must look identical everywhere and remain readable in every theme. Never display lock icons, lock overlays, dimmed/greyed lock states, sparkle glyphs, badge animations, or unlock-reveal effects. Pro access is enforced by account/entitlement checks at feature action and data boundaries; the badge is informational, never security.
+Pro entitlement and feature enforcement remain part of Soundprint. **The only permitted Pro marker is the shared, static, star-marked `ProFeatureBadge` (PRO).** It must look identical everywhere and remain readable in every theme. Never display lock icons, lock overlays, dimmed/greyed lock states, sparkle glyphs, badge animations, or unlock-reveal effects. Pro access is enforced by account/entitlement checks at feature action and data boundaries; the badge is informational, never security.
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Pro entitlement state and enforcement | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt` and `ProAccess.kt` | Verified Pro entitlement and sensitive feature authorization | Keep server-backed entitlement checks at action/controller/data boundaries. Use the one shared static `ProFeatureBadge` (★ PRO) to identify Pro features. Never add lock visuals, dimming, sparkle art, or unlock animations. |
+| Pro entitlement state and enforcement | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt` and `ProAccess.kt` | Verified Pro entitlement and sensitive feature authorization | Keep server-backed entitlement checks at action/controller/data boundaries. Use the one shared static `ProFeatureBadge` (PRO) to identify Pro features. Never add lock visuals, dimming, sparkle art, or unlock animations. |
 | Pro upgrade prompt | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintUpgradePrompt.kt` | Shared Pro upgrade prompt and benefit copy | Reuse the shared prompt when an action requires Pro, but present it without lock or sparkle artwork. |
 
-**Retired:** `SoundprintProUnlockAnimation.kt` and the `SoundprintProSparkle` artwork were removed. `ProFeatureBadge` is the single static ★ PRO pill. `ProFeatureGate` may provide an invisible upgrade click target for non-entitled users, but it must never draw a lock, dim content, or animate/reveal a feature. Protected operations must still verify entitlement at the action/controller/data boundary.
+**Retired:** `SoundprintProUnlockAnimation.kt` and the `SoundprintProSparkle` artwork were removed. `ProFeatureBadge` is the single static PRO pill. `ProFeatureGate` may provide an invisible upgrade click target for non-entitled users, but it must never draw a lock, dim content, or animate/reveal a feature. Protected operations must still verify entitlement at the action/controller/data boundary.
 
 ## 3. Menus and contextual actions
 
@@ -86,7 +86,7 @@ Before writing code, answer these questions:
 - [ ] Have I searched for existing master components and consumers?
 - [ ] Have I read the complete source of every relevant master?
 - [ ] Am I reusing the master rather than reproducing its UI or behavior?
-- [ ] Have I verified that every Pro feature uses the exact shared static ★ PRO badge and that no lock icon/overlay, dimming, sparkle art, badge animation, or unlock-reveal effect was introduced?
+- [ ] Have I verified that every Pro feature uses the exact shared static PRO badge and that no lock icon/overlay, dimming, sparkle art, badge animation, or unlock-reveal effect was introduced?
 - [ ] If a master needs work, am I extending it and checking all consumers?
 - [ ] Have I preserved page-specific action scope, access checks, state, and accessibility?
 - [ ] If I introduced a new reusable master, did I update this registry in the same commit?

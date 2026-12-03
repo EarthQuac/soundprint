@@ -27,7 +27,7 @@ internal data class SoundprintProUiAccess(
 
 internal val LocalSoundprintProUiAccess = staticCompositionLocalOf { SoundprintProUiAccess() }
 
-/** The single, quiet star-marked Pro badge. No sparkle artwork or reveal animation. */
+/** The single, quiet static Pro badge. No sparkle artwork or reveal animation. */
 @Composable
 internal fun ProFeatureBadge(modifier: Modifier = Modifier) {
     Surface(
@@ -36,7 +36,7 @@ internal fun ProFeatureBadge(modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
     ) {
         Text(
-            text = "★ PRO",
+            text = "PRO",
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             color = MaterialTheme.colorScheme.primary,
             fontSize = 9.sp,
