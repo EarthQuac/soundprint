@@ -207,7 +207,7 @@ internal fun TwinSenseDropdown(
                         )
                     }
                     ProFeatureGate(
-                        modifier = if (pro.entitled) Modifier.fillMaxWidth() else Modifier.weight(1f),
+                        modifier = if (pro.entitled) Modifier.wrapContentWidth() else Modifier.weight(1f),
                         featureKey = "twinsense_advanced_scan",
                     ) {
                         TwinSenseScanButton(
@@ -360,7 +360,7 @@ private fun TwinSenseScanButton(
 
     Surface(
         modifier = modifier
-             .height(44.dp)
+             .height(38.dp)
             .clip(shape)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
@@ -372,7 +372,7 @@ private fun TwinSenseScanButton(
         )
     ) {
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -381,7 +381,7 @@ private fun TwinSenseScanButton(
             ) {
                 Text(
                     title,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = content,
                     maxLines = 1,
