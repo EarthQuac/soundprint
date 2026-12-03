@@ -26,7 +26,8 @@ data class SoundprintTagWriteRequest(
     val albumArtist: String,
     val year: Int,
     val genre: String,
-    val embedArtwork: Boolean = false
+    val embedArtwork: Boolean = false,
+    val trackNumber: Int? = null
 )
 
 internal data class SoundprintTagWriteResult(
@@ -221,6 +222,10 @@ private fun verifyWrittenTags(
         }
     }
 
+    request.trackNumber?.let { expected ->
+        val actual = tag?.getFirst(FieldKey.TRACK)?.toIntOrNull() ?: 0
+        check(actual == expected) { "The updated track number could not be verified. The original file has not been changed." }
+    }
     val actualArtwork = tag?.getArtworkList()?.map { it.binaryData } .orEmpty()
     if (expectedArtwork != null) {
         check(actualArtwork.any { it.contentEquals(expectedArtwork) }) {
@@ -269,6 +274,10 @@ private fun applyTagsToStagedFile(
     replaceField(FieldKey.ALBUM_ARTIST, request.albumArtist)
     replaceField(FieldKey.YEAR, request.year.takeIf { it in 1000..2100 }?.toString().orEmpty())
     replaceField(FieldKey.GENRE, request.genre)
+    request.trackNumber?.let { number ->
+        tag.deleteField(FieldKey.TRACK)
+        if (number > 0) tag.setField(FieldKey.TRACK, number.toString())
+    }
 
     // This second, process-wide check prevents a stale UI entitlement or a forged
     // request parameter from unlocking Soundprint artwork writes.
