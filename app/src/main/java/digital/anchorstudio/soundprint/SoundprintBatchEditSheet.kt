@@ -46,6 +46,7 @@ internal fun SoundprintBatchEditSheet(tracks: List<MusicTrack>, onDismiss: () ->
     var find by remember { mutableStateOf("") }; var replace by remember { mutableStateOf("") }
     var capitalize by remember { mutableStateOf(false) }; var autoNumber by remember { mutableStateOf(false) }
     val yearValue = year.toIntOrNull()
+    val validYear = year.isBlank() || year == BATCH_MULTIPLE || yearValue in 1000..2100
     val changedTitle = title.takeIf { it != batchValue(tracks.map { t -> t.title }) && it != BATCH_MULTIPLE }
     val changedArtist = artist.takeIf { it != batchValue(tracks.map { t -> t.artist }) && it != BATCH_MULTIPLE }
     val changedAlbum = album.takeIf { it != batchValue(tracks.map { t -> t.album }) && it != BATCH_MULTIPLE }
@@ -54,7 +55,7 @@ internal fun SoundprintBatchEditSheet(tracks: List<MusicTrack>, onDismiss: () ->
     val changedYear = yearValue.takeIf { year != batchValue(tracks.map { t -> t.year.takeIf { y -> y > 0 }?.toString().orEmpty() }) }
     SoundprintTab(title = "Edit " + tracks.size + " songs", subtitle = "Only edited fields are written. Artwork is not included.", context = SoundprintTabContext.AUDIO_EDITOR, onDismissRequest = onDismiss, content = {
         @Composable fun field(label: String, value: String, update: (String) -> Unit, numeric: Boolean = false) {
-            OutlinedTextField(value = value, onValueChange = update, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+            OutlinedTextField(value = if (value == BATCH_MULTIPLE) "" else value, onValueChange = update, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
                 placeholder = { if (value == BATCH_MULTIPLE) Text(BATCH_MULTIPLE) }, colors = soundprintOutlinedFieldColors())
         }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -76,7 +77,7 @@ internal fun SoundprintBatchEditSheet(tracks: List<MusicTrack>, onDismiss: () ->
         SoundprintTabAction("Cancel", onDismiss, SoundprintTabActionStyle.SECONDARY),
         SoundprintTabAction("Apply to " + tracks.size + " songs", {
             onApply(SoundprintBatchChanges(changedTitle, changedArtist, changedAlbum, changedAlbumArtist, changedGenre, changedYear, find, replace, capitalize, autoNumber))
-        }, SoundprintTabActionStyle.PRIMARY, enabled = changedTitle != null || changedArtist != null || changedAlbum != null || changedAlbumArtist != null || changedGenre != null || changedYear != null || find.isNotEmpty() || capitalize || autoNumber)
+        }, SoundprintTabActionStyle.PRIMARY, enabled = validYear && (changedTitle != null || changedArtist != null || changedAlbum != null || changedAlbumArtist != null || changedGenre != null || changedYear != null || find.isNotEmpty() || capitalize || autoNumber))
     ))
 }
 
