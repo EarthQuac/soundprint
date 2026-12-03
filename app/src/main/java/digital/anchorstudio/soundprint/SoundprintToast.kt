@@ -56,7 +56,9 @@ internal data class SoundprintToastMessage(
     val id: Long,
     val kind: SoundprintToastKind,
     val title: String,
-    val description: String? = null
+    val description: String? = null,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null
 )
 
 /**
@@ -77,6 +79,9 @@ internal object SoundprintToast {
 
     fun success(title: String, description: String? = null) =
         show(SoundprintToastKind.SUCCESS, title, description)
+
+    fun successWithAction(title: String, actionLabel: String, action: () -> Unit) =
+        show(SoundprintToastKind.SUCCESS, title, actionLabel = actionLabel, onAction = action)
 
     fun error(title: String, description: String? = null) =
         show(SoundprintToastKind.ERROR, title, description)
@@ -102,7 +107,9 @@ internal object SoundprintToast {
         kind: SoundprintToastKind,
         title: String,
         description: String? = null,
-        durationMs: Long = -1L
+        durationMs: Long = -1L,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null
     ) {
         val readableTitle = title.trim().ifBlank { "Something happened" }
         val readableDescription = description?.trim()?.takeIf { it.isNotBlank() }
@@ -112,7 +119,7 @@ internal object SoundprintToast {
             if (key == lastKey && now - lastShownAt < 2200L) return@post
             lastKey = key
             lastShownAt = now
-            val message = SoundprintToastMessage(++nextId, kind, readableTitle, readableDescription)
+            val message = SoundprintToastMessage(++nextId, kind, readableTitle, readableDescription, actionLabel, onAction)
 
             val active = mutableMessage.value
             when {
@@ -243,6 +250,12 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
                                     maxLines = Int.MAX_VALUE
                                 )
                             }
+                        }
+                        if (toast.actionLabel != null && toast.onAction != null) {
+                            Text(toast.actionLabel, modifier = Modifier.padding(start = 6.dp).clickable(role = Role.Button) {
+                                toast.onAction.invoke()
+                                SoundprintNotificationCenter.dismiss()
+                            }, color = scheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Box(
