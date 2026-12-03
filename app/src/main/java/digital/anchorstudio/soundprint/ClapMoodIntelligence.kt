@@ -5,8 +5,6 @@ import com.google.android.play.core.assetpacks.AssetPackManagerFactory
 import com.google.android.play.core.assetpacks.AssetPackStateUpdateListener
 import com.google.android.play.core.assetpacks.model.AssetPackStatus
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.resume
-import kotlinx.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -71,9 +69,9 @@ class ClapModelManager(context: Context) {
             assetPackManager.getPackStates(listOf(PACK_NAME))
                 .addOnSuccessListener { states ->
                     val bytes = states.packStates()[PACK_NAME]?.totalBytesToDownload()?.takeIf { it > 0L }
-                    if (continuation.isActive) continuation.resume(bytes)
+                    if (continuation.isActive) continuation.resumeWith(Result.success(bytes))
                 }
-                .addOnFailureListener { if (continuation.isActive) continuation.resume(null) }
+                .addOnFailureListener { if (continuation.isActive) continuation.resumeWith(Result.success(null)) }
         }
     }
 
@@ -138,7 +136,7 @@ class ClapModelManager(context: Context) {
 
             fun fail(message: String) {
                 manager.unregisterListener(listener)
-                if (continuation.isActive) continuation.resumeWithException(IllegalStateException(message))
+                if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException(message)))
             }
 
             fun handle(state: com.google.android.play.core.assetpacks.AssetPackState) {
@@ -156,7 +154,7 @@ class ClapModelManager(context: Context) {
                             modelAt(File(location.assetsPath(), MODEL_FILE))
                         }.getOrElse { fail(it.message ?: "The downloaded CLAP2 model could not be opened."); return }
                         manager.unregisterListener(listener)
-                        if (continuation.isActive) continuation.resume(files)
+                        if (continuation.isActive) continuation.resumeWith(Result.success(files))
                     }
                     AssetPackStatus.FAILED -> fail("Google Play could not download the offline mood model (error ${state.errorCode()}). Check your connection and try again.")
                     AssetPackStatus.CANCELED -> fail("The offline mood model download was cancelled.")
