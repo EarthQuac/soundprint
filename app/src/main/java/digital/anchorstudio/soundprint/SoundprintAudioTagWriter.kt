@@ -133,24 +133,29 @@ private fun copyFileToUri(
     }
 }
 
-private fun openSelectedArtworkStream(context: Context, uri: Uri): InputStream? =
-    when (uri.scheme) {
+private fun openSelectedArtworkStream(context: Context, uri: Uri): InputStream? {
+    return when (uri.scheme) {
         "content" -> context.contentResolver.openInputStream(uri)
         "file" -> uri.path?.let(::File)?.takeIf { it.isFile }?.inputStream()
         "android.resource" -> {
-            val packageName = uri.authority ?: return null
-            require(packageName == context.packageName) {
-                "Choose artwork from the SoundPrint catalogue or your device."
+            val packageName = uri.authority
+            if (packageName == null) {
+                null
+            } else {
+                require(packageName == context.packageName) {
+                    "Choose artwork from the SoundPrint catalogue or your device."
+                }
+                val segments = uri.pathSegments
+                val resourceId = segments.lastOrNull()?.toIntOrNull()
+                    ?: if (segments.size >= 2) {
+                        context.resources.getIdentifier(segments.last(), segments[segments.lastIndex - 1], packageName)
+                    } else 0
+                if (resourceId == 0) null else context.resources.openRawResource(resourceId)
             }
-            val segments = uri.pathSegments
-            val resourceId = segments.lastOrNull()?.toIntOrNull()
-                ?: if (segments.size >= 2) {
-                    context.resources.getIdentifier(segments.last(), segments[segments.lastIndex - 1], packageName)
-                } else 0
-            if (resourceId == 0) null else context.resources.openRawResource(resourceId)
         }
         else -> null
     }
+}
 
 private fun selectedArtworkAsJpeg(context: Context, uri: String): ByteArray {
     val parsed = Uri.parse(uri)
