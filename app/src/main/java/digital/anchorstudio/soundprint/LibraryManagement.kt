@@ -408,7 +408,7 @@ class MusicLibraryManager(context:Context) {
                 .getBoolean("pro_artwork_entitled", false)
 
     /** Save the complete editable tag set used by the shared song-info panel. */
-    fun updateSongMetadata(updated:MusicTrack) {
+    fun updateSongMetadata(updated:MusicTrack, updateTrackNumber:Boolean=false) {
         val current=repository.track(updated.id) ?: throw IllegalArgumentException("Song not found.")
         require(updated.title.isNotBlank()) { "A song title is required." }
         val artworkChanged = current.artworkUri != updated.artworkUri
@@ -420,7 +420,7 @@ class MusicLibraryManager(context:Context) {
             id=current.id,
             year=updated.year.takeIf { it in 1000..2100 } ?: 0,
             durationMs=current.durationMs,
-            trackNumber=current.trackNumber,
+            trackNumber=if (updateTrackNumber) updated.trackNumber else current.trackNumber,
             discNumber=current.discNumber,
             mimeType=current.mimeType,
             sizeBytes=current.sizeBytes,
