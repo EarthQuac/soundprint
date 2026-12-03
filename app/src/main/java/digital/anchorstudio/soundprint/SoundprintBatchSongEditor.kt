@@ -430,39 +430,74 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     recycleTrackToConfirm?.let { track ->
-        AlertDialog(
+        SoundprintTab(
+            title = "Move song to Recycle Bin?",
+            subtitle = track.title,
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { recycleTrackToConfirm = null },
-            title = { Text("Move song to Recycle Bin?") },
-            text = { Text("${track.title} will be removed from your library and playback queue. You can restore it for 30 days. The original audio file will remain untouched.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    recycleTrackToConfirm = null
-                    playback.removeTrackFromQueue(track.id)
-                    scope.launch {
-                        withContext(Dispatchers.IO) { library.moveToRecycleBin(track.id, "Removed from song menu") }
-                        refreshLibrary()
-                    }
-                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            content = {
+                Text(
+                    "${track.title} will be removed from your library and playback queue. You can restore it for 30 days. The original audio file will remain untouched.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
             },
-            dismissButton = { TextButton(onClick = { recycleTrackToConfirm = null }) { Text("Cancel") } }
+            actions = listOf(
+                SoundprintTabAction(
+                    label = "Cancel",
+                    onClick = { recycleTrackToConfirm = null },
+                    style = SoundprintTabActionStyle.SECONDARY
+                ),
+                SoundprintTabAction(
+                    label = "Move to Recycle Bin",
+                    onClick = {
+                        recycleTrackToConfirm = null
+                        playback.removeTrackFromQueue(track.id)
+                        scope.launch {
+                            withContext(Dispatchers.IO) { library.moveToRecycleBin(track.id, "Removed from song menu") }
+                            refreshLibrary()
+                        }
+                    },
+                    style = SoundprintTabActionStyle.DESTRUCTIVE,
+                    icon = SoundprintIcons.Trash
+                )
+            )
         )
     }
 
     if (confirmEmptyBin) {
-        AlertDialog(
+        SoundprintTab(
+            title = "Empty Recycle Bin?",
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { confirmEmptyBin = false },
-            title = { Text("Empty Recycle Bin?") },
-            text = { Text("This permanently removes the selected tracks from Soundprint's library and history. Original audio files on your device are not deleted.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmEmptyBin = false
-                    scope.launch {
-                        withContext(Dispatchers.IO) { library.emptyRecycleBin() }
-                        refreshLibrary()
-                    }
-                }) { Text("Empty bin", color = MaterialTheme.colorScheme.error) }
+            content = {
+                Text(
+                    "This permanently removes the selected tracks from Soundprint's library and history. Original audio files on your device are not deleted.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
             },
-            dismissButton = { TextButton(onClick = { confirmEmptyBin = false }) { Text("Cancel") } }
+            actions = listOf(
+                SoundprintTabAction(
+                    label = "Cancel",
+                    onClick = { confirmEmptyBin = false },
+                    style = SoundprintTabActionStyle.SECONDARY
+                ),
+                SoundprintTabAction(
+                    label = "Empty bin",
+                    onClick = {
+                        confirmEmptyBin = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) { library.emptyRecycleBin() }
+                            refreshLibrary()
+                        }
+                    },
+                    style = SoundprintTabActionStyle.DESTRUCTIVE,
+                    icon = SoundprintIcons.Trash
+                )
+            )
         )
     }
 }

@@ -120,8 +120,15 @@ internal fun TwinSenseDropdown(
         runCatching { refresh() }.onFailure { error = it.message ?: "Could not load your music library." }
         controller.restore()
     }
-    LaunchedEffect(pro.entitled) {
+    LaunchedEffect(pro.entitled, SoundprintProGate.isResolved) {
         if (advancedScanning && !pro.entitled) controller.cancelForEntitlementLoss()
+        // Re-check a signed-in account when this surface is opened so an external Pro
+        // purchase cannot leave this screen showing stale Free-tier badge/lock state.
+        if (!pro.entitled && SoundprintProGate.isResolved && SoundprintProAccess.hasSession()) {
+            runCatching { SoundprintProAccess.refresh() }.onSuccess { status ->
+                SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
+            }
+        }
     }
 
     val matches = remember(result) { result?.groups?.flatMap { it.matches }.orEmpty() }
@@ -179,27 +186,28 @@ internal fun TwinSenseDropdown(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surface)
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-                     .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                     .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Find duplicate tracks in your library", fontSize = 12.sp,
+                Text("Find duplicate tracks in your library", fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text("Compare audio and track details, then review matches before cleaning up.",
-                    fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (songsCount < 2) {
                     Text("Add 2 or more songs to your library to use TwinSense.", fontSize = 11.sp,
                         lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!pro.entitled) {
                         TwinSenseScanButton(
-                            title = "Basic scan", modifier = Modifier.weight(1f),
-                            enabled = !scanning && songsCount >= 2 ,
+                            title = "Basic scan",
+                            modifier = Modifier.weight(1f),
+                            enabled = !scanning && songsCount >= 2,
                             onClick = { startScan(false) }
                         )
                     }
                     ProFeatureGate(
-                        modifier = Modifier.weight(1f),
+                        modifier = if (pro.entitled) Modifier.fillMaxWidth() else Modifier.weight(1f),
                         featureKey = "twinsense_advanced_scan",
                     ) {
                         TwinSenseScanButton(
@@ -239,16 +247,27 @@ internal fun TwinSenseDropdown(
                             Text("$duplicates possible duplicates · ${matches.size - duplicates} possible alternatives",
                                 fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (cleanupTracks.isNotEmpty()) {
-                            Button(onClick = { confirmCleanup = true }, enabled = !cleaning && !scanning,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(32.dp), shape = CircleShape) {
-                                Text(if (cleaning) "Cleaning…" else "Clean up · ${cleanupTracks.size}", fontSize = 10.sp)
-                            }
+                        Button(
+                            onClick = { confirmCleanup = true },
+                            enabled = cleanupTracks.isNotEmpty() && !cleaning && !scanning,
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
+                            modifier = Modifier.height(38.dp),
+                            shape = CircleShape
+                        ) {
+                            Text(
+                                when {
+                                    cleaning -> "Cleaning…"
+                                    cleanupTracks.isNotEmpty() -> "Smart Cleanup · ${cleanupTracks.size}"
+                                    else -> "Smart Cleanup"
+                                },
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Column(Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                         matches.forEach { match -> TwinSenseDropdownMatch(match) { pendingRemoval = it } }
                     }
                 }
@@ -341,7 +360,7 @@ private fun TwinSenseScanButton(
 
     Surface(
         modifier = modifier
-             .height(38.dp)
+             .height(44.dp)
             .clip(shape)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
@@ -353,7 +372,7 @@ private fun TwinSenseScanButton(
         )
     ) {
         Box(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
@@ -362,7 +381,7 @@ private fun TwinSenseScanButton(
             ) {
                 Text(
                     title,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = content,
                     maxLines = 1,

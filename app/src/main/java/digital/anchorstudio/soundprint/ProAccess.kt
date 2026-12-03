@@ -44,9 +44,10 @@ internal fun ProFeatureBadge(modifier: Modifier = Modifier) {
 @Composable
 internal fun SoundprintProSparkle(
     modifier: Modifier = Modifier,
-    contentDescription: String? = null
+    contentDescription: String? = null,
+    fillColor: Color? = null
 ) {
-    val themeFill = MaterialTheme.colorScheme.primary
+    val themeFill = fillColor ?: MaterialTheme.colorScheme.primary
     val goldOutline = Color(0xFFE2BE68)
     val accessibleModifier = if (contentDescription == null) modifier else {
         modifier.semantics { this.contentDescription = contentDescription }
@@ -82,10 +83,14 @@ internal fun ProFeatureGate(
     content: @Composable () -> Unit
 ) {
     val access = LocalSoundprintProUiAccess.current
-    if (!enabled || access.entitled) {
-        Box(modifier) { content() }
-    } else {
-        Box(modifier) {
+    when {
+        !enabled -> Box(modifier) { content() }
+        access.entitled -> SoundprintProUnlockReveal(
+            featureKey = featureKey.ifBlank { content.javaClass.name },
+            modifier = modifier,
+            content = content
+        )
+        else -> Box(modifier) {
             Box(
                 Modifier
                     .graphicsLayer(alpha = 0.42f)

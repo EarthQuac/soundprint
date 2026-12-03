@@ -21,10 +21,10 @@ Pro entitlement and feature enforcement remain part of Soundprint. **The only pe
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Pro entitlement and feature presentation | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt` and `ProAccess.kt` | Verified Pro entitlement, shared four-point sparkle marker, greyed-out non-entitled presentation and upgrade tap target | Use the one shared `ProFeatureBadge` (16 dp, theme fill, champagne-gold outline) on every Pro feature. `ProFeatureGate` greys non-entitled content consistently and opens the upgrade prompt when tapped. Keep server-backed checks at action/controller/data boundaries. |
+| Pro entitlement, badge and unlock reveal | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt`, `ProAccess.kt`, and `SoundprintProUnlockAnimation.kt` | Verified Pro entitlement, shared four-point sparkle marker, non-entitled dimming and first-view unlock reveal | Use the shared `ProFeatureBadge` (four curved arms, theme fill, champagne-gold outline) for non-entitled Pro labels. `ProFeatureGate` dims non-entitled content and routes taps to upgrade; for entitled users it wraps the feature in `SoundprintProUnlockReveal`, which animates once per account/feature on first visibility. |
 | Pro upgrade prompt | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintUpgradePrompt.kt` | Shared Pro upgrade prompt and benefit copy | Reuse the shared prompt when an action requires Pro, but present it without lock or sparkle artwork. |
 
-**Retired:** lock overlays, Pro badge reveal animations and unlock-reveal animations remain retired. `SoundprintProSparkle` is the canonical marker and is used by `ProFeatureBadge`; do not replace it with text or a star. `ProFeatureGate` dims non-entitled content and supplies a transparent upgrade click target, without lock artwork. Protected operations must still verify entitlement at the action/controller/data boundary.
+**Required:** `SoundprintProUnlockAnimation.kt` owns the shared `SoundprintProUnlockReveal`. Every gated Pro feature uses it for a one-time first-view reveal after entitlement is verified. `ProFeatureBadge` remains the static four-point Soundprint sparkle and is hidden for entitled users. Non-entitled content is dimmed by `ProFeatureGate`; protected operations still verify entitlement at the action/controller/data boundary.
 
 ## 3. Menus and contextual actions
 
@@ -86,7 +86,7 @@ Before writing code, answer these questions:
 - [ ] Have I searched for existing master components and consumers?
 - [ ] Have I read the complete source of every relevant master?
 - [ ] Am I reusing the master rather than reproducing its UI or behavior?
-- [ ] Have I verified that every Pro feature uses the exact shared four-point Soundprint sparkle, that non-entitled gated content is greyed out, and that no star/PRO pill, lock icon/overlay, badge animation, or unlock-reveal effect was introduced?
+- [ ] Have I verified that every Pro feature uses the exact shared four-point Soundprint sparkle, that non-entitled gated content is greyed out, that entitled gated features use the shared one-time unlock reveal, and that no star/PRO pill or lock icon/overlay was introduced?
 - [ ] If a master needs work, am I extending it and checking all consumers?
 - [ ] Have I preserved page-specific action scope, access checks, state, and accessibility?
 - [ ] If I introduced a new reusable master, did I update this registry in the same commit?
