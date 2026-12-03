@@ -9,6 +9,7 @@ import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.images.ArtworkFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Locale
 import org.json.JSONObject
@@ -132,26 +133,52 @@ private fun copyFileToUri(
     }
 }
 
+private fun openSelectedArtworkStream(context: Context, uri: Uri): InputStream? =
+    when (uri.scheme) {
+        "content" -> context.contentResolver.openInputStream(uri)
+        "file" -> uri.path?.let(::File)?.takeIf { it.isFile }?.inputStream()
+        "android.resource" -> {
+            val packageName = uri.authority ?: return null
+            require(packageName == context.packageName) {
+                "Choose artwork from the SoundPrint catalogue or your device."
+            }
+            val segments = uri.pathSegments
+            val resourceId = segments.lastOrNull()?.toIntOrNull()
+                ?: if (segments.size >= 2) {
+                    context.resources.getIdentifier(segments.last(), segments[segments.lastIndex - 1], packageName)
+                } else 0
+            if (resourceId == 0) null else context.resources.openRawResource(resourceId)
+        }
+        else -> null
+    }
+
 private fun selectedArtworkAsJpeg(context: Context, uri: String): ByteArray {
     val parsed = Uri.parse(uri)
     require(parsed.scheme == "content" || parsed.scheme == "android.resource" || parsed.scheme == "file") {
         "Choose artwork from SoundPrint or your device."
     }
+
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        ?: error("The selected artwork could not be opened.")
+    // Bounds-only decoding returns a null Bitmap by design. Validate the stream itself,
+    // then inspect the dimensions; do not mistake BitmapFactory's null result for a missing stream.
+    val boundsStream = openSelectedArtworkStream(context, parsed)
+        ?: error("The selected artwork could not be opened. Choose it again and retry.")
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
     require(bounds.outWidth in 1..12_000 && bounds.outHeight in 1..12_000 &&
         bounds.outWidth.toLong() * bounds.outHeight.toLong() <= 80_000_000L) {
         "That image is too large to embed safely. Choose a smaller image."
     }
+
     var sampleSize = 1
     while (bounds.outWidth / sampleSize > 1_600 || bounds.outHeight / sampleSize > 1_600) {
         sampleSize *= 2
     }
     val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-    val bitmap = context.contentResolver.openInputStream(parsed)?.use {
-        BitmapFactory.decodeStream(it, null, options)
-    } ?: error("The selected artwork could not be decoded.")
+    val bitmapStream = openSelectedArtworkStream(context, parsed)
+        ?: error("The selected artwork could not be reopened. Choose it again and retry.")
+    val bitmap = bitmapStream.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: error("The selected artwork could not be decoded. Choose another image.")
+
     return try {
         ByteArrayOutputStream().use { output ->
             check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {

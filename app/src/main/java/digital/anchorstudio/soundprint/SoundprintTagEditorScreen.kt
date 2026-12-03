@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -52,10 +51,8 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var embedArt by remember { mutableStateOf(false) }
     var artworkUri by remember(initialTrack?.id) { mutableStateOf(initialTrack?.artworkUri) }
     var showArtworkPicker by remember { mutableStateOf(false) }
-    var artworkError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    var successMessage by remember { mutableStateOf<String?>(null) }
     var chooseSave by remember { mutableStateOf(false) }
     var confirmOverwrite by remember { mutableStateOf(false) }
     var pendingCopy by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
@@ -66,10 +63,14 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
 
     suspend fun showSuccessAndClose(message: String) {
         status = null
-        successMessage = message
-        delay(3_000L)
-        successMessage = null
+        SoundprintNotificationCenter.success(message)
         onBack()
+    }
+
+    fun notifyResult(message: String, isError: Boolean = false) {
+        status = message // Also refreshes recovery-backup state when a recovery warning is reported.
+        if (isError) SoundprintNotificationCenter.error(message)
+        else SoundprintNotificationCenter.info(message)
     }
 
     LaunchedEffect(Unit) {
@@ -93,9 +94,8 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             if (persisted.isSuccess) {
                 artworkUri = uri.toString()
                 embedArt = access.canWriteSoundprintArtworkToFile
-                artworkError = null
             } else {
-                artworkError = "Could not keep access to that image. Please choose another."
+                SoundprintNotificationCenter.error("Could not keep access to that image. Please choose another.")
             }
         }
     }
@@ -117,7 +117,6 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             title = it.title; artist = it.artist; album = it.album; albumArtist = it.albumArtist
             year = it.year.takeIf { y -> y in 1000..2100 }?.toString().orEmpty(); genre = it.genre
             artworkUri = it.artworkUri
-            artworkError = null
             embedArt = !it.artworkUri.isNullOrBlank() && access.canWriteSoundprintArtworkToFile
         }
     }
@@ -128,6 +127,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     ) {
         saving = true
         status = "Preparing a protected update…"
+        SoundprintNotificationCenter.loading("Preparing audio tag update")
         try {
             val result = withContext(Dispatchers.IO) {
                 overwriteOriginalAudioTags(context.applicationContext, request, access.canWriteSoundprintArtworkToFile)
@@ -174,6 +174,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         val request = pendingCopy; pendingCopy = null
         if (uri != null && request != null) scope.launch {
             saving = true; status = "Creating a separate copy…"
+            SoundprintNotificationCenter.loading("Creating audio copy")
             try {
                 val result = withContext(Dispatchers.IO) {
                     saveTaggedAudioCopy(context.applicationContext, request, uri, access.canWriteSoundprintArtworkToFile)
@@ -200,12 +201,14 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     isAvailable = true,
                     fileName = request.track.fileName.ifBlank { request.track.title }
                 )
-                status = if (result.embeddedArtwork) "Tagged copy saved with your selected artwork. The original was left untouched."
+                SoundprintNotificationCenter.success(
+                    if (result.embeddedArtwork) "Tagged copy saved with your selected artwork. The original was left untouched."
                     else "Tagged copy saved. The original was left untouched."
+                )
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (e: Exception) { status = e.message ?: "The tagged copy could not be saved." }
+            catch (e: Exception) { notifyResult(e.message ?: "The tagged copy could not be saved.", isError = true) }
             finally { saving = false }
-        } else if (request != null) status = "Copy export cancelled. The original was not changed."
+        } else if (request != null) notifyResult("Copy export cancelled. The original was not changed.")
     }
 
     val recoverySaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destination ->
@@ -221,10 +224,10 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 recoveryBackups = withContext(Dispatchers.IO) {
                     listSoundprintAudioTagRecoveryBackups(context.applicationContext)
                 }
-                status = "Recovery copy saved. Keep it somewhere safe in case you need to restore the original audio file."
+                notifyResult("Recovery copy saved. Keep it somewhere safe in case you need to restore the original audio file.")
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
-                status = error.message ?: "The recovery copy could not be exported."
+                notifyResult(error.message ?: "The recovery copy could not be exported.", isError = true)
             } finally {
                 saving = false
             }
@@ -236,9 +239,9 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         if (result.resultCode == Activity.RESULT_OK && request != null) scope.launch {
             try { writeOriginal(request) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (e: Exception) { status = e.message ?: "Android could not update the original file." }
+            catch (e: Exception) { notifyResult(e.message ?: "Android could not update the original file.", isError = true) }
             finally { pendingWrite = null }
-        } else { pendingWrite = null; status = "Permission not granted. The original was not changed." }
+        } else { pendingWrite = null; notifyResult("Permission not granted. The original was not changed.") }
     }
 
     val sourceWritePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -268,9 +271,9 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     libraryTrack = request.track
                 )
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (e: Exception) { status = e.message ?: "The selected original file could not be updated." }
+            catch (e: Exception) { notifyResult(e.message ?: "The selected original file could not be updated.", isError = true) }
             finally { pendingWrite = null; saving = false }
-        } else { pendingWrite = null; status = "File access cancelled. The original was not changed." }
+        } else { pendingWrite = null; notifyResult("File access cancelled. The original was not changed.") }
     }
 
     fun launchOverwrite(request: SoundprintTagWriteRequest) {
@@ -279,13 +282,13 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             runCatching {
                 val permission = MediaStore.createWriteRequest(context.contentResolver, listOf(Uri.parse(request.track.uri)))
                 mediaWritePermission.launch(IntentSenderRequest.Builder(permission.intentSender).build())
-            }.onFailure { pendingWrite = null; status = it.message ?: "Could not request file-write permission." }
+            }.onFailure { pendingWrite = null; notifyResult(it.message ?: "Could not request file-write permission.", isError = true) }
         } else scope.launch {
             try { writeOriginal(request); pendingWrite = null }
             catch (e: RecoverableSecurityException) {
                 if (Build.VERSION.SDK_INT >= 29) mediaWritePermission.launch(
                     IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build()
-                ) else { pendingWrite = null; status = "Android requires write access to this file." }
+                ) else { pendingWrite = null; notifyResult("Android requires write access to this file.") }
             } catch (e: SecurityException) {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
@@ -294,7 +297,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 }
                 sourceWritePicker.launch(intent)
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (e: Exception) { pendingWrite = null; status = e.message ?: "The original file could not be updated." }
+            catch (e: Exception) { pendingWrite = null; notifyResult(e.message ?: "The original file could not be updated.", isError = true) }
         }
     }
 
@@ -433,8 +436,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                             }
                             SoundprintSwitch(checked = embedArt, onCheckedChange = { embedArt = it }, enabled = !saving && !artworkUri.isNullOrBlank())
                         }
-                        artworkError?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
-                    } else {
+                        } else {
                         Text(
                             "Embedding artwork into the audio file requires verified Founder or Lifetime access. Existing embedded artwork will be preserved.",
                             fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -450,7 +452,6 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         SoundprintIcon(SoundprintIcons.Save, null)
                         Text(if (saving) "Writing…" else "Save audio tag changes")
                     }
-                    status?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             } else Text("Choose a song to edit the metadata stored inside its audio file. Soundprint's separate Edit Song Info screen changes only the information shown in the app.",
                 Modifier.fillMaxWidth().padding(vertical = 18.dp), fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -468,7 +469,6 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             onSelect = { selectedUri ->
                 artworkUri = selectedUri
                 embedArt = access.canWriteSoundprintArtworkToFile
-                artworkError = null
                 showArtworkPicker = false
             }
         )
@@ -510,7 +510,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                             refresh++
                             scope.launch { showSuccessAndClose("Tagged copy saved and added to your Soundprint library.") }
                         } else {
-                            status = addResult.exceptionOrNull()?.message ?: "The copy was saved, but could not be added to the library."
+                            notifyResult(addResult.exceptionOrNull()?.message ?: "The copy was saved, but could not be added to the library.", isError = true)
                         }
                     }
                 )
@@ -572,29 +572,6 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             }
         }
     )
-
-    successMessage?.let { message ->
-        Box(
-            Modifier.fillMaxSize().padding(top = 18.dp),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Surface(
-                color = Color(0xFF18794E),
-                contentColor = Color.White,
-                shape = RoundedCornerShape(18.dp),
-                shadowElevation = 12.dp
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SoundprintIcon(SoundprintIcons.CircleCheckBig, null, Modifier.size(20.dp), tint = Color.White)
-                    Text(message, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
 
     if (confirmOverwrite && selected != null) SoundprintTab(
         title = "Replace information in the original?",
