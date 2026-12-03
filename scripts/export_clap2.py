@@ -94,9 +94,15 @@ def validate_dynamic(model,path,dim):
   shapes={}
   for info in list(graph.input)+list(graph.value_info)+list(graph.output):
    shapes[info.name]=[d.dim_value if d.HasField("dim_value") else d.dim_param for d in info.type.tensor_type.shape.dim]
+  producers={output:node for node in graph.node for output in node.output}
   for node in graph.node:
-   if node.name.endswith("Concat_4") or "/Concat_4" in node.name:
-    print(f"ONNX diagnostic {node.name}: inputs={[(n,shapes.get(n)) for n in node.input]} outputs={[(n,shapes.get(n)) for n in node.output]}",flush=True)
+   if node.name.endswith("/audio/encoder/vit/Concat_4") or node.name=="/audio/encoder/vit/Concat_4":
+    attrs={a.name:onnx.helper.get_attribute_value(a) for a in node.attribute}
+    details=[]
+    for name in node.input:
+     producer=producers.get(name)
+     details.append((name,producer.op_type if producer else None,producer.name if producer else None,list(producer.input) if producer else None))
+    print(f"ONNX target concat: axis={attrs}, inputs={details}, outputs={list(node.output)}",flush=True)
   raise
  inputs=session.get_inputs()
  if len(inputs)!=1 or inputs[0].name!="audio" or len(inputs[0].shape)!=2:
@@ -127,7 +133,8 @@ def main():
  print(f"Audio config: n_mels={cfg.n_mels}, patch_freq={cfg.patch_freq}, patch_time={cfg.patch_time}, in_chans={cfg.in_chans}, patch_dim={cfg.patch_dim}",flush=True)
  encoder=getattr(getattr(getattr(model,"audio",None),"encoder",None),"vit",None)
  patch_embed=getattr(encoder,"patch_embed",None)
- print(f"Encoder patch geometry: patch_size={getattr(patch_embed,'patch_size',None)}, projection_input={getattr(getattr(patch_embed,'proj',None),'in_features',None)}",flush=True)
+ print(f"Encoder patch geometry: vit_type={type(encoder).__name__}, pos_embed_type={getattr(encoder,'pos_embed_type',None)}, rope_type={type(getattr(encoder,'rope',None)).__name__}, rope_grid={getattr(getattr(encoder,'rope',None),'grid_type',None)}, rope_pixels={getattr(getattr(encoder,'rope',None),'in_pixels',None)}, rope_feat_shape={getattr(getattr(encoder,'rope',None),'feat_shape',None)}",flush=True)
+ print(f"Encoder embeds type: {type(getattr(encoder,'embeds',None)).__name__}",flush=True)
  example=torch.zeros((1,6*SAMPLE_RATE),dtype=torch.float32)
  torch.onnx.export(audio_model,(example,),str(FP32_PATH),input_names=["audio"],output_names=["audio_embedding"],
   dynamic_axes={"audio":{1:"samples"}},
