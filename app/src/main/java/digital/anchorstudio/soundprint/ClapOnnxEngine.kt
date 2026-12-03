@@ -9,6 +9,7 @@ import android.net.Uri
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import ai.onnxruntime.TensorInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -31,10 +32,18 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
 
     suspend fun prepare(onProgress: (ClapModelInstallProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
         val file = modelManager.install(onProgress).audioModel
-        moodEmbeddings = loadMoodEmbeddings()
-        audioSession?.close()
+        val embeddings = loadMoodEmbeddings()
         val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
-        audioSession = environment.createSession(file.absolutePath, options)
+        val session = environment.createSession(file.absolutePath, options)
+        try {
+            validateModelContract(session, embeddings)
+        } catch (error: Exception) {
+            session.close()
+            throw error
+        }
+        audioSession?.close()
+        moodEmbeddings = embeddings
+        audioSession = session
     }
 
     suspend fun analyse(track: MusicTrack, onInferenceStart: () -> Unit = {}): Map<String, Float> {
@@ -65,6 +74,38 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
             } finally {
                 tensor.close()
             }
+        }
+    }
+
+    private fun validateModelContract(
+        session: OrtSession,
+        embeddings: Map<SoundprintMood, FloatArray>
+    ) {
+        require(embeddings.keys == SoundprintMood.entries.toSet()) {
+            "The CLAP2 text embeddings do not match Soundprint's eight moods."
+        }
+        val input = session.inputInfo.entries.singleOrNull()
+            ?: error("The CLAP2 audio model must expose exactly one waveform input.")
+        require(input.key == "audio") { "Unexpected CLAP2 input name: ${input.key}" }
+        val inputTensor = input.value.info as? TensorInfo
+            ?: error("The CLAP2 waveform input is not a tensor.")
+        require(inputTensor.shape.size == 2 && inputTensor.shape[1] == -1L) {
+            "The CLAP2 model does not expose a dynamic [batch, samples] waveform input: ${inputTensor.shape.contentToString()}"
+        }
+        val outputName = session.outputNames.singleOrNull()
+            ?: error("The CLAP2 audio model must expose exactly one audio embedding output.")
+        require(outputName == "audio_embedding") {
+            "Unexpected CLAP2 output name: $outputName"
+        }
+        val outputTensor = session.outputInfo[outputName]?.info as? TensorInfo
+            ?: error("The CLAP2 audio embedding output is not a tensor.")
+        val expectedDimension = embeddings.values.firstOrNull()?.size
+            ?: error("The CLAP2 text embedding set is empty.")
+        require(outputTensor.shape.size == 2 && outputTensor.shape[1] == expectedDimension.toLong()) {
+            "CLAP2 audio output dimension does not match the mood embeddings: ${outputTensor.shape.contentToString()} vs $expectedDimension."
+        }
+        require(embeddings.values.all { it.size == expectedDimension && it.all(Float::isFinite) }) {
+            "The CLAP2 mood embeddings contain invalid or inconsistent vectors."
         }
     }
 

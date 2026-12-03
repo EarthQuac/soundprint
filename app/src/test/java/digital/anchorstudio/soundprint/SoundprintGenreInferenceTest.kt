@@ -45,6 +45,13 @@ class SoundprintGenreInferenceTest {
         assertTrue(suggestions.any { it.genre == "Soundtrack" })
     }
 
+    @Test fun everyCheckpointMoodHasGenreEvidence() {
+        SoundprintMood.entries.forEach { mood ->
+            val suggestions = SoundprintGenreInference.suggest(profile(mapOf(mood.id to 1f)), "")
+            assertTrue("No genre mapping for ${mood.id}", suggestions.isNotEmpty())
+        }
+    }
+
     @Test fun lyricsCanSuggestGenreBeforeClapProfileExists() {
         val suggestions = SoundprintGenreInference.suggest(
             null,

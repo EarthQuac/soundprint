@@ -60,15 +60,24 @@ private data class PlayerMoodChoice(
     val icon: String
 )
 
-private val playerMoodChoices = listOf(
-    PlayerMoodChoice("energetic", "Energetic", "workout", "zap"),
-    PlayerMoodChoice("chill", "Chill", "chill", "waves"),
-    PlayerMoodChoice("focus", "Focus", "focus", "brain"),
-    PlayerMoodChoice("late-night", "Late night", "late-night", "moon"),
-    PlayerMoodChoice("romantic", "Romantic", "romantic", "heart"),
-    PlayerMoodChoice("sad", "Melancholy", "melancholy", "cloud-rain"),
-    PlayerMoodChoice("intense", "Intense", "intense", "zap")
-)
+// Keep Find by mood bound to the exact eight labels emitted by the installed CLAP2 model.
+private val playerMoodChoices = SoundprintMood.entries.map { mood ->
+    PlayerMoodChoice(
+        id = mood.id,
+        label = mood.title,
+        clapMoodId = mood.id,
+        icon = when (mood) {
+            SoundprintMood.WORKOUT -> "zap"
+            SoundprintMood.CHILL -> "waves"
+            SoundprintMood.SLEEP -> "moon"
+            SoundprintMood.INSTRUMENTAL -> "music"
+            SoundprintMood.INTENSE -> "zap"
+            SoundprintMood.CONFIDENT -> "heart"
+            SoundprintMood.FOCUS -> "brain"
+            SoundprintMood.SAD -> "cloud-rain"
+        }
+    )
+}
 
 @Composable
 fun SoundprintNowPlayingMoodSection(
@@ -512,6 +521,11 @@ private fun CadenceMoodGlyph(name: String, tint: Color, modifier: Modifier = Mod
                 "M6.004 5.125a4 4 0 0 0-2.526 5.77"
             )
             "moon" -> listOf("M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401")
+            "music" -> listOf(
+                "M9 18V5l12-2v13",
+                "M9 18a3 3 0 1 1-3-3c1.66 0 3 1.34 3 3Z",
+                "M21 16a3 3 0 1 1-3-3c1.66 0 3 1.34 3 3Z"
+            )
             "heart" -> listOf("M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5")
             "cloud-rain" -> listOf(
                 "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242",
