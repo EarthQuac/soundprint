@@ -41,6 +41,20 @@ class PlaybackEngineTest {
         isFavorite = false, playCount = 0, lastPlayedAt = null, contentHash = "hash"
     )
 
+    @Test fun explicitShuffleStartAvoidsRepeatingThePreviousShuffleStart() {
+        val ids = listOf("track-a", "track-b", "track-c", "track-d")
+        repeat(100) {
+            val next = chooseShuffleStartIndex(ids, previousStartTrackId = "track-a", random = java.util.Random(it.toLong()))
+            assertTrue(next in ids.indices)
+            assertTrue(ids[next] != "track-a")
+        }
+    }
+
+    @Test fun explicitShuffleStartWorksWithOneTrackAndEmptyLists() {
+        assertEquals(-1, chooseShuffleStartIndex(emptyList(), null))
+        assertEquals(0, chooseShuffleStartIndex(listOf("only"), "only", java.util.Random(1L)))
+    }
+
     @Test fun gaplessPreferenceNeverPausesAtEndWhenStopAfterCurrentIsOff() {
         assertFalse(shouldPauseAtEndOfMediaItems(proEntitled = true, stopAfterCurrent = false))
         assertFalse(shouldPauseAtEndOfMediaItems(proEntitled = false, stopAfterCurrent = false))

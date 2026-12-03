@@ -28,6 +28,7 @@ import androidx.media3.session.SessionToken
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Random
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,21 @@ data class PlaybackQueueSnapshot(
     val savedAtMs: Long = 0L,
     val shuffleIndices: List<Int> = emptyList()
 )
+
+/**
+ * Picks a fresh starting song for an explicit Shuffle action. Avoids starting with the
+ * previous shuffle action's first song whenever at least one alternative is available.
+ */
+internal fun chooseShuffleStartIndex(
+    trackIds: List<String>,
+    previousStartTrackId: String?,
+    random: Random = Random()
+): Int {
+    if (trackIds.isEmpty()) return -1
+    val alternatives = trackIds.indices.filter { trackIds[it] != previousStartTrackId }
+    val candidates = if (alternatives.isNotEmpty()) alternatives else trackIds.indices.toList()
+    return candidates[random.nextInt(candidates.size)]
+}
 
 data class PlaybackResumePrompt(
     val trackId: String,
@@ -1024,7 +1040,8 @@ class SoundprintPlaybackConnection(
         tracks: List<MusicTrack>,
         startIndex: Int = 0,
         shuffle: Boolean = false,
-        playlistPreset: PlaylistPlaybackPreset? = null
+        playlistPreset: PlaylistPlaybackPreset? = null,
+        randomStart: Boolean = false
     ) {
         if (tracks.isEmpty() || closed) return
         val presetEntitled = SoundprintProGate.hasPro
@@ -1042,7 +1059,18 @@ class SoundprintPlaybackConnection(
         val effectiveShuffle = if (playlistPreset != null && presetEntitled) playlistPreset.shuffle else shuffle
         val selectedTrackId = eligible[mappedStartIndex].value.id
         val playbackTracks = if (effectiveShuffle) eligible.map { it.value }.distinctBy { it.id } else eligible.map { it.value }
-        val playbackStartIndex = playbackTracks.indexOfFirst { it.id == selectedTrackId }.coerceAtLeast(0)
+        val playbackStartIndex = if (effectiveShuffle && randomStart) {
+            val previousShuffleStart = pausePreferences.getString(KEY_LAST_SHUFFLE_START_TRACK, null)
+            chooseShuffleStartIndex(playbackTracks.map { it.id }, previousShuffleStart)
+                .coerceAtLeast(0)
+                .also { selectedIndex ->
+                    pausePreferences.edit()
+                        .putString(KEY_LAST_SHUFFLE_START_TRACK, playbackTracks[selectedIndex].id)
+                        .apply()
+                }
+        } else {
+            playbackTracks.indexOfFirst { it.id == selectedTrackId }.coerceAtLeast(0)
+        }
         val request = PendingPlay(playbackTracks, playbackStartIndex, effectiveShuffle)
         val player = controller
         if (player == null) {
@@ -1351,5 +1379,6 @@ class SoundprintPlaybackConnection(
         const val PAUSE_FADE_DURATION_MS = 320L
         const val PAUSE_FADE_TICK_MS = 20L
         const val KEY_FADE_ON_PAUSE = "fade_on_pause"
+        const val KEY_LAST_SHUFFLE_START_TRACK = "last_shuffle_start_track"
     }
 }

@@ -731,7 +731,7 @@ fun ClapDiscoverScreen(
                 }
                 if (recommendations.isNotEmpty()) {
                     TextButton(onClick = { playback.playTracks(recommendations.map { it.first }) }) { SoundprintIcon(SoundprintIcons.Play, null); Text("Play all") }
-                    TextButton(onClick = { playback.playTracks(recommendations.map { it.first }, shuffle = true) }) { SoundprintIcon(SoundprintIcons.Shuffle, null) }
+                    TextButton(onClick = { playback.playTracks(recommendations.map { it.first }, shuffle = true, randomStart = true) }) { SoundprintIcon(SoundprintIcons.Shuffle, null) }
                 }
             }
             if (recommendations.isEmpty()) {

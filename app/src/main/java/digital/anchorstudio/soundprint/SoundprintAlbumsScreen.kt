@@ -200,7 +200,7 @@ private fun AlbumDetailNative(
                 }
                 SoundprintDropdownMenu(expanded = albumMenuExpanded, onDismissRequest = { albumMenuExpanded = false }, width = 224.dp) {
                     SoundprintMenuItem("Play album", SoundprintIcons.Play) { albumMenuExpanded = false; playback.playTracks(tracks) }
-                    SoundprintMenuItem("Shuffle album", SoundprintIcons.Shuffle) { albumMenuExpanded = false; playback.playTracks(tracks, shuffle = true) }
+                    SoundprintMenuItem("Shuffle album", SoundprintIcons.Shuffle) { albumMenuExpanded = false; playback.playTracks(tracks, shuffle = true, randomStart = true) }
                     SoundprintMenuItem("Add album to queue", SoundprintIcons.ListMusic) { albumMenuExpanded = false; playback.enqueue(tracks) }
                     SoundprintMenuItem("Add album to playlist", SoundprintIcons.Plus) { albumMenuExpanded = false; openPlaylistPicker(tracks) }
                     SoundprintMenuDivider()
@@ -234,7 +234,7 @@ private fun AlbumDetailNative(
                 Row(
                     Modifier.weight(1f).height(38.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable(enabled = tracks.isNotEmpty()) { playback.playTracks(tracks, shuffle = true) },
+                        .clickable(enabled = tracks.isNotEmpty()) { playback.playTracks(tracks, shuffle = true, randomStart = true) },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {

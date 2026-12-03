@@ -840,7 +840,7 @@ private fun PlaylistDetailNative(
                 Button(
                     onClick = {
                         if (preset.enabled && proAccess.entitled) {
-                            playback.playTracks(tracks, shuffle = preset.shuffle, playlistPreset = preset)
+                            playback.playTracks(tracks, shuffle = preset.shuffle, playlistPreset = preset, randomStart = preset.shuffle)
                         } else playback.playTracks(tracks)
                     },
                     enabled = tracks.isNotEmpty(),
@@ -856,10 +856,10 @@ private fun PlaylistDetailNative(
                 Button(
                     onClick = {
                         if (!proAccess.entitled || !preset.enabled) {
-                            playback.playTracks(tracks, shuffle = true)
+                            playback.playTracks(tracks, shuffle = true, randomStart = true)
                         } else {
                             val shuffledPreset = preset.copy(shuffle = true)
-                            playback.playTracks(tracks, shuffle = true, playlistPreset = shuffledPreset)
+                            playback.playTracks(tracks, shuffle = true, playlistPreset = shuffledPreset, randomStart = true)
                         }
                     },
                     enabled = tracks.isNotEmpty(),
@@ -1242,11 +1242,11 @@ private fun SmartPlaylistDetailNative(
             Text(title, Modifier.fillMaxWidth().padding(top = 13.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Text("${tracks.size} songs${if (isRule) " · Updates automatically" else ""}", Modifier.fillMaxWidth().padding(top = 3.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Button(onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape) {
+                Button(onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, shuffle = preset.shuffle, playlistPreset = preset, randomStart = preset.shuffle) else playback.playTracks(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape) {
                     SoundprintIcon(SoundprintIcons.Play, null); Spacer(Modifier.width(5.dp)); Text("Play")
                 }
                 Button(
-                    onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, shuffle = true, playlistPreset = preset.copy(shuffle = true)) else playback.playTracks(tracks, shuffle = true) },
+                    onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, shuffle = true, playlistPreset = preset.copy(shuffle = true), randomStart = true) else playback.playTracks(tracks, shuffle = true, randomStart = true) },
                     enabled = tracks.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                     shape = CircleShape,

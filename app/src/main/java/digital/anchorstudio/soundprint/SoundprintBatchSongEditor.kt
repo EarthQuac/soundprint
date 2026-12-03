@@ -253,7 +253,7 @@ internal fun SoundprintSongsLibraryScreen(
                     Text("Play all", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 Button(
-                    onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks, shuffle = true) },
+                    onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks, shuffle = true, randomStart = true) },
                     enabled = visibleTracks.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(28.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
