@@ -70,11 +70,19 @@ data class PlaybackQueueSnapshot(
 internal fun chooseShuffleStartIndex(
     trackIds: List<String>,
     previousStartTrackId: String?,
+    currentlyPlayingTrackId: String? = null,
     random: Random = Random()
 ): Int {
     if (trackIds.isEmpty()) return -1
-    val alternatives = trackIds.indices.filter { trackIds[it] != previousStartTrackId }
-    val candidates = if (alternatives.isNotEmpty()) alternatives else trackIds.indices.toList()
+    val freshCandidates = trackIds.indices.filter {
+        trackIds[it] != previousStartTrackId && trackIds[it] != currentlyPlayingTrackId
+    }
+    val notPreviousCandidates = trackIds.indices.filter { trackIds[it] != previousStartTrackId }
+    val candidates = when {
+        freshCandidates.isNotEmpty() -> freshCandidates
+        notPreviousCandidates.isNotEmpty() -> notPreviousCandidates
+        else -> trackIds.indices.toList()
+    }
     return candidates[random.nextInt(candidates.size)]
 }
 
@@ -1061,8 +1069,11 @@ class SoundprintPlaybackConnection(
         val playbackTracks = if (effectiveShuffle) eligible.map { it.value }.distinctBy { it.id } else eligible.map { it.value }
         val playbackStartIndex = if (effectiveShuffle && randomStart) {
             val previousShuffleStart = pausePreferences.getString(KEY_LAST_SHUFFLE_START_TRACK, null)
-            chooseShuffleStartIndex(playbackTracks.map { it.id }, previousShuffleStart)
-                .coerceAtLeast(0)
+            chooseShuffleStartIndex(
+                playbackTracks.map { it.id },
+                previousStartTrackId = previousShuffleStart,
+                currentlyPlayingTrackId = controller?.currentMediaItem?.mediaId
+            ).coerceAtLeast(0)
                 .also { selectedIndex ->
                     pausePreferences.edit()
                         .putString(KEY_LAST_SHUFFLE_START_TRACK, playbackTracks[selectedIndex].id)
