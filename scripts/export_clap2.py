@@ -79,6 +79,13 @@ def make_export_friendly(model):
  for module in model.modules():
   if "rmsnorm" in module.__class__.__name__.lower() and hasattr(module,"normalized_shape"):
    module.forward=MethodType(rms_norm,module)
+def strip_intermediate_value_info(path):
+ graph=onnx.load(str(path))
+ removed=len(graph.graph.value_info)
+ del graph.graph.value_info[:]
+ onnx.save(graph,str(path))
+ print(f"Removed {removed} stale intermediate shape annotations from {path.name}",flush=True)
+
 def validate_dynamic(model,path,dim):
  try:
   session=ort.InferenceSession(str(path),providers=["CPUExecutionProvider"])
@@ -117,10 +124,15 @@ def main():
  tokenizer=open_clip.get_tokenizer(f"hf-hub:{MODEL_ID}")
  cfg=AudioNaFlexCfg.from_clip_audio_cfg(model.audio.cfg); audio_model=AudioOnly(model,cfg).eval()
  make_export_friendly(model)
+ print(f"Audio config: n_mels={cfg.n_mels}, patch_freq={cfg.patch_freq}, patch_time={cfg.patch_time}, in_chans={cfg.in_chans}, patch_dim={cfg.patch_dim}",flush=True)
+ encoder=getattr(getattr(getattr(model,"audio",None),"encoder",None),"vit",None)
+ patch_embed=getattr(encoder,"patch_embed",None)
+ print(f"Encoder patch geometry: patch_size={getattr(patch_embed,'patch_size',None)}, projection_input={getattr(getattr(patch_embed,'proj',None),'in_features',None)}",flush=True)
  example=torch.zeros((1,6*SAMPLE_RATE),dtype=torch.float32)
  torch.onnx.export(audio_model,(example,),str(FP32_PATH),input_names=["audio"],output_names=["audio_embedding"],
   dynamic_axes={"audio":{1:"samples"}},
   opset_version=17,do_constant_folding=True,dynamo=False)
+ strip_intermediate_value_info(FP32_PATH)
  with torch.inference_mode(): text_features=model.encode_text(tokenizer(list(MOODS.values())),normalize=True)
  if hasattr(text_features,"pooler_output"): text_features=text_features.pooler_output
  elif hasattr(text_features,"text_embeds"): text_features=text_features.text_embeds
@@ -130,6 +142,7 @@ def main():
  print("Validating unquantized ONNX in ONNX Runtime",flush=True)
  validate_dynamic(audio_model,FP32_PATH,dim)
  quantize_dynamic(str(FP32_PATH),str(INT8_PATH),weight_type=QuantType.QInt8)
+ strip_intermediate_value_info(INT8_PATH)
  onnx.checker.check_model(str(INT8_PATH))
  print("Validating quantized ONNX in ONNX Runtime",flush=True)
  validate_dynamic(audio_model,INT8_PATH,dim); FP32_PATH.unlink()
