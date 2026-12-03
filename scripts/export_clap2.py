@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[1]
 MODEL_ID="laion/clap2-small-audioxl-s1B"; MODEL_DIR=ROOT/"clapmodels"
 FP32_PATH=MODEL_DIR/"clap2_audio_fp32.onnx"; INT8_PATH=MODEL_DIR/"clap2_audio_int8.onnx"
 SHA_PATH=MODEL_DIR/"model.sha256"; MOOD_PATH=ROOT/"app/src/main/assets/mood_embeddings.json"
-SAMPLE_RATE=32000; MAX_SECONDS=30; PATCH_SIZE=16; PATCH_HOP=320
+SAMPLE_RATE=32000; MAX_SECONDS=30; PATCH_SIZE=16; PATCH_HOP=320; MAX_TIME_PATCHES=188
 MOODS={
 "Workout":"High energy fast tempo electronic, hip-hop, or rock workout music with heavy driving drums, punchy bass, and motivating rhythm.",
 "Chill":"Relaxed slow to mid-tempo lo-fi chill music with warm electric piano, smooth bassline, and mellow laid-back atmosphere.",
@@ -25,8 +25,8 @@ MOODS={
 "Focus":"Steady, minimal, unobtrusive instrumental background music for deep concentration and studying without distracting vocals.",
 "Sad":"Slow, melancholic, emotional ballad with expressive vocals, soft piano or acoustic guitar, and sorrowful mood."}
 class AudioOnly(torch.nn.Module):
- def __init__(self,model:torch.nn.Module,cfg:AudioNaFlexCfg):
-  super().__init__(); self.model=model; self.cfg=cfg
+ def __init__(self,model:torch.nn.Module,cfg:AudioNaFlexCfg,pad_to_max:bool=True):
+  super().__init__(); self.model=model; self.cfg=cfg; self.pad_to_max=pad_to_max
   if cfg.n_mels!=128: raise RuntimeError(f"CLAP2-S expects 128 mel bins, got {cfg.n_mels}")
   if cfg.hop_size!=PATCH_HOP: raise RuntimeError(f"CLAP2-S expects 320-sample hop, got {cfg.hop_size}")
  def forward(self,audio:torch.Tensor)->torch.Tensor:
@@ -43,11 +43,25 @@ class AudioOnly(torch.nn.Module):
   pt=PATCH_SIZE; pf=PATCH_SIZE; frames=mel.shape[-2]; pad=(pt-frames%pt)%pt
   floor=mel.amin(dim=(-2,-1),keepdim=True).expand(-1,pad,c.n_mels)
   mel=torch.cat((mel,floor),dim=-2); nf=c.n_mels//pf; nt=mel.shape[-2]//pt
-  patches=mel.reshape(mel.shape[0],nt,pt,nf,pf).permute(0,3,1,4,2).reshape(mel.shape[0],nf*nt,pf*pt)
-  fc=torch.arange(nf,device=audio.device,dtype=torch.long).repeat_interleave(nt)
-  tc=torch.arange(nt,device=audio.device,dtype=torch.long).repeat(nf)
+  patches=mel.reshape(mel.shape[0],nt,pt,nf,pf).permute(0,3,1,4,2).reshape(mel.shape[0],nf,nt,pf*pt)
+  if self.pad_to_max:
+   # Keep NaFlex's positional grid static for ONNX tracing, but mask padded
+   # time patches. The waveform axis remains dynamic; 30s is 188 time patches.
+   pad_count=MAX_TIME_PATCHES-nt
+   pad=torch.zeros((mel.shape[0],nf,pad_count,pf*pt),device=audio.device,dtype=audio.dtype)
+   patches=torch.cat((patches,pad),dim=2)
+   coord_time=MAX_TIME_PATCHES
+  else:
+   coord_time=nt
+  patches=patches.reshape(mel.shape[0],nf*coord_time,pf*pt)
+  fc=torch.arange(nf,device=audio.device,dtype=torch.long).repeat_interleave(coord_time)
+  tc=torch.arange(coord_time,device=audio.device,dtype=torch.long).repeat(nf)
   coords=torch.stack((fc,tc),dim=-1).unsqueeze(0).expand(audio.shape[0],-1,-1)
-  valid=torch.ones((audio.shape[0],patches.shape[1]),device=audio.device,dtype=torch.bool)
+  if self.pad_to_max:
+   valid_time=(torch.arange(MAX_TIME_PATCHES,device=audio.device)<nt)
+   valid=valid_time.reshape(1,1,MAX_TIME_PATCHES).expand(audio.shape[0],nf,MAX_TIME_PATCHES).reshape(audio.shape[0],-1)
+  else:
+   valid=torch.ones((audio.shape[0],patches.shape[1]),device=audio.device,dtype=torch.bool)
   out=self.model.encode_audio({"patches":patches,"patch_coord":coords,"patch_valid":valid},normalize=True)
   if hasattr(out,"pooler_output"): out=out.pooler_output
   elif hasattr(out,"audio_embeds"): out=out.audio_embeds
@@ -69,15 +83,21 @@ def validate_dynamic(model,path,dim):
  if len(inputs)!=1 or inputs[0].name!="audio" or len(inputs[0].shape)!=2:
   raise RuntimeError(f"Bad ONNX input signature: {[(x.name,x.shape) for x in inputs]}")
  if isinstance(inputs[0].shape[1],int): raise RuntimeError(f"ONNX sample axis is fixed: {inputs[0].shape}")
+ reference=AudioOnly(model.model,model.cfg,pad_to_max=False).eval()
  for seconds in (1,6,20,MAX_SECONDS):
   audio=torch.randn((1,seconds*SAMPLE_RATE),generator=torch.Generator().manual_seed(seconds))*0.05
-  with torch.inference_mode(): expected=model(audio).cpu().numpy()
+  with torch.inference_mode():
+   expected=model(audio).cpu()
+   unpadded=reference(audio).cpu()
+  reference_cos=F.cosine_similarity(expected,unpadded,dim=-1).item()
+  if reference_cos<0.999:
+   raise RuntimeError(f"{seconds}s padded patch grid changed model semantics (cosine={reference_cos:.6f})")
   actual=session.run(["audio_embedding"],{"audio":audio.numpy()})[0]
   if actual.shape!=(1,dim) or not torch.isfinite(torch.from_numpy(actual)).all():
    raise RuntimeError(f"Invalid {seconds}s ONNX output: {actual.shape}")
-  cosine=F.cosine_similarity(torch.from_numpy(expected),torch.from_numpy(actual),dim=-1).item()
+  cosine=F.cosine_similarity(expected,torch.from_numpy(actual),dim=-1).item()
   if cosine<0.98: raise RuntimeError(f"{seconds}s ONNX parity failed: cosine={cosine:.5f}")
-  print(f"Validated {seconds}s dynamic audio; cosine={cosine:.5f}",flush=True)
+  print(f"Validated {seconds}s dynamic input; ONNX cosine={cosine:.5f}, masked-grid cosine={reference_cos:.5f}",flush=True)
 def main():
  MODEL_DIR.mkdir(parents=True,exist_ok=True); MOOD_PATH.parent.mkdir(parents=True,exist_ok=True)
  print(f"Loading {MODEL_ID} through official OpenCLIP API",flush=True)
@@ -87,7 +107,7 @@ def main():
  make_export_friendly(model)
  example=torch.zeros((1,6*SAMPLE_RATE),dtype=torch.float32)
  torch.onnx.export(audio_model,(example,),str(FP32_PATH),input_names=["audio"],output_names=["audio_embedding"],
-  dynamic_axes={"audio":{0:"batch",1:"samples"},"audio_embedding":{0:"batch"}},
+  dynamic_axes={"audio":{1:"samples"}},
   opset_version=17,do_constant_folding=True,dynamo=False)
  with torch.inference_mode(): text_features=model.encode_text(tokenizer(list(MOODS.values())),normalize=True)
  if hasattr(text_features,"pooler_output"): text_features=text_features.pooler_output
