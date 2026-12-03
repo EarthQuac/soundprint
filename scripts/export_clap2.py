@@ -41,23 +41,33 @@ class AudioOnly(torch.nn.Module):
   mel=10.0*torch.log10(torch.clamp(mel_power,min=1e-10))
   # CLAP2-S uses 128 mel bins split into non-overlapping 16x16 patches.
   # The previous frequency patch width doubled the tokens (2016 vs 1008).
-  pt=PATCH_SIZE; pf=PATCH_SIZE; frames=mel.shape[-2]; pad=(pt-frames%pt)%pt
-  floor=mel.amin(dim=(-2,-1),keepdim=True).expand(-1,pad,c.n_mels)
-  mel=torch.cat((mel,floor),dim=-2); nf=c.n_mels//pf; nt=mel.shape[-2]//pt
-  patches=mel.reshape(mel.shape[0],nt,pt,nf,pf).permute(0,3,1,4,2).reshape(mel.shape[0],nf,nt,pf*pt)
+  pt=PATCH_SIZE; pf=PATCH_SIZE; nf=c.n_mels//pf
   if self.pad_to_max:
-   # Keep NaFlex's positional grid static for ONNX tracing, but mask padded
-   # time patches. The waveform axis remains dynamic; 30s is 188 time patches.
-   pad_count=MAX_TIME_PATCHES-nt
-   pad=torch.zeros((mel.shape[0],nf,pad_count,pf*pt),device=audio.device,dtype=audio.dtype)
-   patches=torch.cat((patches,pad),dim=2)
+   # Preserve a fixed NaFlex token grid while deriving the valid-token mask
+   # from the ONNX waveform's runtime shape (not the example trace length).
+   # 30s at 32kHz/320-hop produces at most 3001 STFT frames; 3008 rounds
+   # that up to 188 complete time patches.
+   frame_count=torch._shape_as_tensor(mel)[-2]
+   max_frames=MAX_TIME_PATCHES*pt
+   floor=mel.amin(dim=(-2,-1),keepdim=True)
+   padding=floor.expand(-1,max_frames,c.n_mels)[:, :max_frames-frame_count, :]
+   mel=torch.cat((mel,padding),dim=1)
+   nt=torch.div(frame_count+pt-1,pt,rounding_mode="floor")
    coord_time=MAX_TIME_PATCHES
   else:
+   frames=mel.shape[-2]; pad=(pt-frames%pt)%pt
+   floor=mel.amin(dim=(-2,-1),keepdim=True).expand(-1,pad,c.n_mels)
+   mel=torch.cat((mel,floor),dim=-2)
+   nt=mel.shape[-2]//pt
    coord_time=nt
+  patches=mel.reshape(mel.shape[0],coord_time,pt,nf,pf).permute(0,3,1,4,2)
   patches=patches.reshape(mel.shape[0],nf*coord_time,pf*pt)
   fc=torch.arange(nf,device=audio.device,dtype=torch.long).repeat_interleave(coord_time)
   tc=torch.arange(coord_time,device=audio.device,dtype=torch.long).repeat(nf)
-  coords=torch.stack((fc,tc),dim=-1).unsqueeze(0).expand(audio.shape[0],-1,-1)
+  # Explicitly concatenate [1,N,1] axes. torch.stack traced as a flattened
+  # 2N Concat by the legacy exporter, creating the 3008-vs-1504 shape fault.
+  coords=torch.cat((fc.reshape(1,-1,1),tc.reshape(1,-1,1)),dim=-1)
+  coords=coords.expand(audio.shape[0],-1,-1)
   if self.pad_to_max:
    valid_time=(torch.arange(MAX_TIME_PATCHES,device=audio.device)<nt)
    valid=valid_time.reshape(1,1,MAX_TIME_PATCHES).expand(audio.shape[0],nf,MAX_TIME_PATCHES).reshape(audio.shape[0],-1)
