@@ -419,4 +419,21 @@ class MusicLibraryDatabaseTest {
     }
 
 
+    @Test fun deletingTracksAndClearingTheLibraryAlsoDeleteTheirClapEmbeddings() {
+        val db = MusicLibraryDatabase(context)
+        val removed = track("content://music/clap-delete")
+        db.upsert(removed)
+        db.saveClapEmbedding(removed.id, CLAP_MODEL_VERSION, floatArrayOf(1f, 0f))
+        db.removeTrackRecord(removed.id)
+        assertNull(db.clapEmbedding(removed.id, CLAP_MODEL_VERSION))
+
+        val remaining = track("content://music/clap-clear")
+        db.upsert(remaining)
+        db.saveClapEmbedding(remaining.id, CLAP_MODEL_VERSION, floatArrayOf(0f, 1f))
+        db.clearLibrary()
+        assertTrue(db.clapEmbeddings(CLAP_MODEL_VERSION).isEmpty())
+        db.close()
+    }
+
+
 }
