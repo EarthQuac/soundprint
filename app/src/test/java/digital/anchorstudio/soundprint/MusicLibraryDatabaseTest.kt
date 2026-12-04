@@ -243,7 +243,7 @@ class MusicLibraryDatabaseTest {
 
         val migrated = MusicLibraryDatabase(context)
         assertEquals("Version one track", migrated.findById("v1")!!.title)
-        assertEquals(8, migrated.readableDatabase.version)
+        assertEquals(9, migrated.readableDatabase.version)
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         val sourceColumns = mutableSetOf<String>()
         migrated.readableDatabase.rawQuery("PRAGMA table_info(library_sources)", null).use { cursor ->
@@ -407,33 +407,68 @@ class MusicLibraryDatabaseTest {
         val db = MusicLibraryDatabase(context)
         val first = floatArrayOf(0.5f, 0.5f, 0.7071067f)
         val second = floatArrayOf(1f, 0f, 0f)
-        db.saveClapEmbedding("track-a", CLAP_MODEL_VERSION, first)
-        db.saveClapEmbedding("track-b", CLAP_MODEL_VERSION, second)
+        val firstTrack = track("content://music/clap-first")
+        val secondTrack = track("content://music/clap-second")
+        db.upsert(firstTrack)
+        db.upsert(secondTrack)
+        db.saveClapEmbedding(firstTrack, CLAP_MODEL_VERSION, first)
+        db.saveClapEmbedding(secondTrack, CLAP_MODEL_VERSION, second)
 
-        assertArrayEquals(first, db.clapEmbedding("track-a", CLAP_MODEL_VERSION)!!, 0.000001f)
+        assertArrayEquals(first, db.clapEmbedding(firstTrack, CLAP_MODEL_VERSION)!!, 0.000001f)
         val all = db.clapEmbeddings(CLAP_MODEL_VERSION)
-        assertEquals(setOf("track-a", "track-b"), all.keys)
-        assertArrayEquals(second, all["track-b"]!!, 0.000001f)
+        assertEquals(setOf(firstTrack.id, secondTrack.id), all.keys)
+        assertArrayEquals(second, all[secondTrack.id]!!, 0.000001f)
         assertTrue(db.clapEmbeddings("different-model").isEmpty())
         db.close()
     }
-
 
     @Test fun deletingTracksAndClearingTheLibraryAlsoDeleteTheirClapEmbeddings() {
         val db = MusicLibraryDatabase(context)
         val removed = track("content://music/clap-delete")
         db.upsert(removed)
-        db.saveClapEmbedding(removed.id, CLAP_MODEL_VERSION, floatArrayOf(1f, 0f))
+        db.saveClapEmbedding(removed, CLAP_MODEL_VERSION, floatArrayOf(1f, 0f))
         db.removeTrackRecord(removed.id)
-        assertNull(db.clapEmbedding(removed.id, CLAP_MODEL_VERSION))
+        assertNull(db.clapEmbedding(removed, CLAP_MODEL_VERSION))
 
         val remaining = track("content://music/clap-clear")
         db.upsert(remaining)
-        db.saveClapEmbedding(remaining.id, CLAP_MODEL_VERSION, floatArrayOf(0f, 1f))
+        db.saveClapEmbedding(remaining, CLAP_MODEL_VERSION, floatArrayOf(0f, 1f))
         db.clearLibrary()
         assertTrue(db.clapEmbeddings(CLAP_MODEL_VERSION).isEmpty())
         db.close()
     }
 
+
+    @Test fun changedSourceMetadataInvalidatesCachedClapEmbedding() {
+        val db = MusicLibraryDatabase(context)
+        val original = track("content://music/clap-source-version")
+        db.upsert(original)
+        db.saveClapEmbedding(original, CLAP_MODEL_VERSION, floatArrayOf(1f, 0f))
+        assertNotNull(db.clapEmbedding(original, CLAP_MODEL_VERSION))
+
+        val changed = original.copy(sizeBytes = original.sizeBytes + 1, modifiedAt = original.modifiedAt + 1)
+        db.upsert(changed)
+        assertNull("A cached vector from the old audio bytes must never classify the updated track.",
+            db.clapEmbedding(changed, CLAP_MODEL_VERSION))
+        assertTrue(db.clapEmbeddings(CLAP_MODEL_VERSION).isEmpty())
+        db.close()
+    }
+
+    @Test fun versionEightEmbeddingRowsAreInvalidatedWhenSourceFingerprintColumnsAreAdded() {
+        val raw = context.openOrCreateDatabase("soundprint_music_library.db", Context.MODE_PRIVATE, null)
+        raw.execSQL("CREATE TABLE tracks(id TEXT PRIMARY KEY, uri TEXT NOT NULL UNIQUE, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, album_artist TEXT NOT NULL, genre TEXT NOT NULL, duration_ms INTEGER NOT NULL, track_number INTEGER NOT NULL, year INTEGER NOT NULL, mime_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, modified_at INTEGER NOT NULL, folder TEXT NOT NULL, added_at INTEGER NOT NULL, content_hash TEXT)")
+        raw.execSQL("INSERT INTO tracks(id,uri,title,artist,album,album_artist,genre,duration_ms,track_number,year,mime_type,size_bytes,modified_at,folder,added_at,content_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", arrayOf("legacy-clap", "content://legacy/clap", "Legacy", "Artist", "Album", "Artist", "", "1000", "1", "2025", "audio/mpeg", "1024", "100", "Music", "100", "sha256-test"))
+        raw.execSQL("CREATE TABLE clap_audio_embeddings(track_id TEXT PRIMARY KEY, model_version TEXT NOT NULL, dimension INTEGER NOT NULL, embedding BLOB NOT NULL, updated_at INTEGER NOT NULL)")
+        raw.execSQL("INSERT INTO clap_audio_embeddings(track_id,model_version,dimension,embedding,updated_at) VALUES(?,?,?,?,?)", arrayOf("legacy-clap", CLAP_MODEL_VERSION, 2, java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN).putFloat(1f).putFloat(0f).array(), 1))
+        raw.version = 8
+        raw.close()
+
+        val migrated = MusicLibraryDatabase(context)
+        val legacyTrack = migrated.findById("legacy-clap")!!
+        assertNull("Unbound legacy embeddings must not be trusted for a current audio file.", migrated.clapEmbedding(legacyTrack, CLAP_MODEL_VERSION))
+        migrated.saveClapEmbedding(legacyTrack, CLAP_MODEL_VERSION, floatArrayOf(1f, 0f))
+        assertNotNull(migrated.clapEmbedding(legacyTrack, CLAP_MODEL_VERSION))
+        migrated.close()
+    }
 
 }
