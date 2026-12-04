@@ -18,7 +18,7 @@ private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
 enum class SoundprintMood(val id: String, val title: String, val category: String) {
     RAINY_NIGHT_DRIVE("rainy_night_drive", "Rainy Night Drive", "Late Night"),
-    3_AM_OVERTHINKING("3_am_overthinking", "3 AM Overthinking", "Late Night"),
+    V_3_AM_OVERTHINKING("3_am_overthinking", "3 AM Overthinking", "Late Night"),
     MIDNIGHT_CITY_NEON("midnight_city_neon", "Midnight City Neon", "Late Night"),
     AFTERHOURS_LOUNGE("afterhours_lounge", "Afterhours Lounge", "Late Night"),
     HIGHWAY_CRUISE("highway_cruise", "Highway Cruise", "Late Night"),
