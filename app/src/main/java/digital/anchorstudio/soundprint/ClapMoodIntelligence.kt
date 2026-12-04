@@ -12,7 +12,7 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v2"
-const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-36-vibes-32khz-center20-v1"
+const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-36-vibes-32khz-center20-v2"
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
 private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
@@ -200,10 +200,12 @@ class ClapModelManager(context: Context) {
         }
 
     private fun verifyIfNeeded(files: ClapModelFiles) {
-        if (preferences.getString("verified_model_version", null) != CLAP_MODEL_VERSION) {
-            check(sha256(files.audioModel) == CLAP2_AUDIO_MODEL_SHA256) { "The CLAP2 audio model failed its integrity check." }
-            preferences.edit().putString("verified_model_version", CLAP_MODEL_VERSION).apply()
+        // Verify the actual bytes whenever a model is opened. A persisted "verified" flag
+        // must never allow a replaced or damaged on-disk model to bypass the checksum.
+        check(sha256(files.audioModel) == CLAP2_AUDIO_MODEL_SHA256) {
+            "The CLAP2 audio model failed its integrity check."
         }
+        preferences.edit().putString("verified_model_version", CLAP_MODEL_VERSION).apply()
     }
 
     private fun sha256(file: File): String {
