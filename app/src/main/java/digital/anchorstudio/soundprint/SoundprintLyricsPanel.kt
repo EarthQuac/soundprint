@@ -12,6 +12,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -237,6 +238,7 @@ fun SoundprintLyricsPanel(
     )
     val density = LocalDensity.current
     val centreScrollOffsetPx = with(density) { (if (expanded) 448.dp else 256.dp).roundToPx() / 2 - 24.dp.roundToPx() }
+    val centreSpacerHeight = (lyricsViewportHeight / 2 - 24.dp).coerceAtLeast(0.dp)
     val lines = remember(lyrics) { parseSoundprintLrc(lyrics) }
     val activeIndex = remember(lines, position, syncOffset, syncAnchors) {
         lines.indexOfLast { alignSoundprintLyricTime(it.timeMs, syncAnchors) + (syncOffset * 1000f).toLong() <= position }
@@ -314,7 +316,7 @@ fun SoundprintLyricsPanel(
             // A leading/trailing spacer gives the first and last lines enough
             // scroll range to stay centred, not just the middle of the list.
             try {
-                listState.animateScrollToItem(activeIndex.coerceIn(0, lines.lastIndex), scrollOffset = -centreScrollOffsetPx)
+                listState.animateScrollToItem((activeIndex + 1).coerceIn(1, lines.size), scrollOffset = -centreScrollOffsetPx)
             } catch (error: IllegalArgumentException) {
                 // Lines changed while the list was animating; the next tick re-centres.
             } catch (error: IllegalStateException) {
@@ -712,30 +714,28 @@ fun SoundprintLyricsPanel(
                 if (lines.isNotEmpty() && SoundprintProGate.hasPro) {
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = lyricsViewportHeight)
+                        modifier = Modifier.fillMaxWidth().height(lyricsViewportHeight)
                             .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.background),
-                        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Keep a stable three-line window: outgoing, current and incoming.
-                        // The current line owns the primary highlight; incoming owns the softer
-                        // second highlight. Stable line keys let Compose animate each transition
-                        // instead of jumping the whole lyric list.
-                        val visibleLyricIndices = (activeIndex - 1..activeIndex + 1)
-                            .filter { it in lines.indices }
+                        // Match Cadence's complete lyrics sheet: every timestamped line stays
+                        // in the scroll container, while the active line is kept near its centre.
+                        // Half-height spacers let the first and last lines reach that same position.
+                        item(key = "lyrics-centre-spacer-top") {
+                            Spacer(Modifier.height(centreSpacerHeight))
+                        }
                         itemsIndexed(
-                            visibleLyricIndices,
+                            lines,
                             key = { _, lyricIndex -> "lyric-$lyricIndex" }
-                        ) { _, index ->
-                            val line = lines[index]
-                            val outgoing = index == activeIndex - 1
+                        ) { index, line ->
                             val active = index == activeIndex
                             val upcoming = index == activeIndex + 1
+                            val previous = index == activeIndex - 1
                             val background by animateColorAsState(
                                 when {
                                     active -> MaterialTheme.colorScheme.primary.copy(alpha = .10f)
-                                    upcoming -> MaterialTheme.colorScheme.primary.copy(alpha = .11f)
-                                    outgoing -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .42f)
+                                    upcoming -> MaterialTheme.colorScheme.primary.copy(alpha = .045f)
                                     else -> Color.Transparent
                                 },
                                 tween(500, easing = FastOutSlowInEasing), label = "lyrics-line-background"
@@ -743,13 +743,17 @@ fun SoundprintLyricsPanel(
                             val color by animateColorAsState(
                                 when {
                                     active -> MaterialTheme.colorScheme.primary
-                                    upcoming -> MaterialTheme.colorScheme.primary.copy(alpha = .86f)
-                                    outgoing -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .72f)
+                                    upcoming -> MaterialTheme.colorScheme.onSurface.copy(alpha = .90f)
+                                    previous -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f)
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f)
                                 },
                                 tween(500, easing = FastOutSlowInEasing), label = "lyrics-line-color"
                             )
-                            val lineScale = if (active) 1.035f else 1f
+                            val lineScale = when {
+                                active -> 1.035f
+                                upcoming -> 1.01f
+                                else -> 1f
+                            }
                             Surface(
                                 color = background,
                                 shape = RoundedCornerShape(12.dp),
@@ -759,14 +763,29 @@ fun SoundprintLyricsPanel(
                             ) {
                                 Text(
                                     line.text.ifBlank { "♪" },
-                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (active) 16.dp else 13.dp),
-                                    fontSize = if (active) 19.sp else if (upcoming) 16.sp else 15.sp,
-                                    lineHeight = if (active) 28.sp else 24.sp,
-                                    fontWeight = if (active) FontWeight.Bold else if (upcoming) FontWeight.SemiBold else FontWeight.Medium,
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    fontSize = when {
+                                        active -> 19.sp
+                                        upcoming -> 16.sp
+                                        else -> 14.sp
+                                    },
+                                    lineHeight = when {
+                                        active -> 28.sp
+                                        upcoming -> 24.sp
+                                        else -> 22.sp
+                                    },
+                                    fontWeight = when {
+                                        active -> FontWeight.Bold
+                                        upcoming -> FontWeight.SemiBold
+                                        else -> FontWeight.Normal
+                                    },
                                     color = color,
                                     textAlign = TextAlign.Center
                                 )
                             }
+                        }
+                        item(key = "lyrics-centre-spacer-bottom") {
+                            Spacer(Modifier.height(centreSpacerHeight))
                         }
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1106,8 +1125,11 @@ fun SoundprintLyricsPanel(
                             targetState = activeIndex,
                             modifier = Modifier.fillMaxWidth(),
                             transitionSpec = {
-                                (fadeIn(tween(240)) + slideInVertically(tween(280)) { it / 7 }) togetherWith
-                                    (fadeOut(tween(170)) + slideOutVertically(tween(190)) { -it / 9 }) using
+                                val cadenceLyricEase = CubicBezierEasing(.22f, 1f, .36f, 1f)
+                                (fadeIn(tween(320, easing = cadenceLyricEase)) +
+                                    slideInVertically(tween(320, easing = cadenceLyricEase)) { it / 7 }) togetherWith
+                                    (fadeOut(tween(320, easing = cadenceLyricEase)) +
+                                        slideOutVertically(tween(320, easing = cadenceLyricEase)) { -it / 9 }) using
                                     SizeTransform(clip = false)
                             },
                             label = "karaoke-current-line"
@@ -1210,17 +1232,17 @@ private fun SoundprintKaraokeLine(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Keep the lyric phrase readable on narrow phones instead of letting
         // oversized karaoke type collapse into a tall, word-by-word column.
+        // Cadence uses a bold 36/48/60 responsive type scale for the live line.
+        // Compose soft-wrapping keeps long lyric phrases readable on narrow devices.
         val lyricFontSize = when {
-            maxWidth < 300.dp -> 24.sp
-            maxWidth < 360.dp -> 28.sp
-            maxWidth < 420.dp -> 32.sp
-            else -> 36.sp
+            maxWidth < 600.dp -> 36.sp
+            maxWidth < 840.dp -> 48.sp
+            else -> 60.sp
         }
         val lyricLineHeight = when {
-            maxWidth < 300.dp -> 30.sp
-            maxWidth < 360.dp -> 34.sp
-            maxWidth < 420.dp -> 38.sp
-            else -> 42.sp
+            maxWidth < 600.dp -> 40.sp
+            maxWidth < 840.dp -> 53.sp
+            else -> 66.sp
         }
         Text(
             text = text,
