@@ -21,7 +21,7 @@ class VibeBlender(
     private val vibeVectors: Map<String, FloatArray> = loadVibeVectors(context.applicationContext)
 
     fun blendVectors(vibeA: FloatArray, vibeB: FloatArray, weightB: Float): FloatArray =
-        blendVectorsNormalized(vibeA, vibeB, weightB)
+        VibeBlender.blendVectors(vibeA, vibeB, weightB)
 
     fun generateBlendedPlaylist(
         vibeAId: String,
