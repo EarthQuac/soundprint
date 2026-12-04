@@ -410,6 +410,7 @@ fun ClapDiscoverScreen(
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val vibeCatalog = remember(context) { ClapVibeCatalog(context) }
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(context)) }
     var backgroundActivityEnabled by remember { mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(context)) }
     DisposableEffect(context) {
@@ -503,17 +504,34 @@ fun ClapDiscoverScreen(
     var selectedVibeCategory by remember { mutableStateOf("Late Night") }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
+    var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
+    val trackSnapshotKey = remember(tracks) {
+        tracks.joinToString("|") { "${it.id}:${it.sizeBytes}:${it.modifiedAt}:${it.contentHash.orEmpty()}" }
+    }
 
-    val recommendations = selectedMood?.let { mood ->
-        tracks.mapNotNull { track ->
-            val corrected = corrections[track.id]
-            if (corrected == mood.id) return@mapNotNull track to 1f
-            if (corrected != null) return@mapNotNull null
-            val profile = profiles[track.id] ?: return@mapNotNull null
-            val score = profile.score(mood)
-            if (score < 0.45f) null else track to score
-        }.sortedByDescending { it.second }.take(30)
-    }.orEmpty()
+    // Score each selected vibe directly against every current song embedding. The stored
+    // top-three profile is for quick insights, not a hard filter on the other 33 vibes.
+    LaunchedEffect(selectedMood?.id, trackSnapshotKey, corrections, scan.lastCompletedTrackId) {
+        val mood = selectedMood
+        if (mood == null) {
+            recommendations = emptyList()
+        } else {
+            val songSnapshot = tracks
+            val correctionSnapshot = corrections
+            val ranked = withContext(Dispatchers.IO) {
+                val embeddings = libraryManager.clapAudioEmbeddings()
+                songSnapshot.mapNotNull { track ->
+                    val corrected = correctionSnapshot[track.id]
+                    if (corrected == mood.id) return@mapNotNull track to 1f
+                    if (corrected != null) return@mapNotNull null
+                    val embedding = embeddings[track.id] ?: return@mapNotNull null
+                    val score = vibeCatalog.similarity(embedding, mood) ?: return@mapNotNull null
+                    if (score < CLAP_MOOD_CONFIDENCE_THRESHOLD) null else track to score
+                }.sortedByDescending { it.second }.take(30)
+            }
+            recommendations = ranked
+        }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -753,6 +771,9 @@ fun ClapDiscoverScreen(
                 Column(Modifier.weight(1f)) {
                     Text("PICKED FOR THIS MOOD", fontSize = 10.sp, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     Text(selectedMood?.title.orEmpty(), modifier = Modifier.padding(top = 3.dp), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    selectedMood?.let { mood ->
+                        Text(vibeCatalog.vibe(mood.id).prompt, modifier = Modifier.padding(top = 5.dp), fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (recommendations.isNotEmpty()) {
                     TextButton(onClick = { playback.playTracks(recommendations.map { it.first }) }) { SoundprintIcon(SoundprintIcons.Play, null); Text("Play all") }
