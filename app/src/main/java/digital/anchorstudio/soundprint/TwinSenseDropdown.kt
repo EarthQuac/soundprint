@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -182,14 +183,31 @@ internal fun TwinSenseDropdown(
         }
 
         if (expanded) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
-                     .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Find duplicate tracks in your library", fontSize = 14.sp,
+            Dialog(onDismissRequest = { expanded = false }) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                ) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("TwinSense", fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface)
+                                Text("Duplicate detection & library cleanup", fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { expanded = false }) {
+                                SoundprintIcon(SoundprintIcons.X, "Close TwinSense")
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text("Find duplicate tracks in your library", fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text("Compare audio and track details, then review matches before cleaning up.",
                     fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -267,8 +285,26 @@ internal fun TwinSenseDropdown(
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                        matches.forEach { match -> TwinSenseDropdownMatch(match) { pendingRemoval = it } }
+                    Column(Modifier.fillMaxWidth()) {
+                        matches.forEachIndexed { index, match ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("MATCH ${index + 1}", fontSize = 9.sp, letterSpacing = 1.sp,
+                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    when (match.kind) {
+                                        TwinSenseMatchKind.EXACT_AUDIO -> "EXACT"
+                                        TwinSenseMatchKind.ALTERNATIVE -> "ALTERNATIVE"
+                                        else -> "REVIEW"
+                                    },
+                                    fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TwinSenseDropdownMatch(match) { pendingRemoval = it }
+                        }
+                    }
+                }
                     }
                 }
             }
