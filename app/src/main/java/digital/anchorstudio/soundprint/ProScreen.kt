@@ -291,13 +291,13 @@ private fun ProPlans() {
                 modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProPlanCard("Lifetime", "$24.99", "once", "Pay once. Keep the included Soundprint Pro features for life, with no recurring bill.",
-                "Best for long-term listeners", true, Modifier.weight(1f), SoundprintIcons.Infinity)
-            ProPlanCard("Monthly", "$2.99", "/ month", "A smaller payment to get started. Cancel any time; Pro access would end when your paid period ends.",
-                "Budget-friendly", false, Modifier.weight(1f), SoundprintIcons.Timer)
+            ProPlanCard("Monthly", "$5.99", "/ month", "Flexible monthly access. Cancel any time; Pro access would end when your paid period ends.",
+                "Flexible billing", false, Modifier.weight(1f), SoundprintIcons.Timer)
+            ProPlanCard("Lifetime", "$79.99", "once", "Pay once. Keep the included Soundprint Pro features for life, with no recurring bill.",
+                "Own Pro for life", false, Modifier.weight(1f), SoundprintIcons.Infinity)
         }
-        ProPlanCard("Annual", "$19.99", "/ year", "One yearly payment for listeners who want Pro value without a lifetime upfront cost.",
-            "Save vs. monthly", false, Modifier.fillMaxWidth(), SoundprintIcons.Timer)
+        ProPlanCard("Yearly", "$44.99", "/ year", "One yearly payment for the best ongoing value. That's about $3.75 per month, billed annually.",
+            "BEST VALUE · SAVE 37%", true, Modifier.fillMaxWidth(), SoundprintIcons.Timer)
     }
 }
 
