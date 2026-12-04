@@ -103,7 +103,8 @@ object SoundprintGenreInference {
         // Mood is evidence for genre suggestions, never a fabricated direct genre prediction.
         profile?.scores?.forEach { (mood, score) ->
             (moodGenres[mood] ?: legacyMoodGenres[mood]).orEmpty().forEachIndexed { index, genre ->
-                val weight = score.coerceIn(0f, 1f) * (1f / (1f + index * .30f))
+                val cosineSimilarity = ((score * 2f) - 1f).coerceIn(0f, 1f)
+                val weight = cosineSimilarity * (1f / (1f + index * .30f))
                 scores[genre] = (scores[genre] ?: 0f) + weight * .30f
                 evidence.getOrPut(genre) { linkedSetOf() }.add("CLAP2 mood")
             }
