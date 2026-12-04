@@ -104,9 +104,22 @@ class ClapModelManager(context: Context) {
     }
 
     suspend fun install(onProgress: (ClapModelInstallProgress) -> Unit = {}): ClapModelFiles = withContext(Dispatchers.IO) {
-        packFiles()?.also(::verifyIfNeeded)?.let { return@withContext it }
-        if (BuildConfig.DEBUG) debugFiles()?.also(::verifyIfNeeded)?.let { return@withContext it }
-        if (BuildConfig.DEBUG) installDebugAssets(onProgress) else fetchPlayAssetPack(onProgress).also(::verifyIfNeeded)
+        val packed = packFiles()
+        if (packed != null && runCatching { verifyIfNeeded(packed) }.isSuccess) {
+            return@withContext packed
+        }
+        if (BuildConfig.DEBUG) {
+            val cached = debugFiles()
+            if (cached != null && runCatching { verifyIfNeeded(cached) }.isSuccess) {
+                return@withContext cached
+            }
+            // A stale .verified marker or a partially corrupted copy must not strand debug builds.
+            return@withContext installDebugAssets(onProgress).also(::verifyIfNeeded)
+        }
+        if (packed != null) {
+            error("The installed CLAP2 Play Asset Pack failed its SHA-256 check. Remove and reinstall the model pack.")
+        }
+        fetchPlayAssetPack(onProgress).also(::verifyIfNeeded)
     }
 
     fun removeInstalledModel() {
@@ -150,7 +163,16 @@ class ClapModelManager(context: Context) {
                 }
             }
             check(sha256(temporary) == CLAP2_AUDIO_MODEL_SHA256) { "The bundled CLAP2 model failed its integrity check." }
-            check(temporary.renameTo(debugModelFile)) { "Could not prepare the CLAP2 audio model." }
+            val backup = File(debugModelFile.parentFile, debugModelFile.name + ".previous")
+            backup.delete()
+            if (debugModelFile.exists()) {
+                check(debugModelFile.renameTo(backup)) { "Could not safely stage the previous CLAP2 model." }
+            }
+            if (!temporary.renameTo(debugModelFile)) {
+                if (backup.exists()) backup.renameTo(debugModelFile)
+                error("Could not prepare the CLAP2 audio model.")
+            }
+            backup.delete()
         }
         File(debugModelFile.parentFile, ".verified").writeText(CLAP_MODEL_VERSION)
         onProgress(ClapModelInstallProgress(MODEL_FILE, debugModelFile.length(), debugModelFile.length(), 100))
