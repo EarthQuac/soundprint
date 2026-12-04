@@ -104,6 +104,9 @@ private val LEGACY_MOOD_ENERGY = mapOf(
     "instrumental" to .35
 )
 
+internal fun legacyMoodLabelsForClapVibe(vibeId: String): Set<String> =
+    CLAP_LEGACY_MOOD_LABELS[vibeId].orEmpty()
+
 enum class SmartField { PLAY_COUNT,LAST_PLAYED_DAYS_AGO,NEVER_PLAYED,SKIP_COUNT,USUAL_HOUR,DATE_ADDED,GENRE,ARTIST,ALBUM,FOLDER,YEAR,DURATION,FAVORITE,HAS_LYRICS,MOOD_LABEL,ENERGY,TEMPO }
 enum class SmartOperator { EQ,NEQ,CONTAINS,NOT_CONTAINS,GT,GTE,LT,LTE }
 enum class SmartJoin { AND,OR }
