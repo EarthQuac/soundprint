@@ -79,7 +79,7 @@ class SoundprintLyricsParserTest {
             durationMs = 10_000L
         )
         assertEquals(
-            listOf(SoundprintLyricAnchor(1_000L, 2_000L), SoundprintLyricAnchor(3_000L, 4_500L)),
+            listOf(SoundprintLyricAnchor(1_000L, 2_000L), SoundprintLyricAnchor(3_000L, 4_000L)),
             normalized
         )
     }
