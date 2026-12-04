@@ -156,7 +156,7 @@ internal fun VibeBlenderPanel(
                 ) { Text("Play mix") }
                 OutlinedButton(
                     onClick = { playlistName = "${vibeA.title} × ${vibeB.title}"; saving = true },
-                    enabled = matches.isNotEmpty(),
+                    enabled = matches.isNotEmpty() && !loading && errorMessage == null,
                     modifier = Modifier.weight(1f)
                 ) { Text("Save playlist") }
             }
@@ -178,7 +178,7 @@ internal fun VibeBlenderPanel(
                         savedName = playlistName.trim()
                         saving = false
                     }
-                }, enabled = playlistName.isNotBlank() && matches.isNotEmpty()) { Text("Save") }
+                }, enabled = playlistName.isNotBlank() && matches.isNotEmpty() && !loading && errorMessage == null) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { saving = false }) { Text("Cancel") } }
         )
