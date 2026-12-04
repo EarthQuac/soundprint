@@ -65,7 +65,7 @@ class SoundprintLyricsParserTest {
 
     @Test
     fun syncAnchorNormalizationRejectsBackwardsAndOutOfRangePoints() {
-        val lines = parseSoundprintLrc("[00:01.00]First\\n[00:03.00]Second\\n[00:05.00]Third")
+        val lines = parseSoundprintLrc("[00:01.00]First\n[00:03.00]Second\n[00:05.00]Third")
         val normalized = normalizeSoundprintLyricAnchors(
             listOf(
                 SoundprintLyricAnchor(5_000L, 3_000L),

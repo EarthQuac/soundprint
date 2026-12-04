@@ -170,6 +170,33 @@ private fun alignSoundprintLyricTime(time: Long, anchors: List<SoundprintLyricAn
     return max(0L, time + last.audioMs - last.lyricMs)
 }
 
+
+/** Reject malformed, out-of-song and backwards sync points before interpolation. */
+internal fun normalizeSoundprintLyricAnchors(
+    anchors: List<SoundprintLyricAnchor>,
+    lines: List<SoundprintLyricLine>,
+    durationMs: Long
+): List<SoundprintLyricAnchor> {
+    if (anchors.isEmpty() || lines.isEmpty()) return emptyList()
+    val lastLyricMs = lines.last().timeMs.coerceAtLeast(0L)
+    val unique = anchors.asSequence()
+        .filter { it.lyricMs > 0L && it.lyricMs <= lastLyricMs }
+        .filter { it.audioMs >= 0L && (durationMs <= 0L || it.audioMs <= durationMs) }
+        .sortedBy { it.lyricMs }
+        .distinctBy { it.lyricMs }
+        .take(100)
+        .toList()
+    val valid = mutableListOf<SoundprintLyricAnchor>()
+    var previousAudioMs = 0L
+    unique.forEach { point ->
+        if (point.audioMs >= previousAudioMs) {
+            valid += point
+            previousAudioMs = point.audioMs
+        }
+    }
+    return valid
+}
+
 private fun soundprintLyricClock(ms: Long): String {
     val safe = ms.coerceAtLeast(0L) / 1000L
     return "%d:%02d".format(safe / 60L, safe % 60L)
@@ -187,7 +214,6 @@ internal fun soundprintLyricsSearchLabel(title: String, artist: String): String 
 }
 
 @Composable
-@NonRestartableComposable
 fun SoundprintLyricsPanel(
     trackId: String,
     title: String,
@@ -241,14 +267,13 @@ fun SoundprintLyricsPanel(
     val centreScrollOffsetPx = with(density) { (if (expanded) 448.dp else 256.dp).roundToPx() / 2 - 24.dp.roundToPx() }
     val centreSpacerHeight = (lyricsViewportHeight / 2 - 24.dp).coerceAtLeast(0.dp)
     val lines = remember(lyrics) { parseSoundprintLrc(lyrics) }
-    val activeIndex = remember(lines, position, syncOffset, syncAnchors) {
-        lines.indexOfLast { alignSoundprintLyricTime(it.timeMs, syncAnchors) + (syncOffset * 1000f).toLong() <= position }
+    val safeSyncAnchors = remember(syncAnchors, lines, duration) { normalizeSoundprintLyricAnchors(syncAnchors, lines, duration) }
+    val activeIndex = remember(lines, position, syncOffset, safeSyncAnchors) {
+        lines.indexOfLast { alignSoundprintLyricTime(it.timeMs, safeSyncAnchors) + (syncOffset * 1000f).toLong() <= position }
     }
     val activeLine = lines.getOrNull(activeIndex)
-    val activeWordIndex = remember(activeLine, position, syncOffset, syncAnchors) {
-        activeLine?.words?.indexOfLast {
-            alignSoundprintLyricTime(it.timeMs, syncAnchors) + (syncOffset * 1000f).toLong() <= position
-        } ?: -1
+    val activeWordIndex = remember(activeLine, position, syncOffset, safeSyncAnchors) {
+        activeLine?.words?.indexOfLast { alignSoundprintLyricTime(it.timeMs, safeSyncAnchors) + (syncOffset * 1000f).toLong() <= position } ?: -1
     }
 
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
@@ -293,7 +318,9 @@ fun SoundprintLyricsPanel(
                 }?.takeIf { it.lyricMs >= 0L && it.audioMs >= 0L }
             }.take(100)
         }.getOrDefault(emptyList())
-        syncAnchors = restored
+        syncAnchors = normalizeSoundprintLyricAnchors(restored, parseSoundprintLrc(lyrics), duration)
+        selectedSyncLine = 0
+        syncMenuOpen = false
 
         if (savedLyrics == null && legacyLyrics != null) {
             prefs.edit()
@@ -587,8 +614,12 @@ fun SoundprintLyricsPanel(
             error = "Choose a lyric line to align first."
             return
         }
-        val next = (syncAnchors.filter { abs(it.lyricMs - line.timeMs) > 10L } +
-            SoundprintLyricAnchor(line.timeMs, position.coerceAtLeast(0L))).sortedBy { it.lyricMs }
+        val candidate = syncAnchors.filter { abs(it.lyricMs - line.timeMs) > 10L } + SoundprintLyricAnchor(line.timeMs, position.coerceIn(0L, duration.takeIf { it > 0L } ?: Long.MAX_VALUE))
+        val next = normalizeSoundprintLyricAnchors(candidate, lines, duration)
+        if (next.none { it.lyricMs == line.timeMs }) {
+            error = "That sync point conflicts with another point. Choose a line whose audio position follows the previous point."
+            return
+        }
         syncAnchors = next
         val json = JSONArray().apply {
             next.forEach { anchor ->
@@ -885,44 +916,42 @@ fun SoundprintLyricsPanel(
                 ) { Text(if (expanded) "Show less" else "Show more", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
 
                 if (lines.isNotEmpty() && SoundprintProGate.hasPro) {
-                    Column(
+Column(
                         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Linked lyric alignment · ${syncAnchors.size} custom point${if (syncAnchors.size == 1) "" else "s"}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(Modifier.weight(1f)) {
+                                Text("LYRIC SYNC", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${safeSyncAnchors.size} saved sync point${if (safeSyncAnchors.size == 1) "" else "s"}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             if (syncAnchors.isNotEmpty()) {
                                 TextButton(onClick = {
                                     syncAnchors = emptyList()
-                                    prefs.edit()
-                                        .remove("$stableLyricsPrefix:anchors")
-                                        .remove("lyrics-anchors:$trackId")
-                                        .apply()
-                                }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) { Text("Clear sync points", fontSize = 10.sp) }
+                                    prefs.edit().remove("$stableLyricsPrefix:anchors").remove("lyrics-anchors:$trackId").apply()
+                                }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text("Clear points", fontSize = 11.sp, maxLines = 1) }
                             }
                         }
-                        Text(
-                            "If timing drifts, select the line you can hear right now, then save a sync point at the current playback position. Soundprint adjusts timing between points and remembers them for this track on this device.",
-                            fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Box {
+                        Text("Choose the lyric line you hear, then set its position. Points must follow the song's timeline to prevent timing jumps.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.fillMaxWidth()) {
                             OutlinedButton(
                                 onClick = { syncMenuOpen = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    lines.getOrNull(selectedSyncLine)?.let { "${soundprintLyricClock(it.timeMs)} · ${it.text}" } ?: "Choose lyric line to align",
-                                    modifier = Modifier.weight(1f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    lines.getOrNull(selectedSyncLine.coerceIn(0, lines.lastIndex))?.let { "${soundprintLyricClock(it.timeMs)} · ${it.text}" } ?: "Choose lyric line to align",
+                                    modifier = Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start
                                 )
-                                SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(18.dp))
                             }
-                            DropdownMenu(expanded = syncMenuOpen, onDismissRequest = { syncMenuOpen = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+                            DropdownMenu(expanded = syncMenuOpen, onDismissRequest = { syncMenuOpen = false }, modifier = Modifier.fillMaxWidth(.92f).heightIn(max = 320.dp)) {
                                 lines.forEachIndexed { index, line ->
                                     DropdownMenuItem(
-                                        text = { Text("${soundprintLyricClock(line.timeMs)} · ${line.text}", maxLines = 2, fontSize = 11.sp) },
+                                        text = { Text("${soundprintLyricClock(line.timeMs)} · ${line.text}", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = 13.sp) },
                                         onClick = { selectedSyncLine = index; syncMenuOpen = false }
                                     )
                                 }
@@ -930,29 +959,22 @@ fun SoundprintLyricsPanel(
                         }
                         Button(
                             onClick = { saveSyncAnchor() },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = .10f), contentColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Text("Align selected line to current audio position (${soundprintLyricClock(position)})", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Global offset " + when {
-                                    syncOffset > 0f -> "· delayed ${"%.1f".format(syncOffset)}s"
-                                    syncOffset < 0f -> "· advanced ${"%.1f".format(abs(syncOffset))}s"
-                                    else -> "· default"
-                                },
-                                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(onClick = { changeOffset(-.5f) }, shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)) { Text("−0.5s", fontSize = 11.sp) }
-                            Spacer(Modifier.width(6.dp))
-                            OutlinedButton(onClick = { changeOffset(-syncOffset) }, shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)) { Text("Reset", fontSize = 11.sp) }
-                            Spacer(Modifier.width(6.dp))
-                            OutlinedButton(onClick = { changeOffset(.5f) }, shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp)) { Text("+0.5s", fontSize = 11.sp) }
+                        ) { Text("Set sync point · ${soundprintLyricClock(position)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("GLOBAL OFFSET · " + when {
+                                syncOffset > 0f -> "Delayed ${"%.1f".format(syncOffset)}s"
+                                syncOffset < 0f -> "Advanced ${"%.1f".format(abs(syncOffset))}s"
+                                else -> "Default"
+                            }, Modifier.fillMaxWidth(), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { changeOffset(-.5f) }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { Text("−0.5 sec", fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                                OutlinedButton(onClick = { changeOffset(-syncOffset) }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { Text("Reset", fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                                OutlinedButton(onClick = { changeOffset(.5f) }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { Text("+0.5 sec", fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                            }
                         }
                     }
                 } else if (lines.isNotEmpty()) {
