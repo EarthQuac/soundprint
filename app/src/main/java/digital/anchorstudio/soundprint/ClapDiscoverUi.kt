@@ -187,7 +187,10 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                     return@launch
                 }
 
-                if (!modelManager.isInstalled() && !allowModelDownload) {
+                // Cached audio vectors can be reclassified against updated vibe descriptions
+                // without downloading the ONNX model or decoding the source audio again.
+                val tracksNeedingAudio = requested.filter { library.clapAudioEmbedding(it) == null }
+                if (tracksNeedingAudio.isNotEmpty() && !modelManager.isInstalled() && !allowModelDownload) {
                     val downloadBytes = modelManager.downloadSizeBytes()
                     mutableState.value = mutableState.value.copy(
                         running = false, downloadingModel = false, modelDownloadRequired = true,
@@ -195,7 +198,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                         completed = done, total = total, failed = errors.size, pending = pending,
                         failureMessages = errors.toMap(), currentTitle = "", currentTrackId = null,
                         stage = "Model download required",
-                        message = "Download the one-time CLAP2 model pack to enable offline mood discovery."
+                        message = "Download the one-time CLAP2 model pack to analyse new audio. Cached songs can be reclassified offline."
                     )
                     return@launch
                 }
@@ -207,16 +210,19 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                 )
                 val activeEngine = ClapOnnxEngine(app)
                 engine = activeEngine
-                activeEngine.prepare { progress ->
-                    mutableState.value = mutableState.value.copy(
-                        downloadingModel = true, modelPercent = progress.percent,
-                        stage = "Downloading offline model",
-                        message = "Downloading the CLAP2 model from Google Play · " + progress.currentAsset
-                    )
+                if (tracksNeedingAudio.isNotEmpty()) {
+                    activeEngine.prepare { progress ->
+                        mutableState.value = mutableState.value.copy(
+                            downloadingModel = true, modelPercent = progress.percent,
+                            stage = "Downloading offline model",
+                            message = "Downloading the CLAP2 model from Google Play · " + progress.currentAsset
+                        )
+                    }
                 }
                 mutableState.value = mutableState.value.copy(
                     downloadingModel = false, stage = "Scanning your library",
-                    message = "CLAP is analysing audio on this device."
+                    message = if (tracksNeedingAudio.isEmpty()) "Refreshing vibe matches from cached audio embeddings."
+                    else "CLAP is analysing new audio on this device."
                 )
                 requested.forEach { track ->
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -225,11 +231,20 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                         stage = "Decoding audio", message = "Analysing " + track.title
                     )
                     try {
-                        val analysis = activeEngine.analyse(track) {
+                        val cachedEmbedding = library.clapAudioEmbedding(track)
+                        val analysis = if (cachedEmbedding != null) {
                             mutableState.value = mutableState.value.copy(
-                                stage = "Scoring with CLAP",
-                                message = "Scoring the audio mood for " + track.title
+                                stage = "Refreshing vibe matches",
+                                message = "Reclassifying " + track.title + " with the latest vibe descriptions"
                             )
+                            activeEngine.classify(cachedEmbedding)
+                        } else {
+                            activeEngine.analyse(track) {
+                                mutableState.value = mutableState.value.copy(
+                                    stage = "Scoring with CLAP",
+                                    message = "Scoring the audio mood for " + track.title
+                                )
+                            }
                         }
                         mutableState.value = mutableState.value.copy(
                             stage = "Saving mood profile",
