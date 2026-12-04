@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 
@@ -20,6 +21,14 @@ class NativeSmartPlaylistMoodTest {
             SmartCondition(field = SmartField.MOOD_LABEL, operator = SmartOperator.EQ, value = label)
         )))
     )
+
+    @Test fun clap2WorkoutAndHeavyVibesMapToDifferentLegacyLabels() {
+        assertEquals(setOf("workout", "upbeat"), legacyMoodLabelsForClapVibe("gym_beast_mode"))
+        assertEquals(setOf("intense", "angry"), legacyMoodLabelsForClapVibe("heavy_and_aggressive"))
+        SoundprintMood.entries.forEach { mood ->
+            assertTrue("Missing legacy mood mapping for ${mood.id}", legacyMoodLabelsForClapVibe(mood.id).isNotEmpty())
+        }
+    }
 
     @Test fun workoutAndIntenseAreSeparateLegacyAliasesForNewVibes() {
         val gymTrack = track("content://music/gym-track")
