@@ -256,7 +256,9 @@ fun SoundprintNowPlayingScreen(
             mediaVolumeIndex = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0)
             currentIndex = player.currentMediaItemIndex
             queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-            delay(100)
+            // Five updates per second stays responsive while avoiding a 10 Hz
+            // recomposition of the full Now Playing screen and its artwork tree.
+            delay(200)
         }
     }
     val artworkRevision by library.artworkRevision.collectAsState()

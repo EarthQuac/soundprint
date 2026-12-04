@@ -257,6 +257,7 @@ fun SoundprintLyricsPanel(
     var syncAnchors by remember(trackId) { mutableStateOf(emptyList<SoundprintLyricAnchor>()) }
     var selectedSyncLine by remember(trackId) { mutableIntStateOf(0) }
     var syncMenuOpen by remember(trackId) { mutableStateOf(false) }
+    var syncLineQuery by remember(trackId) { mutableStateOf("") }
     val listState = rememberLazyListState()
     val lyricsViewportHeight by animateDpAsState(
         targetValue = if (expanded) 448.dp else 256.dp,
@@ -268,12 +269,27 @@ fun SoundprintLyricsPanel(
     val centreSpacerHeight = (lyricsViewportHeight / 2 - 24.dp).coerceAtLeast(0.dp)
     val lines = remember(lyrics) { parseSoundprintLrc(lyrics) }
     val safeSyncAnchors = remember(syncAnchors, lines, duration) { normalizeSoundprintLyricAnchors(syncAnchors, lines, duration) }
-    val activeIndex = remember(lines, position, syncOffset, safeSyncAnchors) {
-        lines.indexOfLast { alignSoundprintLyricTime(it.timeMs, safeSyncAnchors) + (syncOffset * 1000f).toLong() <= position }
+    // Playback position is sampled frequently by Now Playing. Keep its latest
+    // value without making the derived lyric state change until a lyric boundary.
+    val latestPosition = rememberUpdatedState(position)
+    val activeIndex by remember(lines, syncOffset, safeSyncAnchors) {
+        derivedStateOf {
+            val playbackMs = latestPosition.value
+            lines.indexOfLast {
+                alignSoundprintLyricTime(it.timeMs, safeSyncAnchors) +
+                    (syncOffset * 1000f).toLong() <= playbackMs
+            }
+        }
     }
     val activeLine = lines.getOrNull(activeIndex)
-    val activeWordIndex = remember(activeLine, position, syncOffset, safeSyncAnchors) {
-        activeLine?.words?.indexOfLast { alignSoundprintLyricTime(it.timeMs, safeSyncAnchors) + (syncOffset * 1000f).toLong() <= position } ?: -1
+    val activeWordIndex by remember(activeLine, syncOffset, safeSyncAnchors) {
+        derivedStateOf {
+            val playbackMs = latestPosition.value
+            activeLine?.words?.indexOfLast {
+                alignSoundprintLyricTime(it.timeMs, safeSyncAnchors) +
+                    (syncOffset * 1000f).toLong() <= playbackMs
+            } ?: -1
+        }
     }
 
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
@@ -362,6 +378,12 @@ fun SoundprintLyricsPanel(
         foundYear: Int
     ) {
         lyrics = value
+        // A replacement LRC may have different timestamps. Keep only anchors that
+        // still refer to real lines and remain in chronological audio order.
+        val parsedReplacement = parseSoundprintLrc(value)
+        syncAnchors = normalizeSoundprintLyricAnchors(syncAnchors, parsedReplacement, duration)
+        selectedSyncLine = 0
+        syncLineQuery = ""
         source = origin
         matchedTitle = foundTitle
         matchedArtist = foundArtist
@@ -934,28 +956,26 @@ Column(
                             }
                         }
                         Text("Choose the lyric line you hear, then set its position. Points must follow the song's timeline to prevent timing jumps.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Box(Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = { syncMenuOpen = true },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
+                        OutlinedButton(
+                            onClick = { syncLineQuery = ""; syncMenuOpen = true },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("LYRIC LINE", fontSize = 9.sp, letterSpacing = .7.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    lines.getOrNull(selectedSyncLine.coerceIn(0, lines.lastIndex))?.let { "${soundprintLyricClock(it.timeMs)} · ${it.text}" } ?: "Choose lyric line to align",
-                                    modifier = Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start
+                                    lines.getOrNull(selectedSyncLine.coerceIn(0, lines.lastIndex))?.let {
+                                        "${soundprintLyricClock(it.timeMs)} · ${it.text}"
+                                    } ?: "Choose lyric line to align",
+                                    modifier = Modifier.fillMaxWidth(), fontSize = 13.sp,
+                                    maxLines = 2, softWrap = true, overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Start, lineHeight = 18.sp
                                 )
-                                Spacer(Modifier.width(8.dp))
-                                SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(18.dp))
                             }
-                            DropdownMenu(expanded = syncMenuOpen, onDismissRequest = { syncMenuOpen = false }, modifier = Modifier.fillMaxWidth(.92f).heightIn(max = 320.dp)) {
-                                lines.forEachIndexed { index, line ->
-                                    DropdownMenuItem(
-                                        text = { Text("${soundprintLyricClock(line.timeMs)} · ${line.text}", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontSize = 13.sp) },
-                                        onClick = { selectedSyncLine = index; syncMenuOpen = false }
-                                    )
-                                }
-                            }
+                            Spacer(Modifier.width(8.dp))
+                            SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(18.dp))
                         }
                         Button(
                             onClick = { saveSyncAnchor() },
@@ -1103,6 +1123,114 @@ Column(
                     Modifier.padding(top = 8.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
+            }
+        }
+
+        if (syncMenuOpen && lines.isNotEmpty()) {
+            val matchingSyncLines = remember(lines, syncLineQuery) {
+                val query = syncLineQuery.trim()
+                lines.withIndex().filter { (_, line) ->
+                    query.isBlank() || line.text.contains(query, ignoreCase = true) ||
+                        soundprintLyricClock(line.timeMs).contains(query, ignoreCase = true)
+                }
+            }
+            Dialog(
+                onDismissRequest = { syncMenuOpen = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(.94f).widthIn(max = 520.dp)
+                        .heightIn(max = 620.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 8.dp
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Choose sync line", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${lines.size} timestamped lines", fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { syncMenuOpen = false }) {
+                                SoundprintIcon(SoundprintIcons.X, "Close line picker")
+                            }
+                        }
+                        OutlinedTextField(
+                            value = syncLineQuery,
+                            onValueChange = { syncLineQuery = it },
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            singleLine = true,
+                            placeholder = { Text("Search lyric or timestamp") },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = soundprintOutlinedFieldColors()
+                        )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                                .padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            itemsIndexed(
+                                matchingSyncLines,
+                                key = { _, entry -> "sync-line-${entry.index}" }
+                            ) { _, entry ->
+                                val index = entry.index
+                                val line = entry.value
+                                val selected = index == selectedSyncLine
+                                Surface(
+                                    onClick = {
+                                        selectedSyncLine = index
+                                        syncMenuOpen = false
+                                        syncLineQuery = ""
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .12f)
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f)
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            soundprintLyricClock(line.timeMs),
+                                            modifier = Modifier.widthIn(min = 42.dp),
+                                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            line.text.ifBlank { "♪" },
+                                            modifier = Modifier.weight(1f),
+                                            fontSize = 13.sp, lineHeight = 19.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            softWrap = true, maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (selected) {
+                                            Spacer(Modifier.width(8.dp))
+                                            SoundprintIcon(SoundprintIcons.Check, null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(17.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            if (matchingSyncLines.isEmpty()) {
+                                item {
+                                    Text("No lyric lines match that search.",
+                                        Modifier.fillMaxWidth().padding(20.dp),
+                                        textAlign = TextAlign.Center, fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = { syncMenuOpen = false },
+                            modifier = Modifier.align(Alignment.End).padding(top = 6.dp)
+                        ) { Text("Cancel") }
+                    }
+                }
             }
         }
 
