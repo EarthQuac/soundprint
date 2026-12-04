@@ -361,8 +361,8 @@ class MusicLibraryManager(context:Context) {
         return changed
     }
     fun notifyArtworkChanged() { artworkRevisionState.value=artworkRevisionState.value+1 }
-    fun saveClapMoodProfile(track:MusicTrack,scores:Map<String,Float>) =
-        repository.saveClapMoodProfile(track,CLAP_PROFILE_VERSION,scores)
+    fun saveClapMoodProfile(track:MusicTrack,scores:Map<String,Float>,embedding:FloatArray) =
+        repository.saveClapMoodProfile(track,CLAP_PROFILE_VERSION,scores,embedding)
     fun clapMoodProfile(track:MusicTrack):ClapMoodProfile? =
         repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)
     fun clearClapMoodProfile(trackId:String) = repository.clearClapMoodProfile(trackId)
