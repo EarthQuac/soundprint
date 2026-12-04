@@ -367,6 +367,8 @@ class MusicLibraryManager(context:Context) {
         repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)
     fun clapAudioEmbedding(trackId:String):FloatArray? =
         repository.clapAudioEmbedding(trackId,CLAP_MODEL_VERSION)
+    fun clapAudioEmbeddings():Map<String,FloatArray> =
+        repository.clapAudioEmbeddings(CLAP_MODEL_VERSION)
     fun clearClapMoodProfile(trackId:String) = repository.clearClapMoodProfile(trackId)
     fun clapMoodProfiles():Map<String,ClapMoodProfile> =
         repository.tracks().mapNotNull { track -> repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)?.let { track.id to it } }.toMap()
