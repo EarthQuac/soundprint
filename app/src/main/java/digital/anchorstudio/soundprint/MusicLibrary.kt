@@ -55,7 +55,7 @@ enum class TrackSort { TITLE, ARTIST, ALBUM, DATE_ADDED, DURATION, YEAR, PLAY_CO
 
 /** SQLite is the source of truth. Schema upgrades are additive and preserve existing user data. */
 class MusicLibraryDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 7) {
+    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 8) {
 
     init { setWriteAheadLoggingEnabled(true) }
 
@@ -72,6 +72,7 @@ class MusicLibraryDatabase(context: Context) :
         if (oldVersion < 5) createSoundprintSchema(db)
         if (oldVersion < 6) migrateToV6(db)
         if (oldVersion < 7) migrateToV7(db)
+        if (oldVersion < 8) createClapEmbeddingSchema(db)
         // Idempotent safety net: databases upgraded from older versions must always have these tables,
         // otherwise every library query that filters out trashed songs would fail.
         ensureCoreTables(db)
@@ -100,11 +101,18 @@ class MusicLibraryDatabase(context: Context) :
         db.execSQL("CREATE TABLE soundprint_trash(track_id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL, reason TEXT NOT NULL)")
         db.execSQL("CREATE TABLE audio_analysis_cache(fingerprint TEXT PRIMARY KEY, profile_json TEXT NOT NULL, source_size INTEGER NOT NULL, source_mime TEXT NOT NULL, created_at INTEGER NOT NULL)")
         createSoundprintSchema(db)
+        createClapEmbeddingSchema(db)
         db.execSQL("CREATE TABLE library_sources(uri TEXT PRIMARY KEY, display_name TEXT NOT NULL, last_scanned_at INTEGER NOT NULL, last_scan_id TEXT)")
         db.execSQL("CREATE TABLE library_scan_errors(id INTEGER PRIMARY KEY AUTOINCREMENT, source_uri TEXT, file_uri TEXT, message TEXT NOT NULL, occurred_at INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX library_scan_errors_time_idx ON library_scan_errors(occurred_at)")
         createSourceMapSchema(db)
         createFileSourceSchema(db)
+    }
+
+    private fun createClapEmbeddingSchema(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS clap_audio_embeddings(
+            track_id TEXT PRIMARY KEY, model_version TEXT NOT NULL, dimension INTEGER NOT NULL,
+            embedding BLOB NOT NULL, updated_at INTEGER NOT NULL)""")
     }
 
     private fun createSoundprintSchema(db:SQLiteDatabase) {
@@ -542,6 +550,32 @@ class MusicLibraryDatabase(context: Context) :
         }
     fun deleteTwinSenseFingerprint(trackId:String) { writableDatabase.delete("soundprint_fingerprints","track_id=?",arrayOf(trackId)) }
 
+    fun saveClapEmbedding(trackId: String, modelVersion: String, embedding: FloatArray) {
+        require(embedding.isNotEmpty() && embedding.all(Float::isFinite))
+        val bytes = java.nio.ByteBuffer.allocate(embedding.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        embedding.forEach(bytes::putFloat)
+        writableDatabase.insertWithOnConflict("clap_audio_embeddings", null, ContentValues().apply {
+            put("track_id", trackId); put("model_version", modelVersion); put("dimension", embedding.size)
+            put("embedding", bytes.array()); put("updated_at", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun clapEmbedding(trackId: String, modelVersion: String): FloatArray? =
+        readableDatabase.rawQuery("SELECT dimension,embedding FROM clap_audio_embeddings WHERE track_id=? AND model_version=?", arrayOf(trackId, modelVersion)).use { cursor ->
+            if (!cursor.moveToFirst()) null else {
+                val dimension = cursor.getInt(0)
+                val bytes = cursor.getBlob(1)
+                if (dimension <= 0 || bytes.size != dimension * 4) null else {
+                    val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    FloatArray(dimension) { buffer.float }
+                }
+            }
+        }
+
+    fun deleteClapEmbedding(trackId: String) {
+        writableDatabase.delete("clap_audio_embeddings", "track_id=?", arrayOf(trackId))
+    }
+
     fun saveAnalysis(fingerprint:String,profileJson:String,sourceSize:Long,sourceMime:String) {
         writableDatabase.insertWithOnConflict("audio_analysis_cache",null,ContentValues().apply {
             put("fingerprint",fingerprint);put("profile_json",profileJson);put("source_size",sourceSize);put("source_mime",sourceMime);put("created_at",System.currentTimeMillis())
@@ -551,12 +585,13 @@ class MusicLibraryDatabase(context: Context) :
         readableDatabase.rawQuery("SELECT profile_json FROM audio_analysis_cache WHERE fingerprint=?",arrayOf(fingerprint)).use { if(it.moveToFirst()) it.getString(0) else null }
     fun deleteAnalysisForTrack(trackId:String) {
         writableDatabase.delete("audio_analysis_cache","fingerprint LIKE ?",arrayOf("clap:"+trackId+":%"))
+        deleteClapEmbedding(trackId)
     }
     fun deleteTwinSenseAudioAnalysis(trackId:String) {
         writableDatabase.delete("audio_analysis_cache","fingerprint LIKE ?",arrayOf("twinsense:"+trackId+":%"))
     }
 
-    private val backupTables=listOf("tracks","library_sources","library_file_sources","track_sources","playlists","playlist_tracks","soundprint_trash","soundprint_fingerprints","audio_analysis_cache","library_scan_errors")
+    private val backupTables=listOf("tracks","library_sources","library_file_sources","track_sources","playlists","playlist_tracks","soundprint_trash","soundprint_fingerprints","audio_analysis_cache","clap_audio_embeddings","library_scan_errors")
 
     fun writeBackup(output:OutputStream, managementTables:JSONObject? = null) {
         val root=JSONObject().put("format","soundprint-native-library").put("formatVersion",1).put("exportedAt",System.currentTimeMillis())
@@ -1283,13 +1318,14 @@ class MusicLibraryRepository(context:Context) {
         db.deleteTwinSenseAudioAnalysis(trackId)
         db.saveAnalysis(fingerprint,profileJson,size,mime)
     }
-    fun saveClapMoodProfile(track:MusicTrack,modelVersion:String,scores:Map<String,Float>) {
+    fun saveClapMoodProfile(track:MusicTrack,modelVersion:String,scores:Map<String,Float>,embedding:FloatArray) {
         require(scores.values.all { it.isFinite() && it in 0f..1f }) { "CLAP2 returned invalid mood scores." }
         val contentHash=track.contentHash.orEmpty()
         val payload=JSONObject().put("trackId",track.id).put("sourceSize",track.sizeBytes)
             .put("sourceModifiedAt",track.modifiedAt).put("contentHash",contentHash).put("modelVersion",modelVersion)
             .put("analyzedAt",System.currentTimeMillis()).put("scores",JSONObject().apply { scores.forEach { (key,value) -> put(key,value.toDouble()) } })
         db.saveAnalysis("clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$modelVersion",payload.toString(),track.sizeBytes,track.mimeType)
+        db.saveClapEmbedding(track.id, modelVersion, embedding)
     }
     fun clapMoodProfile(track:MusicTrack,modelVersion:String):ClapMoodProfile? {
         val key="clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:${track.contentHash.orEmpty()}:${track.mimeType}:$modelVersion"
