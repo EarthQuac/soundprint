@@ -363,13 +363,31 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     }
 }
 
-private fun moodIcon(mood: SoundprintMood): Int = when (mood.category) {
-    "Late Night" -> SoundprintIcons.Moon
-    "Main Character" -> SoundprintIcons.Zap
-    "Chill" -> SoundprintIcons.Waves
-    "Focus" -> SoundprintIcons.Brain
-    "Feels" -> SoundprintIcons.Frown
-    "Groove" -> SoundprintIcons.Music2
+/**
+ * Individual artwork restored from the original Discover screen and extended
+ * across the complete 36-vibe CLAP2 catalogue. Visual mapping only.
+ */
+private fun moodIcon(mood: SoundprintMood): Int = when (mood.id) {
+    "rainy_night_drive", "highway_cruise" -> SoundprintIcons.CarFront
+    "3_am_overthinking" -> SoundprintIcons.MoonStar
+    "midnight_city_neon", "villain_arc", "heavy_and_aggressive" -> SoundprintIcons.Zap
+    "afterhours_lounge", "pure_instrumental", "classical_and_piano",
+    "late_night_randb", "acoustic_unplugged" -> SoundprintIcons.Music2
+    "windows_down_sunset", "golden_hour", "sunday_morning_coffee",
+    "beach_and_poolside" -> SoundprintIcons.Sun
+    "main_character_walk", "boss_mode" -> SoundprintIcons.ShieldCheck
+    "gym_beast_mode" -> SoundprintIcons.Dumbbell
+    "pre_game_hype", "club_and_festival" -> SoundprintIcons.PartyPopper
+    "unstoppable", "euphoric_rush" -> SoundprintIcons.Flame
+    "cloud_nine", "cozy_rainy_window", "bittersweet" -> SoundprintIcons.Cloud
+    "lo_fi_chill", "ambient_drift" -> SoundprintIcons.Waves
+    "deep_focus" -> SoundprintIcons.Brain
+    "code_and_grind" -> SoundprintIcons.Gauge
+    "sleep_and_wind_down", "dark_and_broody" -> SoundprintIcons.Moon
+    "heartbreak_ballad", "sad_and_rainy" -> SoundprintIcons.Frown
+    "nostalgic_throwback" -> SoundprintIcons.History
+    "feel_good_singalong" -> SoundprintIcons.Smile
+    "afro_and_amapiano_groove" -> SoundprintIcons.Music
     else -> SoundprintIcons.Music2
 }
 
@@ -501,7 +519,6 @@ fun ClapDiscoverScreen(
     }
     var corrections by remember { mutableStateOf(scanner.moodCorrections()) }
     var selectedMood by remember { mutableStateOf<SoundprintMood?>(null) }
-    var selectedVibeCategory by remember { mutableStateOf("Late Night") }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
@@ -714,23 +731,10 @@ fun ClapDiscoverScreen(
 
         Text("Choose a mood", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         Text("Tap one to jump straight to matching songs.", modifier = Modifier.padding(top = 4.dp, bottom = 12.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Original Discover interaction: one continuous, icon-led mood collection.
+        // All 36 CLAP2 vibes remain directly reachable without category detours.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SoundprintMood.entries.map { it.category }.distinct().forEach { category ->
-                val activeCategory = selectedVibeCategory == category
-                Row(
-                    modifier = Modifier.clip(CircleShape)
-                        .background(if (activeCategory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { selectedVibeCategory = category }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(category, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                        color = if (activeCategory) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SoundprintMood.entries.filter { it.category == selectedVibeCategory }.forEach { mood ->
+            SoundprintMood.entries.forEach { mood ->
                 val active = selectedMood == mood
                 Row(
                     modifier = Modifier.clip(CircleShape)
@@ -788,9 +792,6 @@ fun ClapDiscoverScreen(
                 Column(Modifier.weight(1f)) {
                     Text("PICKED FOR THIS MOOD", fontSize = 10.sp, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     Text(selectedMood?.title.orEmpty(), modifier = Modifier.padding(top = 3.dp), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    selectedMood?.let { mood ->
-                        Text(vibeCatalog.vibe(mood.id).prompt, modifier = Modifier.padding(top = 5.dp), fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
                 if (recommendations.isNotEmpty()) {
                     TextButton(onClick = { playback.playTracks(recommendations.map { it.first }) }) { SoundprintIcon(SoundprintIcons.Play, null); Text("Play all") }
