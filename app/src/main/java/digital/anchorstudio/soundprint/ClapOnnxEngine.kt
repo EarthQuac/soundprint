@@ -45,7 +45,6 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
             throw error
         }
         audioSession?.close()
-        moodEmbeddings = embeddings
         audioSession = session
     }
 
