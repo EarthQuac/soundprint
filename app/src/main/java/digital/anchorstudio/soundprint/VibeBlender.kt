@@ -30,6 +30,7 @@ class VibeBlender(
         limit: Int = 30,
         minScore: Float = DEFAULT_MIN_SCORE
     ): List<ScoredTrack> {
+        check(SoundprintProGate.hasPro) { "Vibe Blender requires Soundprint Pro." }
         require(limit >= 0) { "Playlist limit cannot be negative." }
         require(minScore.isFinite()) { "Minimum similarity must be finite." }
         val blended = blendedVector(vibeAId, vibeBId, weightB)
@@ -49,6 +50,7 @@ class VibeBlender(
         weightB: Float,
         minScore: Float = DEFAULT_MIN_SCORE
     ): Int {
+        check(SoundprintProGate.hasPro) { "Vibe Blender requires Soundprint Pro." }
         require(minScore.isFinite()) { "Minimum similarity must be finite." }
         val blended = blendedVector(vibeAId, vibeBId, weightB)
         return library.clapAudioEmbeddings().values.count { embedding ->
