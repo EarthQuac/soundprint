@@ -22,6 +22,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+data class ClapAnalysisResult(val scores: Map<String, Float>, val embedding: FloatArray)
+
 /** Runs the CLAP2 audio-only encoder and ranks its embedding against bundled mood vectors. */
 class ClapOnnxEngine(context: Context) : AutoCloseable {
     private val app = context.applicationContext
@@ -46,7 +48,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         audioSession = session
     }
 
-    suspend fun analyse(track: MusicTrack, onInferenceStart: () -> Unit = {}): Map<String, Float> {
+    suspend fun analyse(track: MusicTrack, onInferenceStart: () -> Unit = {}): ClapAnalysisResult {
         check(audioSession != null && moodEmbeddings.size == SoundprintMood.entries.size) {
             "The CLAP2 model has not been prepared."
         }
@@ -65,11 +67,12 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
                 session.run(mapOf(inputName to tensor)).use { result ->
                     val outputName = session.outputNames.firstOrNull() ?: error("The CLAP2 model has no output.")
                     val audioEmbedding = normalize(flatten((result.get(outputName).get() as OnnxTensor).value))
-                    moodEmbeddings.mapNotNull { (mood, vector) ->
+                    val scores = moodEmbeddings.mapNotNull { (mood, vector) ->
                         val cosine = dot(audioEmbedding, vector)
                         if (cosine < CLAP_MOOD_CONFIDENCE_THRESHOLD) null
                         else mood.id to ((cosine + 1f) / 2f).coerceIn(0f, 1f)
                     }.sortedByDescending { it.second }.take(3).toMap()
+                    ClapAnalysisResult(scores, audioEmbedding)
                 }
             } finally {
                 tensor.close()
