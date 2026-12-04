@@ -26,30 +26,41 @@ class VibeBlender(
     fun blendVectors(vibeA: FloatArray, vibeB: FloatArray, weightB: Float): FloatArray =
         ClapVibeMath.blendVectors(vibeA, vibeB, weightB)
 
+    fun blendVectors(moodWeights: Map<String, Float>): FloatArray =
+        ClapVibeMath.blendWeightedVectors(moodWeights.map { (id, weight) -> catalog.vibe(id).vector to weight })
+
     fun generateBlendedPlaylist(
-        vibeAId: String,
-        vibeBId: String,
-        weightB: Float,
-        limit: Int = 30,
-        minScore: Float = DEFAULT_MIN_SCORE
+        vibeAId: String, vibeBId: String, weightB: Float,
+        limit: Int = 30, minScore: Float = DEFAULT_MIN_SCORE
     ): List<ScoredTrack> = evaluateBlend(vibeAId, vibeBId, weightB, limit, minScore).matches
 
-    /** One SQLite snapshot supplies both the live count and the ranked preview. */
+    fun generateBlendedPlaylist(
+        moodWeights: Map<String, Float>, limit: Int = 30, minScore: Float = DEFAULT_MIN_SCORE
+    ): List<ScoredTrack> = evaluateBlend(moodWeights, limit, minScore).matches
+
+    /** Existing two-mood entry point remains source-compatible. */
     fun evaluateBlend(
-        vibeAId: String,
-        vibeBId: String,
-        weightB: Float,
+        vibeAId: String, vibeBId: String, weightB: Float,
+        limit: Int = 30, minScore: Float = DEFAULT_MIN_SCORE
+    ): VibeBlendEvaluation = evaluateBlend(linkedMapOf(vibeAId to (1f - weightB), vibeBId to weightB), limit, minScore)
+
+    /** Scores a normalized weighted combination of 2–6 distinct catalog moods. */
+    fun evaluateBlend(
+        moodWeights: Map<String, Float>,
         limit: Int = 30,
         minScore: Float = DEFAULT_MIN_SCORE
     ): VibeBlendEvaluation {
         check(SoundprintProGate.hasPro) { "Vibe Blender requires Soundprint Pro." }
+        require(moodWeights.size in 2..MAX_BLEND_MOODS) { "Choose between 2 and $MAX_BLEND_MOODS distinct moods." }
+        require(moodWeights.keys.all { it.isNotBlank() } && moodWeights.values.all { it.isFinite() && it >= 0f }) {
+            "Mood IDs must be valid and weights must be finite and non-negative."
+        }
+        require(moodWeights.values.sumOf { it.toDouble() } > 0.0) { "At least one mood must have a positive blend weight." }
         require(limit in 0..MAX_RESULTS) { "Playlist limit must be between 0 and $MAX_RESULTS." }
         require(minScore.isFinite() && minScore in -1f..1f) {
             "Minimum cosine similarity must be between -1 and 1."
         }
-        val vibeA = catalog.vibe(vibeAId).vector
-        val vibeB = catalog.vibe(vibeBId).vector
-        val blended = blendVectors(vibeA, vibeB, weightB)
+        val blended = blendVectors(moodWeights)
         // Keep only the best requested results in memory. SQLite streams one validated
         // active track/vector at a time; large libraries never create a second full vector map.
         val ordering = compareBy<ScoredTrack> { it.score }.thenByDescending { it.track.title }
@@ -86,6 +97,7 @@ class VibeBlender(
     companion object {
         const val DEFAULT_MIN_SCORE = 0.22f
         const val MAX_RESULTS = 500
+        const val MAX_BLEND_MOODS = 6
 
         fun blendVectors(vibeA: FloatArray, vibeB: FloatArray, weightB: Float): FloatArray =
             ClapVibeMath.blendVectors(vibeA, vibeB, weightB)

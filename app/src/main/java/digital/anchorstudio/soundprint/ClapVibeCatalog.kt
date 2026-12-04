@@ -80,20 +80,31 @@ object ClapVibeMath {
         return dot.toFloat().coerceIn(-1f, 1f)
     }
 
-    /** weightB=0.3 produces a normalized 70% A / 30% B blend. */
-    fun blendVectors(vibeA: FloatArray, vibeB: FloatArray, weightB: Float): FloatArray {
-        require(vibeA.isNotEmpty() && vibeA.size == vibeB.size) {
+    /** Weighted blend of any number of vibe vectors; weights are normalized before mixing. */
+    fun blendWeightedVectors(weightedVectors: List<Pair<FloatArray, Float>>): FloatArray {
+        require(weightedVectors.size in 2..VibeBlender.MAX_BLEND_MOODS) {
+            "Choose between 2 and ${VibeBlender.MAX_BLEND_MOODS} moods."
+        }
+        val dimension = weightedVectors.first().first.size
+        require(dimension > 0 && weightedVectors.all { it.first.size == dimension }) {
             "Vibe vectors must be non-empty and have matching dimensions."
         }
-        require(vibeA.all(Float::isFinite) && vibeB.all(Float::isFinite)) {
-            "Vibe vectors must contain only finite values."
+        require(weightedVectors.all { (vector, weight) -> vector.all(Float::isFinite) && weight.isFinite() && weight >= 0f }) {
+            "Vibe vectors and blend weights must be finite; weights cannot be negative."
         }
+        val totalWeight = weightedVectors.sumOf { it.second.toDouble() }
+        require(totalWeight.isFinite() && totalWeight > 0.0) { "At least one mood must have a positive blend weight." }
+        val mixed = FloatArray(dimension) { index ->
+            weightedVectors.sumOf { (vector, weight) -> vector[index].toDouble() * weight.toDouble() / totalWeight }.toFloat()
+        }
+        return normalize(mixed)
+    }
+
+    /** Backwards-compatible two-mood blend API. */
+    fun blendVectors(vibeA: FloatArray, vibeB: FloatArray, weightB: Float): FloatArray {
         require(weightB.isFinite() && weightB in 0f..1f) {
             "Blend weight must be between 0 and 1."
         }
-        val mixed = FloatArray(vibeA.size) { index ->
-            (1f - weightB) * vibeA[index] + weightB * vibeB[index]
-        }
-        return normalize(mixed)
+        return blendWeightedVectors(listOf(vibeA to (1f - weightB), vibeB to weightB))
     }
 }

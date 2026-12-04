@@ -51,4 +51,29 @@ class VibeBlenderTest {
         assertEquals(null, ClapVibeMath.cosineSimilarity(floatArrayOf(1f), floatArrayOf(1f, 0f)))
         assertEquals(null, ClapVibeMath.cosineSimilarity(floatArrayOf(0f, 0f), floatArrayOf(1f, 0f)))
     }
+    @Test fun blendsThreeMoodVectorsUsingRelativeWeights() {
+        val blended = ClapVibeMath.blendWeightedVectors(
+            listOf(floatArrayOf(1f, 0f, 0f) to 0.5f, floatArrayOf(0f, 1f, 0f) to 0.3f, floatArrayOf(0f, 0f, 1f) to 0.2f)
+        )
+        val norm = sqrt(blended.sumOf { it.toDouble() * it.toDouble() }).toFloat()
+        assertEquals(0.5f / sqrt(0.38f), blended[0], 0.00001f)
+        assertEquals(0.3f / sqrt(0.38f), blended[1], 0.00001f)
+        assertEquals(0.2f / sqrt(0.38f), blended[2], 0.00001f)
+        assertEquals(1f, norm, 0.00001f)
+    }
+
+    @Test fun weightedBlendRejectsInvalidWeightsAndTooManyMoods() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ClapVibeMath.blendWeightedVectors(listOf(floatArrayOf(1f) to 0f, floatArrayOf(0f) to 0f))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ClapVibeMath.blendWeightedVectors(listOf(floatArrayOf(1f) to -0.1f, floatArrayOf(0f) to 1f))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ClapVibeMath.blendWeightedVectors((0..VibeBlender.MAX_BLEND_MOODS).map { floatArrayOf(1f, 0f) to 1f })
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ClapVibeMath.blendWeightedVectors(listOf(floatArrayOf(1f) to Float.NaN, floatArrayOf(0f) to 1f))
+        }
+    }
 }

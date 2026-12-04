@@ -6,15 +6,19 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -31,12 +35,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,24 +53,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+private data class BlenderMoodSelection(val id: String, val weight: Float = 1f)
+
 /** Compact top-right Discover action, matching the TwinSense entry-point treatment. */
 @Composable
 internal fun VibeBlenderEntry(onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.size(width = 148.dp, height = 40.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
+        modifier = Modifier.size(width = 148.dp, height = 40.dp).clip(CircleShape).clickable(onClick = onClick),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
-        )
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
             SoundprintIcon(SoundprintIcons.SlidersHorizontal, "Vibe Blender", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.size(7.dp))
             Text("Vibe Blender", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
@@ -85,26 +86,38 @@ internal fun VibeBlenderPanel(
     onClose: () -> Unit
 ) {
     val blender = remember(context, libraryManager) { VibeBlender(context, libraryManager) }
-    var vibeAId by remember { mutableStateOf("rainy_night_drive") }
-    var vibeBId by remember { mutableStateOf("villain_arc") }
-    var weightB by remember { mutableStateOf(0.30f) }
+    val selectedMoods = remember {
+        mutableStateListOf(
+            BlenderMoodSelection("rainy_night_drive"),
+            BlenderMoodSelection("villain_arc"),
+            BlenderMoodSelection("deep_focus")
+        )
+    }
+    var addMoodOpen by remember { mutableStateOf(false) }
     var matches by remember { mutableStateOf(emptyList<ScoredTrack>()) }
     var matchCount by remember { mutableStateOf(0) }
     var saving by remember { mutableStateOf(false) }
-    var playlistName by remember { mutableStateOf("Rainy Night Drive × Villain Arc") }
+    var playlistName by remember { mutableStateOf("Rainy Night Drive × Villain Arc × Deep Focus") }
     var savedName by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var saveError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(blender, expanded, vibeAId, vibeBId, weightB, scanPending > 0) {
+    val selectionSignature = selectedMoods.joinToString("|") { "${it.id}:${it.weight}" }
+    val selectedIds = selectedMoods.map { it.id }.toSet()
+    val totalWeight = selectedMoods.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.0001f)
+    val normalizedWeights = selectedMoods.associate { it.id to (it.weight / totalWeight) }
+    val selectedDefinitions = selectedMoods.mapNotNull { selection ->
+        SoundprintMood.entries.firstOrNull { it.id == selection.id }?.let { it to selection.weight }
+    }
+
+    LaunchedEffect(blender, expanded, selectionSignature, scanPending > 0) {
         if (!expanded) return@LaunchedEffect
         loading = true
         errorMessage = null
-        delay(120L)
+        delay(180L)
         try {
-            val result = withContext(Dispatchers.IO) {
-                blender.evaluateBlend(vibeAId, vibeBId, weightB, limit = 30)
-            }
+            val result = withContext(Dispatchers.IO) { blender.evaluateBlend(normalizedWeights, limit = 30) }
             matches = result.matches
             matchCount = result.matchingTrackCount
         } catch (cancel: CancellationException) {
@@ -117,126 +130,199 @@ internal fun VibeBlenderPanel(
             loading = false
         }
     }
-    LaunchedEffect(vibeAId, vibeBId, weightB) { savedName = null }
-
-    val vibeA = SoundprintMood.entries.first { it.id == vibeAId }
-    val vibeB = SoundprintMood.entries.first { it.id == vibeBId }
+    LaunchedEffect(selectionSignature) {
+        savedName = null
+        saveError = null
+    }
 
     AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         Column(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp)
-                .clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(15.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Brush.linearGradient(listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.075f),
+                    MaterialTheme.colorScheme.surface
+                )))
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), RoundedCornerShape(26.dp))
+                .padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("BLEND YOUR MOODS", fontSize = 9.sp, letterSpacing = 1.2.sp,
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Create one custom mix", Modifier.padding(top = 3.dp), fontSize = 16.sp,
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                            SoundprintIcon(SoundprintIcons.SlidersHorizontal, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Text("SOUNDPRINT STUDIO", fontSize = 9.sp, letterSpacing = 1.5.sp,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text("Blend your own sound.", Modifier.padding(top = 9.dp), fontSize = 21.sp,
                         fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Layer up to six moods. Shape the balance. Get a mix from your library.",
+                        Modifier.padding(top = 4.dp), fontSize = 11.sp, lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = onClose) { Text("Close") }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VibePicker("FIRST VIBE", vibeA, SoundprintMood.entries, Modifier.weight(1f)) { id ->
-                    vibeAId = id
-                    if (vibeBId == id) vibeBId = SoundprintMood.entries.first { it.id != id }.id
+
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                    .padding(13.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("YOUR VIBE RECIPE", fontSize = 9.sp, letterSpacing = 1.25.sp,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${selectedMoods.size} of ${VibeBlender.MAX_BLEND_MOODS} moods selected",
+                            Modifier.padding(top = 3.dp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Box {
+                        OutlinedButton(onClick = { addMoodOpen = true }, enabled = selectedMoods.size < VibeBlender.MAX_BLEND_MOODS) {
+                            Text("＋ Add mood", fontSize = 11.sp)
+                        }
+                        DropdownMenu(expanded = addMoodOpen, onDismissRequest = { addMoodOpen = false }) {
+                            SoundprintMood.entries.filter { it.id !in selectedIds }.forEach { mood ->
+                                DropdownMenuItem(
+                                    text = { Text(mood.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = { selectedMoods.add(BlenderMoodSelection(mood.id)); addMoodOpen = false }
+                                )
+                            }
+                        }
+                    }
                 }
-                VibePicker("SECOND VIBE", vibeB, SoundprintMood.entries.filter { it.id != vibeAId }, Modifier.weight(1f)) { vibeBId = it }
+
+                selectedDefinitions.forEach { (mood, weight) ->
+                    val index = selectedMoods.indexOfFirst { it.id == mood.id }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(mood.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface)
+                                Text("${(weight / totalWeight * 100f).toInt()}% influence",
+                                    fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                            }
+                            if (selectedMoods.size > 2) {
+                                TextButton(onClick = { if (index in selectedMoods.indices) selectedMoods.removeAt(index) }) {
+                                    Text("Remove", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                        Slider(
+                            value = weight,
+                            onValueChange = { value ->
+                                if (index in selectedMoods.indices) selectedMoods[index] = selectedMoods[index].copy(weight = value)
+                            },
+                            valueRange = 0.1f..1f,
+                            steps = 8
+                        )
+                    }
+                }
+                Text("Weights are relative. Soundprint normalizes them into one combined vibe.",
+                    fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("${((1f - weightB) * 100f).toInt()}% ${vibeA.title}  ·  ${(weightB * 100f).toInt()}% ${vibeB.title}",
-                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Slider(value = weightB, onValueChange = { weightB = it }, valueRange = 0f..1f, steps = 9)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (loading) "Updating your blend…" else "$matchCount matching tracks", fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Top 30 ranked by combined mood similarity", Modifier.padding(top = 2.dp),
-                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (loading) "Crafting your mix…" else "$matchCount tracks in your blend",
+                        fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Top 30 ranked against the combined CLAP2 vibe",
+                        Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (scanPending > 0) Text("Scan in progress", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                if (scanPending > 0) Text("SCAN IN PROGRESS", fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary)
             }
-            errorMessage?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
+
+            errorMessage?.let { Text(it, fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error) }
+
             if (matches.isEmpty()) {
-                Text(
-                    when {
-                        loading -> "Re-ranking your cached songs…"
-                        errorMessage != null -> "The mix could not be updated. Adjust the blend or try again."
-                        scanPending > 0 -> "Your mix will fill in as the library scan finishes."
-                        else -> "No cached tracks meet this blend yet. Try another balance or scan your library."
-                    }, fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.68f)).padding(15.dp)) {
+                    Text(when {
+                        loading -> "Finding the tracks that fit your recipe…"
+                        errorMessage != null -> "The mix could not be updated. Adjust the recipe or try again."
+                        scanPending > 0 -> "Your blend will fill in as the library scan finishes."
+                        else -> "No cached tracks fit this recipe yet. Try different moods or let the library scan finish."
+                    }, fontSize = 11.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             } else {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 13.dp, vertical = 7.dp)) {
                     matches.take(5).forEachIndexed { index, scored ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text((index + 1).toString().padStart(2, '0'), fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Column(Modifier.weight(1f).padding(start = 9.dp)) {
-                                Text(scored.track.title, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(scored.track.title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(scored.track.artist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Text("${(scored.score * 100f).toInt()}%", fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    if (SoundprintProGate.hasVerifiedProAccess() && matches.isNotEmpty()) playback.playTracks(matches.map { it.track })
-                    else SoundprintProGate.require("Vibe Blender")
-                }, enabled = matches.isNotEmpty() && !loading && errorMessage == null, modifier = Modifier.weight(1f)) {
-                    Text("Play blend")
-                }
-                OutlinedButton(onClick = { playlistName = "${vibeA.title} × ${vibeB.title}"; saving = true },
-                    enabled = matches.isNotEmpty() && !loading && errorMessage == null, modifier = Modifier.weight(1f)) {
-                    Text("Save playlist")
-                }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Button(
+                    onClick = {
+                        if (SoundprintProGate.hasVerifiedProAccess() && matches.isNotEmpty()) playback.playTracks(matches.map { it.track })
+                        else SoundprintProGate.require("Vibe Blender")
+                    },
+                    enabled = matches.isNotEmpty() && !loading && errorMessage == null,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Play blend", fontSize = 11.sp) }
+                OutlinedButton(
+                    onClick = {
+                        playlistName = selectedDefinitions.joinToString(" × ") { it.first.title }
+                        saving = true
+                        saveError = null
+                    },
+                    enabled = matches.isNotEmpty() && !loading && errorMessage == null,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Save playlist", fontSize = 11.sp) }
             }
-            savedName?.let { Text("Saved to Playlists · $it", fontSize = 10.sp, color = Color(0xFF32A56A)) }
+            savedName?.let { Text("✓ Saved to Playlists · $it", fontSize = 10.sp, color = Color(0xFF32A56A)) }
+            saveError?.let { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
         }
     }
 
     if (saving) {
         AlertDialog(
             onDismissRequest = { saving = false },
-            title = { Text("Save blended playlist") },
-            text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it },
-                label = { Text("Playlist name") }, singleLine = true) },
+            title = { Text("Save your vibe recipe") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = playlistName, onValueChange = { playlistName = it.take(60) },
+                        label = { Text("Playlist name") }, singleLine = true)
+                    Text("The current top 30 matches will be saved as a playlist.",
+                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    if (SoundprintProGate.hasVerifiedProAccess() && playlistName.isNotBlank() && matches.isNotEmpty()) {
-                        libraryManager.createPlaylist(playlistName.trim(), matches.map { it.track.id })
-                        savedName = playlistName.trim()
-                        saving = false
-                    } else SoundprintProGate.require("Vibe Blender")
-                }, enabled = playlistName.isNotBlank() && matches.isNotEmpty() && !loading && errorMessage == null) { Text("Save") }
+                    if (!SoundprintProGate.hasVerifiedProAccess()) {
+                        SoundprintProGate.require("Vibe Blender")
+                        return@TextButton
+                    }
+                    val safeName = playlistName.trim()
+                    if (safeName.isBlank() || matches.isEmpty()) return@TextButton
+                    runCatching { libraryManager.createPlaylist(safeName, matches.map { it.track.id }) }
+                        .onSuccess { savedName = safeName; saving = false; saveError = null }
+                        .onFailure { saveError = it.message ?: "Playlist could not be saved. Try again." }
+                }, enabled = playlistName.isNotBlank() && matches.isNotEmpty() && !loading) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { saving = false }) { Text("Cancel") } }
         )
-    }
-}
-
-@Composable
-private fun VibePicker(label: String, selected: SoundprintMood, options: List<SoundprintMood>,
-    modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Column(modifier) {
-        Text(label, fontSize = 9.sp, letterSpacing = 1.1.sp, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = { menuOpen = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(selected.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(option.title) }, onClick = { onSelect(option.id); menuOpen = false })
-            }
-        }
     }
 }
