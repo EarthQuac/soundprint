@@ -849,7 +849,7 @@ fun ClapDiscoverScreen(
         val quickMoods = if (moodSearchQuery.isBlank()) discoverLegacyMoods
             else discoverLegacyMoods.filter { moodSearchMatches(moodSearchQuery.trim(), it.id, it.title) }
         val catalogMoods = if (moodSearchQuery.isBlank()) emptyList()
-            else SoundprintMood.entries.filter { moodSearchMatches(moodSearchQuery.trim(), mood.id, mood.title) }
+            else SoundprintMood.entries.filter { candidateMood: SoundprintMood -> moodSearchMatches(moodSearchQuery.trim(), candidateMood.id, candidateMood.title) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             quickMoods.forEach { mood ->
                 val active = selectedLegacyMood == mood.id
