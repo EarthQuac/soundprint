@@ -832,7 +832,6 @@ fun ClapDiscoverScreen(
                         }
                     }
                 }
-                }
             }
         }
 
