@@ -26,17 +26,44 @@ object SoundprintGenreInference {
         "Soul", "Funk", "Disco", "Soundtrack"
     )
 
-    // These are the eight labels emitted by the CLAP2 checkpoint. Do not
-    // consume retired or hypothetical mood names as if the model predicted them.
+    // CLAP2's 36 scene-vibe labels provide evidence for genre suggestions, not genre logits.
     private val moodGenres = mapOf(
-        "workout" to listOf("Electronic", "Hip-Hop", "Rock", "Metal"),
-        "chill" to listOf("Ambient", "R&B", "Indie", "Trip-hop"),
-        "sleep" to listOf("Ambient", "Classical", "Soundtrack"),
-        "instrumental" to listOf("Ambient", "Classical", "Soundtrack", "Jazz"),
-        "intense" to listOf("Metal", "Hard Rock", "Electronic", "Alternative"),
-        "confident" to listOf("Hip-Hop", "Rock", "R&B"),
-        "focus" to listOf("Classical", "Ambient", "Soundtrack"),
-        "sad" to listOf("Indie", "R&B", "Alternative", "Soul")
+        "rainy_night_drive" to listOf("Synth-pop", "R&B", "Ambient", "Trip-hop"),
+        "3_am_overthinking" to listOf("Indie", "R&B", "Dream Pop", "Trip-hop"),
+        "midnight_city_neon" to listOf("Electronic", "House", "Synth-pop", "Techno"),
+        "afterhours_lounge" to listOf("Jazz", "House", "Funk", "Electronic"),
+        "highway_cruise" to listOf("Rock", "Pop", "Indie", "Electronic"),
+        "windows_down_sunset" to listOf("Pop", "Hip-Hop", "Indie", "Soul"),
+        "main_character_walk" to listOf("Pop", "Hip-Hop", "Indie", "Rock"),
+        "villain_arc" to listOf("Metal", "Electronic", "Soundtrack", "Alternative"),
+        "gym_beast_mode" to listOf("Metal", "Hip-Hop", "Rock", "Electronic"),
+        "pre_game_hype" to listOf("Dance", "Hip-Hop", "Electronic", "Pop"),
+        "unstoppable" to listOf("Rock", "Hip-Hop", "Soundtrack", "Pop"),
+        "boss_mode" to listOf("Hip-Hop", "R&B", "Electronic", "Soul"),
+        "sunday_morning_coffee" to listOf("Folk", "Soul", "Indie", "Jazz"),
+        "golden_hour" to listOf("Dream Pop", "Indie", "Electronic", "Pop"),
+        "cloud_nine" to listOf("Dream Pop", "Ambient", "Electronic", "Shoegaze"),
+        "lo_fi_chill" to listOf("Hip-Hop", "Trip-hop", "Jazz", "Electronic"),
+        "cozy_rainy_window" to listOf("Classical", "Indie", "Ambient", "Folk"),
+        "beach_and_poolside" to listOf("Reggae", "Dance", "House", "Electronic"),
+        "deep_focus" to listOf("Ambient", "Electronic", "Classical", "Soundtrack"),
+        "code_and_grind" to listOf("Synth-pop", "Techno", "Electronic", "Trip-hop"),
+        "pure_instrumental" to listOf("Classical", "Folk", "Jazz", "Soundtrack"),
+        "classical_and_piano" to listOf("Classical", "Soundtrack", "Jazz"),
+        "ambient_drift" to listOf("Ambient", "Soundtrack", "Electronic", "Shoegaze"),
+        "sleep_and_wind_down" to listOf("Ambient", "Classical", "Soundtrack"),
+        "heartbreak_ballad" to listOf("R&B", "Soul", "Pop", "Indie"),
+        "nostalgic_throwback" to listOf("Pop", "Rock", "R&B", "Soul"),
+        "sad_and_rainy" to listOf("Indie", "R&B", "Soul", "Alternative"),
+        "euphoric_rush" to listOf("Dance", "Electronic", "Pop", "House"),
+        "bittersweet" to listOf("Indie", "Pop", "Alternative", "Dream Pop"),
+        "dark_and_broody" to listOf("Alternative", "Punk", "R&B", "Trip-hop"),
+        "late_night_randb" to listOf("R&B", "Soul", "Jazz", "Funk"),
+        "afro_and_amapiano_groove" to listOf("Dance", "House", "Electronic", "Funk"),
+        "club_and_festival" to listOf("Dance", "House", "Techno", "Electronic"),
+        "feel_good_singalong" to listOf("Pop", "Rock", "Dance", "Soul"),
+        "acoustic_unplugged" to listOf("Folk", "Indie", "Country", "Soul"),
+        "heavy_and_aggressive" to listOf("Metal", "Hard Rock", "Electronic", "Alternative")
     )
 
     private val lyricSignals = listOf(
@@ -59,7 +86,7 @@ object SoundprintGenreInference {
     fun suggest(profile: ClapMoodProfile?, lyrics: String): List<SoundprintGenreSuggestion> {
         val scores = linkedMapOf<String, Float>()
         val evidence = linkedMapOf<String, MutableSet<String>>()
-        // CLAP2 emits eight audio-mood embeddings, not genre logits.
+        // CLAP2 emits ranked scene-vibe similarities, not genre logits.
         // Mood is evidence for genre suggestions, never a fabricated direct genre prediction.
         profile?.scores?.forEach { (mood, score) ->
             moodGenres[mood].orEmpty().forEachIndexed { index, genre ->
