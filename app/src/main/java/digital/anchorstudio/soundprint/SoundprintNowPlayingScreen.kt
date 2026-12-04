@@ -432,11 +432,8 @@ fun SoundprintNowPlayingScreen(
 
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        if (ambientGlow && artwork != null && LocalSoundprintDarkTheme.current) {
-            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(.55f).alpha(.25f)) {
-                TrackArtwork(artwork, title, Modifier.fillMaxSize().blur(42.dp), seed = trackId)
-            }
-        }
+        // Keep the artwork-derived ambient light inside the artwork's list item.
+        // It now scrolls with the record instead of remaining pinned to the screen.
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
@@ -467,6 +464,11 @@ fun SoundprintNowPlayingScreen(
             }
             item {
                 Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
+                    if (ambientGlow && artwork != null && LocalSoundprintDarkTheme.current) {
+                        Box(Modifier.matchParentSize().alpha(.25f)) {
+                            TrackArtwork(artwork, title, Modifier.fillMaxSize().blur(42.dp), seed = trackId)
+                        }
+                    }
                     val rotationTransition = rememberInfiniteTransition(label = "vinyl-rotation")
                     val rotation by rotationTransition.animateFloat(
                         initialValue = 0f,

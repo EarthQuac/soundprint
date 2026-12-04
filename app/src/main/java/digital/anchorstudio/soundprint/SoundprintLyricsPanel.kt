@@ -1053,11 +1053,18 @@ fun SoundprintLyricsPanel(
         if (karaokeMode && lines.isNotEmpty()) {
             Dialog(
                 onDismissRequest = { karaokeMode = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                    dismissOnClickOutside = false
+                )
             ) {
                 Box(
                     Modifier.fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
+                        // The fullscreen modal must own empty-space taps too; otherwise
+                        // taps can fall through to controls on the Now Playing screen.
+                        .clickable(interactionSource = null, indication = null) { }
                         .padding(horizontal = 20.dp, vertical = 32.dp)
                 ) {
                     Text(
