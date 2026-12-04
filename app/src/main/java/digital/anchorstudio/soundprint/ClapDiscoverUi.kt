@@ -523,6 +523,7 @@ fun ClapDiscoverScreen(
     var corrections by remember { mutableStateOf(scanner.moodCorrections()) }
     var selectedMood by remember { mutableStateOf<SoundprintMood?>(null) }
     var vibeBlenderExpanded by remember { mutableStateOf(false) }
+    var scanSongsExpanded by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
@@ -666,92 +667,128 @@ fun ClapDiscoverScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(0.dp))
-                Text(
-                    "SONG-BY-SONG STATUS · ${tracks.size}",
-                    fontSize = 9.sp,
-                    letterSpacing = 1.2.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                tracks.forEach { track ->
-                    val isComplete = profiles.containsKey(track.id) || corrections.containsKey(track.id)
-                    val failure = scan.failureMessages[track.id]
-                    val isCurrent = scan.currentTrackId == track.id
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        when {
-                            failure != null -> ScanStatusMark(kind = "error")
-                            isComplete -> ScanStatusMark(kind = "success")
-                            isCurrent -> CircularProgressIndicator(
-                                Modifier.size(17.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp
-                            )
-                            else -> ScanStatusMark(kind = "pending")
-                        }
-                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    track.title,
-                                    modifier = Modifier.weight(1f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (scan.lastCompletedTrackId == track.id && !scan.running) {
-                                    Text(
-                                        "LAST SCANNED",
-                                        modifier = Modifier.padding(start = 7.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primaryContainer)
-                                            .padding(horizontal = 7.dp, vertical = 3.dp),
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.4.sp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                            Text(
-                                when {
-                                    failure != null -> failure
-                                    isComplete -> "Scanned successfully"
-                                    isCurrent -> scan.stage.ifBlank { "Analysing on this device" }
-                                    else -> "Waiting to be scanned"
-                                },
-                                modifier = Modifier.padding(top = 2.dp),
-                                fontSize = 10.sp,
-                                color = when {
-                                    failure != null -> Color(0xFFD97968)
-                                    isComplete -> Color(0xFF32A56A)
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { scanSongsExpanded = !scanSongsExpanded }
+                        .padding(vertical = 9.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            when {
-                                failure != null -> "Error"
-                                isComplete -> "Done"
-                                isCurrent -> "Scanning"
-                                else -> "Pending"
-                            },
+                            "SONGS IN PROGRESS",
                             fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                failure != null -> Color(0xFFD97968)
-                                isComplete -> Color(0xFF32A56A)
-                                isCurrent -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "${tracks.size} songs · ${waitingCount} waiting · ${scan.completed} scanned",
+                            modifier = Modifier.padding(top = 3.dp),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
+                    Text(
+                        if (scanSongsExpanded) "Hide  ⌃" else "Show  ⌄",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                AnimatedVisibility(
+                    visible = scanSongsExpanded,
+                    enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        tracks.forEach { track ->
+                            val isComplete = profiles.containsKey(track.id) || corrections.containsKey(track.id)
+                            val failure = scan.failureMessages[track.id]
+                            val isCurrent = scan.currentTrackId == track.id
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                when {
+                                    failure != null -> ScanStatusMark(kind = "error")
+                                    isComplete -> ScanStatusMark(kind = "success")
+                                    isCurrent -> CircularProgressIndicator(
+                                        Modifier.size(17.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        strokeWidth = 2.dp
+                                    )
+                                    else -> ScanStatusMark(kind = "pending")
+                                }
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            track.title,
+                                            modifier = Modifier.weight(1f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (scan.lastCompletedTrackId == track.id && !scan.running) {
+                                            Text(
+                                                "LAST SCANNED",
+                                                modifier = Modifier.padding(start = 7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.4.sp,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        when {
+                                            failure != null -> failure
+                                            isComplete -> "Scanned successfully"
+                                            isCurrent -> scan.stage.ifBlank { "Analysing on this device" }
+                                            else -> "Waiting to be scanned"
+                                        },
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        fontSize = 10.sp,
+                                        color = when {
+                                            failure != null -> Color(0xFFD97968)
+                                            isComplete -> Color(0xFF32A56A)
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    when {
+                                        failure != null -> "Error"
+                                        isComplete -> "Done"
+                                        isCurrent -> "Scanning"
+                                        else -> "Pending"
+                                    },
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        failure != null -> Color(0xFFD97968)
+                                        isComplete -> Color(0xFF32A56A)
+                                        isCurrent -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 }
             }
         }
