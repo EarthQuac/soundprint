@@ -486,6 +486,7 @@ fun ClapDiscoverScreen(
     }
     var corrections by remember { mutableStateOf(scanner.moodCorrections()) }
     var selectedMood by remember { mutableStateOf<SoundprintMood?>(null) }
+    var selectedVibeCategory by remember { mutableStateOf("Late Night") }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
 
@@ -663,7 +664,22 @@ fun ClapDiscoverScreen(
         Text("Choose a mood", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         Text("Tap one to jump straight to matching songs.", modifier = Modifier.padding(top = 4.dp, bottom = 12.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SoundprintMood.entries.forEach { mood ->
+            SoundprintMood.entries.map { it.category }.distinct().forEach { category ->
+                val activeCategory = selectedVibeCategory == category
+                Row(
+                    modifier = Modifier.clip(CircleShape)
+                        .background(if (activeCategory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { selectedVibeCategory = category }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(category, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (activeCategory) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            SoundprintMood.entries.filter { it.category == selectedVibeCategory }.forEach { mood ->
                 val active = selectedMood == mood
                 Row(
                     modifier = Modifier.clip(CircleShape)
