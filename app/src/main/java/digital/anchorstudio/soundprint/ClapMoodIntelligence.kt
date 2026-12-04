@@ -16,15 +16,43 @@ const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-moods-32khz-dynamic30-
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
 private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
-enum class SoundprintMood(val id: String, val title: String) {
-    WORKOUT("workout", "Workout"),
-    CHILL("chill", "Chill"),
-    SLEEP("sleep", "Sleep"),
-    INSTRUMENTAL("instrumental", "Instrumental"),
-    INTENSE("intense", "Intense"),
-    CONFIDENT("confident", "Confident"),
-    FOCUS("focus", "Focus"),
-    SAD("sad", "Sad")
+enum class SoundprintMood(val id: String, val title: String, val category: String) {
+    RAINY_NIGHT_DRIVE("rainy_night_drive", "Rainy Night Drive", "Late Night"),
+    3_AM_OVERTHINKING("3_am_overthinking", "3 AM Overthinking", "Late Night"),
+    MIDNIGHT_CITY_NEON("midnight_city_neon", "Midnight City Neon", "Late Night"),
+    AFTERHOURS_LOUNGE("afterhours_lounge", "Afterhours Lounge", "Late Night"),
+    HIGHWAY_CRUISE("highway_cruise", "Highway Cruise", "Late Night"),
+    WINDOWS_DOWN_SUNSET("windows_down_sunset", "Windows Down Sunset", "Late Night"),
+    MAIN_CHARACTER_WALK("main_character_walk", "Main Character Walk", "Main Character"),
+    VILLAIN_ARC("villain_arc", "Villain Arc", "Main Character"),
+    GYM_BEAST_MODE("gym_beast_mode", "Gym Beast Mode", "Main Character"),
+    PRE_GAME_HYPE("pre_game_hype", "Pre-Game Hype", "Main Character"),
+    UNSTOPPABLE("unstoppable", "Unstoppable", "Main Character"),
+    BOSS_MODE("boss_mode", "Boss Mode", "Main Character"),
+    SUNDAY_MORNING_COFFEE("sunday_morning_coffee", "Sunday Morning Coffee", "Chill"),
+    GOLDEN_HOUR("golden_hour", "Golden Hour", "Chill"),
+    CLOUD_NINE("cloud_nine", "Cloud Nine", "Chill"),
+    LO_FI_CHILL("lo_fi_chill", "Lo-Fi Chill", "Chill"),
+    COZY_RAINY_WINDOW("cozy_rainy_window", "Cozy Rainy Window", "Chill"),
+    BEACH_AND_POOLSIDE("beach_and_poolside", "Beach & Poolside", "Chill"),
+    DEEP_FOCUS("deep_focus", "Deep Focus", "Focus"),
+    CODE_AND_GRIND("code_and_grind", "Code & Grind", "Focus"),
+    PURE_INSTRUMENTAL("pure_instrumental", "Pure Instrumental", "Focus"),
+    CLASSICAL_AND_PIANO("classical_and_piano", "Classical & Piano", "Focus"),
+    AMBIENT_DRIFT("ambient_drift", "Ambient Drift", "Focus"),
+    SLEEP_AND_WIND_DOWN("sleep_and_wind_down", "Sleep & Wind Down", "Focus"),
+    HEARTBREAK_BALLAD("heartbreak_ballad", "Heartbreak Ballad", "Feels"),
+    NOSTALGIC_THROWBACK("nostalgic_throwback", "Nostalgic Throwback", "Feels"),
+    SAD_AND_RAINY("sad_and_rainy", "Sad & Rainy", "Feels"),
+    EUPHORIC_RUSH("euphoric_rush", "Euphoric Rush", "Feels"),
+    BITTERSWEET("bittersweet", "Bittersweet", "Feels"),
+    DARK_AND_BROODY("dark_and_broody", "Dark & Broody", "Feels"),
+    LATE_NIGHT_RANDB("late_night_randb", "Late Night R&B", "Groove"),
+    AFRO_AND_AMAPIANO_GROOVE("afro_and_amapiano_groove", "Afro & Amapiano Groove", "Groove"),
+    CLUB_AND_FESTIVAL("club_and_festival", "Club & Festival", "Groove"),
+    FEEL_GOOD_SINGALONG("feel_good_singalong", "Feel-Good Singalong", "Groove"),
+    ACOUSTIC_UNPLUGGED("acoustic_unplugged", "Acoustic Unplugged", "Groove"),
+    HEAVY_AND_AGGRESSIVE("heavy_and_aggressive", "Heavy & Aggressive", "Groove")
 }
 
 data class ClapMoodProfile(
