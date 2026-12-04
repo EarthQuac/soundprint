@@ -70,23 +70,14 @@ private val playerMoodChoices = SoundprintMood.entries.map { mood ->
         label = mood.title,
         clapMoodId = mood.id,
         category = mood.category,
-        icon = when (mood) {
-            SoundprintMood.WORKOUT -> "zap"
-            SoundprintMood.CHILL -> "waves"
-            SoundprintMood.SLEEP -> "moon"
-            SoundprintMood.INSTRUMENTAL -> "music"
-            SoundprintMood.INTENSE -> "zap"
-            SoundprintMood.CONFIDENT -> "heart"
-            SoundprintMood.FOCUS -> "brain"
-            SoundprintMood.SAD -> "cloud-rain"
-            else -> when (mood.category) {
-                "Late Night" -> "moon"
-                "Main Character" -> "zap"
-                "Chill" -> "waves"
-                "Focus" -> "brain"
-                "Feels" -> "heart"
-                else -> "music"
-            }
+        icon = when (mood.category) {
+            "Late Night" -> "moon"
+            "Main Character" -> "zap"
+            "Chill" -> "waves"
+            "Focus" -> "brain"
+            "Feels" -> "heart"
+            "Groove" -> "music"
+            else -> "music"
         }
     )
 }
