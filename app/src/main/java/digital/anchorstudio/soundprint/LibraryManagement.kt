@@ -21,7 +21,88 @@ data class RecycleBinEntry(val track:MusicTrack,val removedAt:Long,val reason:St
 data class LibraryAlbum(val id:String,val name:String,val artist:String,val tracks:List<MusicTrack>,val artworkUri:String?,val durationMs:Long)
 data class LibraryArtist(val name:String,val tracks:List<MusicTrack>,val albums:Int)
 data class LibraryCategory(val name:String,val tracks:List<MusicTrack>)
-data class AudioRuleProfile(val energy:Double?=null,val tempo:Double?=null,val moodLabel:String?=null,val hasLyrics:Boolean?=null)
+data class AudioRuleProfile(val energy:Double?=null,val tempo:Double?=null,val moodLabel:String?=null,val hasLyrics:Boolean?=null,val moodLabels:Set<String> = emptySet())
+ 
+private val CLAP_LEGACY_MOOD_LABELS = mapOf(
+    "rainy_night_drive" to setOf("late-night", "driving"),
+    "3_am_overthinking" to setOf("late-night", "sad", "melancholy"),
+    "midnight_city_neon" to setOf("late-night", "driving", "upbeat"),
+    "afterhours_lounge" to setOf("late-night", "chill"),
+    "highway_cruise" to setOf("driving", "upbeat"),
+    "windows_down_sunset" to setOf("driving", "happy", "upbeat"),
+    "main_character_walk" to setOf("confident", "upbeat"),
+    "villain_arc" to setOf("intense", "angry"),
+    "gym_beast_mode" to setOf("workout", "upbeat"),
+    "pre_game_hype" to setOf("party", "upbeat"),
+    "unstoppable" to setOf("confident", "upbeat"),
+    "boss_mode" to setOf("confident"),
+    "sunday_morning_coffee" to setOf("chill", "peaceful"),
+    "golden_hour" to setOf("chill", "dreamy", "nostalgic"),
+    "cloud_nine" to setOf("dreamy", "happy", "chill"),
+    "lo_fi_chill" to setOf("chill", "focus"),
+    "cozy_rainy_window" to setOf("chill", "peaceful"),
+    "beach_and_poolside" to setOf("chill", "happy", "upbeat"),
+    "deep_focus" to setOf("focus", "instrumental"),
+    "code_and_grind" to setOf("focus", "instrumental"),
+    "pure_instrumental" to setOf("instrumental"),
+    "classical_and_piano" to setOf("instrumental", "focus", "peaceful"),
+    "ambient_drift" to setOf("instrumental", "dreamy", "peaceful", "sleep"),
+    "sleep_and_wind_down" to setOf("sleep", "peaceful"),
+    "heartbreak_ballad" to setOf("sad", "melancholy", "romantic"),
+    "nostalgic_throwback" to setOf("nostalgic", "melancholy"),
+    "sad_and_rainy" to setOf("sad", "melancholy"),
+    "euphoric_rush" to setOf("upbeat", "happy", "party"),
+    "bittersweet" to setOf("melancholy", "nostalgic"),
+    "dark_and_broody" to setOf("intense", "melancholy", "late-night"),
+    "late_night_randb" to setOf("late-night", "romantic", "chill"),
+    "afro_and_amapiano_groove" to setOf("party", "upbeat", "happy"),
+    "club_and_festival" to setOf("party", "upbeat", "intense"),
+    "feel_good_singalong" to setOf("happy", "upbeat", "party"),
+    "acoustic_unplugged" to setOf("chill", "peaceful"),
+    "heavy_and_aggressive" to setOf("intense", "angry"),
+    "workout" to setOf("workout"),
+    "driving" to setOf("driving"),
+    "chill" to setOf("chill"),
+    "focus" to setOf("focus"),
+    "party" to setOf("party"),
+    "upbeat" to setOf("upbeat"),
+    "happy" to setOf("happy"),
+    "sad" to setOf("sad"),
+    "romantic" to setOf("romantic"),
+    "sleep" to setOf("sleep"),
+    "late-night" to setOf("late-night"),
+    "angry" to setOf("angry"),
+    "dreamy" to setOf("dreamy"),
+    "peaceful" to setOf("peaceful"),
+    "melancholy" to setOf("melancholy"),
+    "confident" to setOf("confident"),
+    "nostalgic" to setOf("nostalgic"),
+    "intense" to setOf("intense"),
+    "instrumental" to setOf("instrumental")
+)
+
+private val CLAP_VIBE_ENERGY = mapOf(
+    "rainy_night_drive" to .34, "3_am_overthinking" to .16, "midnight_city_neon" to .65,
+    "afterhours_lounge" to .32, "highway_cruise" to .78, "windows_down_sunset" to .72,
+    "main_character_walk" to .72, "villain_arc" to .85, "gym_beast_mode" to .97,
+    "pre_game_hype" to .98, "unstoppable" to .92, "boss_mode" to .64,
+    "sunday_morning_coffee" to .20, "golden_hour" to .40, "cloud_nine" to .55,
+    "lo_fi_chill" to .26, "cozy_rainy_window" to .15, "beach_and_poolside" to .72,
+    "deep_focus" to .25, "code_and_grind" to .62, "pure_instrumental" to .50,
+    "classical_and_piano" to .32, "ambient_drift" to .08, "sleep_and_wind_down" to .03,
+    "heartbreak_ballad" to .16, "nostalgic_throwback" to .42, "sad_and_rainy" to .12,
+    "euphoric_rush" to .97, "bittersweet" to .38, "dark_and_broody" to .58,
+    "late_night_randb" to .38, "afro_and_amapiano_groove" to .82, "club_and_festival" to .98,
+    "feel_good_singalong" to .82, "acoustic_unplugged" to .32, "heavy_and_aggressive" to .99
+)
+
+private val LEGACY_MOOD_ENERGY = mapOf(
+    "workout" to .95, "upbeat" to .78, "chill" to .25, "focus" to .30, "sleep" to .05,
+    "driving" to .65, "party" to .95, "happy" to .75, "sad" to .15, "romantic" to .35,
+    "late-night" to .20, "angry" to .95, "dreamy" to .20, "peaceful" to .10,
+    "melancholy" to .15, "confident" to .75, "nostalgic" to .35, "intense" to .95,
+    "instrumental" to .35
+)
 
 enum class SmartField { PLAY_COUNT,LAST_PLAYED_DAYS_AGO,NEVER_PLAYED,SKIP_COUNT,USUAL_HOUR,DATE_ADDED,GENRE,ARTIST,ALBUM,FOLDER,YEAR,DURATION,FAVORITE,HAS_LYRICS,MOOD_LABEL,ENERGY,TEMPO }
 enum class SmartOperator { EQ,NEQ,CONTAINS,NOT_CONTAINS,GT,GTE,LT,LTE }
@@ -373,24 +454,40 @@ class MusicLibraryManager(context:Context) {
     fun clapMoodProfiles():Map<String,ClapMoodProfile> =
         repository.tracks().mapNotNull { track -> repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)?.let { track.id to it } }.toMap()
     fun clapAudioRuleProfiles():Map<String,AudioRuleProfile> {
-        val energyWeights=mapOf(
-            "workout" to .95,"upbeat" to .78,"chill" to .25,"focus" to .30,"sleep" to .05,
-            "driving" to .65,"party" to .95,"happy" to .75,"sad" to .15,"romantic" to .35,
-            "late-night" to .20,"angry" to .95,"dreamy" to .20,"peaceful" to .10,
-            "melancholy" to .15,"confident" to .75,"nostalgic" to .35,"intense" to .95
-        )
-        val result=clapMoodProfiles().mapValues { (_,profile) ->
-            val total=profile.scores.values.sum().coerceAtLeast(1e-9f)
-            val energy=profile.scores.entries.sumOf { (mood,score) -> score.toDouble()*(energyWeights[mood] ?: .5) }/total*100.0
-            AudioRuleProfile(energy=energy,moodLabel=profile.primaryMood?.id)
+        val result = clapMoodProfiles().mapValues { (_, profile) ->
+            // CLAP2 stores its top three new-vibe similarities in (cosine + 1) / 2
+            // form. Convert back to cosine before applying the shared legacy playlist labels.
+            val scored = profile.scores.mapNotNull { (vibeId, storedScore) ->
+                val similarity = (storedScore * 2f - 1f).coerceIn(-1f, 1f)
+                val energyWeight = CLAP_VIBE_ENERGY[vibeId] ?: LEGACY_MOOD_ENERGY[vibeId]
+                if (energyWeight == null || similarity < CLAP_MOOD_CONFIDENCE_THRESHOLD) null
+                else Triple(vibeId, similarity, energyWeight)
+            }
+            val total = scored.sumOf { it.second.toDouble() }
+            val energy = if (total > 1e-9) {
+                scored.sumOf { it.second.toDouble() * it.third } / total * 100.0
+            } else null
+            val labels = scored.flatMap { (vibeId, _, _) ->
+                CLAP_LEGACY_MOOD_LABELS[vibeId].orEmpty()
+            }.toSet()
+            val primaryVibe = scored.maxByOrNull { it.second }?.first
+            val primaryLabel = primaryVibe?.let { CLAP_LEGACY_MOOD_LABELS[it]?.firstOrNull() ?: it }
+            AudioRuleProfile(energy = energy, moodLabel = primaryLabel, moodLabels = labels)
         }.toMutableMap()
-        val corrections=runCatching {
-            val raw=clapPreferences.getString("mood_corrections",null) ?: return@runCatching emptyMap()
-            val json=JSONObject(raw)
+
+        val corrections = runCatching {
+            val raw = clapPreferences.getString("mood_corrections", null) ?: return@runCatching emptyMap()
+            val json = JSONObject(raw)
             json.keys().asSequence().associateWith { json.getString(it) }
         }.getOrDefault(emptyMap())
-        corrections.forEach { (trackId,moodId) ->
-            result[trackId]=AudioRuleProfile(energy=energyWeights[moodId]?.times(100.0),moodLabel=moodId)
+        corrections.forEach { (trackId, moodId) ->
+            val labels = CLAP_LEGACY_MOOD_LABELS[moodId] ?: setOf(moodId)
+            val energy = CLAP_VIBE_ENERGY[moodId] ?: LEGACY_MOOD_ENERGY[moodId]
+            result[trackId] = AudioRuleProfile(
+                energy = energy?.times(100.0),
+                moodLabel = labels.firstOrNull() ?: moodId,
+                moodLabels = labels
+            )
         }
         return result
     }
@@ -691,7 +788,7 @@ fun evaluateNativeSmartPlaylist(playlist:NativeSmartPlaylist,context:SmartPlayli
             SmartField.DURATION -> track.durationMs/1000.0
             SmartField.FAVORITE -> track.isFavorite
             SmartField.HAS_LYRICS -> profile?.hasLyrics
-            SmartField.MOOD_LABEL -> profile?.moodLabel.orEmpty()
+            SmartField.MOOD_LABEL -> profile?.let { if (it.moodLabels.isNotEmpty()) it.moodLabels else listOfNotNull(it.moodLabel) }.orEmpty()
             SmartField.ENERGY -> profile?.energy ?: 0.0
             SmartField.TEMPO -> profile?.tempo
         }
@@ -699,6 +796,16 @@ fun evaluateNativeSmartPlaylist(playlist:NativeSmartPlaylist,context:SmartPlayli
     fun matches(actual:Any?,condition:SmartCondition):Boolean {
         if (actual == null) return false
         val expected=condition.value.trim()
+        if (actual is Iterable<*>) {
+            val values = actual.filterNotNull().map { it.toString() }
+            return when (condition.operator) {
+                SmartOperator.EQ -> values.any { it.equals(expected, true) }
+                SmartOperator.NEQ -> values.none { it.equals(expected, true) }
+                SmartOperator.CONTAINS -> values.any { it.contains(expected, true) }
+                SmartOperator.NOT_CONTAINS -> values.none { it.contains(expected, true) }
+                else -> false
+            }
+        }
         val numeric=expected.toDoubleOrNull()
         return when(condition.operator) {
             SmartOperator.EQ -> if(actual is Number) numeric!=null&&actual.toDouble()==numeric else actual.toString().equals(expected,true)
