@@ -456,10 +456,10 @@ class MusicLibraryManager(context:Context) {
     fun forEachClapAudioEmbedding(action:(MusicTrack,FloatArray)->Unit):Int =
         repository.forEachClapAudioEmbedding(CLAP_MODEL_VERSION,action)
     fun clearClapMoodProfile(trackId:String) = repository.clearClapMoodProfile(trackId)
-    fun clapMoodProfiles():Map<String,ClapMoodProfile> =
-        repository.tracks().mapNotNull { track -> repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)?.let { track.id to it } }.toMap()
-    fun clapAudioRuleProfiles():Map<String,AudioRuleProfile> {
-        val result = clapMoodProfiles().mapValues { (_, profile) ->
+    fun clapMoodProfiles(tracks:List<MusicTrack> = repository.tracks()):Map<String,ClapMoodProfile> =
+        tracks.mapNotNull { track -> repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)?.let { track.id to it } }.toMap()
+    fun clapAudioRuleProfiles(tracks:List<MusicTrack> = repository.tracks()):Map<String,AudioRuleProfile> {
+        val result = clapMoodProfiles(tracks).mapValues { (_, profile) ->
             // CLAP2 stores every credible new-vibe similarity in (cosine + 1) / 2
             // form. Convert back to cosine before applying overlapping legacy mood labels.
             val scored = profile.scores.mapNotNull { (vibeId, storedScore) ->
@@ -498,6 +498,22 @@ class MusicLibraryManager(context:Context) {
         }
         return result
     }
+
+    /**
+     * Builds one consistent library snapshot for Smart Playlists. The same track list
+     * is used to read CLAP profiles, avoiding a second whole-library query and keeping
+     * mood IDs, legacy aliases, and track rows in sync for this evaluation pass.
+     */
+    fun smartPlaylistContext(tracks:List<MusicTrack> = repository.tracks()):SmartPlaylistContext {
+        val historyEnabled = SoundprintListeningPreferences.historyEnabled(appContext)
+        return SmartPlaylistContext(
+            tracks = tracks,
+            stats = listeningStats(),
+            history = if (historyEnabled) listeningEvents(10000) else emptyList(),
+            audioProfiles = clapAudioRuleProfiles(tracks)
+        )
+    }
+
     fun updateSongMetadata(id:String,title:String,artist:String,album:String,genre:String,year:Int?=null) {
         val current=repository.track(id) ?: throw IllegalArgumentException("Song not found.")
         repository.updateTrack(current.copy(
@@ -704,9 +720,9 @@ class MusicLibraryManager(context:Context) {
     fun evaluateSmartPlaylist(id:String,profiles:Map<String,AudioRuleProfile> = emptyMap()):List<MusicTrack> {
         if (!SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext)) return emptyList()
         val playlist=smartPlaylists().firstOrNull { it.id==id } ?: return emptyList()
-        val resolvedProfiles=clapAudioRuleProfiles()+profiles
-        val history = if (SoundprintListeningPreferences.historyEnabled(appContext)) state.history(10000) else emptyList()
-        return evaluateNativeSmartPlaylist(playlist,SmartPlaylistContext(repository.tracks(),listeningStats(),history,resolvedProfiles))
+        val snapshot = smartPlaylistContext()
+        val context = if (profiles.isEmpty()) snapshot else snapshot.copy(audioProfiles = snapshot.audioProfiles + profiles)
+        return evaluateNativeSmartPlaylist(playlist,context)
     }
 
     fun saveTwinSenseFingerprint(fingerprint:TwinSenseFingerprint)=repository.saveTwinSenseFingerprint(fingerprint)

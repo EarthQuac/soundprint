@@ -116,8 +116,9 @@ private val smartPlaylistMoodOptions = listOf(
     "workout" to "Workout", "chill" to "Chill", "focus" to "Focus", "happy" to "Happy",
     "sad" to "Sad", "party" to "Party", "sleep" to "Sleep", "driving" to "Driving",
     "romantic" to "Romantic", "angry" to "Angry", "upbeat" to "Upbeat", "intense" to "Intense",
-    "peaceful" to "Peaceful", "dreamy" to "Dreamy", "nostalgic" to "Nostalgic", "instrumental" to "Instrumental"
-) + SoundprintMood.entries.map { it.id to it.title }
+    "peaceful" to "Peaceful", "dreamy" to "Dreamy", "nostalgic" to "Nostalgic", "instrumental" to "Instrumental",
+    "late-night" to "Late Night", "melancholy" to "Melancholy", "confident" to "Confident"
+).plus(SoundprintMood.entries.map { it.id to it.title }).distinctBy { it.first }
 
 private fun smartFieldLabel(field: SmartField) = smartFields.first { it.first == field }.second.first
 private fun smartFieldType(field: SmartField) = smartFields.first { it.first == field }.second.second
@@ -194,14 +195,9 @@ fun SoundprintPlaylistsScreen(
         data = withContext(Dispatchers.IO) {
             val tracks = libraryManager.allSongs()
             val smart = libraryManager.smartPlaylists()
-            val historyEnabled = SoundprintListeningPreferences.historyEnabled(context)
-            val smartContext = SmartPlaylistContext(
-                tracks = tracks,
-                stats = libraryManager.listeningStats(),
-                history = if (historyEnabled) libraryManager.listeningEvents(10000) else emptyList(),
-                audioProfiles = libraryManager.clapAudioRuleProfiles()
-            )
+            val smartContext = libraryManager.smartPlaylistContext(tracks)
             val results = smart.associate { it.id to evaluateNativeSmartPlaylist(it, smartContext) }
+            val historyEnabled = SoundprintListeningPreferences.historyEnabled(context)
             val recent = if (historyEnabled) {
                 libraryManager.listeningHistory(500).mapNotNull { it.second }.distinctBy { it.id }.take(30)
             } else emptyList()

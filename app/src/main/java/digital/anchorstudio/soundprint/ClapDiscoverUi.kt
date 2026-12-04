@@ -850,42 +850,64 @@ fun ClapDiscoverScreen(
             else discoverLegacyMoods.filter { moodSearchMatches(moodSearchQuery.trim(), it.id, it.title) }
         val catalogMoods = if (moodSearchQuery.isBlank()) emptyList()
             else SoundprintMood.entries.filter { candidateMood: SoundprintMood -> moodSearchMatches(moodSearchQuery.trim(), candidateMood.id, candidateMood.title) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        FlowRow(
+            maxItemsInEachRow = 4,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
             quickMoods.forEach { mood ->
                 val active = selectedLegacyMood == mood.id
                 Row(
-                    modifier = Modifier.clip(CircleShape)
+                    modifier = Modifier.weight(1f).clip(CircleShape)
                         .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
                         .clickable {
                             selectedMood = null
                             selectedLegacyMood = mood.id
                             if (!scan.running) scanner.startScan()
                         }
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    Text(mood.title, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        mood.title,
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             catalogMoods.forEach { mood ->
                 val active = selectedMood == mood
                 Row(
-                    modifier = Modifier.clip(CircleShape)
+                    modifier = Modifier.weight(1f).clip(CircleShape)
                         .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
                         .clickable {
                             selectedLegacyMood = null
                             selectedMood = mood
                             if (!scan.running) scanner.startScan()
                         }
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    SoundprintIcon(moodIcon(mood), contentDescription = null, modifier = Modifier.size(13.dp),
-                        tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(mood.title, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                    SoundprintIcon(
+                        moodIcon(mood),
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp),
+                        tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        mood.title,
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             if (quickMoods.isEmpty() && catalogMoods.isEmpty()) {

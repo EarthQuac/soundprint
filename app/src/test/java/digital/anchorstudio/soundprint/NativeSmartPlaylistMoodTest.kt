@@ -90,4 +90,42 @@ class NativeSmartPlaylistMoodTest {
         )
         assertEquals(listOf(legacyTrack), evaluateNativeSmartPlaylist(moodPlaylist("workout"), context))
     }
+    @Test fun exactClapMoodIdsFeedSmartPlaylistsWithoutLegacyLabelLoss() {
+        val rainyTrack = track("content://music/rainy-drive")
+        val gymTrack = track("content://music/gym-mode")
+        val context = SmartPlaylistContext(
+            tracks = listOf(rainyTrack, gymTrack),
+            stats = emptyMap(),
+            audioProfiles = mapOf(
+                rainyTrack.id to AudioRuleProfile(moodIds = setOf("rainy_night_drive")),
+                gymTrack.id to AudioRuleProfile(
+                    moodIds = setOf("gym_beast_mode"),
+                    moodLabels = setOf("workout", "upbeat")
+                )
+            )
+        )
+
+        assertEquals(listOf(rainyTrack), evaluateNativeSmartPlaylist(moodPlaylist("rainy_night_drive"), context))
+        assertEquals(listOf(gymTrack), evaluateNativeSmartPlaylist(moodPlaylist("gym_beast_mode"), context))
+        assertEquals(listOf(gymTrack), evaluateNativeSmartPlaylist(moodPlaylist("workout"), context))
+    }
+
+    @Test fun restoredBasicMoodsMatchClapVibesAndLegacyProfiles() {
+        val chillTrack = track("content://music/chill")
+        val focusTrack = track("content://music/focus")
+        val legacyTrack = track("content://music/legacy-chill")
+        val context = SmartPlaylistContext(
+            tracks = listOf(chillTrack, focusTrack, legacyTrack),
+            stats = emptyMap(),
+            audioProfiles = mapOf(
+                chillTrack.id to AudioRuleProfile(moodIds = setOf("lo_fi_chill"), moodLabels = setOf("chill", "focus")),
+                focusTrack.id to AudioRuleProfile(moodIds = setOf("deep_focus"), moodLabels = setOf("focus", "instrumental")),
+                legacyTrack.id to AudioRuleProfile(moodLabel = "chill")
+            )
+        )
+
+        assertEquals(listOf(chillTrack, legacyTrack), evaluateNativeSmartPlaylist(moodPlaylist("chill"), context))
+        assertEquals(listOf(chillTrack, focusTrack), evaluateNativeSmartPlaylist(moodPlaylist("focus"), context))
+    }
+
 }
