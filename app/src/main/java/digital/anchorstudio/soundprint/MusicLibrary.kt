@@ -1327,6 +1327,8 @@ class MusicLibraryRepository(context:Context) {
         db.saveAnalysis("clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$modelVersion",payload.toString(),track.sizeBytes,track.mimeType)
         db.saveClapEmbedding(track.id, modelVersion, embedding)
     }
+    fun clapAudioEmbedding(trackId: String, modelVersion: String): FloatArray? = db.clapEmbedding(trackId, modelVersion)
+
     fun clapMoodProfile(track:MusicTrack,modelVersion:String):ClapMoodProfile? {
         val key="clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:${track.contentHash.orEmpty()}:${track.mimeType}:$modelVersion"
         val raw=db.analysis(key) ?: return null
