@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export official OpenCLIP CLAP2-S as a dynamic-waveform ONNX model."""
+"""Export CLAP2-S audio ONNX and all 36 categorized Soundprint vibe embeddings."""
 from __future__ import annotations
 import hashlib,json
 from pathlib import Path
