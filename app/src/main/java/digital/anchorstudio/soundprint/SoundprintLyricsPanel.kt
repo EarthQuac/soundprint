@@ -11,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -749,11 +750,33 @@ fun SoundprintLyricsPanel(
                                 },
                                 tween(500, easing = FastOutSlowInEasing), label = "lyrics-line-color"
                             )
-                            val lineScale = when {
-                                active -> 1.035f
-                                upcoming -> 1.01f
-                                else -> 1f
-                            }
+                            val lineScale by animateFloatAsState(
+                                targetValue = when {
+                                    active -> 1.035f
+                                    upcoming -> 1.01f
+                                    else -> 1f
+                                },
+                                animationSpec = tween(500, easing = FastOutSlowInEasing),
+                                label = "lyrics-line-scale"
+                            )
+                            val lineFontSize by animateFloatAsState(
+                                targetValue = when {
+                                    active -> 19f
+                                    upcoming -> 16f
+                                    else -> 14f
+                                },
+                                animationSpec = tween(500, easing = FastOutSlowInEasing),
+                                label = "lyrics-line-font-size"
+                            )
+                            val lineHeight by animateFloatAsState(
+                                targetValue = when {
+                                    active -> 28f
+                                    upcoming -> 24f
+                                    else -> 22f
+                                },
+                                animationSpec = tween(500, easing = FastOutSlowInEasing),
+                                label = "lyrics-line-height"
+                            )
                             Surface(
                                 color = background,
                                 shape = RoundedCornerShape(12.dp),
@@ -764,16 +787,8 @@ fun SoundprintLyricsPanel(
                                 Text(
                                     line.text.ifBlank { "♪" },
                                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                    fontSize = when {
-                                        active -> 19.sp
-                                        upcoming -> 16.sp
-                                        else -> 14.sp
-                                    },
-                                    lineHeight = when {
-                                        active -> 28.sp
-                                        upcoming -> 24.sp
-                                        else -> 22.sp
-                                    },
+                                    fontSize = lineFontSize.sp,
+                                    lineHeight = lineHeight.sp,
                                     fontWeight = when {
                                         active -> FontWeight.Bold
                                         upcoming -> FontWeight.SemiBold
