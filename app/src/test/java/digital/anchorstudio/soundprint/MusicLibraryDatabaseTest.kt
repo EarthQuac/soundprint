@@ -282,7 +282,8 @@ class MusicLibraryDatabaseTest {
         val migrated = MusicLibraryDatabase(context)
         val item = migrated.findById("legacy")!!
         assertEquals("Legacy track", item.title)
-        assertEquals(7, migrated.readableDatabase.version)
+        assertEquals(8, migrated.readableDatabase.version)
+        assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM track_sources WHERE track_id='legacy' AND source_uri='legacy-folder'", null).use { it.moveToFirst() })
         migrated.close()
     }
