@@ -632,6 +632,29 @@ class MusicLibraryDatabase(context: Context) :
             }
         }
 
+    /** Streams validated active-track embeddings one row at a time to avoid a library-sized FloatArray map. */
+    fun forEachClapEmbedding(modelVersion: String, action: (MusicTrack, FloatArray) -> Unit): Int {
+        var visited = 0
+        readableDatabase.rawQuery(
+            """SELECT e.track_id,e.dimension,e.embedding,t.*
+               FROM clap_audio_embeddings e
+               INNER JOIN tracks t ON t.id=e.track_id
+               WHERE e.model_version=? AND e.source_size=t.size_bytes
+                 AND e.source_modified_at=t.modified_at
+                 AND e.content_hash=COALESCE(t.content_hash,'')
+                 AND e.mime_type=t.mime_type AND t.is_available=1
+                 AND t.id NOT IN(SELECT track_id FROM soundprint_trash)""",
+            arrayOf(modelVersion)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val embedding = readClapEmbedding(cursor, 1, 2) ?: continue
+                action(cursor.toMusicTrack(), embedding)
+                visited++
+            }
+        }
+        return visited
+    }
+
     fun clapEmbedding(track: MusicTrack, modelVersion: String): FloatArray? =
         readableDatabase.rawQuery(
             """SELECT dimension,embedding FROM clap_audio_embeddings
@@ -1402,6 +1425,8 @@ class MusicLibraryRepository(context:Context) {
     }
     fun clapAudioEmbedding(track: MusicTrack, modelVersion: String): FloatArray? = db.clapEmbedding(track, modelVersion)
     fun clapAudioEmbeddings(modelVersion: String): Map<String, FloatArray> = db.clapEmbeddings(modelVersion)
+    fun forEachClapAudioEmbedding(modelVersion: String, action: (MusicTrack, FloatArray) -> Unit): Int =
+        db.forEachClapEmbedding(modelVersion, action)
 
     fun clapMoodProfile(track:MusicTrack,modelVersion:String):ClapMoodProfile? {
         val key="clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:${track.contentHash.orEmpty()}:${track.mimeType}:$modelVersion"

@@ -114,12 +114,13 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
      */
     fun classify(embedding: FloatArray): ClapAnalysisResult {
         val audioEmbedding = ClapVibeMath.normalize(embedding)
-        val scores = SoundprintMood.entries.mapNotNull { mood ->
-            val cosine = ClapVibeMath.cosineSimilarity(audioEmbedding, moodEmbeddings.getValue(mood))
-                ?: return@mapNotNull null
-            if (cosine < CLAP_MOOD_CONFIDENCE_THRESHOLD) null
-            else mood.id to ((cosine + 1f) / 2f).coerceIn(0f, 1f)
-        }.sortedByDescending { it.second }.take(3).toMap()
+        val similarities = SoundprintMood.entries.mapNotNull { mood ->
+            ClapVibeMath.cosineSimilarity(audioEmbedding, moodEmbeddings.getValue(mood))
+                ?.let { mood.id to it }
+        }
+        // Mood labels overlap: retain every independently credible vibe instead of
+        // truncating a track to three labels (e.g. hard-training rap can be Workout and Intense).
+        val scores = ClapMoodScoring.storeAboveThreshold(similarities, CLAP_MOOD_CONFIDENCE_THRESHOLD)
         return ClapAnalysisResult(scores, audioEmbedding)
     }
 
@@ -137,6 +138,22 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
 
     private companion object {
         const val MAX_WINDOW_SAMPLES = 640_000
+    }
+}
+
+/** Converts raw cosine matches to the persisted [0,1] profile scale without top-K truncation. */
+internal object ClapMoodScoring {
+    fun storeAboveThreshold(
+        similarities: Iterable<Pair<String, Float>>,
+        threshold: Float
+    ): Map<String, Float> {
+        require(threshold.isFinite() && threshold in -1f..1f) {
+            "Mood similarity threshold must be between -1 and 1."
+        }
+        return similarities.asSequence()
+            .filter { (id, similarity) -> id.isNotBlank() && similarity.isFinite() && similarity >= threshold }
+            .sortedByDescending { it.second }
+            .associate { (id, similarity) -> id to ((similarity.coerceIn(-1f, 1f) + 1f) / 2f) }
     }
 }
 

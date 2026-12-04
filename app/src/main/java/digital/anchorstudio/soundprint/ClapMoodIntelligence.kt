@@ -12,7 +12,7 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v2"
-const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-36-vibes-32khz-center20-v2"
+const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-36-vibes-all-labels-32khz-center20-v3"
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
 private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
@@ -66,6 +66,8 @@ data class ClapMoodProfile(
     val primaryMood: SoundprintMood?
         get() = scores.maxByOrNull { it.value }?.key?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
     fun score(mood: SoundprintMood): Float = scores[mood.id] ?: 0f
+    /** Stored profile values are (cosine + 1) / 2; return the original cosine for thresholding. */
+    fun similarity(mood: SoundprintMood): Float? = scores[mood.id]?.let { ((it * 2f) - 1f).takeIf(Float::isFinite) }
 }
 
 data class ClapModelInstallProgress(

@@ -43,25 +43,36 @@ class VibeBlender(
         minScore: Float = DEFAULT_MIN_SCORE
     ): VibeBlendEvaluation {
         check(SoundprintProGate.hasPro) { "Vibe Blender requires Soundprint Pro." }
-        require(limit >= 0) { "Playlist limit cannot be negative." }
+        require(limit in 0..MAX_RESULTS) { "Playlist limit must be between 0 and $MAX_RESULTS." }
         require(minScore.isFinite() && minScore in -1f..1f) {
             "Minimum cosine similarity must be between -1 and 1."
         }
         val vibeA = catalog.vibe(vibeAId).vector
         val vibeB = catalog.vibe(vibeBId).vector
         val blended = blendVectors(vibeA, vibeB, weightB)
-        val currentTracks = library.allSongs().associateBy { it.id }
-        val matches = ArrayList<ScoredTrack>()
+        // Keep only the best requested results in memory. SQLite streams one validated
+        // active track/vector at a time; large libraries never create a second full vector map.
+        val ordering = compareBy<ScoredTrack> { it.score }.thenByDescending { it.track.title }
+        val top = java.util.PriorityQueue<ScoredTrack>(limit.coerceAtLeast(1), ordering)
         var count = 0
-        library.clapAudioEmbeddings().forEach { (trackId, embedding) ->
-            val track = currentTracks[trackId] ?: return@forEach
-            val score = ClapVibeMath.cosineSimilarity(blended, embedding) ?: return@forEach
+        library.forEachClapAudioEmbedding { track, embedding ->
+            val score = ClapVibeMath.cosineSimilarity(blended, embedding) ?: return@forEachClapAudioEmbedding
             if (score >= minScore) {
                 count++
-                if (limit > 0) matches += ScoredTrack(track, score)
+                if (limit > 0) {
+                    val candidate = ScoredTrack(track, score)
+                    if (top.size < limit) top.add(candidate)
+                    else if (ordering.compare(candidate, top.peek()) > 0) {
+                        top.poll()
+                        top.add(candidate)
+                    }
+                }
             }
         }
-        return VibeBlendEvaluation(matches.sortedByDescending { it.score }.take(limit), count)
+        val ranked = top.toList().sortedWith(
+            compareByDescending<ScoredTrack> { it.score }.thenBy { it.track.title }.thenBy { it.track.artist }
+        )
+        return VibeBlendEvaluation(ranked, count)
     }
 
     /** Count uses the same active-track filter and similarity calculation as playlist generation. */
@@ -74,6 +85,7 @@ class VibeBlender(
 
     companion object {
         const val DEFAULT_MIN_SCORE = 0.22f
+        const val MAX_RESULTS = 500
 
         fun blendVectors(vibeA: FloatArray, vibeB: FloatArray, weightB: Float): FloatArray =
             ClapVibeMath.blendVectors(vibeA, vibeB, weightB)

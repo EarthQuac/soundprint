@@ -513,8 +513,8 @@ fun ClapDiscoverScreen(
         }
     }
 
-    // Score each selected vibe directly against every current song embedding. The stored
-    // top-three profile is for quick insights, not a hard filter on the other 33 vibes.
+    // Profiles retain every credible vibe score, so discovery reuses the compact saved
+    // profile instead of loading every large audio embedding into memory per selection.
     LaunchedEffect(selectedMood?.id, trackSnapshotKey, corrections, scan.running) {
         val mood = selectedMood
         if (mood == null) {
@@ -528,14 +528,13 @@ fun ClapDiscoverScreen(
             recommendationsLoading = true
             recommendationError = null
             try {
-                val ranked = withContext(Dispatchers.IO) {
-                    val embeddings = libraryManager.clapAudioEmbeddings()
+                val profileSnapshot = profiles
+                val ranked = withContext(Dispatchers.Default) {
                     songSnapshot.mapNotNull { track ->
                         val corrected = correctionSnapshot[track.id]
                         if (corrected == mood.id) return@mapNotNull track to 1f
                         if (corrected != null) return@mapNotNull null
-                        val embedding = embeddings[track.id] ?: return@mapNotNull null
-                        val score = vibeCatalog.similarity(embedding, mood) ?: return@mapNotNull null
+                        val score = profileSnapshot[track.id]?.similarity(mood) ?: return@mapNotNull null
                         if (score < CLAP_MOOD_CONFIDENCE_THRESHOLD) null else track to score
                     }.sortedByDescending { it.second }.take(30)
                 }

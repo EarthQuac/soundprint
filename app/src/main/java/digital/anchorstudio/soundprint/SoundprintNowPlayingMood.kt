@@ -148,8 +148,8 @@ fun SoundprintNowPlayingMoodSection(
             if (correction != null) {
                 if (correction == targetMood.id) song to 1f else null
             } else {
-                val score = profiles[song.id]?.score(targetMood) ?: return@mapNotNull null
-                if (score >= 0.30f) song to score else null
+                val score = profiles[song.id]?.similarity(targetMood) ?: return@mapNotNull null
+                if (score >= CLAP_MOOD_CONFIDENCE_THRESHOLD) song to score else null
             }
         }.sortedByDescending { it.second }.take(20)
     }

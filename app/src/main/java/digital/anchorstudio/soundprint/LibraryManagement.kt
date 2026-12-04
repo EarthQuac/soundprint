@@ -453,13 +453,15 @@ class MusicLibraryManager(context:Context) {
         repository.clapAudioEmbedding(track,CLAP_MODEL_VERSION)
     fun clapAudioEmbeddings():Map<String,FloatArray> =
         repository.clapAudioEmbeddings(CLAP_MODEL_VERSION)
+    fun forEachClapAudioEmbedding(action:(MusicTrack,FloatArray)->Unit):Int =
+        repository.forEachClapAudioEmbedding(CLAP_MODEL_VERSION,action)
     fun clearClapMoodProfile(trackId:String) = repository.clearClapMoodProfile(trackId)
     fun clapMoodProfiles():Map<String,ClapMoodProfile> =
         repository.tracks().mapNotNull { track -> repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)?.let { track.id to it } }.toMap()
     fun clapAudioRuleProfiles():Map<String,AudioRuleProfile> {
         val result = clapMoodProfiles().mapValues { (_, profile) ->
-            // CLAP2 stores its top three new-vibe similarities in (cosine + 1) / 2
-            // form. Convert back to cosine before applying the shared legacy playlist labels.
+            // CLAP2 stores every credible new-vibe similarity in (cosine + 1) / 2
+            // form. Convert back to cosine before applying overlapping legacy mood labels.
             val scored = profile.scores.mapNotNull { (vibeId, storedScore) ->
                 val similarity = (storedScore * 2f - 1f).coerceIn(-1f, 1f)
                 val energyWeight = CLAP_VIBE_ENERGY[vibeId] ?: LEGACY_MOOD_ENERGY[vibeId]
