@@ -243,7 +243,8 @@ class MusicLibraryDatabaseTest {
 
         val migrated = MusicLibraryDatabase(context)
         assertEquals("Version one track", migrated.findById("v1")!!.title)
-        assertEquals(7, migrated.readableDatabase.version)
+        assertEquals(8, migrated.readableDatabase.version)
+        assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         val sourceColumns = mutableSetOf<String>()
         migrated.readableDatabase.rawQuery("PRAGMA table_info(library_sources)", null).use { cursor ->
             while (cursor.moveToNext()) sourceColumns += cursor.getString(cursor.getColumnIndexOrThrow("name"))
