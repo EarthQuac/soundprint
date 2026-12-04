@@ -2994,7 +2994,9 @@ private fun ProHeaderAction(onClick: () -> Unit) {
         modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text("PRO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        // Use the canonical Soundprint four-point sparkle marker; never a text badge.
+        // ProFeatureBadge automatically hides the marker for entitled accounts.
+        ProFeatureBadge()
     }
 }
 
