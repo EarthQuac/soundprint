@@ -35,7 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -55,16 +57,32 @@ internal fun VibeBlenderPanel(
     var saving by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("Rainy Night Drive × Villain Arc") }
     var savedName by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(blender, vibeAId, vibeBId, weightB, scanPending) {
-        val result = withContext(Dispatchers.IO) {
-            val ranked = blender.generateBlendedPlaylist(vibeAId, vibeBId, weightB, limit = 30)
-            val count = blender.previewMatchCount(vibeAId, vibeBId, weightB)
-            ranked to count
+    LaunchedEffect(blender, expanded, vibeAId, vibeBId, weightB, scanPending) {
+        if (!expanded) return@LaunchedEffect
+        loading = true
+        errorMessage = null
+        delay(120L)
+        try {
+            val result = withContext(Dispatchers.IO) {
+                blender.evaluateBlend(vibeAId, vibeBId, weightB, limit = 30)
+            }
+            matches = result.matches
+            matchCount = result.matchingTrackCount
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            matches = emptyList()
+            matchCount = 0
+            errorMessage = error.message ?: "The blended mix could not be refreshed."
+        } finally {
+            loading = false
         }
-        matches = result.first
-        matchCount = result.second
     }
+
+    LaunchedEffect(vibeAId, vibeBId, weightB) { savedName = null }
 
     val vibeA = SoundprintMood.entries.first { it.id == vibeAId }
     val vibeB = SoundprintMood.entries.first { it.id == vibeBId }
@@ -88,7 +106,10 @@ internal fun VibeBlenderPanel(
         }
         if (expanded) {
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VibePicker("VIBE A", vibeA, SoundprintMood.entries, Modifier.weight(1f)) { vibeAId = it }
+                VibePicker("VIBE A", vibeA, SoundprintMood.entries, Modifier.weight(1f)) { id ->
+                    vibeAId = id
+                    if (vibeBId == id) vibeBId = SoundprintMood.entries.first { it.id != id }.id
+                }
                 VibePicker("VIBE B", vibeB, SoundprintMood.entries.filter { it.id != vibeAId }, Modifier.weight(1f)) { vibeBId = it }
             }
             Text(
@@ -98,15 +119,20 @@ internal fun VibeBlenderPanel(
             Slider(value = weightB, onValueChange = { weightB = it }, valueRange = 0f..1f, steps = 9)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("$matchCount matching tracks", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Similarity ≥ 0.22 · Top 30 ranked", Modifier.padding(top = 2.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (loading) "Updating mix…" else "$matchCount matching tracks", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Cosine similarity ≥ 0.22 · Top 30 ranked", Modifier.padding(top = 2.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (scanPending > 0) Text("Scan in progress", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
             }
+            errorMessage?.let { Text(it, Modifier.padding(top = 8.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
             if (matches.isEmpty()) {
                 Text(
-                    if (scanPending > 0) "Your mix will fill in as the library scan finishes."
-                    else "No cached tracks meet this blend yet. Try another balance or scan your library.",
+                    when {
+                        loading -> "Re-ranking your cached songs…"
+                        errorMessage != null -> "The mix could not be updated. Adjust the blend or try again."
+                        scanPending > 0 -> "Your mix will fill in as the library scan finishes."
+                        else -> "No cached tracks meet this blend yet. Try another balance or scan your library."
+                    },
                     Modifier.padding(top = 8.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
@@ -125,7 +151,7 @@ internal fun VibeBlenderPanel(
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { if (SoundprintProGate.hasPro) playback.playTracks(matches.map { it.track }) },
-                    enabled = matches.isNotEmpty(),
+                    enabled = matches.isNotEmpty() && !loading && errorMessage == null,
                     modifier = Modifier.weight(1f)
                 ) { Text("Play mix") }
                 OutlinedButton(
