@@ -62,4 +62,25 @@ class SoundprintLyricsParserTest {
         assertTrue(parseSoundprintLrc("[00:75.00]Invalid timestamp").isEmpty())
         assertTrue(parseSoundprintLrc("I love it and I hate it at the same time").isEmpty())
     }
+
+    @Test
+    fun syncAnchorNormalizationRejectsBackwardsAndOutOfRangePoints() {
+        val lines = parseSoundprintLrc("[00:01.00]First\\n[00:03.00]Second\\n[00:05.00]Third")
+        val normalized = normalizeSoundprintLyricAnchors(
+            listOf(
+                SoundprintLyricAnchor(5_000L, 3_000L),
+                SoundprintLyricAnchor(3_000L, 4_000L),
+                SoundprintLyricAnchor(1_000L, 2_000L),
+                SoundprintLyricAnchor(3_000L, 4_500L),
+                SoundprintLyricAnchor(9_000L, 6_000L),
+                SoundprintLyricAnchor(4_000L, 12_000L)
+            ),
+            lines,
+            durationMs = 10_000L
+        )
+        assertEquals(
+            listOf(SoundprintLyricAnchor(1_000L, 2_000L), SoundprintLyricAnchor(3_000L, 4_500L)),
+            normalized
+        )
+    }
 }

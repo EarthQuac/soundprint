@@ -66,7 +66,7 @@ internal data class SoundprintLyricLine(
     val text: String,
     val words: List<SoundprintLyricWord> = emptyList()
 )
-private data class SoundprintLyricAnchor(val lyricMs: Long, val audioMs: Long)
+internal data class SoundprintLyricAnchor(val lyricMs: Long, val audioMs: Long)
 
 internal fun readBoundedSoundprintLyrics(reader: java.io.Reader, maxChars: Int = 1_000_000): String {
     require(maxChars > 0) { "The lyrics size limit must be positive." }
