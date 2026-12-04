@@ -75,6 +75,14 @@ private val playerMoodChoices = SoundprintMood.entries.map { mood ->
             SoundprintMood.CONFIDENT -> "heart"
             SoundprintMood.FOCUS -> "brain"
             SoundprintMood.SAD -> "cloud-rain"
+            else -> when (mood.category) {
+                "Late Night" -> "moon"
+                "Main Character" -> "zap"
+                "Chill" -> "waves"
+                "Focus" -> "brain"
+                "Feels" -> "heart"
+                else -> "music"
+            }
         }
     )
 }
