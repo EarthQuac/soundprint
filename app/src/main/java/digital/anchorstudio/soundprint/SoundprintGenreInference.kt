@@ -66,6 +66,19 @@ object SoundprintGenreInference {
         "heavy_and_aggressive" to listOf("Metal", "Hard Rock", "Electronic", "Alternative")
     )
 
+    // Read-only aliases for profiles created before the 36-vibe migration.
+    private val legacyMoodGenres = mapOf(
+        "intense" to listOf("Metal", "Hard Rock", "Electronic"),
+        "workout" to listOf("Metal", "Hip-Hop", "Rock"),
+        "instrumental" to listOf("Ambient", "Classical", "Soundtrack"),
+        "chill" to listOf("Ambient", "Dream Pop", "Indie"),
+        "party" to listOf("Dance", "Pop", "Electronic"),
+        "sleep" to listOf("Ambient", "Classical", "Soundtrack"),
+        "focus" to listOf("Ambient", "Electronic", "Classical"),
+        "sad" to listOf("Indie", "R&B", "Soul"),
+        "confident" to listOf("Hip-Hop", "Pop", "Rock")
+    )
+
     private val lyricSignals = listOf(
         "Metal" to listOf("scream", "rage", "chaos", "blood", "fight", "demons", "darkness", "war", "break the chains"),
         "Hip-Hop" to listOf("bars", "flow", "rhymes", "crew", "streets", "hustle", "mic", "beats", "money", "crown"),
@@ -89,7 +102,7 @@ object SoundprintGenreInference {
         // CLAP2 emits ranked scene-vibe similarities, not genre logits.
         // Mood is evidence for genre suggestions, never a fabricated direct genre prediction.
         profile?.scores?.forEach { (mood, score) ->
-            moodGenres[mood].orEmpty().forEachIndexed { index, genre ->
+            (moodGenres[mood] ?: legacyMoodGenres[mood]).orEmpty().forEachIndexed { index, genre ->
                 val weight = score.coerceIn(0f, 1f) * (1f / (1f + index * .30f))
                 scores[genre] = (scores[genre] ?: 0f) + weight * .30f
                 evidence.getOrPut(genre) { linkedSetOf() }.add("CLAP2 mood")
