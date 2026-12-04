@@ -214,8 +214,13 @@ internal fun buildRecap(
                 val profile = moods[track.id]
                 if (profile != null) {
                     val weight = maxOf(1.0, ms / 1000.0)
-                    for ((mood, score) in profile.scores) {
-                        moodScores[mood] = (moodScores[mood] ?: 0.0) + maxOf(0f, score) * weight
+                    for ((mood, storedScore) in profile.scores) {
+                        // Profiles store (cosine + 1) / 2 to fit the SQLite 0..1 contract.
+                        // Recap frequency should weight actual positive cosine affinity, not the offset.
+                        val similarity = ((storedScore * 2f) - 1f).coerceIn(0f, 1f)
+                        if (similarity > 0f) {
+                            moodScores[mood] = (moodScores[mood] ?: 0.0) + similarity * weight
+                        }
                     }
                 }
             }
