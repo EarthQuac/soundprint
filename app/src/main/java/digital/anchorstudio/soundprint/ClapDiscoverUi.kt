@@ -81,6 +81,7 @@ data class ClapLibraryScanState(
     val total: Int = 0,
     val failed: Int = 0,
     val pending: Int = 0,
+    val moodRevision: Int = 0,
     val currentTitle: String = "",
     val currentTrackId: String? = null,
     val lastCompletedTrackId: String? = null,
@@ -342,13 +343,14 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
         val failures = readFailures().toMutableMap()
         failures.remove(trackId)
         writeFailures(failures)
-        mutableState.value = mutableState.value.copy(failed = failures.size, failureMessages = failures)
+        mutableState.value = mutableState.value.copy(failed = failures.size, failureMessages = failures, moodRevision = mutableState.value.moodRevision + 1)
     }
 
     fun removeMoodCorrection(trackId: String) {
         val updated = moodCorrections().toMutableMap()
         updated.remove(trackId)
         preferences.edit().putString("mood_corrections", JSONObject(updated as Map<*, *>).toString()).apply()
+        mutableState.value = mutableState.value.copy(moodRevision = mutableState.value.moodRevision + 1)
     }
 
     private fun readFailures(): Map<String,String> = runCatching {
