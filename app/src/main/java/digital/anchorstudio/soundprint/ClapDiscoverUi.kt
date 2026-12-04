@@ -514,7 +514,7 @@ fun ClapDiscoverScreen(
 
     // Score each selected vibe directly against every current song embedding. The stored
     // top-three profile is for quick insights, not a hard filter on the other 33 vibes.
-    LaunchedEffect(selectedMood?.id, trackSnapshotKey, corrections, scan.lastCompletedTrackId) {
+    LaunchedEffect(selectedMood?.id, trackSnapshotKey, corrections, scan.running) {
         val mood = selectedMood
         if (mood == null) {
             recommendations = emptyList()
