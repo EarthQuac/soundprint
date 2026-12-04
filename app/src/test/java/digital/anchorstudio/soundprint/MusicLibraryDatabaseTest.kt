@@ -402,4 +402,20 @@ class MusicLibraryDatabaseTest {
     }
 
 
+    @Test fun clapAudioEmbeddingsPersistAndCanBeEnumerated() {
+        val db = MusicLibraryDatabase(context)
+        val first = floatArrayOf(0.5f, 0.5f, 0.7071067f)
+        val second = floatArrayOf(1f, 0f, 0f)
+        db.saveClapEmbedding("track-a", CLAP_MODEL_VERSION, first)
+        db.saveClapEmbedding("track-b", CLAP_MODEL_VERSION, second)
+
+        assertArrayEquals(first, db.clapEmbedding("track-a", CLAP_MODEL_VERSION)!!, 0.000001f)
+        val all = db.clapEmbeddings(CLAP_MODEL_VERSION)
+        assertEquals(setOf("track-a", "track-b"), all.keys)
+        assertArrayEquals(second, all["track-b"]!!, 0.000001f)
+        assertTrue(db.clapEmbeddings("different-model").isEmpty())
+        db.close()
+    }
+
+
 }
