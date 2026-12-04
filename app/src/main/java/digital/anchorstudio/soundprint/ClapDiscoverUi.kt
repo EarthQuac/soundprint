@@ -519,6 +519,7 @@ fun ClapDiscoverScreen(
     }
     var corrections by remember { mutableStateOf(scanner.moodCorrections()) }
     var selectedMood by remember { mutableStateOf<SoundprintMood?>(null) }
+    var vibeBlenderExpanded by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
@@ -573,7 +574,16 @@ fun ClapDiscoverScreen(
                 Text("Discover", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = MaterialTheme.colorScheme.onSurface)
                 Text("Your library, in a different light", modifier = Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            VibeBlenderEntry(onClick = { vibeBlenderExpanded = !vibeBlenderExpanded })
         }
+        VibeBlenderPanel(
+            context = context,
+            libraryManager = libraryManager,
+            playback = playback,
+            scanPending = scan.pending,
+            expanded = vibeBlenderExpanded,
+            onClose = { vibeBlenderExpanded = false }
+        )
         Text(
             "Find your next mood.",
             modifier = Modifier.padding(top = 22.dp),
@@ -726,8 +736,6 @@ fun ClapDiscoverScreen(
                 }
             }
         }
-
-        VibeBlenderPanel(context, libraryManager, playback, scan.pending)
 
         Text("Choose a mood", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         Text("Tap one to jump straight to matching songs.", modifier = Modifier.padding(top = 4.dp, bottom = 12.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
