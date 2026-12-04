@@ -29,12 +29,13 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
     private val app = context.applicationContext
     private val environment = OrtEnvironment.getEnvironment()
     private var audioSession: OrtSession? = null
-    private var moodEmbeddings: Map<SoundprintMood, FloatArray> = emptyMap()
+    private val vibeCatalog by lazy { ClapVibeCatalog(app) }
+    private val moodEmbeddings: Map<SoundprintMood, FloatArray> get() = vibeCatalog.byMood
     private val modelManager = ClapModelManager(app)
 
     suspend fun prepare(onProgress: (ClapModelInstallProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
         val file = modelManager.install(onProgress).audioModel
-        val embeddings = loadMoodEmbeddings()
+        val embeddings = moodEmbeddings
         val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
         val session = environment.createSession(file.absolutePath, options)
         try {
@@ -66,13 +67,8 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
             try {
                 session.run(mapOf(inputName to tensor)).use { result ->
                     val outputName = session.outputNames.firstOrNull() ?: error("The CLAP2 model has no output.")
-                    val audioEmbedding = normalize(flatten((result.get(outputName).get() as OnnxTensor).value))
-                    val scores = moodEmbeddings.mapNotNull { (mood, vector) ->
-                        val cosine = dot(audioEmbedding, vector)
-                        if (cosine < CLAP_MOOD_CONFIDENCE_THRESHOLD) null
-                        else mood.id to ((cosine + 1f) / 2f).coerceIn(0f, 1f)
-                    }.sortedByDescending { it.second }.take(3).toMap()
-                    ClapAnalysisResult(scores, audioEmbedding)
+                    val audioEmbedding = ClapVibeMath.normalize(flatten((result.get(outputName).get() as OnnxTensor).value))
+                    classify(audioEmbedding)
                 }
             } finally {
                 tensor.close()
@@ -92,8 +88,8 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         require(input.key == "audio") { "Unexpected CLAP2 input name: ${input.key}" }
         val inputTensor = input.value.info as? TensorInfo
             ?: error("The CLAP2 waveform input is not a tensor.")
-        require(inputTensor.shape.size == 2 && inputTensor.shape[1] == -1L) {
-            "The CLAP2 model does not expose a dynamic [batch, samples] waveform input: ${inputTensor.shape.contentToString()}"
+        require(inputTensor.shape.size == 2 && inputTensor.shape[0] == -1L && inputTensor.shape[1] == -1L) {
+            "The CLAP2 model must expose dynamic batch and sample axes: ${inputTensor.shape.contentToString()}"
         }
         val outputName = session.outputNames.singleOrNull()
             ?: error("The CLAP2 audio model must expose exactly one audio embedding output.")
@@ -104,29 +100,28 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
             ?: error("The CLAP2 audio embedding output is not a tensor.")
         val expectedDimension = embeddings.values.firstOrNull()?.size
             ?: error("The CLAP2 text embedding set is empty.")
-        require(outputTensor.shape.size == 2 && outputTensor.shape[1] == expectedDimension.toLong()) {
-            "CLAP2 audio output dimension does not match the mood embeddings: ${outputTensor.shape.contentToString()} vs $expectedDimension."
+        require(outputTensor.shape.size == 2 && outputTensor.shape[0] == -1L &&
+            outputTensor.shape[1] == expectedDimension.toLong()) {
+            "CLAP2 audio output must expose a dynamic batch axis and the expected embedding dimension: ${outputTensor.shape.contentToString()} vs $expectedDimension."
         }
         require(embeddings.values.all { it.size == expectedDimension && it.all(Float::isFinite) }) {
             "The CLAP2 mood embeddings contain invalid or inconsistent vectors."
         }
     }
 
-    private fun loadMoodEmbeddings(): Map<SoundprintMood, FloatArray> {
-        val entries = org.json.JSONArray(app.assets.open("mood_embeddings.json").bufferedReader().use { it.readText() })
-        val byId = SoundprintMood.entries.associateBy { it.id }
-        val parsed = linkedMapOf<SoundprintMood, FloatArray>()
-        for (index in 0 until entries.length()) {
-            val entry = entries.getJSONObject(index)
-            val mood = byId[entry.getString("id")] ?: continue
-            require(entry.getString("label") == mood.title && entry.getString("category") == mood.category) {
-                "CLAP2 vibe metadata does not match the app catalogue for ${mood.id}."
-            }
-            val vector = entry.getJSONArray("vector")
-            parsed[mood] = normalize(FloatArray(vector.length()) { vector.getDouble(it).toFloat() })
-        }
-        require(parsed.keys == byId.values.toSet()) { "The bundled CLAP2 vectors must contain all 36 categorized vibes." }
-        return parsed
+    /**
+     * Re-scores a previously cached audio vector against the current vibe catalog.
+     * Catalog improvements can therefore refresh classifications without decoding audio again.
+     */
+    fun classify(embedding: FloatArray): ClapAnalysisResult {
+        val audioEmbedding = ClapVibeMath.normalize(embedding)
+        val scores = SoundprintMood.entries.mapNotNull { mood ->
+            val cosine = ClapVibeMath.cosineSimilarity(audioEmbedding, moodEmbeddings.getValue(mood))
+                ?: return@mapNotNull null
+            if (cosine < CLAP_MOOD_CONFIDENCE_THRESHOLD) null
+            else mood.id to ((cosine + 1f) / 2f).coerceIn(0f, 1f)
+        }.sortedByDescending { it.second }.take(3).toMap()
+        return ClapAnalysisResult(scores, audioEmbedding)
     }
 
     override fun close() {
@@ -139,18 +134,6 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         is Array<*> -> value.flatMap { flatten(it).asIterable() }.toFloatArray()
         is Number -> floatArrayOf(value.toFloat())
         else -> error("CLAP2 returned an unsupported tensor value.")
-    }
-
-    private fun normalize(values: FloatArray): FloatArray {
-        val norm = sqrt(values.sumOf { it.toDouble() * it }.toFloat()).coerceAtLeast(1e-12f)
-        return FloatArray(values.size) { values[it] / norm }
-    }
-
-    private fun dot(a: FloatArray, b: FloatArray): Float {
-        require(a.size == b.size) { "CLAP2 audio and text embeddings have different dimensions." }
-        var total = 0f
-        for (index in a.indices) total += a[index] * b[index]
-        return total.coerceIn(-1f, 1f)
     }
 
     private companion object {
