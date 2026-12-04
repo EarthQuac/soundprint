@@ -348,15 +348,13 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     }
 }
 
-private fun moodIcon(mood: SoundprintMood): Int = when (mood) {
-    SoundprintMood.WORKOUT -> SoundprintIcons.Dumbbell
-    SoundprintMood.CHILL -> SoundprintIcons.Waves
-    SoundprintMood.FOCUS -> SoundprintIcons.Brain
-    SoundprintMood.SAD -> SoundprintIcons.Frown
-    SoundprintMood.INSTRUMENTAL -> SoundprintIcons.Music2
-    SoundprintMood.SLEEP -> SoundprintIcons.Moon
-    SoundprintMood.CONFIDENT -> SoundprintIcons.ShieldCheck
-    SoundprintMood.INTENSE -> SoundprintIcons.Zap
+private fun moodIcon(mood: SoundprintMood): Int = when (mood.category) {
+    "Late Night" -> SoundprintIcons.Moon
+    "Main Character" -> SoundprintIcons.Zap
+    "Chill" -> SoundprintIcons.Waves
+    "Focus" -> SoundprintIcons.Brain
+    "Feels" -> SoundprintIcons.Frown
+    "Groove" -> SoundprintIcons.Music2
     else -> SoundprintIcons.Music2
 }
 
