@@ -64,7 +64,7 @@ class MusicLibraryDatabase(context: Context) :
         fun getInstance(context: Context): MusicLibraryDatabase = holder.get(context)
     }
 
-    override fun onCreate(db: SQLiteDatabase) = createSchema(db)
+    override fun onCreate(db: SQLiteDatabase) { createSchema(db); createClapEmbeddingSchema(db) }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) migrateToV2(db)
         if (oldVersion < 3) migrateToV3(db)
@@ -81,6 +81,7 @@ class MusicLibraryDatabase(context: Context) :
     private fun ensureCoreTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS soundprint_trash(track_id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL, reason TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS audio_analysis_cache(fingerprint TEXT PRIMARY KEY, profile_json TEXT NOT NULL, source_size INTEGER NOT NULL, source_mime TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        createClapEmbeddingSchema(db)
     }
 
     private fun createSchema(db: SQLiteDatabase) {
@@ -559,6 +560,24 @@ class MusicLibraryDatabase(context: Context) :
             put("embedding", bytes.array()); put("updated_at", System.currentTimeMillis())
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
+
+    fun clapEmbeddings(modelVersion: String): Map<String, FloatArray> =
+        readableDatabase.rawQuery(
+            "SELECT track_id,dimension,embedding FROM clap_audio_embeddings WHERE model_version=?",
+            arrayOf(modelVersion)
+        ).use { cursor ->
+            buildMap {
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(0)
+                    val dimension = cursor.getInt(1)
+                    val bytes = cursor.getBlob(2)
+                    if (dimension > 0 && bytes.size == dimension * 4) {
+                        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        put(id, FloatArray(dimension) { buffer.float })
+                    }
+                }
+            }
+        }
 
     fun clapEmbedding(trackId: String, modelVersion: String): FloatArray? =
         readableDatabase.rawQuery("SELECT dimension,embedding FROM clap_audio_embeddings WHERE track_id=? AND model_version=?", arrayOf(trackId, modelVersion)).use { cursor ->
