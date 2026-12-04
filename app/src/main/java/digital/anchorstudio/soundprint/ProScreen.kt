@@ -54,7 +54,7 @@ private data class ProGuide(val title: String, val where: String, val steps: Lis
 
 private val proFeatures = listOf(
     ProFeature(SoundprintIcons.FileMusic, "Automatic song-info autofill", "After a lyrics/catalog lookup, fill in available song details like title, artist and album automatically."),
-    ProFeature(SoundprintIcons.Music2, "Discover music for your mood", "Get personalized recommendations for activities and moods, plus local mood matching for songs in your library."),
+    ProFeature(SoundprintIcons.Music2, "Discover music for your mood", "Explore all 36 categorized vibes, blend two moods with Vibe Blender, and build personalized playlists from your own library."),
     ProFeature(SoundprintIcons.AudioWaveform, "Background audio scan", "Run the on-device offline mood scan across your music library in the background, with progress, pause and retry controls."),
     ProFeature(SoundprintIcons.AudioWaveform, "Pro Audio Lab", "Fine-tune your sound with a 10-band equalizer, bass and treble controls, loudness leveling and advanced playback options."),
     ProFeature(SoundprintIcons.Headphones, "Gapless playback & crossfade", "Reduce gaps between tracks or blend the end of one song into the next."),
