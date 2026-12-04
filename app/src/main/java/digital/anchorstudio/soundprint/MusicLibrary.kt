@@ -55,7 +55,7 @@ enum class TrackSort { TITLE, ARTIST, ALBUM, DATE_ADDED, DURATION, YEAR, PLAY_CO
 
 /** SQLite is the source of truth. Schema upgrades are additive and preserve existing user data. */
 class MusicLibraryDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 8) {
+    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 9) {
 
     init { setWriteAheadLoggingEnabled(true) }
 
@@ -73,6 +73,7 @@ class MusicLibraryDatabase(context: Context) :
         if (oldVersion < 6) migrateToV6(db)
         if (oldVersion < 7) migrateToV7(db)
         if (oldVersion < 8) createClapEmbeddingSchema(db)
+        if (oldVersion < 9) migrateToV9(db)
         // Idempotent safety net: databases upgraded from older versions must always have these tables,
         // otherwise every library query that filters out trashed songs would fail.
         ensureCoreTables(db)
@@ -82,6 +83,7 @@ class MusicLibraryDatabase(context: Context) :
         db.execSQL("CREATE TABLE IF NOT EXISTS soundprint_trash(track_id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL, reason TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS audio_analysis_cache(fingerprint TEXT PRIMARY KEY, profile_json TEXT NOT NULL, source_size INTEGER NOT NULL, source_mime TEXT NOT NULL, created_at INTEGER NOT NULL)")
         createClapEmbeddingSchema(db)
+        migrateToV9(db)
     }
 
     private fun createSchema(db: SQLiteDatabase) {
@@ -113,7 +115,20 @@ class MusicLibraryDatabase(context: Context) :
     private fun createClapEmbeddingSchema(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS clap_audio_embeddings(
             track_id TEXT PRIMARY KEY, model_version TEXT NOT NULL, dimension INTEGER NOT NULL,
-            embedding BLOB NOT NULL, updated_at INTEGER NOT NULL)""")
+            embedding BLOB NOT NULL, updated_at INTEGER NOT NULL,
+            source_size INTEGER NOT NULL DEFAULT -1, source_modified_at INTEGER NOT NULL DEFAULT -1,
+            content_hash TEXT NOT NULL DEFAULT '', mime_type TEXT NOT NULL DEFAULT '')""")
+    }
+
+    private fun migrateToV9(db: SQLiteDatabase) {
+        val columns = mutableSetOf<String>()
+        db.rawQuery("PRAGMA table_info(clap_audio_embeddings)", null).use { cursor ->
+            while (cursor.moveToNext()) columns += cursor.getString(cursor.getColumnIndexOrThrow("name"))
+        }
+        if ("source_size" !in columns) db.execSQL("ALTER TABLE clap_audio_embeddings ADD COLUMN source_size INTEGER NOT NULL DEFAULT -1")
+        if ("source_modified_at" !in columns) db.execSQL("ALTER TABLE clap_audio_embeddings ADD COLUMN source_modified_at INTEGER NOT NULL DEFAULT -1")
+        if ("content_hash" !in columns) db.execSQL("ALTER TABLE clap_audio_embeddings ADD COLUMN content_hash TEXT NOT NULL DEFAULT ''")
+        if ("mime_type" !in columns) db.execSQL("ALTER TABLE clap_audio_embeddings ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''")
     }
 
     private fun createSoundprintSchema(db:SQLiteDatabase) {
@@ -552,44 +567,80 @@ class MusicLibraryDatabase(context: Context) :
         }
     fun deleteTwinSenseFingerprint(trackId:String) { writableDatabase.delete("soundprint_fingerprints","track_id=?",arrayOf(trackId)) }
 
-    fun saveClapEmbedding(trackId: String, modelVersion: String, embedding: FloatArray) {
-        require(embedding.isNotEmpty() && embedding.all(Float::isFinite))
-        val bytes = java.nio.ByteBuffer.allocate(embedding.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        embedding.forEach(bytes::putFloat)
+    fun saveClapEmbedding(track: MusicTrack, modelVersion: String, embedding: FloatArray) {
+        require(embedding.isNotEmpty() && embedding.all(Float::isFinite)) { "CLAP2 embedding must contain finite values." }
+        val norm = kotlin.math.sqrt(embedding.sumOf { it.toDouble() * it.toDouble() })
+        require(norm.isFinite() && norm > 1e-12) { "CLAP2 embedding must have a non-zero norm." }
+        val normalized = FloatArray(embedding.size) { (embedding[it] / norm).toFloat() }
+        val bytes = java.nio.ByteBuffer.allocate(normalized.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        normalized.forEach(bytes::putFloat)
         writableDatabase.insertWithOnConflict("clap_audio_embeddings", null, ContentValues().apply {
-            put("track_id", trackId); put("model_version", modelVersion); put("dimension", embedding.size)
+            put("track_id", track.id); put("model_version", modelVersion); put("dimension", normalized.size)
             put("embedding", bytes.array()); put("updated_at", System.currentTimeMillis())
+            put("source_size", track.sizeBytes); put("source_modified_at", track.modifiedAt)
+            put("content_hash", track.contentHash.orEmpty()); put("mime_type", track.mimeType)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    /** Saves the profile and its matching source-bound audio vector atomically. */
+    fun saveClapProfile(
+        fingerprint: String,
+        profileJson: String,
+        track: MusicTrack,
+        modelVersion: String,
+        embedding: FloatArray
+    ) {
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            saveAnalysis(fingerprint, profileJson, track.sizeBytes, track.mimeType)
+            saveClapEmbedding(track, modelVersion, embedding)
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+    }
+
+    private fun readClapEmbedding(cursor: android.database.Cursor, dimensionIndex: Int, blobIndex: Int): FloatArray? {
+        val dimension = cursor.getInt(dimensionIndex)
+        val bytes = cursor.getBlob(blobIndex)
+        if (dimension <= 0 || bytes.size != dimension * 4) return null
+        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val values = FloatArray(dimension) { buffer.float }
+        if (values.any { !it.isFinite() }) return null
+        val norm = kotlin.math.sqrt(values.sumOf { it.toDouble() * it.toDouble() })
+        if (!norm.isFinite() || norm <= 1e-12) return null
+        return FloatArray(dimension) { (values[it] / norm).toFloat() }
+    }
+
+    /** Returns only vectors whose source fingerprint still matches the current track row. */
     fun clapEmbeddings(modelVersion: String): Map<String, FloatArray> =
         readableDatabase.rawQuery(
-            "SELECT track_id,dimension,embedding FROM clap_audio_embeddings WHERE model_version=?",
+            """SELECT e.track_id,e.dimension,e.embedding
+               FROM clap_audio_embeddings e
+               INNER JOIN tracks t ON t.id=e.track_id
+               WHERE e.model_version=? AND e.source_size=t.size_bytes
+                 AND e.source_modified_at=t.modified_at
+                 AND e.content_hash=COALESCE(t.content_hash,'')
+                 AND e.mime_type=t.mime_type""",
             arrayOf(modelVersion)
         ).use { cursor ->
             buildMap {
                 while (cursor.moveToNext()) {
-                    val id = cursor.getString(0)
-                    val dimension = cursor.getInt(1)
-                    val bytes = cursor.getBlob(2)
-                    if (dimension > 0 && bytes.size == dimension * 4) {
-                        val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                        put(id, FloatArray(dimension) { buffer.float })
-                    }
+                    readClapEmbedding(cursor, 1, 2)?.let { put(cursor.getString(0), it) }
                 }
             }
         }
 
-    fun clapEmbedding(trackId: String, modelVersion: String): FloatArray? =
-        readableDatabase.rawQuery("SELECT dimension,embedding FROM clap_audio_embeddings WHERE track_id=? AND model_version=?", arrayOf(trackId, modelVersion)).use { cursor ->
-            if (!cursor.moveToFirst()) null else {
-                val dimension = cursor.getInt(0)
-                val bytes = cursor.getBlob(1)
-                if (dimension <= 0 || bytes.size != dimension * 4) null else {
-                    val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                    FloatArray(dimension) { buffer.float }
-                }
-            }
+    fun clapEmbedding(track: MusicTrack, modelVersion: String): FloatArray? =
+        readableDatabase.rawQuery(
+            """SELECT dimension,embedding FROM clap_audio_embeddings
+               WHERE track_id=? AND model_version=? AND source_size=?
+                 AND source_modified_at=? AND content_hash=? AND mime_type=?""",
+            arrayOf(track.id, modelVersion, track.sizeBytes.toString(), track.modifiedAt.toString(),
+                track.contentHash.orEmpty(), track.mimeType)
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null else readClapEmbedding(cursor, 0, 1)
         }
 
     fun deleteClapEmbedding(trackId: String) {
@@ -1344,10 +1395,12 @@ class MusicLibraryRepository(context:Context) {
         val payload=JSONObject().put("trackId",track.id).put("sourceSize",track.sizeBytes)
             .put("sourceModifiedAt",track.modifiedAt).put("contentHash",contentHash).put("modelVersion",modelVersion)
             .put("analyzedAt",System.currentTimeMillis()).put("scores",JSONObject().apply { scores.forEach { (key,value) -> put(key,value.toDouble()) } })
-        db.saveAnalysis("clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$modelVersion",payload.toString(),track.sizeBytes,track.mimeType)
-        db.saveClapEmbedding(track.id, modelVersion, embedding)
+        db.saveClapProfile(
+            "clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$modelVersion",
+            payload.toString(), track, modelVersion, embedding
+        )
     }
-    fun clapAudioEmbedding(trackId: String, modelVersion: String): FloatArray? = db.clapEmbedding(trackId, modelVersion)
+    fun clapAudioEmbedding(track: MusicTrack, modelVersion: String): FloatArray? = db.clapEmbedding(track, modelVersion)
     fun clapAudioEmbeddings(modelVersion: String): Map<String, FloatArray> = db.clapEmbeddings(modelVersion)
 
     fun clapMoodProfile(track:MusicTrack,modelVersion:String):ClapMoodProfile? {
