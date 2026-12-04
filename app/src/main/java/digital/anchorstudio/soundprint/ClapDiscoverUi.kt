@@ -357,6 +357,7 @@ private fun moodIcon(mood: SoundprintMood): Int = when (mood) {
     SoundprintMood.SLEEP -> SoundprintIcons.Moon
     SoundprintMood.CONFIDENT -> SoundprintIcons.ShieldCheck
     SoundprintMood.INTENSE -> SoundprintIcons.Zap
+    else -> SoundprintIcons.Music2
 }
 
 @Composable
