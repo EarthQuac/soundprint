@@ -447,7 +447,7 @@ class MusicLibraryDatabase(context: Context) :
             // Keep library_sources and library_file_sources as recovery bookmarks.
             // Their persisted Android URI grants are intentionally retained by the repository.
             db.delete("track_sources",null,null);db.delete("library_scan_errors",null,null)
-            db.delete("audio_analysis_cache",null,null);db.setTransactionSuccessful()
+            db.delete("audio_analysis_cache",null,null);db.delete("clap_audio_embeddings",null,null);db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
     private fun deleteTrackAndReferences(db:SQLiteDatabase,id:String) {
@@ -456,6 +456,7 @@ class MusicLibraryDatabase(context: Context) :
         db.delete("soundprint_trash","track_id=?",arrayOf(id))
         db.delete("soundprint_fingerprints","track_id=?",arrayOf(id))
         db.delete("audio_analysis_cache","fingerprint LIKE ? OR fingerprint LIKE ?",arrayOf("clap:"+id+":%","twinsense:"+id+":%"))
+        db.delete("clap_audio_embeddings","track_id=?",arrayOf(id))
         db.delete("tracks","id=?",arrayOf(id))
     }
     fun removeTrackRecord(id:String) {
