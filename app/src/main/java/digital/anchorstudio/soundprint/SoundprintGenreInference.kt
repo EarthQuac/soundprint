@@ -36,7 +36,7 @@ object SoundprintGenreInference {
         "windows_down_sunset" to listOf("Pop", "Hip-Hop", "Indie", "Soul"),
         "main_character_walk" to listOf("Pop", "Hip-Hop", "Indie", "Rock"),
         "villain_arc" to listOf("Metal", "Electronic", "Soundtrack", "Alternative"),
-        "gym_beast_mode" to listOf("Metal", "Hip-Hop", "Rock", "Electronic"),
+        "gym_beast_mode" to listOf("Hip-Hop", "Rock", "Electronic", "Metal"),
         "pre_game_hype" to listOf("Dance", "Hip-Hop", "Electronic", "Pop"),
         "unstoppable" to listOf("Rock", "Hip-Hop", "Soundtrack", "Pop"),
         "boss_mode" to listOf("Hip-Hop", "R&B", "Electronic", "Soul"),
