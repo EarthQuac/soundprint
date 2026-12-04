@@ -16,15 +16,44 @@ MODEL_ID="laion/clap2-small-audioxl-s1B"; MODEL_DIR=ROOT/"clapmodels"
 FP32_PATH=MODEL_DIR/"clap2_audio_fp32.onnx"; INT8_PATH=MODEL_DIR/"clap2_audio_int8.onnx"
 SHA_PATH=MODEL_DIR/"model.sha256"; MOOD_PATH=ROOT/"app/src/main/assets/mood_embeddings.json"
 SAMPLE_RATE=32000; MAX_SECONDS=30; PATCH_SIZE=16; PATCH_HOP=320; MAX_FREQ_PATCHES=8; MAX_TIME_PATCHES=188
-MOODS={
-"Workout":"High energy fast tempo electronic, hip-hop, or rock workout music with heavy driving drums, punchy bass, and motivating rhythm.",
-"Chill":"Relaxed slow to mid-tempo lo-fi chill music with warm electric piano, smooth bassline, and mellow laid-back atmosphere.",
-"Sleep":"Very quiet, slow, peaceful ambient instrumental music for sleeping with soft warm pads, gentle piano, and no drums.",
-"Instrumental":"Purely instrumental music track with guitars, piano, synths, or strings and completely no singing, vocals, or spoken words.",
-"Intense":"Dark, aggressive, intense dramatic music with heavy distortion, loud powerful percussion, and high tension.",
-"Confident":"Upbeat, bold, confident groove with punchy drums, swagger, rhythmic bounce, and bright energetic vibe.",
-"Focus":"Steady, minimal, unobtrusive instrumental background music for deep concentration and studying without distracting vocals.",
-"Sad":"Slow, melancholic, emotional ballad with expressive vocals, soft piano or acoustic guitar, and sorrowful mood."}
+MOODS=[
+ ("rainy_night_drive","Rainy Night Drive","Late Night","Moody, atmospheric late-night synthwave, dark R&B, or ambient electronic music with deep reverb, warm sub-bass, slow groove, and nocturnal melancholic vibe."),
+ ("3_am_overthinking","3 AM Overthinking","Late Night","Sparse, intimate, late-night bedroom pop or slow R&B with echoing vocals, soft reverb-drenched guitar, minimal drums, and lonely introspective emotion."),
+ ("midnight_city_neon","Midnight City Neon","Late Night","Sleek, hypnotic electronic, deep house, or retrowave music with pulsing bassline, shimmering synthesizers, steady mid-tempo beat, and nocturnal urban energy."),
+ ("afterhours_lounge","Afterhours Lounge","Late Night","Smooth, sultry downtempo jazz, nu-disco, or deep chillout music with warm Rhodes chords, soft percussion, and relaxed late-night lounge atmosphere."),
+ ("highway_cruise","Highway Cruise","Late Night","Driving, steady mid-to-fast tempo indie rock, pop, or melodic electronic music with open road energy, crisp drums, and uplifting forward momentum."),
+ ("windows_down_sunset","Windows Down Sunset","Late Night","Warm, breezy feel-good pop, hip-hop, or indie groove with sunny guitar chords, bouncy bassline, and carefree summer afternoon energy."),
+ ("main_character_walk","Main Character Walk","Main Character","Confident, cinematic, stylish pop, hip-hop, or indie anthem with strutting mid-tempo beat, bold bassline, and charismatic swagger."),
+ ("villain_arc","Villain Arc","Main Character","Dark, menacing, cold trap, industrial, or cinematic orchestral music with heavy 808 bass, ominous synths, sharp percussion, and ruthless intensity."),
+ ("gym_beast_mode","Gym Beast Mode","Main Character","Aggressive, high-energy workout music with heavy distorted bass, fast pounding drums, intense rap or rock vocals, and maximum adrenaline."),
+ ("pre_game_hype","Pre-Game Hype","Main Character","Explosive, high-energy party hip-hop, EDM, or club banger with booming bass drops, chant-like vocals, and electrifying crowd energy."),
+ ("unstoppable","Unstoppable","Main Character","Triumphant, powerful, anthemic rock, hip-hop, or epic cinematic track with soaring melody, punchy drums, and victorious energy."),
+ ("boss_mode","Boss Mode","Main Character","Cold, confident, luxury hip-hop or sleek R&B with crisp hi-hats, deep 808s, calm assertive delivery, and powerful swagger."),
+ ("sunday_morning_coffee","Sunday Morning Coffee","Chill","Warm, gentle acoustic folk, soft soul, or mellow indie music with fingerpicked guitar, light piano, and peaceful sunny morning calm."),
+ ("golden_hour","Golden Hour","Chill","Dreamy, warm, nostalgic indie pop or chill electronic music with lush shimmering synths, soft vocals, and glowing sunset atmosphere."),
+ ("cloud_nine","Cloud Nine","Chill","Airy, floating, euphoric dream-pop or ambient electronic track with lush reverb, soft heavenly pads, and weightless blissful feeling."),
+ ("lo_fi_chill","Lo-Fi Chill","Chill","Relaxed slow-tempo lo-fi hip-hop beat with warm dusty electric piano, vinyl crackle texture, mellow bass, and laid-back study vibe."),
+ ("cozy_rainy_window","Cozy Rainy Window","Chill","Soft, comforting acoustic piano, gentle ambient strings, or quiet indie ballad with warm intimate recording and peaceful indoor mood."),
+ ("beach_and_poolside","Beach & Poolside","Chill","Tropical, laid-back dancehall, afrobeats, or sunny chill house with rhythmic percussion, warm marimba or guitar, and vacation vibe."),
+ ("deep_focus","Deep Focus","Focus","Steady, minimal, unobtrusive instrumental electronic or ambient music for deep concentration with subtle pulse and zero distracting vocals."),
+ ("code_and_grind","Code & Grind","Focus","Driving, hypnotic instrumental synthwave, minimal techno, or dark electronic beat with crisp rhythm and sustained mental flow."),
+ ("pure_instrumental","Pure Instrumental","Focus","Purely instrumental music track featuring acoustic guitar, piano, synthesizers, or strings with completely no singing, vocals, or spoken words."),
+ ("classical_and_piano","Classical & Piano","Focus","Expressive solo piano, string quartet, or orchestral classical composition with dynamic acoustic instrumentation and no modern drums."),
+ ("ambient_drift","Ambient Drift","Focus","Spacious, slow-evolving ambient soundscape with warm synthesizer drones, soft textures, and zero percussion or beat."),
+ ("sleep_and_wind_down","Sleep & Wind Down","Focus","Very quiet, ultra-slow, peaceful ambient lullaby or soft solo piano music for sleeping with gentle notes and no drums."),
+ ("heartbreak_ballad","Heartbreak Ballad","Feels","Slow, deeply emotional, sorrowful ballad with raw expressive vocals, tender piano or acoustic guitar, and aching heartbreak."),
+ ("nostalgic_throwback","Nostalgic Throwback","Feels","Bittersweet, warm, emotional pop, R&B, or rock track with yearning melody, classic drums, and sentimental memory-filled atmosphere."),
+ ("sad_and_rainy","Sad & Rainy","Feels","Melancholic, somber, slow-tempo indie, R&B, or acoustic song with minor-key chords, subdued vocals, and heavy emotional weight."),
+ ("euphoric_rush","Euphoric Rush","Feels","Uplifting, ecstatic electronic dance, trance, or soaring pop anthem with building synths, emotional vocal hook, and huge release."),
+ ("bittersweet","Bittersweet","Feels","Emotional mid-tempo indie or alternative song blending bright upbeat instrumentation with wistful, yearning, melancholic vocals."),
+ ("dark_and_broody","Dark & Broody","Feels","Shadowy, tense, atmospheric alternative R&B, post-punk, or dark electronic track with moody bass, sparse drums, and brooding vocals."),
+ ("late_night_randb","Late Night R&B","Groove","Smooth, sensual, slow-jam R&B with silky vocals, deep warm sub-bass, crisp snare snaps, and intimate romantic mood."),
+ ("afro_and_amapiano_groove","Afro & Amapiano Groove","Groove","Rhythmic, percussive afrobeats or amapiano dance groove with deep log-drum basslines, shaker percussion, and infectious sunny bounce."),
+ ("club_and_festival","Club & Festival","Groove","High-energy electronic dance music, house, or techno track with four-on-the-floor kick drum, bright synth leads, and peak-time energy."),
+ ("feel_good_singalong","Feel-Good Singalong","Groove","Bright, joyful, catchy upbeat pop or rock song with uplifting chorus, clapping rhythm, and happy energetic vocals."),
+ ("acoustic_unplugged","Acoustic Unplugged","Groove","Raw, organic live acoustic session with natural vocals, strummed acoustic guitar, light percussion, and warm room sound."),
+ ("heavy_and_aggressive","Heavy & Aggressive","Groove","Loud, intense heavy metal, hard rock, or aggressive bass music with distorted electric guitars, crashing cymbals, and raw power."),
+]
 class AudioOnly(torch.nn.Module):
  def __init__(self,model:torch.nn.Module,cfg:AudioNaFlexCfg,pad_to_max:bool=True):
   super().__init__(); self.model=model; self.cfg=cfg; self.pad_to_max=pad_to_max
@@ -202,7 +231,7 @@ def main():
   dynamic_axes={"audio":{1:"samples"}},
   opset_version=17,do_constant_folding=True,dynamo=False)
  strip_intermediate_value_info(FP32_PATH)
- with torch.inference_mode(): text_features=model.encode_text(tokenizer(list(MOODS.values())),normalize=True)
+ with torch.inference_mode(): text_features=model.encode_text(tokenizer([item[3] for item in MOODS]),normalize=True)
  if hasattr(text_features,"pooler_output"): text_features=text_features.pooler_output
  elif hasattr(text_features,"text_embeds"): text_features=text_features.text_embeds
  elif isinstance(text_features,(tuple,list)): text_features=text_features[0]
@@ -215,8 +244,7 @@ def main():
  onnx.checker.check_model(str(INT8_PATH))
  print("Validating quantized ONNX in ONNX Runtime",flush=True)
  validate_dynamic(audio_model,INT8_PATH,dim); FP32_PATH.unlink()
- payload={"model":MODEL_ID,"embedding_dimension":dim,"moods":{
-  label:{"prompt":prompt,"embedding":vector} for (label,prompt),vector in zip(MOODS.items(),vectors,strict=True)}}
+ payload=[{"id":item[0],"label":item[1],"category":item[2],"prompt":item[3],"vector":vector} for item,vector in zip(MOODS,vectors,strict=True)]
  MOOD_PATH.write_text(json.dumps(payload,indent=2)+"\n",encoding="utf-8")
  digest=hashlib.sha256(INT8_PATH.read_bytes()).hexdigest(); SHA_PATH.write_text(digest+"\n",encoding="ascii")
  print(f"CLAP2 ONNX SHA-256: {digest}; size={INT8_PATH.stat().st_size:,} bytes",flush=True)
