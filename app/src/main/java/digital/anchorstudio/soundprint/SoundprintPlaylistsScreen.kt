@@ -189,7 +189,7 @@ fun SoundprintPlaylistsScreen(
     }
 
     LaunchedEffect(Unit) { clapScanner.refreshSummary() }
-    LaunchedEffect(scan.running, scan.failed, refreshVersion) {
+    LaunchedEffect(scan.running, scan.failed, scan.moodRevision, refreshVersion) {
         kotlinx.coroutines.delay(1200L)
         data = withContext(Dispatchers.IO) {
             val tracks = libraryManager.allSongs()
@@ -1193,7 +1193,7 @@ private fun SmartPlaylistDetailNative(
     LaunchedEffect(showIntelligenceOnOpen) {
         if (showIntelligenceOnOpen) intelligenceOpen = true
     }
-    LaunchedEffect(smartId, refreshVersion, scan.running, scan.failed) {
+    LaunchedEffect(smartId, refreshVersion, scan.running, scan.failed, scan.moodRevision) {
         val loaded = withContext(Dispatchers.IO) {
             when (smartId) {
                 "liked" -> Triple("Liked Songs", libraryManager.allSongs().filter { it.isFavorite }, false)
