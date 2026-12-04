@@ -127,8 +127,17 @@ private fun recapLabel(type: RecapType, key: String): String {
 private fun recapClean(value: String?): String? =
     value?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("unknown", ignoreCase = true) }
 
-private fun recapMoodTitle(id: String): String =
-    SoundprintMood.entries.firstOrNull { it.id == id }?.title ?: id
+private fun recapMoodTitle(id: String): String = when (id) {
+    "chill" -> "Chill"
+    "party" -> "Pre-Game Hype"
+    "workout" -> "Gym Beast Mode"
+    "sleep" -> "Sleep & Wind Down"
+    "focus" -> "Deep Focus"
+    "sad" -> "Sad & Rainy"
+    "intense" -> "Heavy & Aggressive"
+    "confident" -> "Boss Mode"
+    else -> SoundprintMood.entries.firstOrNull { it.id == id }?.title ?: id
+}
 
 internal fun recapFormatTime(ms: Long): String {
     val minutes = (ms.coerceAtLeast(0L) / 60000L).toInt()
