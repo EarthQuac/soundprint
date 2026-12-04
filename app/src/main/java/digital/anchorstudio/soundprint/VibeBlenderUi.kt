@@ -60,7 +60,7 @@ internal fun VibeBlenderPanel(
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(blender, expanded, vibeAId, vibeBId, weightB, scanPending) {
+    LaunchedEffect(blender, expanded, vibeAId, vibeBId, weightB, scanPending > 0) {
         if (!expanded) return@LaunchedEffect
         loading = true
         errorMessage = null
