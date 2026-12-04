@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,15 +59,17 @@ private data class PlayerMoodChoice(
     val id: String,
     val label: String,
     val clapMoodId: String,
+    val category: String,
     val icon: String
 )
 
-// Keep Find by mood bound to the exact eight labels emitted by the installed CLAP2 model.
+// Keep Find by mood bound to the exact 36 categorized vibes emitted by CLAP2.
 private val playerMoodChoices = SoundprintMood.entries.map { mood ->
     PlayerMoodChoice(
         id = mood.id,
         label = mood.title,
         clapMoodId = mood.id,
+        category = mood.category,
         icon = when (mood) {
             SoundprintMood.WORKOUT -> "zap"
             SoundprintMood.CHILL -> "waves"
@@ -112,6 +116,7 @@ fun SoundprintNowPlayingMoodSection(
     val scan by scanner.state.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     var selectedMood by remember { mutableStateOf<PlayerMoodChoice?>(null) }
+    var selectedMoodCategory by remember { mutableStateOf("Late Night") }
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var profiles by remember { mutableStateOf(emptyMap<String, ClapMoodProfile>()) }
     var corrections by remember { mutableStateOf(emptyMap<String, String>()) }
@@ -267,8 +272,27 @@ fun SoundprintNowPlayingMoodSection(
                     CadenceMoodGlyph("brain", MaterialTheme.colorScheme.primary, Modifier.size(20.dp))
                 }
 
-                Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    playerMoodChoices.chunked(2).forEach { pair ->
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    playerMoodChoices.map { it.category }.distinct().forEach { category ->
+                        val activeCategory = selectedMoodCategory == category
+                        Text(
+                            category,
+                            Modifier.clip(CircleShape)
+                                .background(if (activeCategory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background)
+                                .clickable { selectedMoodCategory = category }
+                                .padding(horizontal = 11.dp, vertical = 8.dp),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (activeCategory) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    playerMoodChoices.filter { it.category == selectedMoodCategory }.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { mood ->
                                 val active = selectedMood?.id == mood.id
