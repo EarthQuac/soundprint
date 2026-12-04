@@ -506,6 +506,7 @@ fun ClapDiscoverScreen(
     var insightTrackId by remember { mutableStateOf<String?>(null) }
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
     var recommendationError by remember { mutableStateOf<String?>(null) }
+    var recommendationsLoading by remember { mutableStateOf(false) }
     val trackSnapshotKey = remember(tracks) {
         tracks.joinToString("|") {
             "${it.id}:${it.sizeBytes}:${it.modifiedAt}:${it.contentHash.orEmpty()}:${it.mimeType}:${it.title}:${it.artist}"
@@ -519,9 +520,13 @@ fun ClapDiscoverScreen(
         if (mood == null) {
             recommendations = emptyList()
             recommendationError = null
+            recommendationsLoading = false
         } else {
             val songSnapshot = tracks
             val correctionSnapshot = corrections
+            recommendations = emptyList()
+            recommendationsLoading = true
+            recommendationError = null
             try {
                 val ranked = withContext(Dispatchers.IO) {
                     val embeddings = libraryManager.clapAudioEmbeddings()
@@ -535,12 +540,13 @@ fun ClapDiscoverScreen(
                     }.sortedByDescending { it.second }.take(30)
                 }
                 recommendations = ranked
-                recommendationError = null
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
                 recommendations = emptyList()
                 recommendationError = error.message ?: "The selected vibe could not be matched."
+            } finally {
+                recommendationsLoading = false
             }
         }
     }
@@ -795,6 +801,9 @@ fun ClapDiscoverScreen(
             if (recommendations.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
                     when {
+                        recommendationsLoading -> {
+                            Text("Comparing your cached songs with this vibe…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         recommendationError != null -> {
                             Text("Couldn't refresh these mood matches: ${recommendationError}", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
                         }
