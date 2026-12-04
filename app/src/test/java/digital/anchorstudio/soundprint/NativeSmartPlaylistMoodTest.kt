@@ -51,6 +51,36 @@ class NativeSmartPlaylistMoodTest {
         assertEquals(listOf(heavyTrack), evaluateNativeSmartPlaylist(moodPlaylist("intense"), context))
     }
 
+    @Test fun exactClapMoodIdsAreMatchableInSmartPlaylists() {
+        val rainy = track("content://music/rainy-drive")
+        val gym = track("content://music/gym")
+        val context = SmartPlaylistContext(
+            tracks = listOf(rainy, gym),
+            stats = emptyMap(),
+            audioProfiles = mapOf(
+                rainy.id to AudioRuleProfile(moodIds = setOf("rainy_night_drive")),
+                gym.id to AudioRuleProfile(moodIds = setOf("gym_beast_mode"))
+            )
+        )
+        assertEquals(listOf(rainy), evaluateNativeSmartPlaylist(moodPlaylist("rainy_night_drive"), context))
+        assertEquals(listOf(gym), evaluateNativeSmartPlaylist(moodPlaylist("gym_beast_mode"), context))
+    }
+
+    @Test fun familiarAliasesStillMatchClapMoodProfiles() {
+        val workout = track("content://music/workout-alias")
+        val chill = track("content://music/chill-alias")
+        val context = SmartPlaylistContext(
+            tracks = listOf(workout, chill),
+            stats = emptyMap(),
+            audioProfiles = mapOf(
+                workout.id to AudioRuleProfile(moodLabels = setOf("workout"), moodIds = setOf("gym_beast_mode")),
+                chill.id to AudioRuleProfile(moodLabels = setOf("chill"), moodIds = setOf("lo_fi_chill"))
+            )
+        )
+        assertEquals(listOf(workout), evaluateNativeSmartPlaylist(moodPlaylist("workout"), context))
+        assertEquals(listOf(chill), evaluateNativeSmartPlaylist(moodPlaylist("chill"), context))
+    }
+
     @Test fun legacySingleMoodLabelProfilesStillMatch() {
         val legacyTrack = track("content://music/legacy-workout")
         val context = SmartPlaylistContext(

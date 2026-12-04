@@ -36,6 +36,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -366,6 +367,31 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     }
 }
 
+private data class DiscoverLegacyMood(val id: String, val title: String)
+
+private val discoverLegacyMoods = listOf(
+    DiscoverLegacyMood("workout", "Workout"),
+    DiscoverLegacyMood("chill", "Chill"),
+    DiscoverLegacyMood("focus", "Focus"),
+    DiscoverLegacyMood("happy", "Happy"),
+    DiscoverLegacyMood("sad", "Sad"),
+    DiscoverLegacyMood("party", "Party"),
+    DiscoverLegacyMood("sleep", "Sleep"),
+    DiscoverLegacyMood("driving", "Driving"),
+    DiscoverLegacyMood("romantic", "Romantic"),
+    DiscoverLegacyMood("angry", "Angry"),
+    DiscoverLegacyMood("upbeat", "Upbeat"),
+    DiscoverLegacyMood("intense", "Intense"),
+    DiscoverLegacyMood("peaceful", "Peaceful"),
+    DiscoverLegacyMood("dreamy", "Dreamy"),
+    DiscoverLegacyMood("nostalgic", "Nostalgic"),
+    DiscoverLegacyMood("instrumental", "Instrumental")
+)
+
+private fun moodSearchMatches(query: String, id: String, title: String): Boolean =
+    query.isBlank() || title.contains(query, ignoreCase = true) ||
+        id.replace('_', ' ').contains(query, ignoreCase = true)
+
 /**
  * Individual artwork restored from the original Discover screen and extended
  * across the complete 36-vibe CLAP2 catalogue. Visual mapping only.
@@ -522,6 +548,8 @@ fun ClapDiscoverScreen(
     }
     var corrections by remember { mutableStateOf(scanner.moodCorrections()) }
     var selectedMood by remember { mutableStateOf<SoundprintMood?>(null) }
+    var selectedLegacyMood by remember { mutableStateOf<String?>(null) }
+    var moodSearchQuery by remember { mutableStateOf("") }
     var vibeBlenderExpanded by remember { mutableStateOf(false) }
     var scanSongsExpanded by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -537,9 +565,10 @@ fun ClapDiscoverScreen(
 
     // Profiles retain every credible vibe score, so discovery reuses the compact saved
     // profile instead of loading every large audio embedding into memory per selection.
-    LaunchedEffect(selectedMood?.id, trackSnapshotKey, corrections, scan.running) {
+    LaunchedEffect(selectedMood?.id, selectedLegacyMood, trackSnapshotKey, corrections, scan.running) {
         val mood = selectedMood
-        if (mood == null) {
+        val legacyMood = selectedLegacyMood
+        if (mood == null && legacyMood == null) {
             recommendations = emptyList()
             recommendationError = null
             recommendationsLoading = false
@@ -554,9 +583,21 @@ fun ClapDiscoverScreen(
                 val ranked = withContext(Dispatchers.Default) {
                     songSnapshot.mapNotNull { track ->
                         val corrected = correctionSnapshot[track.id]
-                        if (corrected == mood.id) return@mapNotNull track to 1f
+                        if (legacyMood != null) {
+                            if (corrected != null) {
+                                return@mapNotNull if (legacyMoodLabelsForClapVibe(corrected).contains(legacyMood)) track to 1f else null
+                            }
+                            val profile = profileSnapshot[track.id] ?: return@mapNotNull null
+                            val score = profile.scores.entries.asSequence()
+                                .filter { (vibeId, _) -> legacyMoodLabelsForClapVibe(vibeId).contains(legacyMood) }
+                                .map { (_, storedScore) -> (storedScore * 2f - 1f).coerceIn(-1f, 1f) }
+                                .filter { it >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
+                                .maxOrNull()
+                            return@mapNotNull score?.let { track to it }
+                        }
+                        if (corrected == mood?.id) return@mapNotNull track to 1f
                         if (corrected != null) return@mapNotNull null
-                        val score = profileSnapshot[track.id]?.similarity(mood) ?: return@mapNotNull null
+                        val score = profileSnapshot[track.id]?.similarity(mood!!) ?: return@mapNotNull null
                         if (score < CLAP_MOOD_CONFIDENCE_THRESHOLD) null else track to score
                     }.sortedByDescending { it.second }.take(30)
                 }
@@ -794,37 +835,60 @@ fun ClapDiscoverScreen(
         }
 
         Text("Choose a mood", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Text("Tap one to jump straight to matching songs.", modifier = Modifier.padding(top = 4.dp, bottom = 12.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        // Original Discover interaction: one continuous, icon-led mood collection.
-        // All 36 CLAP2 vibes remain directly reachable without category detours.
+        Text("16 quick moods, with the full catalogue searchable.", modifier = Modifier.padding(top = 4.dp, bottom = 10.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(
+            value = moodSearchQuery,
+            onValueChange = { moodSearchQuery = it },
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            singleLine = true,
+            placeholder = { Text("Search all moods…") },
+            leadingIcon = { SoundprintIcon(SoundprintIcons.Search, null, modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            colors = soundprintOutlinedFieldColors()
+        )
+        val quickMoods = if (moodSearchQuery.isBlank()) discoverLegacyMoods
+            else discoverLegacyMoods.filter { moodSearchMatches(moodSearchQuery.trim(), it.id, it.title) }
+        val catalogMoods = if (moodSearchQuery.isBlank()) emptyList()
+            else SoundprintMood.entries.filter { moodSearchMatches(moodSearchQuery.trim(), mood.id, mood.title) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            SoundprintMood.entries.forEach { mood ->
+            quickMoods.forEach { mood ->
+                val active = selectedLegacyMood == mood.id
+                Row(
+                    modifier = Modifier.clip(CircleShape)
+                        .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
+                        .clickable {
+                            selectedMood = null
+                            selectedLegacyMood = mood.id
+                            if (!scan.running) scanner.startScan()
+                        }
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(mood.title, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            catalogMoods.forEach { mood ->
                 val active = selectedMood == mood
                 Row(
                     modifier = Modifier.clip(CircleShape)
-                        .background(
-                            if (active) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f)
-                        )
+                        .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
                         .clickable {
+                            selectedLegacyMood = null
                             selectedMood = mood
                             if (!scan.running) scanner.startScan()
                         }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    SoundprintIcon(
-                        moodIcon(mood), contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                        tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        mood.title, fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                    )
+                    SoundprintIcon(moodIcon(mood), contentDescription = null, modifier = Modifier.size(13.dp),
+                        tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(mood.title, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
                 }
+            }
+            if (quickMoods.isEmpty() && catalogMoods.isEmpty()) {
+                Text("No moods match that search.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (scan.modelDownloadRequired) {
@@ -850,12 +914,14 @@ fun ClapDiscoverScreen(
             }
         }
 
-        if (selectedMood != null) {
+        if (selectedMood != null || selectedLegacyMood != null) {
+            val selectedMoodTitle = selectedMood?.title
+                ?: discoverLegacyMoods.firstOrNull { it.id == selectedLegacyMood }?.title.orEmpty()
             Spacer(Modifier.height(24.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("PICKED FOR THIS MOOD", fontSize = 10.sp, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    Text(selectedMood?.title.orEmpty(), modifier = Modifier.padding(top = 3.dp), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(selectedMoodTitle, modifier = Modifier.padding(top = 3.dp), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 }
                 if (recommendations.isNotEmpty()) {
                     TextButton(onClick = { playback.playTracks(recommendations.map { it.first }) }) { SoundprintIcon(SoundprintIcons.Play, null); Text("Play all") }

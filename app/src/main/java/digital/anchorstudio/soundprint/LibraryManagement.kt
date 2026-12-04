@@ -21,7 +21,7 @@ data class RecycleBinEntry(val track:MusicTrack,val removedAt:Long,val reason:St
 data class LibraryAlbum(val id:String,val name:String,val artist:String,val tracks:List<MusicTrack>,val artworkUri:String?,val durationMs:Long)
 data class LibraryArtist(val name:String,val tracks:List<MusicTrack>,val albums:Int)
 data class LibraryCategory(val name:String,val tracks:List<MusicTrack>)
-data class AudioRuleProfile(val energy:Double?=null,val tempo:Double?=null,val moodLabel:String?=null,val hasLyrics:Boolean?=null,val moodLabels:Set<String> = emptySet())
+data class AudioRuleProfile(val energy:Double?=null,val tempo:Double?=null,val moodLabel:String?=null,val hasLyrics:Boolean?=null,val moodLabels:Set<String> = emptySet(),val moodIds:Set<String> = emptySet())
  
 private val CLAP_LEGACY_MOOD_LABELS = mapOf(
     "rainy_night_drive" to setOf("late-night", "driving"),
@@ -475,9 +475,10 @@ class MusicLibraryManager(context:Context) {
             val labels = scored.flatMap { (vibeId, _, _) ->
                 CLAP_LEGACY_MOOD_LABELS[vibeId].orEmpty()
             }.toSet()
+            val moodIds = scored.map { it.first }.toSet()
             val primaryVibe = scored.maxByOrNull { it.second }?.first
             val primaryLabel = primaryVibe?.let { CLAP_LEGACY_MOOD_LABELS[it]?.firstOrNull() ?: it }
-            AudioRuleProfile(energy = energy, moodLabel = primaryLabel, moodLabels = labels)
+            AudioRuleProfile(energy = energy, moodLabel = primaryLabel, moodLabels = labels, moodIds = moodIds)
         }.toMutableMap()
 
         val corrections = runCatching {
@@ -491,7 +492,8 @@ class MusicLibraryManager(context:Context) {
             result[trackId] = AudioRuleProfile(
                 energy = energy?.times(100.0),
                 moodLabel = labels.firstOrNull() ?: moodId,
-                moodLabels = labels
+                moodLabels = labels,
+                moodIds = setOf(moodId)
             )
         }
         return result
@@ -793,7 +795,7 @@ fun evaluateNativeSmartPlaylist(playlist:NativeSmartPlaylist,context:SmartPlayli
             SmartField.DURATION -> track.durationMs/1000.0
             SmartField.FAVORITE -> track.isFavorite
             SmartField.HAS_LYRICS -> profile?.hasLyrics
-            SmartField.MOOD_LABEL -> profile?.let { if (it.moodLabels.isNotEmpty()) it.moodLabels else listOfNotNull(it.moodLabel) }.orEmpty()
+            SmartField.MOOD_LABEL -> profile?.let { (it.moodLabels + it.moodIds + listOfNotNull(it.moodLabel)).distinct() }.orEmpty()
             SmartField.ENERGY -> profile?.energy ?: 0.0
             SmartField.TEMPO -> profile?.tempo
         }

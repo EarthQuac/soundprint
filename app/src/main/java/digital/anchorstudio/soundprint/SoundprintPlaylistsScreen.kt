@@ -112,6 +112,13 @@ private val smartFields = listOf(
     SmartField.TEMPO to ("Tempo (BPM)" to "number")
 )
 
+private val smartPlaylistMoodOptions = listOf(
+    "workout" to "Workout", "chill" to "Chill", "focus" to "Focus", "happy" to "Happy",
+    "sad" to "Sad", "party" to "Party", "sleep" to "Sleep", "driving" to "Driving",
+    "romantic" to "Romantic", "angry" to "Angry", "upbeat" to "Upbeat", "intense" to "Intense",
+    "peaceful" to "Peaceful", "dreamy" to "Dreamy", "nostalgic" to "Nostalgic", "instrumental" to "Instrumental"
+) + SoundprintMood.entries.map { it.id to it.title }
+
 private fun smartFieldLabel(field: SmartField) = smartFields.first { it.first == field }.second.first
 private fun smartFieldType(field: SmartField) = smartFields.first { it.first == field }.second.second
 private fun operatorLabel(operator: SmartOperator) = smartOperators.first { it.first == operator }.second
@@ -183,11 +190,19 @@ fun SoundprintPlaylistsScreen(
 
     LaunchedEffect(Unit) { clapScanner.refreshSummary() }
     LaunchedEffect(scan.completed, scan.failed, scan.running, scan.lastCompletedTrackId, refreshVersion) {
+        kotlinx.coroutines.delay(1200L)
         data = withContext(Dispatchers.IO) {
             val tracks = libraryManager.allSongs()
             val smart = libraryManager.smartPlaylists()
-            val results = smart.associate { it.id to libraryManager.evaluateSmartPlaylist(it.id) }
-            val recent = if (SoundprintListeningPreferences.historyEnabled(context)) {
+            val historyEnabled = SoundprintListeningPreferences.historyEnabled(context)
+            val smartContext = SmartPlaylistContext(
+                tracks = tracks,
+                stats = libraryManager.listeningStats(),
+                history = if (historyEnabled) libraryManager.listeningEvents(10000) else emptyList(),
+                audioProfiles = libraryManager.clapAudioRuleProfiles()
+            )
+            val results = smart.associate { it.id to evaluateNativeSmartPlaylist(it, smartContext) }
+            val recent = if (historyEnabled) {
                 libraryManager.listeningHistory(500).mapNotNull { it.second }.distinctBy { it.id }.take(30)
             } else emptyList()
             PlaylistPageData(
@@ -1482,6 +1497,13 @@ private fun SmartPlaylistEditorDialog(
                                                         NativeChoice(
                                                             condition.value,
                                                             listOf("true" to "Yes", "false" to "No")
+                                                        ) { value ->
+                                                            updateCondition(group.id, condition.id, condition.copy(value = value))
+                                                        }
+                                                    } else if (condition.field == SmartField.MOOD_LABEL) {
+                                                        NativeChoice(
+                                                            condition.value,
+                                                            smartPlaylistMoodOptions
                                                         ) { value ->
                                                             updateCondition(group.id, condition.id, condition.copy(value = value))
                                                         }
