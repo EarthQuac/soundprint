@@ -100,7 +100,8 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     private val modelManager = ClapModelManager(app)
     private val preferences = app.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
     private val mutableState = MutableStateFlow(ClapLibraryScanState(
-        failed = readFailures().size, failureMessages = readFailures()
+        failed = readFailures().size, failureMessages = readFailures(),
+        lastCompletedTrackId = preferences.getString("last_scanned_track_id", null)
     ))
     val state: StateFlow<ClapLibraryScanState> = mutableState
     private var scanJob: Job? = null
@@ -205,6 +206,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
 
                 mutableState.value = ClapLibraryScanState(
                     running = true, completed = done, total = total, failed = errors.size,
+                    lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                     pending = pending, failureMessages = errors.toMap(),
                     stage = "Preparing", message = "Preparing offline music intelligence…"
                 )
@@ -260,6 +262,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                     }
                     pending = (pending - 1).coerceAtLeast(0)
                     writeFailures(errors)
+                    preferences.edit().putString("last_scanned_track_id", track.id).apply()
                     mutableState.value = mutableState.value.copy(
                         completed = done, total = total, failed = errors.size, pending = pending,
                         failureMessages = errors.toMap(), currentTitle = track.title,
@@ -316,7 +319,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
             scanJob
         }
         activeJob?.cancelAndJoin()
-        preferences.edit().remove("mood_corrections").remove("failures").apply()
+        preferences.edit().remove("mood_corrections").remove("failures").remove("last_scanned_track_id").apply()
         mutableState.value = ClapLibraryScanState()
     }
 
@@ -690,14 +693,30 @@ fun ClapDiscoverScreen(
                             else -> ScanStatusMark(kind = "pending")
                         }
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text(
-                                track.title,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    track.title,
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (scan.lastCompletedTrackId == track.id && !scan.running) {
+                                    Text(
+                                        "LAST SCANNED",
+                                        modifier = Modifier.padding(start = 7.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.4.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
                             Text(
                                 when {
                                     failure != null -> failure
