@@ -225,7 +225,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                         stage = "Decoding audio", message = "Analysing " + track.title
                     )
                     try {
-                        val scores = activeEngine.analyse(track) {
+                        val analysis = activeEngine.analyse(track) {
                             mutableState.value = mutableState.value.copy(
                                 stage = "Scoring with CLAP",
                                 message = "Scoring the audio mood for " + track.title
@@ -235,7 +235,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                             stage = "Saving mood profile",
                             message = "Saving the mood profile for " + track.title
                         )
-                        library.saveClapMoodProfile(track, scores)
+                        library.saveClapMoodProfile(track, analysis.scores, analysis.embedding)
                         errors.remove(track.id)
                         done++
                     } catch (cancel: CancellationException) {
