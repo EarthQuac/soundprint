@@ -69,7 +69,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
                         val cosine = dot(audioEmbedding, vector)
                         if (cosine < CLAP_MOOD_CONFIDENCE_THRESHOLD) null
                         else mood.id to ((cosine + 1f) / 2f).coerceIn(0f, 1f)
-                    }.toMap()
+                    }.sortedByDescending { it.second }.take(3).toMap()
                 }
             } finally {
                 tensor.close()
@@ -82,7 +82,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         embeddings: Map<SoundprintMood, FloatArray>
     ) {
         require(embeddings.keys == SoundprintMood.entries.toSet()) {
-            "The CLAP2 text embeddings do not match Soundprint's eight moods."
+            "The CLAP2 text embeddings do not match Soundprint's 36 categorized vibes."
         }
         val input = session.inputInfo.entries.singleOrNull()
             ?: error("The CLAP2 audio model must expose exactly one waveform input.")
@@ -110,14 +110,20 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
     }
 
     private fun loadMoodEmbeddings(): Map<SoundprintMood, FloatArray> {
-        val root = JSONObject(app.assets.open("mood_embeddings.json").bufferedReader().use { it.readText() })
-        val moods = root.getJSONObject("moods")
-        return SoundprintMood.entries.associateWith { mood ->
-            val entry = moods.getJSONObject(mood.title)
-            normalize(FloatArray(entry.getJSONArray("embedding").length()) { index ->
-                entry.getJSONArray("embedding").getDouble(index).toFloat()
-            })
+        val entries = org.json.JSONArray(app.assets.open("mood_embeddings.json").bufferedReader().use { it.readText() })
+        val byId = SoundprintMood.entries.associateBy { it.id }
+        val parsed = linkedMapOf<SoundprintMood, FloatArray>()
+        for (index in 0 until entries.length()) {
+            val entry = entries.getJSONObject(index)
+            val mood = byId[entry.getString("id")] ?: continue
+            require(entry.getString("label") == mood.title && entry.getString("category") == mood.category) {
+                "CLAP2 vibe metadata does not match the app catalogue for ${mood.id}."
+            }
+            val vector = entry.getJSONArray("vector")
+            parsed[mood] = normalize(FloatArray(vector.length()) { vector.getDouble(it).toFloat() })
         }
+        require(parsed.keys == byId.values.toSet()) { "The bundled CLAP2 vectors must contain all 36 categorized vibes." }
+        return parsed
     }
 
     override fun close() {
