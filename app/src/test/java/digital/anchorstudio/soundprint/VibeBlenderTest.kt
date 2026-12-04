@@ -30,9 +30,25 @@ class VibeBlenderTest {
         }
     }
 
-    @Test fun oppositeVectorsProduceFiniteZeroVector() {
-        val blended = VibeBlender.blendVectors(floatArrayOf(1f, 0f), floatArrayOf(-1f, 0f), 0.5f)
-        assertTrue(blended.all { it.isFinite() })
-        assertArrayEquals(floatArrayOf(0f, 0f), blended, 0f)
+    @Test fun oppositeVectorsAreRejectedInsteadOfProducingAnUnusableZeroDirection() {
+        assertThrows(IllegalArgumentException::class.java) {
+            VibeBlender.blendVectors(floatArrayOf(1f, 0f), floatArrayOf(-1f, 0f), 0.5f)
+        }
+    }
+
+    @Test fun rejectsWeightsOutsideTheBlendRange() {
+        assertThrows(IllegalArgumentException::class.java) {
+            VibeBlender.blendVectors(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), -0.1f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VibeBlender.blendVectors(floatArrayOf(1f, 0f), floatArrayOf(0f, 1f), 1.1f)
+        }
+    }
+
+    @Test fun cosineSimilarityIsDimensionSafeAndUsesTheFullVector() {
+        assertEquals(0.8f, ClapVibeMath.cosineSimilarity(floatArrayOf(2f, 0f), floatArrayOf(4f, 3f))!!, 0.00001f)
+        assertEquals(-1f, ClapVibeMath.cosineSimilarity(floatArrayOf(1f, 0f), floatArrayOf(-2f, 0f))!!, 0.00001f)
+        assertEquals(null, ClapVibeMath.cosineSimilarity(floatArrayOf(1f), floatArrayOf(1f, 0f)))
+        assertEquals(null, ClapVibeMath.cosineSimilarity(floatArrayOf(0f, 0f), floatArrayOf(1f, 0f)))
     }
 }
