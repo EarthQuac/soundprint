@@ -410,7 +410,6 @@ fun ClapDiscoverScreen(
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val vibeCatalog = remember(context) { ClapVibeCatalog(context) }
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(context)) }
     var backgroundActivityEnabled by remember { mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(context)) }
     DisposableEffect(context) {
@@ -443,6 +442,7 @@ fun ClapDiscoverScreen(
         ProFeatureLockedScreen("Discover music for your mood", "Explore your library through personalized mood and activity matching.")
         return
     }
+    val vibeCatalog = remember(context) { ClapVibeCatalog(context) }
     val scan by scanner.state.collectAsState()
     androidx.compose.runtime.LaunchedEffect(Unit) { scanner.refreshSummary() }
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
@@ -505,8 +505,11 @@ fun ClapDiscoverScreen(
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
+    var recommendationError by remember { mutableStateOf<String?>(null) }
     val trackSnapshotKey = remember(tracks) {
-        tracks.joinToString("|") { "${it.id}:${it.sizeBytes}:${it.modifiedAt}:${it.contentHash.orEmpty()}" }
+        tracks.joinToString("|") {
+            "${it.id}:${it.sizeBytes}:${it.modifiedAt}:${it.contentHash.orEmpty()}:${it.mimeType}:${it.title}:${it.artist}"
+        }
     }
 
     // Score each selected vibe directly against every current song embedding. The stored
@@ -515,21 +518,30 @@ fun ClapDiscoverScreen(
         val mood = selectedMood
         if (mood == null) {
             recommendations = emptyList()
+            recommendationError = null
         } else {
             val songSnapshot = tracks
             val correctionSnapshot = corrections
-            val ranked = withContext(Dispatchers.IO) {
-                val embeddings = libraryManager.clapAudioEmbeddings()
-                songSnapshot.mapNotNull { track ->
-                    val corrected = correctionSnapshot[track.id]
-                    if (corrected == mood.id) return@mapNotNull track to 1f
-                    if (corrected != null) return@mapNotNull null
-                    val embedding = embeddings[track.id] ?: return@mapNotNull null
-                    val score = vibeCatalog.similarity(embedding, mood) ?: return@mapNotNull null
-                    if (score < CLAP_MOOD_CONFIDENCE_THRESHOLD) null else track to score
-                }.sortedByDescending { it.second }.take(30)
+            try {
+                val ranked = withContext(Dispatchers.IO) {
+                    val embeddings = libraryManager.clapAudioEmbeddings()
+                    songSnapshot.mapNotNull { track ->
+                        val corrected = correctionSnapshot[track.id]
+                        if (corrected == mood.id) return@mapNotNull track to 1f
+                        if (corrected != null) return@mapNotNull null
+                        val embedding = embeddings[track.id] ?: return@mapNotNull null
+                        val score = vibeCatalog.similarity(embedding, mood) ?: return@mapNotNull null
+                        if (score < CLAP_MOOD_CONFIDENCE_THRESHOLD) null else track to score
+                    }.sortedByDescending { it.second }.take(30)
+                }
+                recommendations = ranked
+                recommendationError = null
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                recommendations = emptyList()
+                recommendationError = error.message ?: "The selected vibe could not be matched."
             }
-            recommendations = ranked
         }
     }
 
@@ -783,6 +795,9 @@ fun ClapDiscoverScreen(
             if (recommendations.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
                     when {
+                        recommendationError != null -> {
+                            Text("Couldn't refresh these mood matches: ${recommendationError}", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                        }
                         scan.modelDownloadRequired -> {
                             Text("Download the offline model above to start matching your songs.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
