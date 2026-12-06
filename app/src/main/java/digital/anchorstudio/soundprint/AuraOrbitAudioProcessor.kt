@@ -257,7 +257,9 @@ internal class AuraRenderersFactory(
         enableAudioOutputPlaybackParams: Boolean
     ): AudioSink {
         return DefaultAudioSink.Builder(context)
-            .setEnableFloatOutput(enableFloatOutput)
+            // Keep the sink on the processor's supported PCM16 path; float output can bypass
+            // this processor on devices that negotiate PCM_FLOAT.
+            .setEnableFloatOutput(false)
             .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
             .setAudioProcessors(arrayOf(processor))
             .build()
