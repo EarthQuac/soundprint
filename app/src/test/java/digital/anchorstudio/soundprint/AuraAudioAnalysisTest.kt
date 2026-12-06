@@ -76,4 +76,46 @@ class AuraAudioAnalysisTest {
         assertEquals(1f, AuraPresets.playbackSpeed("Off"), 0.0001f)
         assertEquals(1f, AuraPresets.playbackSpeed("Slowed + Reverb", auraEnabled = false), 0.0001f)
     }
+    @Test
+    fun quietSyntheticKicksRemainDetectableWithAutomaticGain() {
+        val analyzer = AuraAudioAnalyzer(44_100)
+        var time = 0f
+        var nextKick = 0f
+        var pulses = 0
+        var previous = 0f
+        val totalSamples = (7.0 * 44_100).toInt()
+        for (i in 0 until totalSamples) {
+            val phase = time - nextKick
+            val kick = if (phase in 0f..0.085f) {
+                (0.06f * sin(2.0 * PI * 70.0 * phase) * exp(-phase * 30.0)).toFloat()
+            } else 0f
+            analyzer.processFrame(kick)
+            if (previous <= 0.95f && analyzer.beat > 0.95f) pulses++
+            previous = analyzer.beat
+            time += 1f / 44_100f
+            if (time >= nextKick + 0.5f) nextKick += 0.5f
+        }
+        assertTrue("quiet kicks should remain detectable", pulses >= 8)
+        assertTrue("quiet RMS should be lifted into the visible level range", analyzer.level > 0.05f)
+    }
+
+    @Test
+    fun lowConfidenceBeatSyncUsesManualFallbackAndConfidentTempoUsesWholeBeats() {
+        assertEquals(15f, recommendedAuraOrbitSeconds(120f, 0.59f), 0.0001f)
+        val lap = recommendedAuraOrbitSeconds(120f, 0.95f)
+        val beatCount = lap * 120f / 60f
+        assertTrue(lap in 10f..20f)
+        assertEquals(beatCount.roundToInt().toFloat(), beatCount, 0.001f)
+    }
+
+    @Test
+    fun switchingAwayFromSlowedModeRestoresNormalSpeed() {
+        assertEquals(0.85f, AuraPresets.playbackSpeed("Slowed + Reverb", true), 0.0001f)
+        assertEquals(1f, AuraPresets.playbackSpeed("Pulse", true), 0.0001f)
+        assertEquals(1f, AuraPresets.playbackSpeed("Dreamspace", true), 0.0001f)
+        assertEquals(1f, AuraPresets.playbackSpeed("Slowed + Reverb", false), 0.0001f)
+        // Service recreation and Aura dismissal both resolve through the inactive-state policy.
+        assertEquals(1f, AuraPresets.playbackSpeed("Slowed + Reverb", auraEnabled = false), 0.0001f)
+    }
+
 }

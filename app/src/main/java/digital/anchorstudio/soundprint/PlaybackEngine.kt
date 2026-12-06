@@ -328,7 +328,9 @@ class SoundprintPlaybackService : MediaSessionService() {
             .build()
         playbackAudioAttributes = audioAttributes
         val mainAuraProcessor = AuraOrbitAudioProcessor(analyzeAudio = true)
-        val standbyAuraProcessor = AuraOrbitAudioProcessor(analyzeAudio = false)
+        // Both sinks have analyser instances because crossfade swaps their active/standby roles.
+        // applyAuraProcessorOptions enables analysis only on the current foreground player.
+        val standbyAuraProcessor = AuraOrbitAudioProcessor(analyzeAudio = true)
         auraAudioProcessor = mainAuraProcessor
         standbyAuraAudioProcessor = standbyAuraProcessor
         player = ExoPlayer.Builder(this)
@@ -803,6 +805,9 @@ class SoundprintPlaybackService : MediaSessionService() {
             player.setAudioAttributes(playbackAudioAttributes, true)
             player.addListener(servicePlayerListener)
             player.volume = crossfadeBaseVolume
+            auraAudioProcessor?.resetForDiscontinuity()
+            AuraAnalysisStore.reset()
+            applyAuraProcessorOptions()
             applyPlaybackOptions()
             standbyPlayer.volume = 0f
             standbyPlayer.stop()

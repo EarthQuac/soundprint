@@ -53,9 +53,13 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
         bassLowPass += bassAlpha * (sample - bassLowPass)
         val magnitude = abs(bassLowPass)
         bassEnvelope += bassEnvelopeAlpha * (magnitude - bassEnvelope)
-        bassAverage += bassAverageAlpha * (bassEnvelope - bassAverage)
+        val normalizedBass = bassEnvelope * autoGain
+        bassAverage += bassAverageAlpha * (normalizedBass - bassAverage)
         bassBeat *= beatDecay
-        if (samplesSinceBeat >= sampleRate / 4 && bassEnvelope > max(0.006f, bassAverage * 1.4f) && bassEnvelope > bassAverage + 0.0025f) {
+        if (samplesSinceBeat >= sampleRate / 4 &&
+            normalizedBass > max(0.005f, bassAverage * 1.4f) &&
+            normalizedBass > bassAverage + 0.0025f
+        ) {
             bassBeat = 1f
             if (previousBeatSample >= 0L) {
                 val interval = (totalSamples - previousBeatSample).toFloat() / sampleRate
@@ -71,14 +75,13 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
         if (rmsSamples >= rmsWindowSamples) {
             val rms = sqrt(squareSum / rmsSamples).toFloat()
             squareSum = 0.0; rmsSamples = 0
-            val desiredGain = (0.20f / (rms + 0.002f)).coerceIn(0.5f, 8f)
+            val desiredGain = (0.22f / max(rms, 0.005f)).coerceIn(0.5f, 32f)
             autoGain += 0.005f * (desiredGain - autoGain)
             val target = (rms * autoGain).coerceIn(0f, 1f)
             loudness += 0.22f * (target - loudness)
             level = loudness.coerceIn(0f, 1f)
             val alpha = (1.0 - exp(-0.020 / 5.0)).toFloat()
-            val rawEnergy = (rms * 3f).coerceIn(0f, 1f)
-            energyValue = (energyValue + alpha * (rawEnergy - energyValue)).coerceIn(0f, 1f)
+            energyValue = (energyValue + alpha * (level - energyValue)).coerceIn(0f, 1f)
         }
     }
     private fun updateTempo() {

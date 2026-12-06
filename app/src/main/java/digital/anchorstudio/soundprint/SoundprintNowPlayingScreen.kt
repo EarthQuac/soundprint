@@ -310,7 +310,16 @@ fun SoundprintNowPlayingScreen(
     var sleepRemaining by remember { mutableLongStateOf(0L) }
     var lyricsExpanded by remember { mutableStateOf(false) }
     var aura by remember { mutableStateOf(false) }
-    var auraPreset by remember { mutableStateOf((playbackOptionsPrefs.getString("aura_preset", "Custom") ?: "Custom").let { if (it == "Auto" || it == "Dreamscape") "Custom" else it }) }
+    var auraPreset by remember {
+        mutableStateOf(
+            (playbackOptionsPrefs.getString("aura_preset", "Custom") ?: "Custom").let { saved ->
+                when (saved) {
+                    "Auto", "Dreamscape" -> "Custom"
+                    else -> saved.takeIf { candidate -> AuraPresets.all.any { it.name == candidate } } ?: "Custom"
+                }
+            }
+        )
+    }
     var auraOrbitEnabled by remember { mutableStateOf(if (auraPreset == "Off") false else if (auraPreset != "Custom") true else playbackOptionsPrefs.getBoolean("aura_orbit_enabled", true)) }
     var auraOrbitSeconds by remember { mutableIntStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20) else AuraPresets.find(auraPreset).orbitSeconds) }
     var auraHeadphonesConnected by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_headphones_connected", false)) }
@@ -319,7 +328,7 @@ fun SoundprintNowPlayingScreen(
     var auraBeatSync by remember { mutableStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getBoolean("aura_beat_sync_enabled", false) else AuraPresets.find(auraPreset).beatSync) }
     var auraAnalysisLevel by remember { mutableFloatStateOf(0f) }
     var auraAnalysisBassBeat by remember { mutableFloatStateOf(0f) }
-    var auraAnalysisEnergy by remember { mutableFloatStateOf(0.5f) }
+    var auraAnalysisEnergy by remember { mutableFloatStateOf(0f) }
     var auraAnalysisAngle by remember { mutableFloatStateOf(0f) }
     var auraAccentA by remember { mutableStateOf(Color(0xFF22D3EE)) }
     var auraAccentB by remember { mutableStateOf(Color(0xFFEC4899)) }
@@ -361,7 +370,7 @@ fun SoundprintNowPlayingScreen(
         if (!aura) {
             auraAnalysisLevel = 0f
             auraAnalysisBassBeat = 0f
-            auraAnalysisEnergy = 0.5f
+            auraAnalysisEnergy = 0f
             auraAnalysisAngle = 0f
             return@LaunchedEffect
         }
@@ -398,6 +407,13 @@ fun SoundprintNowPlayingScreen(
             }
             if (key == null || key == "aura_force_speaker_orbit") {
                 forceAuraOrbitOnSpeakers = preferences.getBoolean("aura_force_speaker_orbit", false)
+            }
+            // Service recreation clears Aura to guarantee 1.0x playback speed. Keep the UI
+            // honest without closing it when the user deliberately selects the Off preset.
+            if ((key == null || key == "aura_mode_active") &&
+                !preferences.getBoolean("aura_mode_active", false) && auraPreset != "Off"
+            ) {
+                aura = false
             }
             if (key == "aura_mode_active" && !preferences.getBoolean("aura_mode_active", false)) {
                 aura = false
