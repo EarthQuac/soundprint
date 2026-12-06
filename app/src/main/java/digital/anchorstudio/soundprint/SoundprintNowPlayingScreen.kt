@@ -311,7 +311,7 @@ fun SoundprintNowPlayingScreen(
     var sleepRemaining by remember { mutableLongStateOf(0L) }
     var lyricsExpanded by remember { mutableStateOf(false) }
     var aura by remember { mutableStateOf(false) }
-    var auraPreset by remember { mutableStateOf("Auto") }
+    var auraPreset by remember { mutableStateOf(playbackOptionsPrefs.getString("aura_preset", "Auto") ?: "Auto") }
     var auraOrbitEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_orbit_enabled", true)) }
     var auraOrbitSeconds by remember { mutableIntStateOf(playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20)) }
     var auraHeadphonesConnected by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_headphones_connected", false)) }
@@ -344,6 +344,9 @@ fun SoundprintNowPlayingScreen(
     }
     LaunchedEffect(spatialAudio) {
         playbackOptionsPrefs.edit().putBoolean("spatial_audio_enabled", spatialAudio).apply()
+    }
+    LaunchedEffect(auraPreset) {
+        playbackOptionsPrefs.edit().putString("aura_preset", auraPreset).apply()
     }
     LaunchedEffect(aura, auraOrbitEnabled, auraOrbitSeconds, SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         playbackOptionsPrefs.edit()
@@ -413,49 +416,8 @@ fun SoundprintNowPlayingScreen(
         }
     }.value
     val displaySleep = if (sleepRemaining > 0L) "%d:%02d".format(sleepRemaining / 60000L, (sleepRemaining / 1000L) % 60L) else "Sleep"
-    // Bass/reverb and the optional Android virtualizer remain secondary tone effects.
-    // The custom PCM processor below the player owns the actual 8D orbit.
-    DisposableEffect(controller?.audioSessionId, aura, auraPreset, spatialAudio) {
-        val sessionId = controller?.audioSessionId ?: 0
-        val effects = mutableListOf<android.media.audiofx.AudioEffect>()
-        if (aura && sessionId > 0) {
-            runCatching {
-                BassBoost(0, sessionId).also { effect ->
-                    if (!effect.hasControl() || !effect.strengthSupported) {
-                        effect.release()
-                        throw IllegalStateException("BassBoost is unavailable on this audio session")
-                    }
-                    effect.setStrength((if (auraPreset == "Pulse") 700 else 350).toShort())
-                    effect.enabled = true
-                    effects += effect
-                }
-            }.onFailure { android.util.Log.w("SoundprintAura", "Bass enhancement unavailable; keeping the PCM orbit active.", it) }
-            runCatching {
-                EnvironmentalReverb(0, sessionId).also { effect ->
-                    if (!effect.hasControl()) {
-                        effect.release()
-                        throw IllegalStateException("Environmental reverb is unavailable on this audio session")
-                    }
-                    effect.reverbLevel = if (auraPreset == "Pulse") 900.toShort() else 4200.toShort()
-                    effect.roomLevel = (-1800).toShort()
-                    effect.enabled = true
-                    effects += effect
-                }
-            }.onFailure { android.util.Log.w("SoundprintAura", "Environmental reverb unavailable; keeping the PCM orbit active.", it) }
-            if (spatialAudio) runCatching {
-                Virtualizer(0, sessionId).also { effect ->
-                    if (!effect.hasControl() || !effect.strengthSupported) {
-                        effect.release()
-                        throw IllegalStateException("Virtualizer is unavailable on this audio session")
-                    }
-                    effect.setStrength((if (auraPreset == "Dreamscape") 650 else 350).toShort())
-                    effect.enabled = true
-                    effects += effect
-                }
-            }.onFailure { android.util.Log.w("SoundprintAura", "Device virtualizer unavailable; keeping the PCM orbit active.", it) }
-        }
-        onDispose { effects.forEach { runCatching { it.release() } } }
-    }
+    // Aura bass, reverb and optional virtualizer are owned by PlaybackService so
+    // both the active and standby crossfade audio sessions receive the same effects.
     LaunchedEffect(aura, auraPreset) {
         controller?.setPlaybackSpeed(if (aura && auraPreset == "Slowed + Reverb") 0.85f else 1f)
     }

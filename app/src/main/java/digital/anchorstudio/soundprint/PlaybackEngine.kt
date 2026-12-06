@@ -10,6 +10,8 @@ import android.media.audiofx.BassBoost
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Equalizer
 import android.media.audiofx.DynamicsProcessing
+import android.media.audiofx.EnvironmentalReverb
+import android.media.audiofx.Virtualizer
 import android.os.Build
 import android.net.Uri
 import android.os.Handler
@@ -234,6 +236,13 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var standbyPlaylistBassBoost: BassBoost? = null
     private var standbyPlaylistBassEqualizer: Equalizer? = null
     private var standbyPlaylistBassSessionId = 0
+    private data class AuraToneEffects(
+        val bassBoost: BassBoost?,
+        val reverb: EnvironmentalReverb?,
+        var virtualizer: Virtualizer?,
+        var preset: String
+    )
+    private val auraToneEffects = mutableMapOf<Int, AuraToneEffects>()
     private var activeTrackId: String? = null
     private var activeOccurrenceKey: String? = null
     private var activeMediaIndex = -1
@@ -251,7 +260,8 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var auraDeviceCallback: AudioDeviceCallback? = null
     private val auraOptionsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == KEY_AURA_MODE_ACTIVE || key == KEY_AURA_ORBIT_ENABLED ||
-            key == KEY_AURA_ORBIT_SECONDS || key == KEY_AURA_FORCE_SPEAKER_ORBIT
+            key == KEY_AURA_ORBIT_SECONDS || key == KEY_AURA_FORCE_SPEAKER_ORBIT ||
+            key == KEY_AURA_PRESET || key == KEY_SPATIAL_AUDIO_ENABLED
         ) {
             applyAuraProcessorOptions()
         }
@@ -413,6 +423,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         flushListeningTime()
         persistQueue()
         playbackOptions.unregisterOnSharedPreferenceChangeListener(auraOptionsListener)
+        auraToneEffects.keys.toList().forEach(::releaseAuraToneEffects)
         auraDeviceCallback?.let { callback ->
             runCatching { auraAudioManager?.unregisterAudioDeviceCallback(callback) }
         }
@@ -499,6 +510,97 @@ class SoundprintPlaybackService : MediaSessionService() {
             setOrbitDurationSeconds(orbitSeconds)
             setOutputMode(headphonesConnected, forceOrbitOnSpeakers)
             setEnabled(enabled)
+        }
+        applyAuraToneEffects()
+    }
+
+    /**
+     * Tone effects are session-bound, so attach them to BOTH ExoPlayer sessions. The standby
+     * player receives the same Aura tone during crossfade instead of briefly sounding dry.
+     */
+    private fun applyAuraToneEffects() {
+        if (!::player.isInitialized || destroyed) return
+        val enabled = SoundprintProGate.isResolved &&
+            SoundprintProGate.hasPro &&
+            playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)
+        val preset = playbackOptions.getString(KEY_AURA_PRESET, "Auto") ?: "Auto"
+        val spatial = playbackOptions.getBoolean(KEY_SPATIAL_AUDIO_ENABLED, false)
+        val sessionIds = buildSet {
+            player.audioSessionId.takeIf { it > 0 }?.let(::add)
+            if (::standbyPlayer.isInitialized) standbyPlayer.audioSessionId.takeIf { it > 0 }?.let(::add)
+        }
+        val staleIds = auraToneEffects.keys.filter { it !in sessionIds || !enabled }
+        staleIds.forEach { id -> releaseAuraToneEffects(id) }
+        if (!enabled) return
+        sessionIds.forEach { id ->
+            val effects = auraToneEffects[id] ?: createAuraToneEffects(id, preset).also { auraToneEffects[id] = it }
+            runCatching {
+                effects.bassBoost?.apply {
+                    setStrength((if (preset == "Pulse") 700 else 350).toShort())
+                    this.enabled = true
+                }
+                effects.reverb?.apply {
+                    reverbLevel = if (preset == "Pulse") 900.toShort() else 4200.toShort()
+                    roomLevel = (-1800).toShort()
+                    this.enabled = true
+                }
+                if (spatial) {
+                    if (effects.virtualizer == null) {
+                        effects.virtualizer = createAuraVirtualizer(id, preset)
+                    }
+                    effects.virtualizer?.apply {
+                        setStrength((if (preset == "Dreamscape") 650 else 350).toShort())
+                        this.enabled = true
+                    }
+                } else {
+                    runCatching { effects.virtualizer?.enabled = false }
+                }
+                effects.preset = preset
+            }.onFailure { Log.w("SoundprintAura", "Could not update Aura tone effects for audio session $id.", it) }
+        }
+    }
+
+    private fun createAuraToneEffects(sessionId: Int, preset: String): AuraToneEffects {
+        val bass = runCatching {
+            BassBoost(0, sessionId).also { effect ->
+                if (!effect.hasControl() || !effect.strengthSupported) {
+                    effect.release()
+                    throw IllegalStateException("BassBoost is unavailable on this audio session")
+                }
+                effect.setStrength((if (preset == "Pulse") 700 else 350).toShort())
+                effect.enabled = true
+            }
+        }.onFailure { Log.w("SoundprintAura", "Bass enhancement unavailable for session $sessionId.", it) }.getOrNull()
+        val reverb = runCatching {
+            EnvironmentalReverb(0, sessionId).also { effect ->
+                if (!effect.hasControl()) {
+                    effect.release()
+                    throw IllegalStateException("Environmental reverb is unavailable on this audio session")
+                }
+                effect.reverbLevel = if (preset == "Pulse") 900.toShort() else 4200.toShort()
+                effect.roomLevel = (-1800).toShort()
+                effect.enabled = true
+            }
+        }.onFailure { Log.w("SoundprintAura", "Environmental reverb unavailable for session $sessionId.", it) }.getOrNull()
+        return AuraToneEffects(bass, reverb, null, preset)
+    }
+
+    private fun createAuraVirtualizer(sessionId: Int, preset: String): Virtualizer? = runCatching {
+        Virtualizer(0, sessionId).also { effect ->
+            if (!effect.hasControl() || !effect.strengthSupported) {
+                effect.release()
+                throw IllegalStateException("Virtualizer is unavailable on this audio session")
+            }
+            effect.setStrength((if (preset == "Dreamscape") 650 else 350).toShort())
+            effect.enabled = true
+        }
+    }.onFailure { Log.w("SoundprintAura", "Device virtualizer unavailable for session $sessionId.", it) }.getOrNull()
+
+    private fun releaseAuraToneEffects(sessionId: Int) {
+        auraToneEffects.remove(sessionId)?.let { effects ->
+            runCatching { effects.bassBoost?.release() }
+            runCatching { effects.reverb?.release() }
+            runCatching { effects.virtualizer?.release() }
         }
     }
 
@@ -684,6 +786,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         if (::standbyPlayer.isInitialized) standbyPlayer.pauseAtEndOfMediaItems = pauseAtEnd
         applyLoudnessLeveling()
         applyPlaylistBassBoost()
+        applyAuraToneEffects()
 
         val wasCrossfading = crossfadePending || crossfadeActive
         if (!proEntitled && wasCrossfading) cancelCrossfade(restoreVolume = true)
@@ -1085,6 +1188,8 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     private companion object {
         const val KEY_AURA_MODE_ACTIVE = "aura_mode_active"
+        const val KEY_AURA_PRESET = "aura_preset"
+        const val KEY_SPATIAL_AUDIO_ENABLED = "spatial_audio_enabled"
         const val KEY_AURA_ORBIT_ENABLED = "aura_orbit_enabled"
         const val KEY_AURA_ORBIT_SECONDS = "aura_orbit_seconds"
         const val KEY_AURA_HEADPHONES_CONNECTED = "aura_headphones_connected"
