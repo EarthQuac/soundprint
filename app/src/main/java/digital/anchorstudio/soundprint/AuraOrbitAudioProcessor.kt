@@ -34,6 +34,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     @Volatile private var targetOrbitMix = 0f
     @Volatile private var orbitDurationSeconds = 15
     @Volatile private var resetRequested = false
+    private var resetWhenMuted = false
     private var orbitMix = 0f
 
     private var sampleRate = 0
@@ -46,7 +47,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         if (enabled != value) {
             enabled = value
             updateTargetOrbitMix()
-            resetRequested = true
+            resetWhenMuted = true
         }
     }
 
@@ -56,12 +57,13 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             headphoneOutput = headphonesConnected
             this.forceOrbitOnSpeakers = forceOrbitOnSpeakers
             updateTargetOrbitMix()
-            resetRequested = true
+            resetWhenMuted = true
         }
     }
 
     private fun updateTargetOrbitMix() {
-        targetOrbitMix = if (enabled && (headphoneOutput || forceOrbitOnSpeakers)) 1f else 0f
+        val mode = if (headphoneOutput) AuraOutputMode.HEADPHONES else AuraOutputMode.SPEAKER
+        targetOrbitMix = if (enabled && AuraOutputRouting.shouldUseFullOrbit(mode, forceOrbitOnSpeakers)) 1f else 0f
     }
 
     fun setOrbitDurationSeconds(value: Int) {
@@ -71,6 +73,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     /** Requests a phase/filter/delay reset from the audio thread after a seek or track change. */
     fun resetForDiscontinuity() {
         resetRequested = true
+        resetWhenMuted = false
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -108,8 +111,10 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         val rearCutoff = min(8_500f, sampleRate * 0.40f)
 
         repeat(frameCount) {
-            val leftInput = inputBuffer.short.toFloat() / 32768f
-            val rightInput = if (channels == 2) inputBuffer.short.toFloat() / 32768f else leftInput
+            val leftSample = inputBuffer.short
+            val rightSample = if (channels == 2) inputBuffer.short else leftSample
+            val leftInput = leftSample.toFloat() / 32768f
+            val rightInput = rightSample.toFloat() / 32768f
             val targetMix = targetOrbitMix
             orbitMix = when {
                 orbitMix < targetMix -> min(targetMix, orbitMix + rampStep)
@@ -118,15 +123,14 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             }
             val mix = orbitMix.coerceIn(0f, 1f)
 
-            if (mix <= 0f && channels == 2) {
-                // Exact stereo bypass in speaker mode; no panning, ear delay or gain modulation.
-                output.putShort(toPcm16(leftInput))
-                output.putShort(toPcm16(rightInput))
-                return@repeat
-            }
             if (mix <= 0f) {
-                output.putShort(toPcm16(leftInput))
-                output.putShort(toPcm16(leftInput))
+                // Exact source bypass in speaker mode; no panning, ear delay or gain modulation.
+                output.putShort(leftSample)
+                output.putShort(rightSample)
+                if (targetMix <= 0f && resetWhenMuted) {
+                    resetDspState()
+                    resetWhenMuted = false
+                }
                 return@repeat
             }
 
