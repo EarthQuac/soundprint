@@ -29,6 +29,14 @@ class AuraOutputRoutingTest {
     }
 
     @Test
+    fun auraReverbPresetLevelsStayWithinAndroidEnvironmentalReverbRange() {
+        listOf("Auto", "Pulse", "Dreamscape", "Slowed + Reverb").forEach { preset ->
+            val level = auraReverbLevelForPreset(preset).toInt()
+            assertTrue("reverb level must stay within Android's -9000..2000 mB range", level in -9_000..2_000)
+        }
+    }
+
+    @Test
     fun speakerModeBypassesOrbitUnlessExplicitlyForced() {
         assertFalse(AuraOutputRouting.shouldUseFullOrbit(AuraOutputMode.SPEAKER, false))
         assertTrue(AuraOutputRouting.shouldUseFullOrbit(AuraOutputMode.SPEAKER, true))

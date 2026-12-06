@@ -45,6 +45,9 @@ import kotlinx.coroutines.withContext
 
 enum class SoundprintRepeatMode { OFF, ALL, ONE }
 
+internal fun auraReverbLevelForPreset(preset: String): Short =
+    (if (preset == "Pulse") 900 else 1_800).toShort()
+
 internal fun shouldPauseAtEndOfMediaItems(proEntitled: Boolean, stopAfterCurrent: Boolean): Boolean =
     proEntitled && stopAfterCurrent
 
@@ -540,7 +543,7 @@ class SoundprintPlaybackService : MediaSessionService() {
                     this.enabled = true
                 }
                 effects.reverb?.apply {
-                    reverbLevel = if (preset == "Pulse") 900.toShort() else 4200.toShort()
+                    reverbLevel = auraReverbLevelForPreset(preset)
                     roomLevel = (-1800).toShort()
                     this.enabled = true
                 }
@@ -577,7 +580,7 @@ class SoundprintPlaybackService : MediaSessionService() {
                     effect.release()
                     throw IllegalStateException("Environmental reverb is unavailable on this audio session")
                 }
-                effect.reverbLevel = if (preset == "Pulse") 900.toShort() else 4200.toShort()
+                effect.reverbLevel = auraReverbLevelForPreset(preset)
                 effect.roomLevel = (-1800).toShort()
                 effect.enabled = true
             }
