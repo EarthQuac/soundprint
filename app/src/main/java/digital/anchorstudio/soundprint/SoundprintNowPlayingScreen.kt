@@ -310,6 +310,8 @@ fun SoundprintNowPlayingScreen(
     var lyricsExpanded by remember { mutableStateOf(false) }
     var aura by remember { mutableStateOf(false) }
     var auraPreset by remember { mutableStateOf("Auto") }
+    var auraOrbitEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_orbit_enabled", true)) }
+    var auraOrbitSeconds by remember { mutableIntStateOf(playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20)) }
     var spatialAudio by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("spatial_audio_enabled", false)) }
     var audioLabOpen by remember { mutableStateOf(false) }
     var bass by remember { mutableFloatStateOf(0f) }
@@ -338,6 +340,18 @@ fun SoundprintNowPlayingScreen(
     }
     LaunchedEffect(spatialAudio) {
         playbackOptionsPrefs.edit().putBoolean("spatial_audio_enabled", spatialAudio).apply()
+    }
+    LaunchedEffect(aura, auraOrbitEnabled, auraOrbitSeconds, SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
+        playbackOptionsPrefs.edit()
+            .putBoolean("aura_mode_active", aura && SoundprintProGate.isResolved && SoundprintProGate.hasPro)
+            .putBoolean("aura_orbit_enabled", auraOrbitEnabled)
+            .putInt("aura_orbit_seconds", auraOrbitSeconds.coerceIn(10, 20))
+            .apply()
+    }
+    DisposableEffect(playbackOptionsPrefs) {
+        onDispose {
+            playbackOptionsPrefs.edit().putBoolean("aura_mode_active", false).apply()
+        }
     }
     LaunchedEffect(stopAfterCurrent) {
         playbackOptionsPrefs.edit().putBoolean("stop_after_current", stopAfterCurrent).apply()
@@ -378,31 +392,16 @@ fun SoundprintNowPlayingScreen(
         }
     }.value
     val displaySleep = if (sleepRemaining > 0L) "%d:%02d".format(sleepRemaining / 60000L, (sleepRemaining / 1000L) % 60L) else "Sleep"
-    DisposableEffect(controller?.audioSessionId, aura, auraPreset, spatialAudio) {
+    // The optional Android virtualizer remains separate; Aura's actual 8D orbit is processed
+    // in Media3's PCM sink rather than relying on device-specific session effects.
+    DisposableEffect(controller?.audioSessionId, aura, spatialAudio) {
         val sessionId = controller?.audioSessionId ?: 0
         val effects = mutableListOf<android.media.audiofx.AudioEffect>()
-        if (aura && sessionId > 0) {
-            runCatching {
-                BassBoost(0, sessionId).also {
-                    it.setStrength((if (auraPreset == "Pulse") 700 else 350).toShort())
-                    it.enabled = true
-                    effects += it
-                }
-            }
-            runCatching {
-                EnvironmentalReverb(0, sessionId).also {
-                    it.reverbLevel = if (auraPreset == "Pulse") 900.toShort() else 4200.toShort()
-                    it.roomLevel = (-1800).toShort()
-                    it.enabled = true
-                    effects += it
-                }
-            }
-            if (spatialAudio) runCatching {
-                Virtualizer(0, sessionId).also {
-                    it.setStrength((if (auraPreset == "Dreamscape") 650 else 350).toShort())
-                    it.enabled = true
-                    effects += it
-                }
+        if (aura && spatialAudio && sessionId > 0) runCatching {
+            Virtualizer(0, sessionId).also {
+                it.setStrength(350.toShort())
+                it.enabled = true
+                effects += it
             }
         }
         onDispose { effects.forEach { runCatching { it.release() } } }
@@ -1112,6 +1111,10 @@ fun SoundprintNowPlayingScreen(
         preset = auraPreset,
         spatialAudio = spatialAudio,
         onSpatialAudio = { spatialAudio = it },
+        orbitEnabled = auraOrbitEnabled,
+        onOrbitEnabled = { auraOrbitEnabled = it },
+        orbitSeconds = auraOrbitSeconds,
+        onOrbitSeconds = { auraOrbitSeconds = it.coerceIn(10, 20) },
         onPreset = { auraPreset = it },
         onExit = { aura = false }
     )
@@ -1668,7 +1671,18 @@ private fun formatPlayerTime(ms:Long):String{val seconds=(ms/1000L).coerceAtLeas
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AuraListeningStage(mood:String,preset:String,spatialAudio:Boolean,onSpatialAudio:(Boolean)->Unit,onPreset:(String)->Unit,onExit:()->Unit){
+private fun AuraListeningStage(
+    mood: String,
+    preset: String,
+    spatialAudio: Boolean,
+    onSpatialAudio: (Boolean) -> Unit,
+    orbitEnabled: Boolean,
+    onOrbitEnabled: (Boolean) -> Unit,
+    orbitSeconds: Int,
+    onOrbitSeconds: (Int) -> Unit,
+    onPreset: (String) -> Unit,
+    onExit: () -> Unit
+) {
     var prompt by remember{mutableIntStateOf(0)}
     val prompts=remember(mood){when(mood){"energetic","workout"->listOf("Feel the first hit land. Let the rhythm move you.","Let the bass give the moment weight.","When the energy rises, let the whole scene level up.");"sad","melancholy"->listOf("Let the song have its honest colour.","Give the feeling room without asking yourself to solve it.","Stay with the sound gently.");else->listOf("Let this song set the atmosphere.","Follow the changes as they happen.","Stay with the feeling the track gives you, exactly as it is.")}}
     LaunchedEffect(Unit){while(true){delay(32000);prompt=(prompt+1)%prompts.size}}
@@ -1678,11 +1692,39 @@ private fun AuraListeningStage(mood:String,preset:String,spatialAudio:Boolean,on
             AnimatedContent(prompts[prompt],label="aura-copy"){Text(it,fontSize=22.sp,fontWeight=FontWeight.Light,color=Color.White,textAlign=TextAlign.Center,lineHeight=32.sp)}
             Text("Follow the sound",fontSize=9.sp,letterSpacing=3.sp,color=Color.White.copy(alpha=.4f))
             Text("SOUND ATMOSPHERE",fontSize=9.sp,letterSpacing=2.sp,color=Color.White.copy(alpha=.4f))
+            Surface(shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = .10f)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("8D Orbit", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                            Text(
+                                if (orbitEnabled) "Sound circles your head · ${orbitSeconds}s per orbit"
+                                else "Stereo orbit is paused",
+                                fontSize = 10.sp, color = Color.White.copy(alpha = .58f)
+                            )
+                        }
+                        SoundprintSwitch(checked = orbitEnabled, onCheckedChange = onOrbitEnabled)
+                    }
+                    if (orbitEnabled) {
+                        Slider(
+                            value = orbitSeconds.toFloat(),
+                            onValueChange = { onOrbitSeconds(it.roundToInt()) },
+                            valueRange = 10f..20f,
+                            steps = 9,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Faster · 10s", fontSize = 9.sp, color = Color.White.copy(alpha = .45f))
+                            Text("Slower · 20s", fontSize = 9.sp, color = Color.White.copy(alpha = .45f))
+                        }
+                    }
+                }
+            }
             Surface(shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = .08f)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("3D Audio", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                        Text("Expand the stereo space", fontSize = 10.sp, color = Color.White.copy(alpha = .55f))
+                        Text("Optional device spatial enhancement", fontSize = 10.sp, color = Color.White.copy(alpha = .55f))
                     }
                     SoundprintSwitch(checked = spatialAudio, onCheckedChange = onSpatialAudio)
                 }
