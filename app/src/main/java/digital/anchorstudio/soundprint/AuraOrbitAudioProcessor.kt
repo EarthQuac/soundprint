@@ -51,7 +51,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     @Volatile private var headphoneOutput = false
     @Volatile private var forceOrbitOnSpeakers = false
     @Volatile private var targetOrbitMix = 0f
-    @Volatile private var orbitDurationSeconds = 15
+    @Volatile private var orbitDurationSeconds = 15f
     @Volatile private var beatSyncEnabled = false
     @Volatile private var analysisEnabled = true
     @Volatile private var lowPassSoftening = 1f
@@ -105,9 +105,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         targetOrbitMix = if (enabled && AuraOutputRouting.shouldUseFullOrbit(mode, forceOrbitOnSpeakers)) 1f else 0f
     }
 
-    fun setOrbitDurationSeconds(value: Int) {
-        orbitDurationSeconds = value.coerceIn(10, 20)
-    }
+    fun setOrbitDurationSeconds(value: Int) { orbitDurationSeconds = value.coerceIn(10, 20).toFloat() }
+    fun setOrbitDurationSeconds(value: Float) { orbitDurationSeconds = value.coerceIn(10f, 20f) }
 
     fun setBeatSyncEnabled(value: Boolean) { beatSyncEnabled = value }
 
@@ -176,7 +175,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         val output = replaceOutputBuffer(frameCount * 4).order(ByteOrder.LITTLE_ENDIAN)
         val targetDuration = if (beatSyncEnabled && analyzer != null && analyzer!!.confidence > 0.6f) {
             analyzer!!.recommendedOrbitSeconds()
-        } else orbitDurationSeconds.toFloat()
+        } else orbitDurationSeconds
         val durationRamp = (1.0 - exp(-frameCount.toDouble() / max(1, sampleRate).toDouble())).toFloat()
         currentOrbitDurationSeconds += (targetDuration - currentOrbitDurationSeconds) * durationRamp
         val duration = currentOrbitDurationSeconds.coerceIn(10f, 20f).toDouble()

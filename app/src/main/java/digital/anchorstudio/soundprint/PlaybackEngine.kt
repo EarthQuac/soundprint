@@ -289,36 +289,37 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     private val auraAnalysisTicker = object : Runnable {
         override fun run() {
-            if (destroyed || !playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)) {
+            if (destroyed || !::player.isInitialized ||
+                !playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) || !player.isPlaying
+            ) {
                 publishEmptyAuraAnalysis()
                 return
             }
             val snapshot = auraAudioProcessor?.readAnalysisSnapshot() ?: AuraAnalysisSnapshot()
-            playbackOptions.edit()
-                .putFloat("aura_analysis_level", snapshot.level)
-                .putFloat("aura_analysis_bass_beat", snapshot.bassBeat)
-                .putFloat("aura_analysis_energy", snapshot.energy)
-                .putFloat("aura_analysis_bpm", snapshot.bpm)
-                .putFloat("aura_analysis_confidence", snapshot.confidence)
-                .putFloat("aura_analysis_angle", snapshot.orbitAngle)
-                .apply()
+            AuraAnalysisStore.publish(snapshot)
+
+            val selected = AuraPresets.find(playbackOptions.getString(KEY_AURA_PRESET, "Custom") ?: "Custom")
+            val beatSync = if (selected.name == "Custom") playbackOptions.getBoolean("aura_beat_sync_enabled", false)
+                else selected.beatSync
+            val manualSeconds = if (selected.name == "Custom") {
+                playbackOptions.getInt(KEY_AURA_ORBIT_SECONDS, 15).coerceIn(10, 20)
+            } else selected.orbitSeconds
+            val standbySeconds = if (beatSync && snapshot.confidence > 0.6f) {
+                recommendedAuraOrbitSeconds(snapshot.bpm, snapshot.confidence)
+            } else manualSeconds.toFloat()
+            standbyAuraAudioProcessor?.setOrbitDurationSeconds(standbySeconds)
             handler.postDelayed(this, AURA_ANALYSIS_INTERVAL_MS)
         }
     }
 
     private fun publishEmptyAuraAnalysis() {
-        playbackOptions.edit()
-            .putFloat("aura_analysis_level", 0f)
-            .putFloat("aura_analysis_bass_beat", 0f)
-            .putFloat("aura_analysis_energy", 0f)
-            .putFloat("aura_analysis_bpm", 0f)
-            .putFloat("aura_analysis_confidence", 0f)
-            .putFloat("aura_analysis_angle", 0f)
-            .apply()
+        AuraAnalysisStore.reset()
     }
 
     override fun onCreate() {
         super.onCreate()
+        // Aura is activated by the live Now Playing surface; don't resurrect stale slow playback after a restart.
+        playbackOptions.edit().putBoolean(KEY_AURA_MODE_ACTIVE, false).apply()
         queueStore = PlaybackQueueStore(this)
         library = MusicLibraryManager.getInstance(applicationContext)
         val audioAttributes = AudioAttributes.Builder()
@@ -353,6 +354,8 @@ class SoundprintPlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // A new item starts a fresh spatial pass, including gapless transitions.
                 auraAudioProcessor?.resetForDiscontinuity()
+                standbyAuraAudioProcessor?.resetForDiscontinuity()
+                publishEmptyAuraAnalysis()
                 applyAuraProcessorOptions()
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && (crossfadeActive || crossfadePending)) {
                     cancelCrossfade(restoreVolume = true)
@@ -380,6 +383,10 @@ class SoundprintPlaybackService : MediaSessionService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    if (playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)) {
+                        handler.removeCallbacks(auraAnalysisTicker)
+                        handler.post(auraAnalysisTicker)
+                    }
                     handler.removeCallbacks(maintenance)
                     handler.postDelayed(maintenance, SAMPLE_INTERVAL_MS)
                     recordCurrentPlayIfNeeded()
@@ -388,6 +395,8 @@ class SoundprintPlaybackService : MediaSessionService() {
                     lastSamplePositionMs = player.currentPosition.coerceAtLeast(0L)
                     lastSampleElapsedMs = SystemClock.elapsedRealtime()
                 } else {
+                    handler.removeCallbacks(auraAnalysisTicker)
+                    publishEmptyAuraAnalysis()
                     if (crossfadeActive || crossfadePending) cancelCrossfade(restoreVolume = true)
                     flushListeningTime()
                     lastSampleElapsedMs = 0L
@@ -417,6 +426,7 @@ class SoundprintPlaybackService : MediaSessionService() {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                     auraAudioProcessor?.resetForDiscontinuity()
                     standbyAuraAudioProcessor?.resetForDiscontinuity()
+                    publishEmptyAuraAnalysis()
                 }
                 lastSamplePositionMs = newPosition.positionMs.coerceAtLeast(0L)
                 lastSampleElapsedMs = SystemClock.elapsedRealtime()
@@ -528,6 +538,7 @@ class SoundprintPlaybackService : MediaSessionService() {
     private fun updateAuraOutputRoute() {
         if (destroyed) return
         val manager = auraAudioManager ?: return
+        updateAuraOutputLatency(manager)
         val headphonesConnected = runCatching {
             // GET_DEVICES_OUTPUTS already returns output devices. Avoid AudioDeviceInfo.isSink,
             // which is unavailable on some supported API 26-27 devices.

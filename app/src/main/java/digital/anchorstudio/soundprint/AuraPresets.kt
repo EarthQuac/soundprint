@@ -5,7 +5,7 @@ data class AuraPreset(val name: String, val orbitSeconds: Int, val beatSync: Boo
 internal object AuraPresets {
     val all: List<AuraPreset> = listOf(
         AuraPreset("Off", 15, false, (-9000).toShort(), 0.toShort(), 1f),
-        AuraPreset("Pulse", 12, true, (-1200).toShort(), 850.toShort(), 1f),
+        AuraPreset("Pulse", 12, true, (-4500).toShort(), 850.toShort(), 1f),
         AuraPreset("Dreamspace", 19, false, 2000.toShort(), 0.toShort(), 1f),
         AuraPreset("Slowed + Reverb", 18, false, 2000.toShort(), 0.toShort(), 0.85f),
         AuraPreset("Custom", 15, false, (-9000).toShort(), 0.toShort(), 1f)

@@ -196,7 +196,6 @@ fun AuraModeScreen(
             )
 
             Spacer(Modifier.height(18.dp))
-            Spacer(Modifier.height(10.dp))
             AuraControlCard {
                 AuraToggleRow(
                     title = "8D Orbit",
@@ -222,13 +221,14 @@ fun AuraModeScreen(
                 )
             }
 
+            Spacer(Modifier.height(10.dp))
             AuraControlCard {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Sync to beat", color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
                         Text("Use whole-beat laps when tempo detection is confident", color = fgSoft, style = MaterialTheme.typography.bodySmall)
                     }
-                    SoundprintSwitch(checked = beatSyncEnabled, onCheckedChange = onBeatSyncChange)
+                    SoundprintSwitch(checked = beatSyncEnabled, onCheckedChange = onBeatSyncChange, enabled = orbitEnabled)
                 }
             }
 
@@ -239,7 +239,7 @@ fun AuraModeScreen(
                     description = if (headphonesConnected) "Extra spatial widening for headphones" else "Available when headphones are connected",
                     checked = spatialAudioEnabled,
                     onCheckedChange = onSpatialAudioChange,
-                    enabled = headphonesConnected
+                    enabled = headphonesConnected && selectedMode != "Off"
                 )
                 if (!headphonesConnected) {
                     Spacer(Modifier.height(5.dp))
@@ -258,7 +258,8 @@ fun AuraModeScreen(
                         title = "Full orbit on speakers",
                         description = "Off by default. Speaker playback may sound less natural.",
                         checked = forceOrbitOnSpeakers,
-                        onCheckedChange = onForceOrbitOnSpeakersChange
+                        onCheckedChange = onForceOrbitOnSpeakersChange,
+                        enabled = selectedMode != "Off"
                     )
                 }
             }
@@ -313,7 +314,7 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, energy: Float, active
     fun pos(a: Float) = Offset(c.x + r * sin(a), c.y + r * tilt * cos(a))
     fun depth01(a: Float) = (cos(a) + 1f) / 2f // 0 = behind you, 1 = in front
 
-    val baseOrb = size.minDimension * 0.055f
+    val baseOrb = size.minDimension * (0.048f + 0.014f * energy)
 
     fun DrawScope.orb(a: Float, scale: Float, alphaMul: Float) {
         val d = depth01(a)

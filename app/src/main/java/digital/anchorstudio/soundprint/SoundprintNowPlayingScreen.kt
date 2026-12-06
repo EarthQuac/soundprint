@@ -315,7 +315,7 @@ fun SoundprintNowPlayingScreen(
     var auraOrbitSeconds by remember { mutableIntStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20) else AuraPresets.find(auraPreset).orbitSeconds) }
     var auraHeadphonesConnected by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_headphones_connected", false)) }
     var forceAuraOrbitOnSpeakers by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_force_speaker_orbit", false)) }
-    var spatialAudio by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("spatial_audio_enabled", false)) }
+    var spatialAudio by remember { mutableStateOf(auraPreset != "Off" && playbackOptionsPrefs.getBoolean("spatial_audio_enabled", false)) }
     var auraBeatSync by remember { mutableStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getBoolean("aura_beat_sync_enabled", false) else AuraPresets.find(auraPreset).beatSync) }
     var auraAnalysisLevel by remember { mutableFloatStateOf(0f) }
     var auraAnalysisBassBeat by remember { mutableFloatStateOf(0f) }
@@ -366,10 +366,11 @@ fun SoundprintNowPlayingScreen(
             return@LaunchedEffect
         }
         while (true) {
-            auraAnalysisLevel = playbackOptionsPrefs.getFloat("aura_analysis_level", 0f)
-            auraAnalysisBassBeat = playbackOptionsPrefs.getFloat("aura_analysis_bass_beat", 0f)
-            auraAnalysisEnergy = playbackOptionsPrefs.getFloat("aura_analysis_energy", 0.5f)
-            auraAnalysisAngle = playbackOptionsPrefs.getFloat("aura_analysis_angle", 0f)
+            val snapshot = AuraAnalysisStore.snapshot
+            auraAnalysisLevel = snapshot.level
+            auraAnalysisBassBeat = snapshot.bassBeat
+            auraAnalysisEnergy = snapshot.energy
+            auraAnalysisAngle = snapshot.orbitAngle
             delay(33L)
         }
     }
@@ -397,6 +398,9 @@ fun SoundprintNowPlayingScreen(
             }
             if (key == null || key == "aura_force_speaker_orbit") {
                 forceAuraOrbitOnSpeakers = preferences.getBoolean("aura_force_speaker_orbit", false)
+            }
+            if (key == "aura_mode_active" && !preferences.getBoolean("aura_mode_active", false)) {
+                aura = false
             }
         }
         playbackOptionsPrefs.registerOnSharedPreferenceChangeListener(routeListener)
@@ -2041,28 +2045,33 @@ private fun extractAuraArtworkColors(context: android.content.Context, uri: Stri
         open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
     }.getOrNull() ?: return null
     return try {
-        val palette = Palette.from(bitmap).generate()
-        val first = palette.vibrantSwatch ?: palette.lightVibrantSwatch ?: palette.mutedSwatch ?: palette.lightMutedSwatch
-        val second = palette.lightVibrantSwatch ?: palette.vibrantSwatch ?: palette.lightMutedSwatch ?: palette.mutedSwatch
-        if (first == null && second == null) return null
-        fun contrastSafe(rgb: Int): Int {
-            val hsl = FloatArray(3)
-            ColorUtils.colorToHSL(rgb, hsl)
-            // Mid-lightness accents remain visible against both near-black and near-white UI.
-            hsl[1] = hsl[1].coerceIn(0.42f, 0.82f)
-            var low = 0.12f
-            var high = 0.70f
-            repeat(14) {
-                val mid = (low + high) * 0.5f
-                hsl[2] = mid
-                if (ColorUtils.calculateLuminance(ColorUtils.HSLToColor(hsl)) > 0.18) high = mid else low = mid
+        runCatching {
+            val palette = Palette.from(bitmap).generate()
+            val first = palette.vibrantSwatch ?: palette.lightVibrantSwatch ?: palette.mutedSwatch ?: palette.lightMutedSwatch
+            val second = palette.lightVibrantSwatch ?: palette.vibrantSwatch ?: palette.lightMutedSwatch ?: palette.mutedSwatch
+            if (first == null && second == null) null
+            else {
+                fun contrastSafe(rgb: Int): Int {
+                    val hsl = FloatArray(3)
+                    ColorUtils.colorToHSL(rgb, hsl)
+                    // Mid-lightness accents remain visible against both near-black and near-white UI.
+                    hsl[1] = hsl[1].coerceIn(0.42f, 0.82f)
+                    var low = 0.12f
+                    var high = 0.70f
+                    repeat(14) {
+                        val mid = (low + high) * 0.5f
+                        hsl[2] = mid
+                        if (ColorUtils.calculateLuminance(ColorUtils.HSLToColor(hsl)) > 0.18) high = mid else low = mid
+                    }
+                    hsl[2] = (low + high) * 0.5f
+                    return ColorUtils.HSLToColor(hsl)
+                }
+                val a = contrastSafe(first?.rgb ?: second!!.rgb)
+                val b = contrastSafe(second?.rgb ?: first!!.rgb)
+                a to if (a == b) contrastSafe(android.graphics.Color.rgb(236, 72, 153)) else b
             }
-            hsl[2] = (low + high) * 0.5f
-            return ColorUtils.HSLToColor(hsl)
-        }
-        val a = contrastSafe(first?.rgb ?: second!!.rgb)
-        val b = contrastSafe(second?.rgb ?: first!!.rgb)
-        a to if (a == b) contrastSafe(android.graphics.Color.rgb(236, 72, 153)) else b
+        }.getOrNull()
+
     } finally {
         bitmap.recycle()
     }

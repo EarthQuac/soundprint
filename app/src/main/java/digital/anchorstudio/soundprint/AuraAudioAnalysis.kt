@@ -4,8 +4,17 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 internal data class AuraAnalysisSnapshot(val level: Float = 0f, val bassBeat: Float = 0f, val energy: Float = 0f, val bpm: Float = 0f, val confidence: Float = 0f, val orbitAngle: Float = 0f)
+internal object AuraAnalysisStore {
+    @Volatile var snapshot: AuraAnalysisSnapshot = AuraAnalysisSnapshot()
+        private set
+    fun publish(value: AuraAnalysisSnapshot) { snapshot = value }
+    fun reset() { snapshot = AuraAnalysisSnapshot() }
+}
+
 internal class AuraAudioAnalyzer(private val sampleRate: Int) {
     private val rmsWindowSamples = max(1, sampleRate / 50)
     private val bassAlpha = (1.0 - exp(-2.0 * Math.PI * 150.0 / sampleRate)).toFloat()
@@ -68,7 +77,8 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
             loudness += 0.22f * (target - loudness)
             level = loudness.coerceIn(0f, 1f)
             val alpha = (1.0 - exp(-0.020 / 5.0)).toFloat()
-            energyValue = (energyValue + alpha * (level - energyValue)).coerceIn(0f, 1f)
+            val rawEnergy = (rms * 3f).coerceIn(0f, 1f)
+            energyValue = (energyValue + alpha * (rawEnergy - energyValue)).coerceIn(0f, 1f)
         }
     }
     private fun updateTempo() {
@@ -86,15 +96,7 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
         for (i in 0 until intervalCount) deviation += abs(sortedIntervals[i] - median)
         confidenceValue = ((1f - (deviation / intervalCount) / max(0.025f, median * 0.22f)) * min(1f, (intervalCount - 1) / 4f)).coerceIn(0f, 1f)
     }
-    fun recommendedOrbitSeconds(): Float {
-        if (confidenceValue <= 0.6f || bpmValue <= 0f) return 15f
-        val beatSeconds = 60f / bpmValue
-        val minBeats = kotlin.math.ceil(10f / beatSeconds).toInt()
-        val maxBeats = kotlin.math.floor(20f / beatSeconds).toInt()
-        if (minBeats > maxBeats || maxBeats < 1) return 15f
-        val beats = (15f / beatSeconds).roundToInt().coerceIn(minBeats, maxBeats)
-        return (beats * beatSeconds).coerceIn(10f, 20f)
-    }
+    fun recommendedOrbitSeconds(): Float = recommendedAuraOrbitSeconds(bpmValue, confidenceValue)
     fun reset() {
         bassLowPass = 0f; bassEnvelope = 0f; bassAverage = 0f; bassBeat = 0f
         samplesSinceBeat = sampleRate / 4; intervalCount = 0; intervalWrite = 0
@@ -102,4 +104,14 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
         autoGain = 1f; loudness = 0f; level = 0f; energyValue = 0f; bpmValue = 0f; confidenceValue = 0f
         intervals.fill(0f); sortedIntervals.fill(0f)
     }
+}
+
+internal fun recommendedAuraOrbitSeconds(bpm: Float, confidence: Float): Float {
+    if (confidence <= 0.6f || bpm <= 0f) return 15f
+    val beatSeconds = 60f / bpm.coerceIn(40f, 240f)
+    val minBeats = ceil(10f / beatSeconds).toInt()
+    val maxBeats = floor(20f / beatSeconds).toInt()
+    if (minBeats > maxBeats || maxBeats < 1) return 15f
+    val beats = (15f / beatSeconds).roundToInt().coerceIn(minBeats, maxBeats)
+    return (beats * beatSeconds).coerceIn(10f, 20f)
 }
