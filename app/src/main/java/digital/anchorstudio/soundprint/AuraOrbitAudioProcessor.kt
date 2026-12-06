@@ -34,7 +34,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     @Volatile private var targetOrbitMix = 0f
     @Volatile private var orbitDurationSeconds = 15
     @Volatile private var resetRequested = false
-    private var resetWhenMuted = false
+    @Volatile private var resetWhenMuted = false
     private var orbitMix = 0f
 
     private var sampleRate = 0
