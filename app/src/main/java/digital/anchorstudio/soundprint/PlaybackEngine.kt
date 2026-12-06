@@ -45,8 +45,7 @@ import kotlinx.coroutines.withContext
 
 enum class SoundprintRepeatMode { OFF, ALL, ONE }
 
-internal fun auraReverbLevelForPreset(preset: String): Short =
-    (if (preset == "Pulse") 900 else 1_800).toShort()
+internal fun auraReverbLevelForPreset(preset: String): Short = AuraPresets.find(preset).reverbLevel
 
 internal fun shouldEnableAuraVirtualizer(headphonesConnected: Boolean, spatialAudioEnabled: Boolean): Boolean =
     headphonesConnected && spatialAudioEnabled
@@ -267,7 +266,7 @@ class SoundprintPlaybackService : MediaSessionService() {
     private val auraOptionsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == KEY_AURA_MODE_ACTIVE || key == KEY_AURA_ORBIT_ENABLED ||
             key == KEY_AURA_ORBIT_SECONDS || key == KEY_AURA_FORCE_SPEAKER_ORBIT ||
-            key == KEY_AURA_PRESET || key == KEY_SPATIAL_AUDIO_ENABLED
+            key == KEY_AURA_PRESET || key == KEY_SPATIAL_AUDIO_ENABLED || key == "aura_beat_sync_enabled"
         ) {
             applyAuraProcessorOptions()
         }
@@ -288,6 +287,36 @@ class SoundprintPlaybackService : MediaSessionService() {
         }
     }
 
+    private val auraAnalysisTicker = object : Runnable {
+        override fun run() {
+            if (destroyed || !playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)) {
+                publishEmptyAuraAnalysis()
+                return
+            }
+            val snapshot = auraAudioProcessor?.readAnalysisSnapshot() ?: AuraAnalysisSnapshot()
+            playbackOptions.edit()
+                .putFloat("aura_analysis_level", snapshot.level)
+                .putFloat("aura_analysis_bass_beat", snapshot.bassBeat)
+                .putFloat("aura_analysis_energy", snapshot.energy)
+                .putFloat("aura_analysis_bpm", snapshot.bpm)
+                .putFloat("aura_analysis_confidence", snapshot.confidence)
+                .putFloat("aura_analysis_angle", snapshot.orbitAngle)
+                .apply()
+            handler.postDelayed(this, AURA_ANALYSIS_INTERVAL_MS)
+        }
+    }
+
+    private fun publishEmptyAuraAnalysis() {
+        playbackOptions.edit()
+            .putFloat("aura_analysis_level", 0f)
+            .putFloat("aura_analysis_bass_beat", 0f)
+            .putFloat("aura_analysis_energy", 0f)
+            .putFloat("aura_analysis_bpm", 0f)
+            .putFloat("aura_analysis_confidence", 0f)
+            .putFloat("aura_analysis_angle", 0f)
+            .apply()
+    }
+
     override fun onCreate() {
         super.onCreate()
         queueStore = PlaybackQueueStore(this)
@@ -297,8 +326,8 @@ class SoundprintPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
         playbackAudioAttributes = audioAttributes
-        val mainAuraProcessor = AuraOrbitAudioProcessor()
-        val standbyAuraProcessor = AuraOrbitAudioProcessor()
+        val mainAuraProcessor = AuraOrbitAudioProcessor(analyzeAudio = true)
+        val standbyAuraProcessor = AuraOrbitAudioProcessor(analyzeAudio = false)
         auraAudioProcessor = mainAuraProcessor
         standbyAuraAudioProcessor = standbyAuraProcessor
         player = ExoPlayer.Builder(this)
@@ -324,6 +353,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // A new item starts a fresh spatial pass, including gapless transitions.
                 auraAudioProcessor?.resetForDiscontinuity()
+                applyAuraProcessorOptions()
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && (crossfadeActive || crossfadePending)) {
                     cancelCrossfade(restoreVolume = true)
                 }
@@ -386,6 +416,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                     auraAudioProcessor?.resetForDiscontinuity()
+                    standbyAuraAudioProcessor?.resetForDiscontinuity()
                 }
                 lastSamplePositionMs = newPosition.positionMs.coerceAtLeast(0L)
                 lastSampleElapsedMs = SystemClock.elapsedRealtime()
@@ -423,6 +454,8 @@ class SoundprintPlaybackService : MediaSessionService() {
         destroyed = true
         handler.removeCallbacks(maintenance)
         handler.removeCallbacks(crossfadeTicker)
+        handler.removeCallbacks(auraAnalysisTicker)
+        publishEmptyAuraAnalysis()
         if (::player.isInitialized && ::standbyPlayer.isInitialized && (crossfadeActive || crossfadePending)) {
             cancelCrossfade(restoreVolume = false)
         }
@@ -468,6 +501,7 @@ class SoundprintPlaybackService : MediaSessionService() {
     private fun registerAuraAudioDeviceCallback() {
         val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         auraAudioManager = manager
+        updateAuraOutputLatency(manager)
         val callback = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
                 if (!destroyed) updateAuraOutputRoute()
@@ -481,6 +515,14 @@ class SoundprintPlaybackService : MediaSessionService() {
         runCatching { manager.registerAudioDeviceCallback(callback, handler) }
             .onFailure { Log.w("SoundprintPlayback", "Could not register Aura output-device callback; using the initial output scan.", it) }
         updateAuraOutputRoute()
+    }
+
+    private fun updateAuraOutputLatency(manager: AudioManager) {
+        val sampleRate = manager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48_000
+        val framesPerBuffer = manager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 1_024
+        val estimate = (framesPerBuffer * 3f / sampleRate.coerceAtLeast(1)).coerceIn(0.025f, 0.120f)
+        auraAudioProcessor?.setEstimatedOutputLatencySeconds(estimate)
+        standbyAuraAudioProcessor?.setEstimatedOutputLatencySeconds(estimate)
     }
 
     private fun updateAuraOutputRoute() {
@@ -502,23 +544,36 @@ class SoundprintPlaybackService : MediaSessionService() {
     }
 
     private fun applyAuraProcessorOptions() {
-        val enabled = SoundprintProGate.isResolved &&
-            SoundprintProGate.hasPro &&
-            playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) &&
-            playbackOptions.getBoolean(KEY_AURA_ORBIT_ENABLED, true)
+        val selectedName = playbackOptions.getString(KEY_AURA_PRESET, "Custom") ?: "Custom"
+        val preset = AuraPresets.find(selectedName)
+        val auraActive = SoundprintProGate.isResolved && SoundprintProGate.hasPro &&
+            playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) && preset.name != "Off"
+        val orbitEnabled = auraActive && playbackOptions.getBoolean(KEY_AURA_ORBIT_ENABLED, true)
         val headphonesConnected = playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false)
         val forceOrbitOnSpeakers = playbackOptions.getBoolean(KEY_AURA_FORCE_SPEAKER_ORBIT, false)
-        val orbitSeconds = playbackOptions.getInt(KEY_AURA_ORBIT_SECONDS, 15).coerceIn(10, 20)
+        val orbitSeconds = if (preset.name == "Custom") playbackOptions.getInt(KEY_AURA_ORBIT_SECONDS, 15).coerceIn(10, 20) else preset.orbitSeconds
+        val beatSync = if (preset.name == "Custom") playbackOptions.getBoolean("aura_beat_sync_enabled", false) else preset.beatSync
+        val softFilter = if (preset.name == "Dreamspace") 0.82f else 1f
         auraAudioProcessor?.apply {
             setOrbitDurationSeconds(orbitSeconds)
+            setBeatSyncEnabled(beatSync)
+            setLowPassSoftening(softFilter)
+            setAnalysisEnabled(auraActive)
             setOutputMode(headphonesConnected, forceOrbitOnSpeakers)
-            setEnabled(enabled)
+            setEnabled(orbitEnabled)
         }
         standbyAuraAudioProcessor?.apply {
             setOrbitDurationSeconds(orbitSeconds)
+            setBeatSyncEnabled(beatSync)
+            setLowPassSoftening(softFilter)
+            setAnalysisEnabled(false)
             setOutputMode(headphonesConnected, forceOrbitOnSpeakers)
-            setEnabled(enabled)
+            setEnabled(orbitEnabled)
         }
+        if (::player.isInitialized) player.setPlaybackSpeed(AuraPresets.playbackSpeed(preset.name, auraActive))
+        if (::standbyPlayer.isInitialized) standbyPlayer.setPlaybackSpeed(AuraPresets.playbackSpeed(preset.name, auraActive))
+        handler.removeCallbacks(auraAnalysisTicker)
+        if (auraActive) handler.post(auraAnalysisTicker) else publishEmptyAuraAnalysis()
         applyAuraToneEffects()
     }
 
@@ -528,10 +583,10 @@ class SoundprintPlaybackService : MediaSessionService() {
      */
     private fun applyAuraToneEffects() {
         if (!::player.isInitialized || destroyed) return
-        val enabled = SoundprintProGate.isResolved &&
-            SoundprintProGate.hasPro &&
-            playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)
-        val preset = playbackOptions.getString(KEY_AURA_PRESET, "Auto") ?: "Auto"
+        val selectedName = playbackOptions.getString(KEY_AURA_PRESET, "Custom") ?: "Custom"
+        val preset = AuraPresets.find(selectedName)
+        val enabled = SoundprintProGate.isResolved && SoundprintProGate.hasPro &&
+            playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) && preset.name != "Off"
         val headphonesConnected = playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false)
         // Keep the optional virtualizer out of speaker fallback; bass and reverb remain active.
         val spatial = shouldEnableAuraVirtualizer(
@@ -549,13 +604,13 @@ class SoundprintPlaybackService : MediaSessionService() {
             val effects = auraToneEffects[id] ?: createAuraToneEffects(id, preset).also { auraToneEffects[id] = it }
             runCatching {
                 effects.bassBoost?.apply {
-                    setStrength((if (preset == "Pulse") 700 else 350).toShort())
+                    setStrength(preset.bassBoost)
                     this.enabled = true
                 }
             }.onFailure { Log.w("SoundprintAura", "Could not update Aura bass for audio session $id.", it) }
             runCatching {
                 effects.reverb?.apply {
-                    reverbLevel = auraReverbLevelForPreset(preset)
+                    reverbLevel = preset.reverbLevel
                     roomLevel = (-1800).toShort()
                     this.enabled = true
                 }
@@ -566,25 +621,25 @@ class SoundprintPlaybackService : MediaSessionService() {
                 }
                 runCatching {
                     effects.virtualizer?.apply {
-                        setStrength((if (preset == "Dreamscape") 650 else 350).toShort())
+                        setStrength((if (preset.name == "Dreamspace") 650 else 350).toShort())
                         this.enabled = true
                     }
                 }.onFailure { Log.w("SoundprintAura", "Could not update Aura virtualizer for audio session $id.", it) }
             } else {
                 runCatching { effects.virtualizer?.enabled = false }
             }
-            effects.preset = preset
+            effects.preset = preset.name
         }
     }
 
-    private fun createAuraToneEffects(sessionId: Int, preset: String): AuraToneEffects {
+    private fun createAuraToneEffects(sessionId: Int, preset: AuraPreset): AuraToneEffects {
         val bass = runCatching {
             BassBoost(0, sessionId).also { effect ->
                 try {
                     if (!effect.hasControl() || !effect.strengthSupported) {
                         throw IllegalStateException("BassBoost is unavailable on this audio session")
                     }
-                    effect.setStrength((if (preset == "Pulse") 700 else 350).toShort())
+                    effect.setStrength(preset.bassBoost)
                     effect.enabled = true
                 } catch (failure: Throwable) {
                     runCatching { effect.release() }
@@ -598,7 +653,7 @@ class SoundprintPlaybackService : MediaSessionService() {
                     if (!effect.hasControl()) {
                         throw IllegalStateException("Environmental reverb is unavailable on this audio session")
                     }
-                    effect.reverbLevel = auraReverbLevelForPreset(preset)
+                    effect.reverbLevel = preset.reverbLevel
                     effect.roomLevel = (-1800).toShort()
                     effect.enabled = true
                 } catch (failure: Throwable) {
@@ -607,16 +662,16 @@ class SoundprintPlaybackService : MediaSessionService() {
                 }
             }
         }.onFailure { Log.w("SoundprintAura", "Environmental reverb unavailable for session $sessionId.", it) }.getOrNull()
-        return AuraToneEffects(bass, reverb, null, preset)
+        return AuraToneEffects(bass, reverb, null, preset.name)
     }
 
-    private fun createAuraVirtualizer(sessionId: Int, preset: String): Virtualizer? = runCatching {
+    private fun createAuraVirtualizer(sessionId: Int, preset: AuraPreset): Virtualizer? = runCatching {
         Virtualizer(0, sessionId).also { effect ->
             try {
                 if (!effect.hasControl() || !effect.strengthSupported) {
                     throw IllegalStateException("Virtualizer is unavailable on this audio session")
                 }
-                effect.setStrength((if (preset == "Dreamscape") 650 else 350).toShort())
+                effect.setStrength((if (preset.name == "Dreamspace") 650 else 350).toShort())
                 effect.enabled = true
             } catch (failure: Throwable) {
                 runCatching { effect.release() }
@@ -1223,6 +1278,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         const val KEY_AURA_ORBIT_SECONDS = "aura_orbit_seconds"
         const val KEY_AURA_HEADPHONES_CONNECTED = "aura_headphones_connected"
         const val KEY_AURA_FORCE_SPEAKER_ORBIT = "aura_force_speaker_orbit"
+        const val AURA_ANALYSIS_INTERVAL_MS = 33L
         const val SAMPLE_INTERVAL_MS = 1_000L
         const val PERSIST_INTERVAL_MS = 5_000L
         const val LISTENING_FLUSH_MS = 10_000L

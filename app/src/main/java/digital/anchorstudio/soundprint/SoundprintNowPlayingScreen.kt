@@ -30,6 +30,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
+import androidx.palette.graphics.Palette
+import androidx.core.graphics.ColorUtils
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
@@ -308,12 +310,19 @@ fun SoundprintNowPlayingScreen(
     var sleepRemaining by remember { mutableLongStateOf(0L) }
     var lyricsExpanded by remember { mutableStateOf(false) }
     var aura by remember { mutableStateOf(false) }
-    var auraPreset by remember { mutableStateOf(playbackOptionsPrefs.getString("aura_preset", "Auto") ?: "Auto") }
+    var auraPreset by remember { mutableStateOf((playbackOptionsPrefs.getString("aura_preset", "Custom") ?: "Custom").let { if (it == "Auto" || it == "Dreamscape") "Custom" else it }) }
     var auraOrbitEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_orbit_enabled", true)) }
-    var auraOrbitSeconds by remember { mutableIntStateOf(playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20)) }
+    var auraOrbitSeconds by remember { mutableIntStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20) else AuraPresets.find(auraPreset).orbitSeconds) }
     var auraHeadphonesConnected by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_headphones_connected", false)) }
     var forceAuraOrbitOnSpeakers by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_force_speaker_orbit", false)) }
     var spatialAudio by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("spatial_audio_enabled", false)) }
+    var auraBeatSync by remember { mutableStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getBoolean("aura_beat_sync_enabled", false) else AuraPresets.find(auraPreset).beatSync) }
+    var auraAnalysisLevel by remember { mutableFloatStateOf(0f) }
+    var auraAnalysisBassBeat by remember { mutableFloatStateOf(0f) }
+    var auraAnalysisEnergy by remember { mutableFloatStateOf(0.5f) }
+    var auraAnalysisAngle by remember { mutableFloatStateOf(0f) }
+    var auraAccentA by remember { mutableStateOf(Color(0xFF22D3EE)) }
+    var auraAccentB by remember { mutableStateOf(Color(0xFFEC4899)) }
     var audioLabOpen by remember { mutableStateOf(false) }
     var bass by remember { mutableFloatStateOf(0f) }
     var treble by remember { mutableFloatStateOf(0f) }
@@ -345,9 +354,35 @@ fun SoundprintNowPlayingScreen(
     LaunchedEffect(auraPreset) {
         playbackOptionsPrefs.edit().putString("aura_preset", auraPreset).apply()
     }
-    LaunchedEffect(aura, auraOrbitEnabled, auraOrbitSeconds, SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
+    LaunchedEffect(auraBeatSync) {
+        playbackOptionsPrefs.edit().putBoolean("aura_beat_sync_enabled", auraBeatSync).apply()
+    }
+    LaunchedEffect(aura, trackId) {
+        if (!aura) {
+            auraAnalysisLevel = 0f
+            auraAnalysisBassBeat = 0f
+            auraAnalysisEnergy = 0.5f
+            auraAnalysisAngle = 0f
+            return@LaunchedEffect
+        }
+        while (true) {
+            auraAnalysisLevel = playbackOptionsPrefs.getFloat("aura_analysis_level", 0f)
+            auraAnalysisBassBeat = playbackOptionsPrefs.getFloat("aura_analysis_bass_beat", 0f)
+            auraAnalysisEnergy = playbackOptionsPrefs.getFloat("aura_analysis_energy", 0.5f)
+            auraAnalysisAngle = playbackOptionsPrefs.getFloat("aura_analysis_angle", 0f)
+            delay(33L)
+        }
+    }
+    LaunchedEffect(trackId, artwork) {
+        val paletteColors = withContext(Dispatchers.IO) { extractAuraArtworkColors(context, artwork) }
+        auraAccentA = Color(paletteColors?.first ?: android.graphics.Color.rgb(34, 211, 238))
+        auraAccentB = Color(paletteColors?.second ?: android.graphics.Color.rgb(236, 72, 153))
+    }
+    val animatedAuraAccentA by animateColorAsState(auraAccentA, tween(650), label = "aura-accent-a")
+    val animatedAuraAccentB by animateColorAsState(auraAccentB, tween(650), label = "aura-accent-b")
+    LaunchedEffect(aura, auraPreset, auraOrbitEnabled, auraOrbitSeconds, SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         playbackOptionsPrefs.edit()
-            .putBoolean("aura_mode_active", aura && SoundprintProGate.isResolved && SoundprintProGate.hasPro)
+            .putBoolean("aura_mode_active", aura && auraPreset != "Off" && SoundprintProGate.isResolved && SoundprintProGate.hasPro)
             .putBoolean("aura_orbit_enabled", auraOrbitEnabled)
             .putInt("aura_orbit_seconds", auraOrbitSeconds.coerceIn(10, 20))
             .apply()
@@ -415,9 +450,7 @@ fun SoundprintNowPlayingScreen(
     val displaySleep = if (sleepRemaining > 0L) "%d:%02d".format(sleepRemaining / 60000L, (sleepRemaining / 1000L) % 60L) else "Sleep"
     // Aura bass, reverb and optional virtualizer are owned by PlaybackService so
     // both the active and standby crossfade audio sessions receive the same effects.
-    LaunchedEffect(aura, auraPreset) {
-        controller?.setPlaybackSpeed(if (aura && auraPreset == "Slowed + Reverb") 0.85f else 1f)
-    }
+
     DisposableEffect(controller?.audioSessionId, audioLabOpen, bass, treble, eqLevels) {
         val sessionId = controller?.audioSessionId ?: 0
         var equalizer: Equalizer? = null
@@ -1122,14 +1155,32 @@ fun SoundprintNowPlayingScreen(
         orbitEnabled = auraOrbitEnabled,
         orbitSeconds = auraOrbitSeconds.toFloat(),
         headphonesConnected = auraHeadphonesConnected,
-        onOrbitEnabledChange = { auraOrbitEnabled = it },
-        onOrbitSecondsChange = { auraOrbitSeconds = it.roundToInt().coerceIn(10, 20) },
+        onOrbitEnabledChange = { auraOrbitEnabled = it; auraPreset = "Custom" },
+        onOrbitSecondsChange = { auraOrbitSeconds = it.roundToInt().coerceIn(10, 20); auraPreset = "Custom" },
+        level = auraAnalysisLevel,
+        bassBeat = auraAnalysisBassBeat,
+        energy = auraAnalysisEnergy,
+        accentA = animatedAuraAccentA,
+        accentB = animatedAuraAccentB,
+        modes = AuraPresets.all.map { it.name },
+        selectedMode = auraPreset,
+        onModeSelected = { name ->
+            val mode = AuraPresets.find(name)
+            auraPreset = mode.name
+            if (mode.name != "Custom") {
+                auraOrbitSeconds = mode.orbitSeconds
+                auraBeatSync = mode.beatSync
+                auraOrbitEnabled = mode.name != "Off"
+                if (mode.name == "Off") spatialAudio = false
+            }
+        },
+        beatSyncEnabled = auraBeatSync,
+        onBeatSyncChange = { auraBeatSync = it; auraPreset = "Custom" },
+        externalAngle = { auraAnalysisAngle },
         spatialAudioEnabled = spatialAudio,
-        onSpatialAudioChange = { spatialAudio = it },
+        onSpatialAudioChange = { spatialAudio = it; auraPreset = "Custom" },
         forceOrbitOnSpeakers = forceAuraOrbitOnSpeakers,
-        onForceOrbitOnSpeakersChange = { forceAuraOrbitOnSpeakers = it },
-        preset = auraPreset,
-        onPresetChange = { auraPreset = it },
+        onForceOrbitOnSpeakersChange = { forceAuraOrbitOnSpeakers = it; auraPreset = "Custom" },
         onClose = { aura = false }
     )
     if (customizerOpen) {
@@ -1972,5 +2023,40 @@ internal fun SoundprintGenreMenu(
                 }
             }
         }
+    }
+}
+
+
+/** Extracts two restrained, high-contrast accents without doing bitmap work on the UI thread. */
+private fun extractAuraArtworkColors(context: android.content.Context, uri: String?): Pair<Int, Int>? {
+    if (uri.isNullOrBlank()) return null
+    fun open() = if (uri.startsWith("/")) java.io.FileInputStream(uri)
+        else context.contentResolver.openInputStream(Uri.parse(uri))
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    runCatching { open()?.use { BitmapFactory.decodeStream(it, null, bounds) } }.getOrNull()
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) sample *= 2
+    val bitmap = runCatching {
+        open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+    }.getOrNull() ?: return null
+    return try {
+        val palette = Palette.from(bitmap).generate()
+        val first = palette.vibrantSwatch ?: palette.lightVibrantSwatch ?: palette.mutedSwatch ?: palette.lightMutedSwatch
+        val second = palette.lightVibrantSwatch ?: palette.vibrantSwatch ?: palette.lightMutedSwatch ?: palette.mutedSwatch
+        if (first == null && second == null) return null
+        fun contrastSafe(rgb: Int): Int {
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(rgb, hsl)
+            // Mid-lightness accents remain visible against both near-black and near-white UI.
+            hsl[1] = hsl[1].coerceIn(0.42f, 0.82f)
+            hsl[2] = 0.48f
+            return ColorUtils.HSLToColor(hsl)
+        }
+        val a = contrastSafe(first?.rgb ?: second!!.rgb)
+        val b = contrastSafe(second?.rgb ?: first!!.rgb)
+        a to if (a == b) contrastSafe(android.graphics.Color.rgb(236, 72, 153)) else b
+    } finally {
+        bitmap.recycle()
     }
 }

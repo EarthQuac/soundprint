@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,9 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -86,12 +87,19 @@ fun AuraModeScreen(
     onSpatialAudioChange: (Boolean) -> Unit,
     forceOrbitOnSpeakers: Boolean,
     onForceOrbitOnSpeakersChange: (Boolean) -> Unit,
-    preset: String,
-    onPresetChange: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     albumArt: Painter? = null,
     level: Float = 0f,
+    bassBeat: Float = 0f,
+    energy: Float = 0.5f,
+    accentA: Color = Color(0xFF22D3EE),
+    accentB: Color = Color(0xFFEC4899),
+    modes: List<String> = AuraPresets.all.map { it.name },
+    selectedMode: String = "Custom",
+    onModeSelected: (String) -> Unit = {},
+    beatSyncEnabled: Boolean = false,
+    onBeatSyncChange: (Boolean) -> Unit = {},
     externalAngle: (() -> Float)? = null,
     darkTheme: Boolean = LocalSoundprintDarkTheme.current,
 ) {
@@ -99,8 +107,7 @@ fun AuraModeScreen(
     val fg = colors.onBackground
     val fgSoft = colors.onSurfaceVariant
     var phase by remember { mutableFloatStateOf(0f) }
-    var presetMenuExpanded by remember { mutableStateOf(false) }
-    val presets = listOf("Auto", "Pulse", "Dreamscape", "Slowed + Reverb")
+    var phase by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(orbitEnabled, isPlaying, orbitSeconds, externalAngle) {
         if (externalAngle != null || !orbitEnabled || !isPlaying) return@LaunchedEffect
@@ -113,7 +120,7 @@ fun AuraModeScreen(
     }
 
     val pulse by animateFloatAsState(
-        targetValue = if (isPlaying) level.coerceIn(0f, 1f) else 0f,
+        targetValue = if (isPlaying) max(level * 0.6f, bassBeat).coerceIn(0f, 1f) else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "auraPulse",
     )
@@ -149,9 +156,19 @@ fun AuraModeScreen(
                 Spacer(Modifier.width(48.dp))
             }
 
-            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                modes.forEach { mode ->
+                    val selected = mode == selectedMode
+                    Text(mode, color = if (selected) Color.White else fgSoft, style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .then(if (selected) Modifier.background(Brush.horizontalGradient(listOf(accentA, accentB))) else Modifier.background(colors.surfaceVariant))
+                            .clickable { onModeSelected(mode) }.padding(horizontal = 14.dp, vertical = 8.dp))
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
             Canvas(Modifier.fillMaxWidth(0.78f).aspectRatio(1f)) {
-                drawAura(externalAngle?.invoke() ?: phase, pulse, orbitEnabled, darkTheme, colors.primary)
+                drawAura(externalAngle?.invoke() ?: phase, pulse, energy.coerceIn(0f, 1f), orbitEnabled, darkTheme, accentA, accentB)
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -180,41 +197,6 @@ fun AuraModeScreen(
             )
 
             Spacer(Modifier.height(18.dp))
-            AuraControlCard {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Tone preset", color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
-                        Text("Bass and reverb character", color = fgSoft, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Box {
-                        Row(
-                            Modifier.clip(RoundedCornerShape(14.dp))
-                                .background(colors.surfaceVariant)
-                                .clickable { presetMenuExpanded = true }
-                                .padding(horizontal = 13.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(preset, color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
-                        }
-                        SoundprintDropdownMenu(
-                            expanded = presetMenuExpanded,
-                            onDismissRequest = { presetMenuExpanded = false },
-                            width = 210.dp
-                        ) {
-                            presets.forEach { option ->
-                                SoundprintMenuItem(
-                                    label = if (option == preset) "✓  $option" else option,
-                                    onClick = {
-                                        onPresetChange(option)
-                                        presetMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             Spacer(Modifier.height(10.dp))
             AuraControlCard {
                 AuraToggleRow(
@@ -234,11 +216,21 @@ fun AuraModeScreen(
                     valueRange = 10f..20f,
                     enabled = orbitEnabled,
                     colors = SliderDefaults.colors(
-                        thumbColor = colors.primary,
-                        activeTrackColor = colors.primary,
+                        thumbColor = accentB,
+                        activeTrackColor = accentA,
                         inactiveTrackColor = colors.outlineVariant,
                     ),
                 )
+            }
+
+            AuraControlCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Sync to beat", color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
+                        Text("Use whole-beat laps when tempo detection is confident", color = fgSoft, style = MaterialTheme.typography.bodySmall)
+                    }
+                    SoundprintSwitch(checked = beatSyncEnabled, onCheckedChange = onBeatSyncChange)
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -305,13 +297,13 @@ private fun AuraToggleRow(
 }
 
 /** Draws the ring, the listener in the middle and the orbiting light. */
-private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark: Boolean, accent: Color) {
+private fun DrawScope.drawAura(angle: Float, pulse: Float, energy: Float, active: Boolean, dark: Boolean, accentA: Color, accentB: Color) {
     val c = center
-    val r = size.minDimension * 0.40f
+    val r = size.minDimension * (0.43f - 0.06f * energy)
     val tilt = 0.30f // how flat the ring looks (perspective)
 
     // Ring
-    val ringColor = accent.copy(alpha = if (dark) 0.20f + 0.10f * pulse else 0.16f + 0.10f * pulse)
+    val ringColor = accentA.copy(alpha = if (dark) 0.20f + 0.10f * pulse else 0.16f + 0.10f * pulse)
     drawOval(
         color = ringColor,
         topLeft = Offset(c.x - r, c.y - r * tilt),
@@ -328,7 +320,7 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark
         val d = depth01(a)
         val radius = baseOrb * (0.65f + 0.35f * d) * scale
         val alpha = (0.50f + 0.50f * d) * alphaMul
-        val color = lerp(accent, Color.White, ((sin(a) + 1f) / 2f) * 0.38f)
+        val color = lerp(accentA, accentB, (sin(a) + 1f) / 2f)
         val p = pos(a)
         if (dark) {
             drawCircle(
@@ -356,7 +348,7 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark
 
     fun DrawScope.listener() {
         val rad = r * 0.16f * (1f + 0.14f * pulse)
-        val core = accent
+        val core = accentA
         if (dark ) {
             drawCircle(
                 brush = Brush.radialGradient(
@@ -383,20 +375,21 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark
 
     val dim = if (active) 1f else 0.35f
     val behind = cos(angle) < 0f
+    val trailSteps = (22 - 10 * energy).roundToInt()
 
-    if (behind) orbWithTrail(angle, dim, active, { a, s, m -> orb(a, s, m) })
+    if (behind) orbWithTrail(angle, dim, active, trailSteps, { a, s, m -> orb(a, s, m) })
     listener()
-    if (!behind) orbWithTrail(angle, dim, active, { a, s, m -> orb(a, s, m) })
+    if (!behind) orbWithTrail(angle, dim, active, trailSteps, { a, s, m -> orb(a, s, m) })
 }
 
 private fun DrawScope.orbWithTrail(
     angle: Float,
     dim: Float,
     active: Boolean,
+    steps: Int,
     orb: DrawScope.(Float, Float, Float) -> Unit,
 ) {
     if (active) {
-        val steps = 14
         for (k in steps downTo 1) {
             val frac = 1f - k / (steps + 1f)
             orb(angle - k * 0.075f, 0.45f + 0.5f * frac, 0.45f * frac)

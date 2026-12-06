@@ -94,6 +94,7 @@ dependencies {
     androidTestImplementation(composeBom)
 
     implementation("androidx.core:core:1.17.0") // NotificationCompat progress notifications
+    implementation("androidx.palette:palette-ktx:1.0.0") // Apache 2.0 album-art colour extraction
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")

@@ -18,6 +18,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.exp
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -45,12 +46,27 @@ internal fun hasUnprocessedAuraDspReset(currentGeneration: Int, handledGeneratio
     currentGeneration != handledGeneration
 
 @UnstableApi
-internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
+internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true) : BaseAudioProcessor() {
     @Volatile private var enabled = false
     @Volatile private var headphoneOutput = false
     @Volatile private var forceOrbitOnSpeakers = false
     @Volatile private var targetOrbitMix = 0f
     @Volatile private var orbitDurationSeconds = 15
+    @Volatile private var beatSyncEnabled = false
+    @Volatile private var analysisEnabled = true
+    @Volatile private var lowPassSoftening = 1f
+    @Volatile private var publishedLevel = 0f
+    @Volatile private var publishedBassBeat = 0f
+    @Volatile private var publishedEnergy = 0f
+    @Volatile private var publishedBpm = 0f
+    @Volatile private var publishedConfidence = 0f
+    @Volatile private var publishedAngle = 0f
+    @Volatile private var estimatedOutputLatencySeconds = 0.060
+    private var analyzer: AuraAudioAnalyzer? = null
+    private var lastAnalysisEnabled = true
+    private var currentOrbitDurationSeconds = 15f
+    private val analysisResetGeneration = AtomicInteger(0)
+    private var handledAnalysisResetGeneration = 0
     private val resetGeneration = AtomicInteger(0)
     private var handledResetGeneration = 0
     private var resetAfterFade = false
@@ -93,9 +109,28 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         orbitDurationSeconds = value.coerceIn(10, 20)
     }
 
-    /** Requests a phase/filter/delay reset from the audio thread after a seek or track change. */
+    fun setBeatSyncEnabled(value: Boolean) { beatSyncEnabled = value }
+
+    fun setAnalysisEnabled(value: Boolean) {
+        if (analysisEnabled != value) {
+            analysisEnabled = value
+            analysisResetGeneration.incrementAndGet()
+        }
+    }
+
+    fun setLowPassSoftening(value: Float) { lowPassSoftening = value.coerceIn(0.65f, 1f) }
+    fun setEstimatedOutputLatencySeconds(value: Float) { estimatedOutputLatencySeconds = value.coerceIn(0.025f, 0.120f) }
+
+    /** A fresh immutable copy is made by the service thread, never by queueInput(). */
+    fun readAnalysisSnapshot(): AuraAnalysisSnapshot = AuraAnalysisSnapshot(
+        publishedLevel, publishedBassBeat, publishedEnergy, publishedBpm,
+        publishedConfidence, publishedAngle
+    )
+
+    /** Requests phase and analysis reset on the audio thread after seek/track change. */
     fun resetForDiscontinuity() {
         requestDspReset()
+        analysisResetGeneration.incrementAndGet()
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -107,12 +142,26 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             return AudioFormat.NOT_SET
         }
         sampleRate = inputAudioFormat.sampleRate
+        analyzer = if (analyzeAudio) AuraAudioAnalyzer(sampleRate) else null
+        currentOrbitDurationSeconds = orbitDurationSeconds.toFloat()
         return AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val requestedResetGeneration = resetGeneration.get()
         if (requestedResetGeneration != handledResetGeneration) resetAfterFade = true
+        val requestedAnalysisReset = analysisResetGeneration.get()
+        if (requestedAnalysisReset != handledAnalysisResetGeneration || analysisEnabled != lastAnalysisEnabled) {
+            analyzer?.reset()
+            handledAnalysisResetGeneration = requestedAnalysisReset
+            lastAnalysisEnabled = analysisEnabled
+            publishedLevel = 0f
+            publishedBassBeat = 0f
+            publishedEnergy = 0f
+            publishedBpm = 0f
+            publishedConfidence = 0f
+            publishedAngle = 0f
+        }
         val channels = inputAudioFormat.channelCount
         if (channels !in 1..2 || inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             inputBuffer.position(inputBuffer.limit())
@@ -125,7 +174,12 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         if (frameCount <= 0) return
 
         val output = replaceOutputBuffer(frameCount * 4).order(ByteOrder.LITTLE_ENDIAN)
-        val duration = orbitDurationSeconds.coerceIn(10, 20).toDouble()
+        val targetDuration = if (beatSyncEnabled && analyzer != null && analyzer!!.confidence > 0.6f) {
+            analyzer!!.recommendedOrbitSeconds()
+        } else orbitDurationSeconds.toFloat()
+        val durationRamp = (1.0 - exp(-frameCount.toDouble() / max(1, sampleRate).toDouble())).toFloat()
+        currentOrbitDurationSeconds += (targetDuration - currentOrbitDurationSeconds) * durationRamp
+        val duration = currentOrbitDurationSeconds.coerceIn(10f, 20f).toDouble()
         val rampStep = 1f / max(1, (sampleRate * MODE_CROSSFADE_SECONDS).roundToInt())
 
         val angleStep = (2.0 * PI) / (duration * sampleRate.toDouble())
@@ -138,6 +192,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             val rightSample = if (channels == 2) inputBuffer.short else leftSample
             val leftInput = leftSample.toFloat() / 32768f
             val rightInput = rightSample.toFloat() / 32768f
+            if (analyzeAudio && analysisEnabled) analyzer?.processFrame((leftInput + rightInput) * 0.5f)
             val targetMix = targetOrbitMix
             orbitMix = nextAuraOrbitMix(orbitMix, targetMix, resetAfterFade, rampStep)
             val mix = orbitMix.coerceIn(0f, 1f)
@@ -166,7 +221,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             val pan = sin(orbitAngle).toFloat().coerceIn(-1f, 1f)
 
             // A gentle one-pole low-pass darkens the source as it passes behind the listener.
-            val cutoff = frontCutoff + (rearCutoff - frontCutoff) * backness
+            val cutoff = (frontCutoff + (rearCutoff - frontCutoff) * backness) * lowPassSoftening
             val alpha = (1.0 - kotlin.math.exp((-2.0 * PI * cutoff / sampleRate).toDouble())).toFloat()
             lowPassState += alpha * (mono - lowPassState)
 
@@ -202,6 +257,27 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             orbitAngle += angleStep
             if (orbitAngle >= 2.0 * PI) orbitAngle -= 2.0 * PI
         }
+        if (analyzeAudio && analysisEnabled) {
+            val a = analyzer
+            if (a != null) {
+                publishedLevel = a.level
+                publishedBassBeat = a.beat
+                publishedEnergy = a.energy
+                publishedBpm = a.bpm
+                publishedConfidence = a.confidence
+                var visualAngle = orbitAngle - (2.0 * PI * estimatedOutputLatencySeconds / duration)
+                visualAngle %= 2.0 * PI
+                if (visualAngle < 0.0) visualAngle += 2.0 * PI
+                publishedAngle = visualAngle.toFloat()
+            }
+        } else if (analyzeAudio) {
+            publishedLevel = 0f
+            publishedBassBeat = 0f
+            publishedEnergy = 0f
+            publishedBpm = 0f
+            publishedConfidence = 0f
+            publishedAngle = 0f
+        }
         output.flip()
     }
 
@@ -232,6 +308,11 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         delayLine = FloatArray(delayCapacity)
         resetDspState()
         handledResetGeneration = resetGeneration.get()
+        analyzer?.reset()
+        handledAnalysisResetGeneration = analysisResetGeneration.get()
+        lastAnalysisEnabled = analysisEnabled
+        publishedLevel = 0f; publishedBassBeat = 0f; publishedEnergy = 0f
+        publishedBpm = 0f; publishedConfidence = 0f; publishedAngle = 0f
         resetAfterFade = false
         orbitMix = 0f
     }
@@ -240,6 +321,10 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         sampleRate = 0
         delayLine = FloatArray(2)
         resetDspState()
+        analyzer?.reset()
+        analyzer = null
+        publishedLevel = 0f; publishedBassBeat = 0f; publishedEnergy = 0f
+        publishedBpm = 0f; publishedConfidence = 0f; publishedAngle = 0f
         handledResetGeneration = resetGeneration.get()
         resetAfterFade = false
         orbitMix = 0f
