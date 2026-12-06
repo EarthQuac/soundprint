@@ -487,8 +487,10 @@ class SoundprintPlaybackService : MediaSessionService() {
         if (destroyed) return
         val manager = auraAudioManager ?: return
         val headphonesConnected = runCatching {
+            // GET_DEVICES_OUTPUTS already returns output devices. Avoid AudioDeviceInfo.isSink,
+            // which is unavailable on some supported API 26-27 devices.
             manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
-                device.isSink && AuraOutputRouting.isHeadphoneOutput(device.type)
+                AuraOutputRouting.isHeadphoneOutput(device.type)
             }
         }.getOrDefault(false)
         if (playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false) != headphonesConnected) {
