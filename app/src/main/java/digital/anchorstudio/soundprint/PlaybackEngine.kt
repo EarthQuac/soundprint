@@ -574,23 +574,31 @@ class SoundprintPlaybackService : MediaSessionService() {
     private fun createAuraToneEffects(sessionId: Int, preset: String): AuraToneEffects {
         val bass = runCatching {
             BassBoost(0, sessionId).also { effect ->
-                if (!effect.hasControl() || !effect.strengthSupported) {
-                    effect.release()
-                    throw IllegalStateException("BassBoost is unavailable on this audio session")
+                try {
+                    if (!effect.hasControl() || !effect.strengthSupported) {
+                        throw IllegalStateException("BassBoost is unavailable on this audio session")
+                    }
+                    effect.setStrength((if (preset == "Pulse") 700 else 350).toShort())
+                    effect.enabled = true
+                } catch (failure: Throwable) {
+                    runCatching { effect.release() }
+                    throw failure
                 }
-                effect.setStrength((if (preset == "Pulse") 700 else 350).toShort())
-                effect.enabled = true
             }
         }.onFailure { Log.w("SoundprintAura", "Bass enhancement unavailable for session $sessionId.", it) }.getOrNull()
         val reverb = runCatching {
             EnvironmentalReverb(0, sessionId).also { effect ->
-                if (!effect.hasControl()) {
-                    effect.release()
-                    throw IllegalStateException("Environmental reverb is unavailable on this audio session")
+                try {
+                    if (!effect.hasControl()) {
+                        throw IllegalStateException("Environmental reverb is unavailable on this audio session")
+                    }
+                    effect.reverbLevel = auraReverbLevelForPreset(preset)
+                    effect.roomLevel = (-1800).toShort()
+                    effect.enabled = true
+                } catch (failure: Throwable) {
+                    runCatching { effect.release() }
+                    throw failure
                 }
-                effect.reverbLevel = auraReverbLevelForPreset(preset)
-                effect.roomLevel = (-1800).toShort()
-                effect.enabled = true
             }
         }.onFailure { Log.w("SoundprintAura", "Environmental reverb unavailable for session $sessionId.", it) }.getOrNull()
         return AuraToneEffects(bass, reverb, null, preset)
@@ -598,12 +606,16 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     private fun createAuraVirtualizer(sessionId: Int, preset: String): Virtualizer? = runCatching {
         Virtualizer(0, sessionId).also { effect ->
-            if (!effect.hasControl() || !effect.strengthSupported) {
-                effect.release()
-                throw IllegalStateException("Virtualizer is unavailable on this audio session")
+            try {
+                if (!effect.hasControl() || !effect.strengthSupported) {
+                    throw IllegalStateException("Virtualizer is unavailable on this audio session")
+                }
+                effect.setStrength((if (preset == "Dreamscape") 650 else 350).toShort())
+                effect.enabled = true
+            } catch (failure: Throwable) {
+                runCatching { effect.release() }
+                throw failure
             }
-            effect.setStrength((if (preset == "Dreamscape") 650 else 350).toShort())
-            effect.enabled = true
         }
     }.onFailure { Log.w("SoundprintAura", "Device virtualizer unavailable for session $sessionId.", it) }.getOrNull()
 
