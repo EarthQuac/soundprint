@@ -1,0 +1,206 @@
+package digital.anchorstudio.soundprint
+
+import android.content.Context
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Frame-based binaural orbit for Aura Mode.
+ *
+ * The processor accepts signed 16-bit PCM mono/stereo and always emits stereo. Stereo input is
+ * reduced to a coherent mid signal so the source travels as one object around the listener.
+ * Mutable DSP state is confined to the audio thread; UI/service updates are volatile parameters.
+ */
+@UnstableApi
+internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
+    @Volatile private var enabled = false
+    @Volatile private var orbitDurationSeconds = 15
+    @Volatile private var resetRequested = false
+
+    private var sampleRate = 0
+    private var orbitAngle = 0.0
+    private var lowPassState = 0f
+    private var delayLine = FloatArray(2)
+    private var delayWriteIndex = 0
+
+    fun setEnabled(value: Boolean) {
+        if (enabled != value) {
+            enabled = value
+            resetRequested = true
+        }
+    }
+
+    fun setOrbitDurationSeconds(value: Int) {
+        orbitDurationSeconds = value.coerceIn(10, 20)
+    }
+
+    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT ||
+            inputAudioFormat.channelCount !in 1..2 ||
+            inputAudioFormat.sampleRate <= 0
+        ) {
+            sampleRate = 0
+            return AudioFormat.NOT_SET
+        }
+        sampleRate = inputAudioFormat.sampleRate
+        return AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        if (resetRequested) resetDspState()
+        val channels = inputAudioFormat.channelCount
+        if (channels !in 1..2 || inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+            inputBuffer.position(inputBuffer.limit())
+            return
+        }
+
+        inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+        val frameBytes = channels * 2
+        val frameCount = inputBuffer.remaining() / frameBytes
+        if (frameCount <= 0) return
+
+        val output = replaceOutputBuffer(frameCount * 4).order(ByteOrder.LITTLE_ENDIAN)
+        val orbitActive = enabled
+
+        if (!orbitActive && channels == 2) {
+            // Preserve untouched stereo bit-for-bit while the orbit toggle is off.
+            output.put(inputBuffer)
+            output.flip()
+            return
+        }
+
+        val duration = orbitDurationSeconds.coerceIn(10, 20).toDouble()
+        val angleStep = (2.0 * PI) / (duration * sampleRate.toDouble())
+        val maxDelayFrames = sampleRate * MAX_ITD_SECONDS
+        val frontCutoff = min(18_000f, sampleRate * 0.45f)
+        val rearCutoff = min(8_500f, sampleRate * 0.40f)
+
+        repeat(frameCount) {
+            val leftInput = inputBuffer.short.toFloat() / 32768f
+            val rightInput = if (channels == 2) inputBuffer.short.toFloat() / 32768f else leftInput
+
+            if (!orbitActive) {
+                // Mono still expands to stereo to satisfy the configured output format.
+                val mono = ((leftInput + rightInput) * 0.5f).coerceIn(-1f, 1f)
+                output.putShort(toPcm16(mono))
+                output.putShort(toPcm16(mono))
+                return@repeat
+            }
+
+            val mono = (leftInput + rightInput) * 0.5f
+            val backness = ((1.0 - cos(orbitAngle)) * 0.5).toFloat()
+            val pan = sin(orbitAngle).toFloat().coerceIn(-1f, 1f)
+
+            // A gentle one-pole low-pass darkens the source as it passes behind the listener.
+            val cutoff = frontCutoff + (rearCutoff - frontCutoff) * backness
+            val alpha = (1.0 - kotlin.math.exp((-2.0 * PI * cutoff / sampleRate).toDouble())).toFloat()
+            lowPassState += alpha * (mono - lowPassState)
+
+            // Equal-power panning: left/right gains follow a quarter-circle constant-power law.
+            val panAngle = (pan + 1f) * (PI.toFloat() / 4f)
+            val leftGain = cos(panAngle.toDouble()).toFloat()
+            val rightGain = sin(panAngle.toDouble()).toFloat()
+            val rearGain = 1f - 0.14f * backness
+
+            // Delay only the far ear, with a maximum interaural time difference of 0.6 ms.
+            delayLine[delayWriteIndex] = lowPassState
+            val delayFrames = abs(pan) * maxDelayFrames
+            val leftSignal: Float
+            val rightSignal: Float
+            if (pan > 0f) {
+                leftSignal = readDelayed(delayFrames)
+                rightSignal = lowPassState
+            } else if (pan < 0f) {
+                leftSignal = lowPassState
+                rightSignal = readDelayed(delayFrames)
+            } else {
+                leftSignal = lowPassState
+                rightSignal = lowPassState
+            }
+            delayWriteIndex = (delayWriteIndex + 1) % delayLine.size
+
+            output.putShort(toPcm16(leftSignal * leftGain * rearGain))
+            output.putShort(toPcm16(rightSignal * rightGain * rearGain))
+
+            orbitAngle += angleStep
+            if (orbitAngle >= 2.0 * PI) orbitAngle -= 2.0 * PI
+        }
+        output.flip()
+    }
+
+    private fun readDelayed(delayFrames: Float): Float {
+        if (delayFrames <= 0.0001f) return delayLine[delayWriteIndex]
+        var readPosition = delayWriteIndex - delayFrames
+        while (readPosition < 0f) readPosition += delayLine.size
+        val lowerPosition = floor(readPosition)
+        val lowerIndex = lowerPosition.toInt() % delayLine.size
+        val upperIndex = (lowerIndex + 1) % delayLine.size
+        val fraction = readPosition - lowerPosition
+        return delayLine[lowerIndex] * (1f - fraction) + delayLine[upperIndex] * fraction
+    }
+
+    private fun toPcm16(value: Float): Short =
+        (value.coerceIn(-1f, 1f) * 32767f).roundToInt()
+            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+
+    private fun resetDspState() {
+        orbitAngle = 0.0
+        lowPassState = 0f
+        delayLine.fill(0f)
+        delayWriteIndex = 0
+        resetRequested = false
+    }
+
+    override fun onFlush() {
+        val delayCapacity = max(2, (sampleRate * MAX_ITD_SECONDS).roundToInt() + 2)
+        delayLine = FloatArray(delayCapacity)
+        resetDspState()
+    }
+
+    override fun onReset() {
+        sampleRate = 0
+        delayLine = FloatArray(2)
+        resetDspState()
+    }
+
+    private companion object {
+        const val MAX_ITD_SECONDS = 0.0006f
+    }
+}
+
+/**
+ * Uses DefaultRenderersFactory's audio-sink hook to install the processor in Media3's real PCM
+ * output chain. Encoded passthrough/offload paths do not run AudioProcessor chains.
+ */
+@UnstableApi
+private class AuraRenderersFactory(
+    context: Context,
+    private val processor: AuraOrbitAudioProcessor
+) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean
+    ): AudioSink {
+        return DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+            .setAudioProcessors(arrayOf(processor))
+            .build()
+    }
+}
