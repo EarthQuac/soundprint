@@ -50,6 +50,21 @@ class AuraOutputRoutingTest {
     }
 
     @Test
+    fun rapidRouteChangeStillCompletesFadeOutBeforeRestartingOrbit() {
+        var mix = 1f
+        // A second route change back to headphones must not cancel a pending reset.
+        mix = nextAuraOrbitMix(mix, requestedMix = 1f, resetPending = true, step = 0.25f)
+        assertTrue(mix < 1f)
+        repeat(4) {
+            mix = nextAuraOrbitMix(mix, requestedMix = 1f, resetPending = true, step = 0.25f)
+        }
+        assertTrue(shouldCompleteAuraDspReset(resetPending = true, currentMix = mix))
+        val restarted = nextAuraOrbitMix(0f, requestedMix = 1f, resetPending = false, step = 0.25f)
+        assertTrue(restarted > 0f)
+        assertTrue(restarted < 1f)
+    }
+
+    @Test
     fun routeSwitchCanFinishWhenAlreadyAtBypass() {
         assertTrue(shouldCompleteAuraDspReset(resetPending = true, currentMix = 0f))
         assertFalse(shouldCompleteAuraDspReset(resetPending = false, currentMix = 0f))
