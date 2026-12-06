@@ -193,7 +193,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
  * output chain. Encoded passthrough/offload paths do not run AudioProcessor chains.
  */
 @UnstableApi
-private class AuraRenderersFactory(
+internal class AuraRenderersFactory(
     context: Context,
     private val processor: AuraOrbitAudioProcessor
 ) : DefaultRenderersFactory(context) {

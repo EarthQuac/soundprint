@@ -242,6 +242,13 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var lastPersistElapsedMs = 0L
     private var lastTrackDurationMs = 0L
     private lateinit var playbackAudioAttributes: AudioAttributes
+    private var auraAudioProcessor: AuraOrbitAudioProcessor? = null
+    private var standbyAuraAudioProcessor: AuraOrbitAudioProcessor? = null
+    private val auraOptionsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == KEY_AURA_MODE_ACTIVE || key == KEY_AURA_ORBIT_ENABLED || key == KEY_AURA_ORBIT_SECONDS) {
+            applyAuraProcessorOptions()
+        }
+    }
     @Volatile private var queueRestoreFinished = false
     private var destroyed = false
 
@@ -267,7 +274,12 @@ class SoundprintPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
         playbackAudioAttributes = audioAttributes
+        val mainAuraProcessor = AuraOrbitAudioProcessor()
+        val standbyAuraProcessor = AuraOrbitAudioProcessor()
+        auraAudioProcessor = mainAuraProcessor
+        standbyAuraAudioProcessor = standbyAuraProcessor
         player = ExoPlayer.Builder(this)
+            .setRenderersFactory(AuraRenderersFactory(this, mainAuraProcessor))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -275,11 +287,14 @@ class SoundprintPlaybackService : MediaSessionService() {
         // Two players must never compete for audio focus: the standby player stays silent until a
         // crossfade hands over, otherwise Android can tell the playing track to stop.
         standbyPlayer = ExoPlayer.Builder(this)
+            .setRenderersFactory(AuraRenderersFactory(this, standbyAuraProcessor))
             .setAudioAttributes(audioAttributes, false)
             .setHandleAudioBecomingNoisy(true)
             .build()
         standbyPlayer.shuffleOrder = NoRepeatShuffleOrder(0)
         mediaSession = MediaSession.Builder(this, player).build()
+        playbackOptions.registerOnSharedPreferenceChangeListener(auraOptionsListener)
+        applyAuraProcessorOptions()
         handler.post(maintenance)
         servicePlayerListener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -389,6 +404,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         }
         flushListeningTime()
         persistQueue()
+        playbackOptions.unregisterOnSharedPreferenceChangeListener(auraOptionsListener)
         if (::mediaSession.isInitialized) mediaSession.release()
         if (::player.isInitialized) player.release()
         if (::standbyPlayer.isInitialized) standbyPlayer.release()
@@ -417,6 +433,22 @@ class SoundprintPlaybackService : MediaSessionService() {
         val writesRunning = synchronized(listeningWriteQueue) { listeningWriteInFlight }
         if (!writesRunning) serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun applyAuraProcessorOptions() {
+        val enabled = SoundprintProGate.isResolved &&
+            SoundprintProGate.hasPro &&
+            playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) &&
+            playbackOptions.getBoolean(KEY_AURA_ORBIT_ENABLED, true)
+        val orbitSeconds = playbackOptions.getInt(KEY_AURA_ORBIT_SECONDS, 15).coerceIn(10, 20)
+        auraAudioProcessor?.apply {
+            setOrbitDurationSeconds(orbitSeconds)
+            setEnabled(enabled)
+        }
+        standbyAuraAudioProcessor?.apply {
+            setOrbitDurationSeconds(orbitSeconds)
+            setEnabled(enabled)
+        }
     }
 
     private fun prepareOrCheckCrossfade() {
@@ -990,6 +1022,9 @@ class SoundprintPlaybackService : MediaSessionService() {
     }
 
     private companion object {
+        const val KEY_AURA_MODE_ACTIVE = "aura_mode_active"
+        const val KEY_AURA_ORBIT_ENABLED = "aura_orbit_enabled"
+        const val KEY_AURA_ORBIT_SECONDS = "aura_orbit_seconds"
         const val SAMPLE_INTERVAL_MS = 1_000L
         const val PERSIST_INTERVAL_MS = 5_000L
         const val LISTENING_FLUSH_MS = 10_000L
