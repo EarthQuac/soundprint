@@ -63,8 +63,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val TWO_PI = (2 * PI).toFloat()
-private val AuraCyan = Color(0xFF22D3EE)
-private val AuraPink = Color(0xFFEC4899)
 
 /**
  * Full-screen Aura Mode.
@@ -153,7 +151,7 @@ fun AuraModeScreen(
 
             Spacer(Modifier.height(4.dp))
             Canvas(Modifier.fillMaxWidth(0.78f).aspectRatio(1f)) {
-                drawAura(externalAngle?.invoke() ?: phase, pulse, orbitEnabled, darkTheme)
+                drawAura(externalAngle?.invoke() ?: phase, pulse, orbitEnabled, darkTheme, colors.primary)
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -307,14 +305,13 @@ private fun AuraToggleRow(
 }
 
 /** Draws the ring, the listener in the middle and the orbiting light. */
-private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark: Boolean) {
+private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark: Boolean, accent: Color) {
     val c = center
     val r = size.minDimension * 0.40f
     val tilt = 0.30f // how flat the ring looks (perspective)
 
     // Ring
-    val ringColor = if (dark) Color.White.copy(alpha = 0.12f + 0.10f * pulse)
-    else Color(0xFF6D28D9).copy(alpha = 0.18f + 0.12f * pulse)
+    val ringColor = accent.copy(alpha = if (dark) 0.20f + 0.10f * pulse else 0.16f + 0.10f * pulse)
     drawOval(
         color = ringColor,
         topLeft = Offset(c.x - r, c.y - r * tilt),
@@ -331,7 +328,7 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark
         val d = depth01(a)
         val radius = baseOrb * (0.65f + 0.35f * d) * scale
         val alpha = (0.50f + 0.50f * d) * alphaMul
-        val color = lerp(AuraCyan, AuraPink, (sin(a) + 1f) / 2f) // left = cyan, right = pink
+        val color = lerp(accent, Color.White, ((sin(a) + 1f) / 2f) * 0.38f)
         val p = pos(a)
         if (dark) {
             drawCircle(
@@ -359,7 +356,7 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark
 
     fun DrawScope.listener() {
         val rad = r * 0.16f * (1f + 0.14f * pulse)
-        val core = if (dark) Color(0xFFB9A4FF) else Color(0xFF7C3AED)
+        val core = accent
         if (dark ) {
             drawCircle(
                 brush = Brush.radialGradient(
