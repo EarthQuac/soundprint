@@ -552,24 +552,28 @@ class SoundprintPlaybackService : MediaSessionService() {
                     setStrength((if (preset == "Pulse") 700 else 350).toShort())
                     this.enabled = true
                 }
+            }.onFailure { Log.w("SoundprintAura", "Could not update Aura bass for audio session $id.", it) }
+            runCatching {
                 effects.reverb?.apply {
                     reverbLevel = auraReverbLevelForPreset(preset)
                     roomLevel = (-1800).toShort()
                     this.enabled = true
                 }
-                if (spatial) {
-                    if (effects.virtualizer == null) {
-                        effects.virtualizer = createAuraVirtualizer(id, preset)
-                    }
+            }.onFailure { Log.w("SoundprintAura", "Could not update Aura reverb for audio session $id.", it) }
+            if (spatial) {
+                if (effects.virtualizer == null) {
+                    effects.virtualizer = createAuraVirtualizer(id, preset)
+                }
+                runCatching {
                     effects.virtualizer?.apply {
                         setStrength((if (preset == "Dreamscape") 650 else 350).toShort())
                         this.enabled = true
                     }
-                } else {
-                    runCatching { effects.virtualizer?.enabled = false }
-                }
-                effects.preset = preset
-            }.onFailure { Log.w("SoundprintAura", "Could not update Aura tone effects for audio session $id.", it) }
+                }.onFailure { Log.w("SoundprintAura", "Could not update Aura virtualizer for audio session $id.", it) }
+            } else {
+                runCatching { effects.virtualizer?.enabled = false }
+            }
+            effects.preset = preset
         }
     }
 
