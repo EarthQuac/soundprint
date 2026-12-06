@@ -49,6 +49,11 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         orbitDurationSeconds = value.coerceIn(10, 20)
     }
 
+    /** Requests a phase/filter/delay reset from the audio thread after a seek or track change. */
+    fun resetForDiscontinuity() {
+        resetRequested = true
+    }
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT ||
             inputAudioFormat.channelCount !in 1..2 ||

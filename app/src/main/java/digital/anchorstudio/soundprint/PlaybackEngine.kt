@@ -283,6 +283,8 @@ class SoundprintPlaybackService : MediaSessionService() {
         handler.post(maintenance)
         servicePlayerListener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // A new item starts a fresh spatial pass, including gapless transitions.
+                auraAudioProcessor?.resetForDiscontinuity()
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && (crossfadeActive || crossfadePending)) {
                     cancelCrossfade(restoreVolume = true)
                 }
@@ -343,6 +345,9 @@ class SoundprintPlaybackService : MediaSessionService() {
                 newPosition: Player.PositionInfo,
                 reason: Int
             ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    auraAudioProcessor?.resetForDiscontinuity()
+                }
                 lastSamplePositionMs = newPosition.positionMs.coerceAtLeast(0L)
                 lastSampleElapsedMs = SystemClock.elapsedRealtime()
             }
@@ -465,6 +470,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         runCatching {
             standbyPlayer.stop()
             standbyPlayer.clearMediaItems()
+            standbyAuraAudioProcessor?.resetForDiscontinuity()
             standbyPlayer.setMediaItems(crossfadeQueueItems, nextIndex, 0L)
             standbyPlayer.shuffleOrder = player.shuffleOrder
             standbyPlayer.shuffleModeEnabled = player.shuffleModeEnabled
@@ -515,6 +521,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             standbyPlayer.volume = 0f
             standbyPlayer.stop()
             standbyPlayer.clearMediaItems()
+            standbyAuraAudioProcessor?.resetForDiscontinuity()
             standbyPlayer.setMediaItems(queueItems, nextIndex, position)
             standbyPlayer.shuffleOrder = player.shuffleOrder
             standbyPlayer.shuffleModeEnabled = player.shuffleModeEnabled
