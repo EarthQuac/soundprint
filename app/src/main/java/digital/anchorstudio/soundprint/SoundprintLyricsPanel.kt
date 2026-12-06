@@ -1246,10 +1246,12 @@ Column(
                 Box(
                     Modifier.fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        // The fullscreen modal must own empty-space taps too; otherwise
-                        // taps can fall through to controls on the Now Playing screen.
-                        .clickable(interactionSource = null, indication = null) { }
                         .padding(horizontal = 20.dp, vertical = 32.dp)
+                        // Install the tap sink after padding so it covers the entire
+                        // fullscreen window, including the system-bar safe-area gutters.
+                        // Otherwise a tap near the bottom can reach Now Playing controls
+                        // underneath (notably the Sleep timer quick action).
+                        .clickable(interactionSource = null, indication = null) { }
                 ) {
                     Text(
                         "SOUNDPRINT · KARAOKE",
