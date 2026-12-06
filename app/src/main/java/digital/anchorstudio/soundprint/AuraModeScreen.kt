@@ -138,7 +138,7 @@ fun AuraModeScreen(
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.padding(24.dp))) // balances the close button
+                Spacer(Modifier.padding(24.dp)) // balances the close button
             }
 
             Spacer(Modifier.height(8.dp))
@@ -249,7 +249,7 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, active: Boolean, dark
         }
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color.White.copy(alpha = alpha), color.copy(aqalpha)),
+                listOf(Color.White.copy(alpha = alpha), color.copy(alpha = alpha)),
                 center = p - Offset(radius * 0.25f, radius * 0.25f),
                 radius = radius * 1.2f,
             ),
