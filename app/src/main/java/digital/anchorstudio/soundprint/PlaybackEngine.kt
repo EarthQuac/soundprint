@@ -526,8 +526,8 @@ class SoundprintPlaybackService : MediaSessionService() {
         val preset = playbackOptions.getString(KEY_AURA_PRESET, "Auto") ?: "Auto"
         val spatial = playbackOptions.getBoolean(KEY_SPATIAL_AUDIO_ENABLED, false)
         val sessionIds = buildSet {
-            player.audioSessionId.takeIf { it > 0 }?.let(::add)
-            if (::standbyPlayer.isInitialized) standbyPlayer.audioSessionId.takeIf { it > 0 }?.let(::add)
+            player.audioSessionId.takeIf { it > 0 }?.let { add(it) }
+            if (::standbyPlayer.isInitialized) standbyPlayer.audioSessionId.takeIf { it > 0 }?.let { add(it) }
         }
         val staleIds = auraToneEffects.keys.filter { it !in sessionIds || !enabled }
         staleIds.forEach { id -> releaseAuraToneEffects(id) }
