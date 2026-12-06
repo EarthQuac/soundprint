@@ -34,6 +34,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1246,12 +1247,20 @@ Column(
                 Box(
                     Modifier.fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
-                        .padding(horizontal = 20.dp, vertical = 32.dp)
-                        // Install the tap sink after padding so it covers the entire
-                        // fullscreen window, including the system-bar safe-area gutters.
-                        // Otherwise a tap near the bottom can reach Now Playing controls
-                        // underneath (notably the Sleep timer quick action).
+                        // Keep the event interceptor outside the content padding. It must
+                        // cover the full dialog window, not just the inset karaoke content.
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { change ->
+                                        if (!change.isConsumed) change.consume()
+                                    }
+                                }
+                            }
+                        }
                         .clickable(interactionSource = null, indication = null) { }
+                        .padding(horizontal = 20.dp, vertical = 32.dp)
                 ) {
                     Text(
                         "SOUNDPRINT · KARAOKE",
