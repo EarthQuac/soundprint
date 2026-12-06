@@ -311,7 +311,7 @@ fun SoundprintNowPlayingScreen(
     var lyricsExpanded by remember { mutableStateOf(false) }
     var aura by remember { mutableStateOf(false) }
     var auraPreset by remember { mutableStateOf((playbackOptionsPrefs.getString("aura_preset", "Custom") ?: "Custom").let { if (it == "Auto" || it == "Dreamscape") "Custom" else it }) }
-    var auraOrbitEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_orbit_enabled", true)) }
+    var auraOrbitEnabled by remember { mutableStateOf(if (auraPreset == "Off") false else if (auraPreset != "Custom") true else playbackOptionsPrefs.getBoolean("aura_orbit_enabled", true)) }
     var auraOrbitSeconds by remember { mutableIntStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20) else AuraPresets.find(auraPreset).orbitSeconds) }
     var auraHeadphonesConnected by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_headphones_connected", false)) }
     var forceAuraOrbitOnSpeakers by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_force_speaker_orbit", false)) }
@@ -2050,7 +2050,14 @@ private fun extractAuraArtworkColors(context: android.content.Context, uri: Stri
             ColorUtils.colorToHSL(rgb, hsl)
             // Mid-lightness accents remain visible against both near-black and near-white UI.
             hsl[1] = hsl[1].coerceIn(0.42f, 0.82f)
-            hsl[2] = 0.48f
+            var low = 0.12f
+            var high = 0.70f
+            repeat(14) {
+                val mid = (low + high) * 0.5f
+                hsl[2] = mid
+                if (ColorUtils.calculateLuminance(ColorUtils.HSLToColor(hsl)) > 0.18) high = mid else low = mid
+            }
+            hsl[2] = (low + high) * 0.5f
             return ColorUtils.HSLToColor(hsl)
         }
         val a = contrastSafe(first?.rgb ?: second!!.rgb)

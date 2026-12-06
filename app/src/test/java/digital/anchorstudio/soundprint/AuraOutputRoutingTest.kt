@@ -37,7 +37,7 @@ class AuraOutputRoutingTest {
 
     @Test
     fun auraReverbPresetLevelsStayWithinAndroidEnvironmentalReverbRange() {
-        listOf("Auto", "Pulse", "Dreamscape", "Slowed + Reverb").forEach { preset ->
+        listOf("Off", "Pulse", "Dreamspace", "Slowed + Reverb", "Custom").forEach { preset ->
             val level = auraReverbLevelForPreset(preset).toInt()
             assertTrue("reverb level must stay within Android's -9000..2000 mB range", level in -9_000..2_000)
         }

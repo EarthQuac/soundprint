@@ -107,7 +107,6 @@ fun AuraModeScreen(
     val fg = colors.onBackground
     val fgSoft = colors.onSurfaceVariant
     var phase by remember { mutableFloatStateOf(0f) }
-    var phase by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(orbitEnabled, isPlaying, orbitSeconds, externalAngle) {
         if (externalAngle != null || !orbitEnabled || !isPlaying) return@LaunchedEffect

@@ -67,6 +67,9 @@ class AuraAudioAnalysisTest {
 
     @Test
     fun slowedModeRestoresNormalSpeedWhenSwitchingModesOrDisablingAura() {
+        val off = AuraPresets.find("Off")
+        assertEquals(0, off.bassBoost.toInt())
+        assertEquals(-9000, off.reverbLevel.toInt())
         assertEquals(0.85f, AuraPresets.playbackSpeed("Slowed + Reverb"), 0.0001f)
         assertEquals(1f, AuraPresets.playbackSpeed("Pulse"), 0.0001f)
         assertEquals(1f, AuraPresets.playbackSpeed("Dreamspace"), 0.0001f)
