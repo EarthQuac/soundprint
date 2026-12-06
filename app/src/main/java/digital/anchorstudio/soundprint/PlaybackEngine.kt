@@ -453,28 +453,32 @@ class SoundprintPlaybackService : MediaSessionService() {
         auraAudioManager = manager
         val callback = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
-                updateAuraOutputRoute()
+                if (!destroyed) updateAuraOutputRoute()
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
-                updateAuraOutputRoute()
+                if (!destroyed) updateAuraOutputRoute()
             }
         }
         auraDeviceCallback = callback
-        manager.registerAudioDeviceCallback(callback, handler)
+        runCatching { manager.registerAudioDeviceCallback(callback, handler) }
+            .onFailure { Log.w("SoundprintPlayback", "Could not register Aura output-device callback; using the initial output scan.", it) }
         updateAuraOutputRoute()
     }
 
     private fun updateAuraOutputRoute() {
+        if (destroyed) return
         val manager = auraAudioManager ?: return
         val headphonesConnected = runCatching {
             manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
                 device.isSink && AuraOutputRouting.isHeadphoneOutput(device.type)
             }
         }.getOrDefault(false)
-        playbackOptions.edit()
-            .putBoolean(KEY_AURA_HEADPHONES_CONNECTED, headphonesConnected)
-            .apply()
+        if (playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false) != headphonesConnected) {
+            playbackOptions.edit()
+                .putBoolean(KEY_AURA_HEADPHONES_CONNECTED, headphonesConnected)
+                .apply()
+        }
         applyAuraProcessorOptions()
     }
 

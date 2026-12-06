@@ -12,6 +12,7 @@ class AuraOutputRoutingTest {
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
             AudioDeviceInfo.TYPE_WIRED_HEADSET,
             AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
             AudioDeviceInfo.TYPE_BLE_HEADSET
         ).forEach { assertTrue(AuraOutputRouting.isHeadphoneOutput(it)) }
@@ -33,5 +34,30 @@ class AuraOutputRoutingTest {
         assertTrue(AuraOutputRouting.shouldUseFullOrbit(AuraOutputMode.SPEAKER, true))
         assertTrue(AuraOutputRouting.shouldUseFullOrbit(AuraOutputMode.HEADPHONES, false))
         assertTrue(AuraOutputRouting.shouldUseFullOrbit(AuraOutputMode.HEADPHONES, true))
+    }
+
+    @Test
+    fun routeSwitchAlwaysFadesOutAndResetsBeforeFadingBackIn() {
+        var mix = 1f
+        repeat(10) {
+            mix = nextAuraOrbitMix(mix, requestedMix = 1f, resetPending = true, step = 0.2f)
+            assertTrue("must fade toward bypass before reset", mix < 1f)
+        }
+        assertTrue(shouldCompleteAuraDspReset(resetPending = true, currentMix = 0f))
+        val resumed = nextAuraOrbitMix(0f, requestedMix = 1f, resetPending = false, step = 0.2f)
+        assertTrue(resumed > 0f)
+        assertTrue(resumed < 1f)
+    }
+
+    @Test
+    fun routeSwitchCanFinishWhenAlreadyAtBypass() {
+        assertTrue(shouldCompleteAuraDspReset(resetPending = true, currentMix = 0f))
+        assertFalse(shouldCompleteAuraDspReset(resetPending = false, currentMix = 0f))
+    }
+
+    @Test
+    fun rampNeverOvershootsOrProducesNegativeMix() {
+        assertTrue(nextAuraOrbitMix(0.9f, 1f, false, 0.2f) <= 1f)
+        assertTrue(nextAuraOrbitMix(0.1f, 0f, false, 0.2f) >= 0f)
     }
 }

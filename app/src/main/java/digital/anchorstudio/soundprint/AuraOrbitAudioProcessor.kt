@@ -18,6 +18,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Frame-based binaural orbit for Aura Mode.
@@ -26,6 +27,19 @@ import kotlin.math.sin
  * reduced to a coherent mid signal so the source travels as one object around the listener.
  * Mutable DSP state is confined to the audio thread; UI/service updates are volatile parameters.
  */
+/** Pure frame-ramp policy, kept separate so route-switch behavior is unit-testable. */
+internal fun nextAuraOrbitMix(currentMix: Float, requestedMix: Float, resetPending: Boolean, step: Float): Float {
+    val target = if (resetPending) 0f else requestedMix.coerceIn(0f, 1f)
+    return when {
+        currentMix < target -> min(target, currentMix + step.coerceAtLeast(0f))
+        currentMix > target -> max(target, currentMix - step.coerceAtLeast(0f))
+        else -> currentMix.coerceIn(0f, 1f)
+    }
+}
+
+internal fun shouldCompleteAuraDspReset(resetPending: Boolean, currentMix: Float): Boolean =
+    resetPending && currentMix <= 0f
+
 @UnstableApi
 internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     @Volatile private var enabled = false
@@ -33,8 +47,9 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     @Volatile private var forceOrbitOnSpeakers = false
     @Volatile private var targetOrbitMix = 0f
     @Volatile private var orbitDurationSeconds = 15
-    @Volatile private var resetRequested = false
-    @Volatile private var resetWhenMuted = false
+    private val resetGeneration = AtomicInteger(0)
+    private var handledResetGeneration = 0
+    private var resetAfterFade = false
     private var orbitMix = 0f
 
     private var sampleRate = 0
@@ -47,7 +62,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         if (enabled != value) {
             enabled = value
             updateTargetOrbitMix()
-            resetWhenMuted = true
+            requestDspReset()
         }
     }
 
@@ -57,8 +72,12 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             headphoneOutput = headphonesConnected
             this.forceOrbitOnSpeakers = forceOrbitOnSpeakers
             updateTargetOrbitMix()
-            resetWhenMuted = true
+            requestDspReset()
         }
+    }
+
+    private fun requestDspReset() {
+        resetGeneration.incrementAndGet()
     }
 
     private fun updateTargetOrbitMix() {
@@ -72,8 +91,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
 
     /** Requests a phase/filter/delay reset from the audio thread after a seek or track change. */
     fun resetForDiscontinuity() {
-        resetRequested = true
-        resetWhenMuted = false
+        requestDspReset()
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -89,7 +107,8 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        if (resetRequested) resetDspState()
+        val requestedResetGeneration = resetGeneration.get()
+        if (requestedResetGeneration != handledResetGeneration) resetAfterFade = true
         val channels = inputAudioFormat.channelCount
         if (channels !in 1..2 || inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             inputBuffer.position(inputBuffer.limit())
@@ -116,20 +135,17 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             val leftInput = leftSample.toFloat() / 32768f
             val rightInput = rightSample.toFloat() / 32768f
             val targetMix = targetOrbitMix
-            orbitMix = when {
-                orbitMix < targetMix -> min(targetMix, orbitMix + rampStep)
-                orbitMix > targetMix -> max(targetMix, orbitMix - rampStep)
-                else -> orbitMix
-            }
+            orbitMix = nextAuraOrbitMix(orbitMix, targetMix, resetAfterFade, rampStep)
             val mix = orbitMix.coerceIn(0f, 1f)
 
             if (mix <= 0f) {
-                // Exact source bypass in speaker mode; no panning, ear delay or gain modulation.
+                // Exact source bypass while the orbit fades out or speaker mode is active.
                 output.putShort(leftSample)
                 output.putShort(rightSample)
-                if (targetMix <= 0f && resetWhenMuted) {
+                if (shouldCompleteAuraDspReset(resetAfterFade, mix)) {
                     resetDspState()
-                    resetWhenMuted = false
+                    handledResetGeneration = requestedResetGeneration
+                    resetAfterFade = resetGeneration.get() != handledResetGeneration
                 }
                 return@repeat
             }
@@ -198,19 +214,24 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         lowPassState = 0f
         delayLine.fill(0f)
         delayWriteIndex = 0
-        resetRequested = false
     }
 
     override fun onFlush() {
         val delayCapacity = max(2, (sampleRate * MAX_ITD_SECONDS).roundToInt() + 2)
         delayLine = FloatArray(delayCapacity)
         resetDspState()
+        handledResetGeneration = resetGeneration.get()
+        resetAfterFade = false
+        orbitMix = 0f
     }
 
     override fun onReset() {
         sampleRate = 0
         delayLine = FloatArray(2)
         resetDspState()
+        handledResetGeneration = resetGeneration.get()
+        resetAfterFade = false
+        orbitMix = 0f
     }
 
     private companion object {

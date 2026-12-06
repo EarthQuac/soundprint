@@ -1777,10 +1777,14 @@ private fun AuraListeningStage(
                 }
             }
             Text(
-                if (headphonesConnected) "Headphones connected: full 8D"
-                else "Speaker: best with headphones.",
+                when {
+                    headphonesConnected && orbitEnabled -> "Headphones connected: full 8D"
+                    headphonesConnected -> "Headphones connected: orbit off"
+                    orbitEnabled && forceOrbitOnSpeakers -> "Speaker: full orbit override enabled"
+                    else -> "Speaker: best with headphones."
+                },
                 fontSize = 10.sp,
-                color = if (headphonesConnected) Color(0xFFB7D9C5) else Color.White.copy(alpha = .58f),
+                color = if (headphonesConnected && orbitEnabled) Color(0xFFB7D9C5) else Color.White.copy(alpha = .58f),
                 textAlign = TextAlign.Center
             )
             if (!headphonesConnected) {
