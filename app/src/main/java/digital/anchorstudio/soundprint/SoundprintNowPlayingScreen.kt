@@ -1115,20 +1115,16 @@ fun SoundprintNowPlayingScreen(
             }
         }
     }
-    if (aura) AuraListeningStage(
-        mood = genre,
-        preset = auraPreset,
-        spatialAudio = spatialAudio,
-        onSpatialAudio = { spatialAudio = it },
+    if (aura) AuraModeScreen(
+        title = title,
+        artist = artist,
+        isPlaying = playing,
         orbitEnabled = auraOrbitEnabled,
-        onOrbitEnabled = { auraOrbitEnabled = it },
-        orbitSeconds = auraOrbitSeconds,
-        onOrbitSeconds = { auraOrbitSeconds = it.coerceIn(10, 20) },
+        orbitSeconds = auraOrbitSeconds.toFloat(),
         headphonesConnected = auraHeadphonesConnected,
-        forceOrbitOnSpeakers = forceAuraOrbitOnSpeakers,
-        onForceOrbitOnSpeakers = { forceAuraOrbitOnSpeakers = it },
-        onPreset = { auraPreset = it },
-        onExit = { aura = false }
+        onOrbitEnabledChange = { auraOrbitEnabled = it },
+        onOrbitSecondsChange = { auraOrbitSeconds = it.roundToInt().coerceIn(10, 20) },
+        onClose = { aura = false }
     )
     if (customizerOpen) {
         ArtworkCustomizerDialog(
@@ -1680,112 +1676,6 @@ private fun discBrush(style:PlayerDiscStyle,finish:PlayerDiscFinish):Brush = whe
     PlayerDiscStyle.NONE -> Brush.linearGradient(listOf(Color.DarkGray,Color.Black))
 }
 private fun formatPlayerTime(ms:Long):String{val seconds=(ms/1000L).coerceAtLeast(0L);return "%d:%02d".format(seconds/60L,seconds%60L)}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AuraListeningStage(
-    mood: String,
-    preset: String,
-    spatialAudio: Boolean,
-    onSpatialAudio: (Boolean) -> Unit,
-    orbitEnabled: Boolean,
-    onOrbitEnabled: (Boolean) -> Unit,
-    orbitSeconds: Int,
-    onOrbitSeconds: (Int) -> Unit,
-    headphonesConnected: Boolean,
-    forceOrbitOnSpeakers: Boolean,
-    onForceOrbitOnSpeakers: (Boolean) -> Unit,
-    onPreset: (String) -> Unit,
-    onExit: () -> Unit
-) {
-    var prompt by remember{mutableIntStateOf(0)}
-    val prompts=remember(mood){when(mood){"energetic","workout"->listOf("Feel the first hit land. Let the rhythm move you.","Let the bass give the moment weight.","When the energy rises, let the whole scene level up.");"sad","melancholy"->listOf("Let the song have its honest colour.","Give the feeling room without asking yourself to solve it.","Stay with the sound gently.");else->listOf("Let this song set the atmosphere.","Follow the changes as they happen.","Stay with the feeling the track gives you, exactly as it is.")}}
-    LaunchedEffect(Unit){while(true){delay(32000);prompt=(prompt+1)%prompts.size}}
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF17251F),Color.Black))),contentAlignment=Alignment.Center){
-        Column(Modifier.fillMaxWidth().padding(28.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(22.dp)){
-            Text("ENTERING AURA MODE",fontSize=10.sp,letterSpacing=3.sp,color=Color(0xFFB7D9C5))
-            AnimatedContent(prompts[prompt],label="aura-copy"){Text(it,fontSize=22.sp,fontWeight=FontWeight.Light,color=Color.White,textAlign=TextAlign.Center,lineHeight=32.sp)}
-            Text("Follow the sound",fontSize=9.sp,letterSpacing=3.sp,color=Color.White.copy(alpha=.4f))
-            Text("SOUND ATMOSPHERE",fontSize=9.sp,letterSpacing=2.sp,color=Color.White.copy(alpha=.4f))
-            Surface(shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = .10f)) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("8D Orbit", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                            Text(
-                                if (orbitEnabled) "Sound circles your head · ${orbitSeconds}s per orbit"
-                                else "Stereo orbit is paused",
-                                fontSize = 10.sp, color = Color.White.copy(alpha = .58f)
-                            )
-                        }
-                        SoundprintSwitch(checked = orbitEnabled, onCheckedChange = onOrbitEnabled)
-                    }
-                    if (orbitEnabled) {
-                        Slider(
-                            value = orbitSeconds.toFloat(),
-                            onValueChange = { onOrbitSeconds(it.roundToInt()) },
-                            valueRange = 10f..20f,
-                            steps = 9,
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Faster · 10s", fontSize = 9.sp, color = Color.White.copy(alpha = .45f))
-                            Text("Slower · 20s", fontSize = 9.sp, color = Color.White.copy(alpha = .45f))
-                        }
-                    }
-                }
-            }
-            Text(
-                when {
-                    headphonesConnected && orbitEnabled -> "Headphones connected: full 8D"
-                    headphonesConnected -> "Headphones connected: orbit off"
-                    orbitEnabled && forceOrbitOnSpeakers -> "Speaker: full orbit override enabled"
-                    else -> "Speaker: best with headphones."
-                },
-                fontSize = 10.sp,
-                color = if (headphonesConnected && orbitEnabled) Color(0xFFB7D9C5) else Color.White.copy(alpha = .58f),
-                textAlign = TextAlign.Center
-            )
-            if (!headphonesConnected) {
-                Surface(shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = .08f)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Full orbit on speakers", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                            Text("Override the safer speaker mode", fontSize = 10.sp, color = Color.White.copy(alpha = .55f))
-                        }
-                        SoundprintSwitch(checked = forceOrbitOnSpeakers, onCheckedChange = onForceOrbitOnSpeakers)
-                    }
-                }
-            }
-            Surface(shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = .08f)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("3D Audio", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                        Text("Optional device spatial enhancement", fontSize = 10.sp, color = Color.White.copy(alpha = .55f))
-                    }
-                    SoundprintSwitch(checked = spatialAudio, onCheckedChange = onSpatialAudio)
-                }
-            }
-            FlowRow(horizontalArrangement=Arrangement.Center, verticalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf("Auto","Slowed + Reverb","Pulse","Dreamscape","Midnight").forEach { option ->
-                    val selected = preset == option
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50.dp))
-                            .background(if (selected) Color(0xFFB7D9C5).copy(alpha = .22f) else Color.White.copy(alpha = .10f))
-                            .clickable { onPreset(option) }
-                            .padding(horizontal = 13.dp, vertical = 9.dp)
-                    ) {
-                        Text(option, fontSize = 10.sp, color = if (selected) Color(0xFFB7D9C5) else Color.White.copy(alpha = .84f))
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            Text("BEST WITH HEADPHONES · KEEP VOLUME COMFORTABLE",fontSize=9.sp,color=Color.White.copy(alpha=.45f))
-            TextButton(onClick=onExit){Text("Tap to return",color=Color.White.copy(alpha=.7f))}
-        }
-    }
-}
-
 
 @Composable
 private fun ArtworkCustomizerDialog(
