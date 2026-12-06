@@ -314,6 +314,8 @@ fun SoundprintNowPlayingScreen(
     var auraPreset by remember { mutableStateOf("Auto") }
     var auraOrbitEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_orbit_enabled", true)) }
     var auraOrbitSeconds by remember { mutableIntStateOf(playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20)) }
+    var auraHeadphonesConnected by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_headphones_connected", false)) }
+    var forceAuraOrbitOnSpeakers by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_force_speaker_orbit", false)) }
     var spatialAudio by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("spatial_audio_enabled", false)) }
     var audioLabOpen by remember { mutableStateOf(false) }
     var bass by remember { mutableFloatStateOf(0f) }
@@ -349,6 +351,23 @@ fun SoundprintNowPlayingScreen(
             .putBoolean("aura_orbit_enabled", auraOrbitEnabled)
             .putInt("aura_orbit_seconds", auraOrbitSeconds.coerceIn(10, 20))
             .apply()
+    }
+    LaunchedEffect(forceAuraOrbitOnSpeakers) {
+        playbackOptionsPrefs.edit().putBoolean("aura_force_speaker_orbit", forceAuraOrbitOnSpeakers).apply()
+    }
+    DisposableEffect(playbackOptionsPrefs) {
+        val routeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
+            if (key == null || key == "aura_headphones_connected") {
+                auraHeadphonesConnected = preferences.getBoolean("aura_headphones_connected", false)
+            }
+            if (key == null || key == "aura_force_speaker_orbit") {
+                forceAuraOrbitOnSpeakers = preferences.getBoolean("aura_force_speaker_orbit", false)
+            }
+        }
+        playbackOptionsPrefs.registerOnSharedPreferenceChangeListener(routeListener)
+        auraHeadphonesConnected = playbackOptionsPrefs.getBoolean("aura_headphones_connected", false)
+        forceAuraOrbitOnSpeakers = playbackOptionsPrefs.getBoolean("aura_force_speaker_orbit", false)
+        onDispose { playbackOptionsPrefs.unregisterOnSharedPreferenceChangeListener(routeListener) }
     }
     DisposableEffect(playbackOptionsPrefs) {
         onDispose {
@@ -1146,6 +1165,9 @@ fun SoundprintNowPlayingScreen(
         onOrbitEnabled = { auraOrbitEnabled = it },
         orbitSeconds = auraOrbitSeconds,
         onOrbitSeconds = { auraOrbitSeconds = it.coerceIn(10, 20) },
+        headphonesConnected = auraHeadphonesConnected,
+        forceOrbitOnSpeakers = forceAuraOrbitOnSpeakers,
+        onForceOrbitOnSpeakers = { forceAuraOrbitOnSpeakers = it },
         onPreset = { auraPreset = it },
         onExit = { aura = false }
     )
@@ -1711,6 +1733,9 @@ private fun AuraListeningStage(
     onOrbitEnabled: (Boolean) -> Unit,
     orbitSeconds: Int,
     onOrbitSeconds: (Int) -> Unit,
+    headphonesConnected: Boolean,
+    forceOrbitOnSpeakers: Boolean,
+    onForceOrbitOnSpeakers: (Boolean) -> Unit,
     onPreset: (String) -> Unit,
     onExit: () -> Unit
 ) {
@@ -1748,6 +1773,24 @@ private fun AuraListeningStage(
                             Text("Faster · 10s", fontSize = 9.sp, color = Color.White.copy(alpha = .45f))
                             Text("Slower · 20s", fontSize = 9.sp, color = Color.White.copy(alpha = .45f))
                         }
+                    }
+                }
+            }
+            Text(
+                if (headphonesConnected) "Headphones connected: full 8D"
+                else "Speaker: best with headphones.",
+                fontSize = 10.sp,
+                color = if (headphonesConnected) Color(0xFFB7D9C5) else Color.White.copy(alpha = .58f),
+                textAlign = TextAlign.Center
+            )
+            if (!headphonesConnected) {
+                Surface(shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = .08f)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Full orbit on speakers", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                            Text("Override the safer speaker mode", fontSize = 10.sp, color = Color.White.copy(alpha = .55f))
+                        }
+                        SoundprintSwitch(checked = forceOrbitOnSpeakers, onCheckedChange = onForceOrbitOnSpeakers)
                     }
                 }
             }

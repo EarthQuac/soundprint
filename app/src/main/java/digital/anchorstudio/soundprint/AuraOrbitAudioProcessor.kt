@@ -29,8 +29,12 @@ import kotlin.math.sin
 @UnstableApi
 internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     @Volatile private var enabled = false
+    @Volatile private var headphoneOutput = false
+    @Volatile private var forceOrbitOnSpeakers = false
+    @Volatile private var targetOrbitMix = 0f
     @Volatile private var orbitDurationSeconds = 15
     @Volatile private var resetRequested = false
+    private var orbitMix = 0f
 
     private var sampleRate = 0
     private var orbitAngle = 0.0
@@ -41,8 +45,23 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     fun setEnabled(value: Boolean) {
         if (enabled != value) {
             enabled = value
+            updateTargetOrbitMix()
             resetRequested = true
         }
+    }
+
+    /** Route changes ramp between the orbit and a clean stereo signal on the audio thread. */
+    fun setOutputMode(headphonesConnected: Boolean, forceOrbitOnSpeakers: Boolean) {
+        if (headphoneOutput != headphonesConnected || this.forceOrbitOnSpeakers != forceOrbitOnSpeakers) {
+            headphoneOutput = headphonesConnected
+            this.forceOrbitOnSpeakers = forceOrbitOnSpeakers
+            updateTargetOrbitMix()
+            resetRequested = true
+        }
+    }
+
+    private fun updateTargetOrbitMix() {
+        targetOrbitMix = if (enabled && (headphoneOutput || forceOrbitOnSpeakers)) 1f else 0f
     }
 
     fun setOrbitDurationSeconds(value: Int) {
@@ -80,16 +99,9 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         if (frameCount <= 0) return
 
         val output = replaceOutputBuffer(frameCount * 4).order(ByteOrder.LITTLE_ENDIAN)
-        val orbitActive = enabled
-
-        if (!orbitActive && channels == 2) {
-            // Preserve untouched stereo bit-for-bit while the orbit toggle is off.
-            output.put(inputBuffer)
-            output.flip()
-            return
-        }
-
         val duration = orbitDurationSeconds.coerceIn(10, 20).toDouble()
+        val rampStep = 1f / max(1, (sampleRate * MODE_CROSSFADE_SECONDS).roundToInt())
+
         val angleStep = (2.0 * PI) / (duration * sampleRate.toDouble())
         val maxDelayFrames = sampleRate * MAX_ITD_SECONDS
         val frontCutoff = min(18_000f, sampleRate * 0.45f)
@@ -98,12 +110,23 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
         repeat(frameCount) {
             val leftInput = inputBuffer.short.toFloat() / 32768f
             val rightInput = if (channels == 2) inputBuffer.short.toFloat() / 32768f else leftInput
+            val targetMix = targetOrbitMix
+            orbitMix = when {
+                orbitMix < targetMix -> min(targetMix, orbitMix + rampStep)
+                orbitMix > targetMix -> max(targetMix, orbitMix - rampStep)
+                else -> orbitMix
+            }
+            val mix = orbitMix.coerceIn(0f, 1f)
 
-            if (!orbitActive) {
-                // Mono still expands to stereo to satisfy the configured output format.
-                val mono = ((leftInput + rightInput) * 0.5f).coerceIn(-1f, 1f)
-                output.putShort(toPcm16(mono))
-                output.putShort(toPcm16(mono))
+            if (mix <= 0f && channels == 2) {
+                // Exact stereo bypass in speaker mode; no panning, ear delay or gain modulation.
+                output.putShort(toPcm16(leftInput))
+                output.putShort(toPcm16(rightInput))
+                return@repeat
+            }
+            if (mix <= 0f) {
+                output.putShort(toPcm16(leftInput))
+                output.putShort(toPcm16(leftInput))
                 return@repeat
             }
 
@@ -139,8 +162,11 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
             }
             delayWriteIndex = (delayWriteIndex + 1) % delayLine.size
 
-            output.putShort(toPcm16(leftSignal * leftGain * rearGain))
-            output.putShort(toPcm16(rightSignal * rightGain * rearGain))
+            val orbitLeft = leftSignal * leftGain * rearGain
+            val orbitRight = rightSignal * rightGain * rearGain
+            // A short equal-power-style linear crossfade avoids abrupt route/toggle changes.
+            output.putShort(toPcm16(leftInput + (orbitLeft - leftInput) * mix))
+            output.putShort(toPcm16(rightInput + (orbitRight - rightInput) * mix))
 
             orbitAngle += angleStep
             if (orbitAngle >= 2.0 * PI) orbitAngle -= 2.0 * PI
@@ -185,6 +211,7 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
 
     private companion object {
         const val MAX_ITD_SECONDS = 0.0006f
+        const val MODE_CROSSFADE_SECONDS = 0.035f
     }
 }
 

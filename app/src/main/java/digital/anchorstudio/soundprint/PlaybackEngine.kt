@@ -3,6 +3,9 @@ package digital.anchorstudio.soundprint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Equalizer
@@ -244,8 +247,12 @@ class SoundprintPlaybackService : MediaSessionService() {
     private lateinit var playbackAudioAttributes: AudioAttributes
     private var auraAudioProcessor: AuraOrbitAudioProcessor? = null
     private var standbyAuraAudioProcessor: AuraOrbitAudioProcessor? = null
+    private var auraAudioManager: AudioManager? = null
+    private var auraDeviceCallback: AudioDeviceCallback? = null
     private val auraOptionsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key == KEY_AURA_MODE_ACTIVE || key == KEY_AURA_ORBIT_ENABLED || key == KEY_AURA_ORBIT_SECONDS) {
+        if (key == null || key == KEY_AURA_MODE_ACTIVE || key == KEY_AURA_ORBIT_ENABLED ||
+            key == KEY_AURA_ORBIT_SECONDS || key == KEY_AURA_FORCE_SPEAKER_ORBIT
+        ) {
             applyAuraProcessorOptions()
         }
     }
@@ -294,6 +301,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         standbyPlayer.shuffleOrder = NoRepeatShuffleOrder(0)
         mediaSession = MediaSession.Builder(this, player).build()
         playbackOptions.registerOnSharedPreferenceChangeListener(auraOptionsListener)
+        registerAuraAudioDeviceCallback()
         applyAuraProcessorOptions()
         handler.post(maintenance)
         servicePlayerListener = object : Player.Listener {
@@ -405,6 +413,11 @@ class SoundprintPlaybackService : MediaSessionService() {
         flushListeningTime()
         persistQueue()
         playbackOptions.unregisterOnSharedPreferenceChangeListener(auraOptionsListener)
+        auraDeviceCallback?.let { callback ->
+            runCatching { auraAudioManager?.unregisterAudioDeviceCallback(callback) }
+        }
+        auraDeviceCallback = null
+        auraAudioManager = null
         if (::mediaSession.isInitialized) mediaSession.release()
         if (::player.isInitialized) player.release()
         if (::standbyPlayer.isInitialized) standbyPlayer.release()
@@ -435,18 +448,52 @@ class SoundprintPlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
+    private fun registerAuraAudioDeviceCallback() {
+        val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        auraAudioManager = manager
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+                updateAuraOutputRoute()
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+                updateAuraOutputRoute()
+            }
+        }
+        auraDeviceCallback = callback
+        manager.registerAudioDeviceCallback(callback, handler)
+        updateAuraOutputRoute()
+    }
+
+    private fun updateAuraOutputRoute() {
+        val manager = auraAudioManager ?: return
+        val headphonesConnected = runCatching {
+            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { device ->
+                device.isSink && AuraOutputRouting.isHeadphoneOutput(device.type)
+            }
+        }.getOrDefault(false)
+        playbackOptions.edit()
+            .putBoolean(KEY_AURA_HEADPHONES_CONNECTED, headphonesConnected)
+            .apply()
+        applyAuraProcessorOptions()
+    }
+
     private fun applyAuraProcessorOptions() {
         val enabled = SoundprintProGate.isResolved &&
             SoundprintProGate.hasPro &&
             playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) &&
             playbackOptions.getBoolean(KEY_AURA_ORBIT_ENABLED, true)
+        val headphonesConnected = playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false)
+        val forceOrbitOnSpeakers = playbackOptions.getBoolean(KEY_AURA_FORCE_SPEAKER_ORBIT, false)
         val orbitSeconds = playbackOptions.getInt(KEY_AURA_ORBIT_SECONDS, 15).coerceIn(10, 20)
         auraAudioProcessor?.apply {
             setOrbitDurationSeconds(orbitSeconds)
+            setOutputMode(headphonesConnected, forceOrbitOnSpeakers)
             setEnabled(enabled)
         }
         standbyAuraAudioProcessor?.apply {
             setOrbitDurationSeconds(orbitSeconds)
+            setOutputMode(headphonesConnected, forceOrbitOnSpeakers)
             setEnabled(enabled)
         }
     }
@@ -1025,6 +1072,8 @@ class SoundprintPlaybackService : MediaSessionService() {
         const val KEY_AURA_MODE_ACTIVE = "aura_mode_active"
         const val KEY_AURA_ORBIT_ENABLED = "aura_orbit_enabled"
         const val KEY_AURA_ORBIT_SECONDS = "aura_orbit_seconds"
+        const val KEY_AURA_HEADPHONES_CONNECTED = "aura_headphones_connected"
+        const val KEY_AURA_FORCE_SPEAKER_ORBIT = "aura_force_speaker_orbit"
         const val SAMPLE_INTERVAL_MS = 1_000L
         const val PERSIST_INTERVAL_MS = 5_000L
         const val LISTENING_FLUSH_MS = 10_000L
