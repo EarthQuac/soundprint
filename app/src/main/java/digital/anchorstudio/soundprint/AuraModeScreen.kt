@@ -8,16 +8,18 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,17 +27,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,25 +87,32 @@ fun AuraModeScreen(
     headphonesConnected: Boolean,
     onOrbitEnabledChange: (Boolean) -> Unit,
     onOrbitSecondsChange: (Float) -> Unit,
+    spatialAudioEnabled: Boolean,
+    onSpatialAudioChange: (Boolean) -> Unit,
+    forceOrbitOnSpeakers: Boolean,
+    onForceOrbitOnSpeakersChange: (Boolean) -> Unit,
+    preset: String,
+    onPresetChange: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     albumArt: Painter? = null,
     level: Float = 0f,
     externalAngle: (() -> Float)? = null,
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = LocalSoundprintDarkTheme.current,
 ) {
-    val bg = if (darkTheme) Color(0xFF140B26) else Color(0xFFF6F1FF)
-    val fg = if (darkTheme) Color.White else Color(0xFF1E1033)
-    val fgSoft = fg.copy(alpha = 0.65f)
-
-    // Own orbit clock, only used when no external angle is supplied.
+    val colors = MaterialTheme.colorScheme
+    val fg = colors.onBackground
+    val fgSoft = colors.onSurfaceVariant
     var phase by remember { mutableFloatStateOf(0f) }
+    var presetMenuExpanded by remember { mutableStateOf(false) }
+    val presets = listOf("Auto", "Pulse", "Dreamscape", "Slowed + Reverb")
+
     LaunchedEffect(orbitEnabled, isPlaying, orbitSeconds, externalAngle) {
         if (externalAngle != null || !orbitEnabled || !isPlaying) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            phase = (phase + (now - last) / 1_000_000_000f / orbitSeconds * TWO_PI) % TWO_PI
+            phase = (phase + (now - last) / 1_000_000_000f / orbitSeconds.coerceIn(10f, 20f) * TWO_PI) % TWO_PI
             last = now
         }
     }
@@ -112,18 +123,21 @@ fun AuraModeScreen(
         label = "auraPulse",
     )
 
-    Box(modifier.fillMaxSize().background(bg)) {
+    Box(modifier.fillMaxSize().background(colors.background)) {
         if (albumArt != null) {
             Image(
                 painter = albumArt,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(48.dp).alpha(if (darkTheme) 0.28f else 0.18f),
+                modifier = Modifier.fillMaxSize().blur(48.dp).alpha(if (darkTheme) 0.20f else 0.12f),
             )
         }
 
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp),
+            Modifier.fillMaxSize()
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -133,77 +147,165 @@ fun AuraModeScreen(
                 Text(
                     "Aura",
                     color = fg,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.padding(24.dp)) // balances the close button
+                Spacer(Modifier.width(48.dp))
             }
 
+            Spacer(Modifier.height(4.dp))
+            Canvas(Modifier.fillMaxWidth(0.78f).aspectRatio(1f)) {
+                drawAura(externalAngle?.invoke() ?: phase, pulse, orbitEnabled, darkTheme)
+            }
             Spacer(Modifier.height(8.dp))
-
-            Canvas(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                val angle = externalAngle?.invoke() ?: phase
-                drawAura(angle, pulse, orbitEnabled, darkTheme)
-            }
-
-            Spacer(Modifier.height(12.dp))
             Text(
-                title,
+                title.ifBlank { "Nothing playing" },
                 color = fg,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(artist, color = fgSoft, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-
-            Spacer(Modifier.height(14.dp))
             Text(
-                text = if (headphonesConnected) "Headphones connected \u00B7 full 8D" else "Speaker \u00B7 best with headphones",
-                color = if (headphonesConnected) AuraCyan else fgSoft,
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(fg.copy(alpha = 0.08f))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                artist.ifBlank { " " },
+                color = fgSoft,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(Modifier.height(20.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("8D Orbit", color = fg, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                Switch(
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (headphonesConnected) "Headphones connected · full 8D" else "Speaker · best with headphones",
+                color = if (headphonesConnected) colors.primary else fgSoft,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(colors.surfaceVariant)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            )
+
+            Spacer(Modifier.height(18.dp))
+            AuraControlCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Tone preset", color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
+                        Text("Bass and reverb character", color = fgSoft, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Box {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(14.dp))
+                                .background(colors.surfaceVariant)
+                                .clickable { presetMenuExpanded = true }
+                                .padding(horizontal = 13.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(preset, color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
+                        }
+                        SoundprintDropdownMenu(
+                            expanded = presetMenuExpanded,
+                            onDismissRequest = { presetMenuExpanded = false },
+                            width = 210.dp
+                        ) {
+                            presets.forEach { option ->
+                                SoundprintMenuItem(
+                                    label = if (option == preset) "✓  $option" else option,
+                                    onClick = {
+                                        onPresetChange(option)
+                                        presetMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            AuraControlCard {
+                AuraToggleRow(
+                    title = "8D Orbit",
+                    description = "Move the sound slowly around you",
                     checked = orbitEnabled,
-                    onCheckedChange = onOrbitEnabledChange,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = AuraPink,
-                        checkedThumbColor = Color.White,
+                    onCheckedChange = onOrbitEnabledChange
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Orbit speed", color = fgSoft, style = MaterialTheme.typography.bodyMedium)
+                    Text("${orbitSeconds.roundToInt()}s per lap", color = colors.onSurface, style = MaterialTheme.typography.labelLarge)
+                }
+                Slider(
+                    value = orbitSeconds.coerceIn(10f, 20f),
+                    onValueChange = onOrbitSecondsChange,
+                    valueRange = 10f..20f,
+                    enabled = orbitEnabled,
+                    colors = SliderDefaults.colors(
+                        thumbColor = colors.primary,
+                        activeTrackColor = colors.primary,
+                        inactiveTrackColor = colors.outlineVariant,
                     ),
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Orbit speed", color = fgSoft, fontSize = 14.sp)
-                Text("${orbitSeconds.roundToInt()}s per lap", color = fgSoft, fontSize = 14.sp)
+            Spacer(Modifier.height(10.dp))
+            AuraControlCard {
+                AuraToggleRow(
+                    title = "3D audio",
+                    description = if (headphonesConnected) "Extra spatial widening for headphones" else "Available when headphones are connected",
+                    checked = spatialAudioEnabled,
+                    onCheckedChange = onSpatialAudioChange,
+                    enabled = headphonesConnected
+                )
+                if (!headphonesConnected) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        "Bass and reverb remain active on speakers. 3D audio is applied when headphones connect.",
+                        color = fgSoft,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
-            Slider(
-                value = orbitSeconds,
-                onValueChange = onOrbitSecondsChange,
-                valueRange = 10f..20f,
-                enabled = orbitEnabled,
-                colors = SliderDefaults.colors(
-                    thumbColor = AuraPink,
-                    activeTrackColor = AuraCyan,
-                    inactiveTrackColor = fg.copy(alpha = 0.15f),
-                ),
-            )
+
+            if (!headphonesConnected) {
+                Spacer(Modifier.height(10.dp))
+                AuraControlCard {
+                    AuraToggleRow(
+                        title = "Full orbit on speakers",
+                        description = "Off by default. Speaker playback may sound less natural.",
+                        checked = forceOrbitOnSpeakers,
+                        onCheckedChange = onForceOrbitOnSpeakersChange
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
         }
+    }
+}
+
+@Composable
+private fun AuraControlCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun AuraToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
+            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        SoundprintSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 

@@ -1124,6 +1124,12 @@ fun SoundprintNowPlayingScreen(
         headphonesConnected = auraHeadphonesConnected,
         onOrbitEnabledChange = { auraOrbitEnabled = it },
         onOrbitSecondsChange = { auraOrbitSeconds = it.roundToInt().coerceIn(10, 20) },
+        spatialAudioEnabled = spatialAudio,
+        onSpatialAudioChange = { spatialAudio = it },
+        forceOrbitOnSpeakers = forceAuraOrbitOnSpeakers,
+        onForceOrbitOnSpeakersChange = { forceAuraOrbitOnSpeakers = it },
+        preset = auraPreset,
+        onPresetChange = { auraPreset = it },
         onClose = { aura = false }
     )
     if (customizerOpen) {
