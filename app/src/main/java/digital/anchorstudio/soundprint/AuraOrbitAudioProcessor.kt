@@ -144,8 +144,10 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
                 output.putShort(rightSample)
                 if (shouldCompleteAuraDspReset(resetAfterFade, mix)) {
                     resetDspState()
-                    handledResetGeneration = requestedResetGeneration
-                    resetAfterFade = resetGeneration.get() != handledResetGeneration
+                    // Consume every reset request that arrived before this reset. A newer
+                    // request racing after this read is observed at the next buffer boundary.
+                    handledResetGeneration = resetGeneration.get()
+                    resetAfterFade = false
                 }
                 return@repeat
             }
