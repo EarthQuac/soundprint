@@ -40,6 +40,10 @@ internal fun nextAuraOrbitMix(currentMix: Float, requestedMix: Float, resetPendi
 internal fun shouldCompleteAuraDspReset(resetPending: Boolean, currentMix: Float): Boolean =
     resetPending && currentMix <= 0f
 
+
+internal fun hasUnprocessedAuraDspReset(currentGeneration: Int, handledGeneration: Int): Boolean =
+    currentGeneration != handledGeneration
+
 @UnstableApi
 internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
     @Volatile private var enabled = false
@@ -146,8 +150,13 @@ internal class AuraOrbitAudioProcessor : BaseAudioProcessor() {
                     resetDspState()
                     // Consume every reset request that arrived before this reset. A newer
                     // request racing after this read is observed at the next buffer boundary.
-                    handledResetGeneration = resetGeneration.get()
-                    resetAfterFade = false
+                    // Only acknowledge requests observed at this buffer's start. A reset
+                    // arriving while this buffer is being processed must remain pending.
+                    handledResetGeneration = requestedResetGeneration
+                    resetAfterFade = hasUnprocessedAuraDspReset(
+                        resetGeneration.get(),
+                        handledResetGeneration
+                    )
                 }
                 return@repeat
             }

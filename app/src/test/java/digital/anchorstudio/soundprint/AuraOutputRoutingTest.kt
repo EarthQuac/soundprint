@@ -86,6 +86,26 @@ class AuraOutputRoutingTest {
     }
 
     @Test
+    fun resetArrivingDuringFadeCompletionIsNotAcknowledgedEarly() {
+        val generationObservedAtBufferStart = 4
+        val generationAfterConcurrentRequest = 5
+        val handledAfterReset = generationObservedAtBufferStart
+
+        assertTrue(
+            hasUnprocessedAuraDspReset(
+                generationAfterConcurrentRequest,
+                handledAfterReset
+            )
+        )
+        assertFalse(
+            hasUnprocessedAuraDspReset(
+                generationObservedAtBufferStart,
+                handledAfterReset
+            )
+        )
+    }
+
+    @Test
     fun rampNeverOvershootsOrProducesNegativeMix() {
         assertTrue(nextAuraOrbitMix(0.9f, 1f, false, 0.2f) <= 1f)
         assertTrue(nextAuraOrbitMix(0.1f, 0f, false, 0.2f) >= 0f)
