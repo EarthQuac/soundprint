@@ -2072,8 +2072,10 @@ private fun extractAuraArtworkColors(context: android.content.Context, uri: Stri
                     ColorUtils.colorToHSL(rgb, hsl)
                     // Mid-lightness accents remain visible against both near-black and near-white UI.
                     hsl[1] = hsl[1].coerceIn(0.42f, 0.82f)
-                    var low = 0.12f
-                    var high = 0.70f
+                    // Search the full HSL lightness range so every hue can reach the
+                    // target luminance, rather than leaving saturated blues too dark.
+                    var low = 0f
+                    var high = 1f
                     repeat(14) {
                         val mid = (low + high) * 0.5f
                         hsl[2] = mid
