@@ -788,6 +788,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         val position = incoming.currentPosition.coerceAtLeast(0L)
         val nextIndex = crossfadeNextIndex
         val queueItems = crossfadeQueueItems
+        val shouldResumeOutgoing = outgoing.playWhenReady || outgoing.isPlaying
         var auraProcessorsSwapped = false
         runCatching {
             outgoing.removeListener(servicePlayerListener)
@@ -846,8 +847,13 @@ class SoundprintPlaybackService : MediaSessionService() {
             }
             player.addListener(servicePlayerListener)
             player.volume = crossfadeBaseVolume
+            auraAudioProcessor?.resetForDiscontinuity()
+            AuraAnalysisStore.reset()
+            applyAuraProcessorOptions()
+            applyPlaybackOptions()
             standbyPlayer.removeListener(servicePlayerListener)
             standbyPlayer.pause()
+            if (shouldResumeOutgoing) player.play()
         }
         crossfadeActive = false
         crossfadePending = false
