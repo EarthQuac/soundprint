@@ -9,6 +9,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.Intent
 import android.media.AudioManager
+import android.media.audiofx.BassBoost
+import android.media.audiofx.EnvironmentalReverb
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
 import android.net.Uri
@@ -392,17 +394,46 @@ fun SoundprintNowPlayingScreen(
         }
     }.value
     val displaySleep = if (sleepRemaining > 0L) "%d:%02d".format(sleepRemaining / 60000L, (sleepRemaining / 1000L) % 60L) else "Sleep"
-    // The optional Android virtualizer remains separate; Aura's actual 8D orbit is processed
-    // in Media3's PCM sink rather than relying on device-specific session effects.
-    DisposableEffect(controller?.audioSessionId, aura, spatialAudio) {
+    // Bass/reverb and the optional Android virtualizer remain secondary tone effects.
+    // The custom PCM processor below the player owns the actual 8D orbit.
+    DisposableEffect(controller?.audioSessionId, aura, auraPreset, spatialAudio) {
         val sessionId = controller?.audioSessionId ?: 0
         val effects = mutableListOf<android.media.audiofx.AudioEffect>()
-        if (aura && spatialAudio && sessionId > 0) runCatching {
-            Virtualizer(0, sessionId).also {
-                it.setStrength(350.toShort())
-                it.enabled = true
-                effects += it
-            }
+        if (aura && sessionId > 0) {
+            runCatching {
+                BassBoost(0, sessionId).also { effect ->
+                    if (!effect.hasControl() || !effect.strengthSupported) {
+                        effect.release()
+                        throw IllegalStateException("BassBoost is unavailable on this audio session")
+                    }
+                    effect.setStrength((if (auraPreset == "Pulse") 700 else 350).toShort())
+                    effect.enabled = true
+                    effects += effect
+                }
+            }.onFailure { android.util.Log.w("SoundprintAura", "Bass enhancement unavailable; keeping the PCM orbit active.", it) }
+            runCatching {
+                EnvironmentalReverb(0, sessionId).also { effect ->
+                    if (!effect.hasControl()) {
+                        effect.release()
+                        throw IllegalStateException("Environmental reverb is unavailable on this audio session")
+                    }
+                    effect.reverbLevel = if (auraPreset == "Pulse") 900.toShort() else 4200.toShort()
+                    effect.roomLevel = (-1800).toShort()
+                    effect.enabled = true
+                    effects += effect
+                }
+            }.onFailure { android.util.Log.w("SoundprintAura", "Environmental reverb unavailable; keeping the PCM orbit active.", it) }
+            if (spatialAudio) runCatching {
+                Virtualizer(0, sessionId).also { effect ->
+                    if (!effect.hasControl() || !effect.strengthSupported) {
+                        effect.release()
+                        throw IllegalStateException("Virtualizer is unavailable on this audio session")
+                    }
+                    effect.setStrength((if (auraPreset == "Dreamscape") 650 else 350).toShort())
+                    effect.enabled = true
+                    effects += effect
+                }
+            }.onFailure { android.util.Log.w("SoundprintAura", "Device virtualizer unavailable; keeping the PCM orbit active.", it) }
         }
         onDispose { effects.forEach { runCatching { it.release() } } }
     }
