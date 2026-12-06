@@ -48,6 +48,9 @@ enum class SoundprintRepeatMode { OFF, ALL, ONE }
 internal fun auraReverbLevelForPreset(preset: String): Short =
     (if (preset == "Pulse") 900 else 1_800).toShort()
 
+internal fun shouldEnableAuraVirtualizer(headphonesConnected: Boolean, spatialAudioEnabled: Boolean): Boolean =
+    headphonesConnected && spatialAudioEnabled
+
 internal fun shouldPauseAtEndOfMediaItems(proEntitled: Boolean, stopAfterCurrent: Boolean): Boolean =
     proEntitled && stopAfterCurrent
 
@@ -527,7 +530,12 @@ class SoundprintPlaybackService : MediaSessionService() {
             SoundprintProGate.hasPro &&
             playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)
         val preset = playbackOptions.getString(KEY_AURA_PRESET, "Auto") ?: "Auto"
-        val spatial = playbackOptions.getBoolean(KEY_SPATIAL_AUDIO_ENABLED, false)
+        val headphonesConnected = playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false)
+        // Keep the optional virtualizer out of speaker fallback; bass and reverb remain active.
+        val spatial = shouldEnableAuraVirtualizer(
+            headphonesConnected,
+            playbackOptions.getBoolean(KEY_SPATIAL_AUDIO_ENABLED, false)
+        )
         val sessionIds = buildSet {
             player.audioSessionId.takeIf { it > 0 }?.let { add(it) }
             if (::standbyPlayer.isInitialized) standbyPlayer.audioSessionId.takeIf { it > 0 }?.let { add(it) }

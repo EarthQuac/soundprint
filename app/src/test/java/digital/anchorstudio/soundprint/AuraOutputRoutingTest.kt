@@ -29,6 +29,13 @@ class AuraOutputRoutingTest {
     }
 
     @Test
+    fun virtualizerIsRestrictedToHeadphoneOutput() {
+        assertFalse(shouldEnableAuraVirtualizer(headphonesConnected = false, spatialAudioEnabled = true))
+        assertFalse(shouldEnableAuraVirtualizer(headphonesConnected = true, spatialAudioEnabled = false))
+        assertTrue(shouldEnableAuraVirtualizer(headphonesConnected = true, spatialAudioEnabled = true))
+    }
+
+    @Test
     fun auraReverbPresetLevelsStayWithinAndroidEnvironmentalReverbRange() {
         listOf("Auto", "Pulse", "Dreamscape", "Slowed + Reverb").forEach { preset ->
             val level = auraReverbLevelForPreset(preset).toInt()
