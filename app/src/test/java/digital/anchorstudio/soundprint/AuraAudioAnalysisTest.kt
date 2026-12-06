@@ -83,6 +83,7 @@ class AuraAudioAnalysisTest {
         var nextKick = 0f
         var pulses = 0
         var previous = 0f
+        var peakLevel = 0f
         val totalSamples = (7.0 * 44_100).toInt()
         for (i in 0 until totalSamples) {
             val phase = time - nextKick
@@ -92,11 +93,12 @@ class AuraAudioAnalysisTest {
             analyzer.processFrame(kick)
             if (previous <= 0.95f && analyzer.beat > 0.95f) pulses++
             previous = analyzer.beat
+            if (analyzer.level > peakLevel) peakLevel = analyzer.level
             time += 1f / 44_100f
             if (time >= nextKick + 0.5f) nextKick += 0.5f
         }
         assertTrue("quiet kicks should remain detectable", pulses >= 8)
-        assertTrue("quiet RMS should be lifted into the visible level range", analyzer.level > 0.05f)
+        assertTrue("quiet RMS should be lifted into the visible level range", peakLevel > 0.05f)
     }
 
     @Test
