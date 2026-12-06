@@ -589,6 +589,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         val position = incoming.currentPosition.coerceAtLeast(0L)
         val nextIndex = crossfadeNextIndex
         val queueItems = crossfadeQueueItems
+        var auraProcessorsSwapped = false
         runCatching {
             outgoing.removeListener(servicePlayerListener)
             outgoing.pause()
@@ -596,6 +597,11 @@ class SoundprintPlaybackService : MediaSessionService() {
             mediaSession.setPlayer(incoming)
             player = incoming
             standbyPlayer = outgoing
+            // Keep each processor reference attached to the ExoPlayer that owns its AudioSink.
+            val outgoingAuraProcessor = auraAudioProcessor
+            auraAudioProcessor = standbyAuraAudioProcessor
+            standbyAuraAudioProcessor = outgoingAuraProcessor
+            auraProcessorsSwapped = true
             standbyPlayer.setAudioAttributes(playbackAudioAttributes, false)
             player.setAudioAttributes(playbackAudioAttributes, true)
             player.addListener(servicePlayerListener)
@@ -624,6 +630,11 @@ class SoundprintPlaybackService : MediaSessionService() {
             persistQueue()
         }.onFailure {
             Log.e("SoundprintPlayback", "Crossfade handover failed.", it)
+            if (auraProcessorsSwapped) {
+                val failedIncomingProcessor = auraAudioProcessor
+                auraAudioProcessor = standbyAuraAudioProcessor
+                standbyAuraAudioProcessor = failedIncomingProcessor
+            }
             runCatching { mediaSession.setPlayer(outgoing) }
             player = outgoing
             standbyPlayer = incoming
