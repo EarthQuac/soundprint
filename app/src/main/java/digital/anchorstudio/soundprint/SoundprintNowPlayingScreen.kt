@@ -1457,7 +1457,7 @@ fun SoundprintNowPlayingScreen(
     if (audioLabOpen) SoundprintTab(
         title = "Audio Lab",
         subtitle = "Your playback sound tools, in one place.",
-        icon = SoundprintIcons.AudioWaveform,
+        icon = SoundprintIcons.SquareActivity,
         context = SoundprintTabContext.AUDIO_EDITOR,
         maxWidthOverride = 480.dp,
         onDismissRequest = { audioLabOpen = false },
