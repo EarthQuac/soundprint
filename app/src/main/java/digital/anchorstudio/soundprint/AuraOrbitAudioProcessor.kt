@@ -45,6 +45,28 @@ internal fun shouldCompleteAuraDspReset(resetPending: Boolean, currentMix: Float
 internal fun hasUnprocessedAuraDspReset(currentGeneration: Int, handledGeneration: Int): Boolean =
     currentGeneration != handledGeneration
 
+internal fun soundprintEqBandGainDb(
+    enabled: Boolean,
+    level: Float,
+    preamp: Float,
+    bass: Float,
+    treble: Float,
+    bandIndex: Int
+): Float {
+    if (!enabled || bandIndex !in 0..9) return 0f
+    val safeLevel = level.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+    val safePreamp = preamp.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+    val safeBass = bass.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+    val safeTreble = treble.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+    val toneAdjustment = when {
+        bandIndex <= 2 -> safeBass
+        bandIndex >= 8 -> safeTreble
+        else -> 0f
+    }
+    return ((safeLevel + safePreamp + toneAdjustment).coerceIn(-1f, 1f) * 12f)
+}
+
+
 @UnstableApi
 internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true) : BaseAudioProcessor() {
     @Volatile private var enabled = false
@@ -131,9 +153,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         val safeBass = bass.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
         val safeTreble = treble.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
         val gains = FloatArray(10) { index ->
-            val manual = levels.getOrNull(index)?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
-            ((manual + safePreamp + (if (index <= 2) safeBass else if (index >= 8) safeTreble else 0f))
-                .coerceIn(-1f, 1f) * 12f)
+            soundprintEqBandGainDb(enabled, levels.getOrNull(index) ?: 0f, safePreamp, safeBass, safeTreble, index)
         }
         val active = enabled && gains.any { abs(it) >= 0.01f }
         if (equalizerActive != active || !equalizerGainsDb.contentEquals(gains)) {
