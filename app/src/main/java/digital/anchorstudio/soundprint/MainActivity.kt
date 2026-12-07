@@ -1147,6 +1147,8 @@ private fun SoundprintApp(
     var proOpen by remember { mutableStateOf(false) }
     var proFocusFeature by remember { mutableStateOf<String?>(null) }
     var openSongsRecycleBin by remember { mutableStateOf(false) }
+    var returnToSettingsAfterRecycleBin by remember { mutableStateOf(false) }
+    val settingsScrollState = rememberScrollState()
     var addMusicDialogOpen by remember { mutableStateOf(false) }
     var proStatus by remember { mutableStateOf(SoundprintProStatus()) }
     var proMessage by remember { mutableStateOf<String?>(null) }
@@ -1582,7 +1584,13 @@ private fun SoundprintApp(
                             onPaletteChange = { name -> if (name == "Amber" || name == "Lavender" || SoundprintProGate.require("$name theme")) onPaletteChange(name) },
                             onBack = { settingsOpen = false },
                             onOpenPro = { openPro() },
-                            onOpenRecycleBin = { settingsOpen = false; selectedTab = 1; openSongsRecycleBin = true },
+                            scrollState = settingsScrollState,
+                            onOpenRecycleBin = {
+                                returnToSettingsAfterRecycleBin = true
+                                settingsOpen = false
+                                selectedTab = 1
+                                openSongsRecycleBin = true
+                            },
                             libraryTrackCount = libraryTrackCount,
                             librarySources = librarySources,
                             libraryStatus = libraryStatus,
@@ -1642,6 +1650,13 @@ private fun SoundprintApp(
                                 initialRecycleBinOpen = openSongsRecycleBin,
                                 onInitialRecycleBinConsumed = { openSongsRecycleBin = false },
                                 onBack = { selectedTab = 0 },
+                                onRecycleBinBack = {
+                                    if (returnToSettingsAfterRecycleBin) {
+                                        returnToSettingsAfterRecycleBin = false
+                                        openSongsRecycleBin = false
+                                        settingsOpen = true
+                                    }
+                                },
                                 twinSenseController = twinSenseController
                             )
                             2 -> SoundprintAlbumsScreen(
@@ -3019,10 +3034,11 @@ private fun LibraryScreen(
     onBack: () -> Unit,
     initialRecycleBinOpen: Boolean = false,
     onInitialRecycleBinConsumed: () -> Unit = {},
+    onRecycleBinBack: (() -> Unit)? = null,
     twinSenseController: TwinSenseScanController
 ) {
     when (title) {
-        "Songs" -> SongsScreen(libraryManager, playback, onImportFiles, onBack, twinSenseController, initialRecycleBinOpen, onInitialRecycleBinConsumed)
+        "Songs" -> SongsScreen(libraryManager, playback, onImportFiles, onBack, twinSenseController, initialRecycleBinOpen, onInitialRecycleBinConsumed, onRecycleBinBack)
         "Albums" -> AlbumsScreen(onBack)
         else -> PlaylistsScreen(onBack)
     }
@@ -3036,11 +3052,13 @@ private fun SongsScreen(
     onBack: () -> Unit,
     twinSenseController: TwinSenseScanController,
     initialRecycleBinOpen: Boolean = false,
-    onInitialRecycleBinConsumed: () -> Unit = {}
+    onInitialRecycleBinConsumed: () -> Unit = {},
+    onRecycleBinBack: (() -> Unit)? = null
 ) {
     SoundprintSongsLibraryScreen(
         library = libraryManager, playback = playback, onImport = onImportFiles, onBack = onBack,
-        twinSenseController = twinSenseController, initialRecycleBinOpen = initialRecycleBinOpen, onInitialRecycleBinConsumed = onInitialRecycleBinConsumed
+        twinSenseController = twinSenseController, initialRecycleBinOpen = initialRecycleBinOpen,
+        onInitialRecycleBinConsumed = onInitialRecycleBinConsumed, onRecycleBinBack = onRecycleBinBack
     )
 }
 
@@ -3311,6 +3329,7 @@ private fun SettingsScreen(
     onBack: () -> Unit,
     onOpenPro: () -> Unit,
     onOpenRecycleBin: () -> Unit,
+    scrollState: androidx.compose.foundation.ScrollState,
     libraryTrackCount: Int,
     librarySources: List<MusicLibrarySource>,
     libraryStatus: String,
@@ -3440,7 +3459,7 @@ private fun SettingsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         PageTitle("Settings", "", onBack, showDivider = false)
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 24.dp)) {
             SettingsSearchBox(query, { query = it })
             if (needle.isNotBlank()) {
                 Column(
