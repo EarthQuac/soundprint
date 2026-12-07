@@ -82,6 +82,35 @@ private val playerMoodChoices = SoundprintMood.entries.map { mood ->
     )
 }
 
+/** Legacy category aliases exposed by Discover, backed by the same CLAP2 profiles. */
+private val playerLegacyMoodChoices = listOf(
+    "workout" to "Workout",
+    "chill" to "Chill",
+    "focus" to "Focus",
+    "happy" to "Happy",
+    "sad" to "Sad",
+    "party" to "Party",
+    "sleep" to "Sleep",
+    "driving" to "Driving",
+    "romantic" to "Romantic",
+    "angry" to "Angry",
+    "upbeat" to "Upbeat",
+    "intense" to "Intense",
+    "peaceful" to "Peaceful",
+    "dreamy" to "Dreamy",
+    "nostalgic" to "Nostalgic",
+    "instrumental" to "Instrumental"
+).map { (id, label) ->
+    PlayerMoodChoice(
+        id = "legacy:$id",
+        label = label,
+        clapMoodId = id,
+        category = "Classic moods",
+        icon = if (id == "instrumental") "music" else "brain"
+    )
+}
+private val allPlayerMoodChoices = playerMoodChoices + playerLegacyMoodChoices
+
 @Composable
 fun SoundprintNowPlayingMoodSection(
     library: MusicLibraryManager,
@@ -137,21 +166,16 @@ fun SoundprintNowPlayingMoodSection(
         }
     }
 
-    val targetMood = selectedMood?.let { choice ->
-        SoundprintMood.entries.firstOrNull { it.id == choice.clapMoodId }
-    }
-    val recommendations = remember(musicRecommendationsEnabled, selectedMood, targetMood, tracks, profiles, corrections, currentTrackId) {
-        if (!musicRecommendationsEnabled || selectedMood == null || targetMood == null) emptyList()
+    val recommendations = remember(musicRecommendationsEnabled, selectedMood, tracks, profiles, corrections) {
+        val selectedMoodId = selectedMood?.clapMoodId
+        if (!musicRecommendationsEnabled || selectedMoodId == null) emptyList()
         else tracks.mapNotNull { song ->
-            if (song.id == currentTrackId) return@mapNotNull null
-            val correction = corrections[song.id]
-            if (correction != null) {
-                if (correction == targetMood.id) song to 1f else null
-            } else {
-                val score = profiles[song.id]?.similarity(targetMood) ?: return@mapNotNull null
-                if (score >= CLAP_MOOD_CONFIDENCE_THRESHOLD) song to score else null
-            }
-        }.sortedByDescending { it.second }.take(20)
+            clapMoodMatchScore(
+                profile = profiles[song.id],
+                correction = corrections[song.id],
+                selectedMoodId = selectedMoodId
+            )?.let { song to it }
+        }.sortedByDescending { it.second }.take(30)
     }
     val recommendationIds = recommendations.map { it.first.id }
 
@@ -182,8 +206,7 @@ fun SoundprintNowPlayingMoodSection(
     LaunchedEffect(selectedMood?.id, recommendationIds, scan.pending, scan.running, scan.modelDownloadRequired, scan.failed) {
         val mood = selectedMood ?: return@LaunchedEffect
         val unanalysed = tracks.count { song ->
-            song.id != currentTrackId &&
-                profiles[song.id] == null &&
+            profiles[song.id] == null &&
                 corrections[song.id] == null &&
                 scan.failureMessages[song.id] == null
         }
@@ -267,7 +290,7 @@ fun SoundprintNowPlayingMoodSection(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    playerMoodChoices.map { it.category }.distinct().forEach { category ->
+                    allPlayerMoodChoices.map { it.category }.distinct().forEach { category ->
                         val activeCategory = selectedMoodCategory == category
                         Text(
                             category,
@@ -283,7 +306,7 @@ fun SoundprintNowPlayingMoodSection(
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    playerMoodChoices.filter { it.category == selectedMoodCategory }.chunked(2).forEach { pair ->
+                    allPlayerMoodChoices.filter { it.category == selectedMoodCategory }.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.forEach { mood ->
                                 val active = selectedMood?.id == mood.id
