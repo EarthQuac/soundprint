@@ -130,7 +130,7 @@ fun AuraModeScreen(
                 painter = albumArt,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(48.dp).alpha(if (darkTheme) 0.20f else 0.12f),
+                modifier = Modifier.fillMaxSize().blur(24.dp).alpha(if (darkTheme) 0.20f else 0.12f),
             )
         }
 
