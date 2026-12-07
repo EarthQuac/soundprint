@@ -1653,13 +1653,11 @@ private fun SoundprintApp(
                                 initialRecycleBinOpen = openSongsRecycleBin,
                                 onInitialRecycleBinConsumed = { openSongsRecycleBin = false },
                                 onBack = { selectedTab = 0 },
-                                onRecycleBinBack = {
-                                    if (returnToSettingsAfterRecycleBin) {
-                                        returnToSettingsAfterRecycleBin = false
-                                        openSongsRecycleBin = false
-                                        settingsOpen = true
-                                    }
-                                },
+                                onRecycleBinBack = if (returnToSettingsAfterRecycleBin) ({
+                                    returnToSettingsAfterRecycleBin = false
+                                    openSongsRecycleBin = false
+                                    settingsOpen = true
+                                }) else null,
                                 twinSenseController = twinSenseController
                             )
                             2 -> SoundprintAlbumsScreen(
