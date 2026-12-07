@@ -333,9 +333,18 @@ fun SoundprintNowPlayingScreen(
     var auraAccentA by remember { mutableStateOf(Color(0xFF22D3EE)) }
     var auraAccentB by remember { mutableStateOf(Color(0xFFEC4899)) }
     var audioLabOpen by remember { mutableStateOf(false) }
-    var bass by remember { mutableFloatStateOf(0f) }
-    var treble by remember { mutableFloatStateOf(0f) }
-    var eqLevels by remember { mutableStateOf(List(10) { 0f }) }
+    var bass by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_bass", 0f).coerceIn(-1f, 1f)) }
+    var treble by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_treble", 0f).coerceIn(-1f, 1f)) }
+    var eqLevels by remember {
+        mutableStateOf(
+            playbackOptionsPrefs.getString("audio_lab_eq_levels", null)
+                ?.split(",")
+                ?.let { saved -> List(10) { index ->
+                    saved.getOrNull(index)?.toFloatOrNull()?.let { if (it.isFinite()) it.coerceIn(-1f, 1f) else 0f } ?: 0f
+                } }
+                ?: List(10) { 0f }
+        )
+    }
     var gapless by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("gapless_enabled", false)) }
     var loudness by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("loudness_leveling", false)) }
     var stopAfterCurrent by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("stop_after_current", false)) }
@@ -470,10 +479,11 @@ fun SoundprintNowPlayingScreen(
     // Aura bass, reverb and optional virtualizer are owned by PlaybackService so
     // both the active and standby crossfade audio sessions receive the same effects.
 
-    DisposableEffect(controller?.audioSessionId, audioLabOpen, bass, treble, eqLevels) {
+    DisposableEffect(controller?.audioSessionId, bass, treble, eqLevels) {
         val sessionId = controller?.audioSessionId ?: 0
+        val hasAdjustment = bass != 0f || treble != 0f || eqLevels.any { it != 0f }
         var equalizer: Equalizer? = null
-        if (audioLabOpen && sessionId > 0) runCatching {
+        if (sessionId > 0 && hasAdjustment) runCatching {
             Equalizer(0, sessionId).also { eq ->
                 eq.enabled = true
                 val range = eq.bandLevelRange
