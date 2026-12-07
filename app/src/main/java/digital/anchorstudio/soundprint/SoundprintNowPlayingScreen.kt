@@ -338,6 +338,17 @@ fun SoundprintNowPlayingScreen(
     var eqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_enabled", true)) }
     var preamp by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_preamp", 0f).coerceIn(-1f, 1f)) }
     var selectedEqPreset by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_preset", "Flat") ?: "Flat") }
+    var autoEqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_auto", false)) }
+    var headphoneQuery by remember { mutableStateOf("") }
+    var selectedHeadphone by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_headphone", "") ?: "") }
+    var outputRoute by remember { mutableStateOf("speaker") }
+    var loadedEqProfileKey by remember { mutableStateOf("") }
+    val headphoneProfiles = remember {
+        linkedMapOf(
+            "Sony WH-1000XM4 (ANC on)" to listOf(-0.38f, -0.43f, -0.71f, -0.49f, -0.37f, -0.41f, -0.45f, -0.23f, -0.63f, 0f),
+            "Sony WH-1000XM5" to listOf(-0.70f, -0.62f, -0.78f, -0.67f, -0.47f, -0.15f, -0.31f, -0.20f, -0.23f, 0f)
+        )
+    }
     val eqPresets = remember {
         linkedMapOf(
             "Flat" to List(10) { 0f },
@@ -384,6 +395,54 @@ fun SoundprintNowPlayingScreen(
             .putFloat("audio_lab_preamp", preamp.coerceIn(-1f, 1f))
             .putString("audio_lab_preset", selectedEqPreset)
             .apply()
+    }
+    LaunchedEffect(autoEqEnabled, selectedHeadphone) {
+        playbackOptionsPrefs.edit().putBoolean("audio_lab_auto", autoEqEnabled).putString("audio_lab_headphone", selectedHeadphone).apply()
+    }
+    DisposableEffect(audioManager) {
+        fun updateEqRoute() {
+            val outputs = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }.getOrDefault(emptyList())
+            val active = outputs.firstOrNull { device -> device.type in setOf(
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_USB_DEVICE,
+                android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+                android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER
+            ) }
+            val name = active?.productName?.toString()?.trim().orEmpty()
+            outputRoute = if (active == null) "speaker" else active.type.toString() + ":" + name.ifBlank { "device" }
+        }
+        val callback = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>) = updateEqRoute()
+            override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>) = updateEqRoute()
+        }
+        runCatching { audioManager.registerAudioDeviceCallback(callback, null) }
+        updateEqRoute()
+        onDispose { runCatching { audioManager.unregisterAudioDeviceCallback(callback) } }
+    }
+    val eqProfileKey = "audio_lab_profile:" + trackId + ":" + outputRoute
+    LaunchedEffect(eqProfileKey) {
+        loadedEqProfileKey = ""
+        val values = playbackOptionsPrefs.getString(eqProfileKey, null)?.split("|")
+        if (values != null && values.size >= 7) {
+            eqEnabled = values[0].toBooleanStrictOrNull() ?: true
+            bass = values[1].toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f
+            treble = values[2].toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f
+            preamp = values[3].toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f
+            selectedEqPreset = values[4]
+            selectedHeadphone = values[5]
+            eqLevels = values[6].split(",").let { saved -> List(10) { i -> saved.getOrNull(i)?.toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f } }
+        }
+        loadedEqProfileKey = eqProfileKey
+    }
+    LaunchedEffect(eqProfileKey, bass, treble, eqLevels, eqEnabled, preamp, selectedEqPreset, selectedHeadphone) {
+        if (loadedEqProfileKey == eqProfileKey) {
+            val value = listOf(eqEnabled.toString(), bass.toString(), treble.toString(), preamp.toString(), selectedEqPreset, selectedHeadphone, eqLevels.joinToString(",")).joinToString("|")
+            playbackOptionsPrefs.edit().putString(eqProfileKey, value).apply()
+        }
     }
     LaunchedEffect(gapless) {
         playbackOptionsPrefs.edit().putBoolean("gapless_enabled", gapless).apply()
@@ -504,9 +563,17 @@ fun SoundprintNowPlayingScreen(
     // Aura bass, reverb and optional virtualizer are owned by PlaybackService so
     // both the active and standby crossfade audio sessions receive the same effects.
 
-    DisposableEffect(controller?.audioSessionId, bass, treble, eqLevels, eqEnabled, preamp) {
+    val autoEqCurve = if (autoEqEnabled) when (clapGenreProfile?.primaryMood?.id) {
+        "club_and_festival", "heavy_and_aggressive", "gym_intensity" -> listOf(0.30f, 0.24f, 0.16f, 0.06f, 0f, 0f, 0f, 0f, 0f, 0f)
+        "calm_and_grounded", "sleepy_and_dreamy", "acoustic_unplugged" -> listOf(0.10f, 0.08f, 0.05f, 0.08f, 0.10f, 0.08f, 0.02f, -0.04f, -0.08f, -0.10f)
+        "focus_and_concentration", "study_and_learning" -> listOf(0.04f, 0.02f, 0f, 0.02f, 0.06f, 0.10f, 0.08f, 0.02f, 0f, 0f)
+        else -> List(10) { 0f }
+    } else List(10) { 0f }
+    val headphoneCurve = headphoneProfiles[selectedHeadphone] ?: List(10) { 0f }
+    DisposableEffect(controller?.audioSessionId, bass, treble, eqLevels, eqEnabled, preamp, autoEqEnabled, autoEqCurve, headphoneCurve) {
         val sessionId = controller?.audioSessionId ?: 0
-        val hasAdjustment = bass != 0f || treble != 0f || preamp != 0f || eqLevels.any { it != 0f }
+        val effectiveLevels = List(10) { i -> (eqLevels[i] + autoEqCurve[i] + headphoneCurve[i]).coerceIn(-1f, 1f) }
+        val hasAdjustment = bass != 0f || treble != 0f || preamp != 0f || effectiveLevels.any { it != 0f }
         var equalizer: Equalizer? = null
         if (eqEnabled && sessionId > 0 && hasAdjustment) runCatching {
             Equalizer(0, sessionId).also { eq ->
@@ -515,7 +582,7 @@ fun SoundprintNowPlayingScreen(
                 for (band in 0 until eq.numberOfBands.toInt()) {
                     val frequency = eq.getCenterFreq(band.toShort()) / 1000
                     val bandIndex = when { frequency < 60 -> 0; frequency < 125 -> 1; frequency < 250 -> 2; frequency < 500 -> 3; frequency < 1000 -> 4; frequency < 2000 -> 5; frequency < 4000 -> 6; frequency < 8000 -> 7; frequency < 12000 -> 8; else -> 9 }
-                    val adjustment = (eqLevels.getOrNull(bandIndex) ?: 0f) + preamp +
+                    val adjustment = (effectiveLevels.getOrNull(bandIndex) ?: 0f) + preamp +
                         (if (frequency < 250) bass else if (frequency > 5000) treble else 0f)
                     val level = (adjustment * range[1].toFloat()).toInt().coerceIn(range[0].toInt(), range[1].toInt())
                     eq.setBandLevel(band.toShort(), level.toShort())
@@ -1382,6 +1449,20 @@ fun SoundprintNowPlayingScreen(
                 }
                 SoundprintSwitch(checked = eqEnabled, onCheckedChange = { eqEnabled = it })
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-EQ", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(clapGenreProfile?.primaryMood?.label?.let { "Tuned for " + it } ?: "Analyzes this song's mood", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                SoundprintSwitch(checked = autoEqEnabled, onCheckedChange = { autoEqEnabled = it })
+            }
+            Text("Headphone correction · AutoEq profiles", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SoundprintSearchField(value = headphoneQuery, onValueChange = { headphoneQuery = it }, placeholder = "Search headphone models", compact = true)
+            val matchingHeadphones = headphoneProfiles.keys.filter { it.contains(headphoneQuery, ignoreCase = true) }
+            PlayerChoiceRow(listOf("Off").filter { "Off".contains(headphoneQuery, ignoreCase = true) } + matchingHeadphones, if (selectedHeadphone.isBlank()) "Off" else selectedHeadphone) {
+                selectedHeadphone = if (it == "Off") "" else it
+            }
+            Text("Saved per song and output: " + outputRoute.substringBefore(':'), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Presets", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             PlayerChoiceRow(eqPresets.keys.toList(), selectedEqPreset) { preset ->
                 selectedEqPreset = preset
