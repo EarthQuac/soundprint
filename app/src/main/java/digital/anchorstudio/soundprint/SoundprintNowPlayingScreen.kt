@@ -2295,7 +2295,7 @@ private fun AudioLabBandFader(
         Modifier.fillMaxWidth().height(112.dp)
             .then(
                 Modifier.semantics {
-                    contentDescription = listOf("$label equalizer band")
+                    contentDescription = "$label equalizer band"
                     progressBarRangeInfo = ProgressBarRangeInfo(value, -1f..1f)
                     setProgress { requested ->
                         if (enabled) onValueChange(requested.coerceIn(-1f, 1f))
