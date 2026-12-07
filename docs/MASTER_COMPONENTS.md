@@ -74,6 +74,7 @@ These are shared behavior owners rather than generic visual widgets. Inspect the
 |---|---|---|
 | Main navigation and app-level screen state | `app/src/main/java/digital/anchorstudio/soundprint/MainActivity.kt` | Root navigation, screen state, composition locals and app-wide orchestration |
 | Playback engine | `app/src/main/java/digital/anchorstudio/soundprint/PlaybackEngine.kt` | Playback behavior and engine state |
+| PCM audio processor | `app/src/main/java/digital/anchorstudio/soundprint/AuraOrbitAudioProcessor.kt` | Shared Media3 PCM output chain, ten-band Audio Lab EQ, Aura spatial processing and active/standby sink consistency | Route Audio Lab EQ and Aura DSP through this processor; do not attach screen-owned Android audio effects or create a parallel PCM chain. |
 | Shared instances | `app/src/main/java/digital/anchorstudio/soundprint/SharedInstances.kt` | Shared app-level instances |
 | Listening preferences | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintListeningPreferences.kt` | Persistent listening preferences |
 | Playlist playback presets | `app/src/main/java/digital/anchorstudio/soundprint/PlaylistPlaybackPresets.kt` | Playlist playback preset definitions and persistence |
