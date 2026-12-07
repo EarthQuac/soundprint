@@ -340,6 +340,7 @@ fun SoundprintNowPlayingScreen(
     var auraAccentA by remember { mutableStateOf(Color(0xFF22D3EE)) }
     var auraAccentB by remember { mutableStateOf(Color(0xFFEC4899)) }
     var audioLabOpen by remember { mutableStateOf(false) }
+    var equalizerOpen by remember { mutableStateOf(false) }
     var bass by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_bass", 0f).coerceIn(-1f, 1f)) }
     var treble by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_treble", 0f).coerceIn(-1f, 1f)) }
     var eqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_enabled", true)) }
@@ -874,13 +875,21 @@ fun SoundprintNowPlayingScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = .6f))
-                        .clickable { moreOpen = !moreOpen }.padding(horizontal = 16.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .clickable { moreOpen = !moreOpen }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (moreOpen) "Less" else "More actions", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (moreOpen) "Less" else "More actions",
+                        modifier = Modifier.weight(1f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = if (moreOpen) 180f else 0f }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 AnimatedVisibility(
@@ -898,6 +907,10 @@ fun SoundprintNowPlayingScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerAction("Playback options", SoundprintIcons.Settings2, Modifier.weight(1f)) { optionsOpen = true }
                             PlayerAction("Queue", SoundprintIcons.ListMusic, Modifier.weight(1f)) { queueOpen = true }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PlayerAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f)) { equalizerOpen = true }
+                            PlayerAction("Audio Lab", SoundprintIcons.AudioWaveform, Modifier.weight(1f)) { audioLabOpen = true }
                         }
                     }
                 }
@@ -1446,8 +1459,69 @@ fun SoundprintNowPlayingScreen(
         subtitle = "Your playback sound tools, in one place.",
         icon = SoundprintIcons.AudioWaveform,
         context = SoundprintTabContext.AUDIO_EDITOR,
-        maxWidthOverride = 560.dp,
+        maxWidthOverride = 480.dp,
         onDismissRequest = { audioLabOpen = false },
+        actionsContent = {
+            Spacer(Modifier.weight(1f))
+            Button(onClick = { audioLabOpen = false }) { Text("Done") }
+        },
+        content = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Sound shaping",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f))
+                        .clickable {
+                            audioLabOpen = false
+                            equalizerOpen = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SoundprintIcon(
+                            SoundprintIcons.SlidersHorizontal,
+                            "Equalizer",
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Equalizer", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "10-band EQ, presets and headphone correction",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    SoundprintIcon(
+                        SoundprintIcons.ChevronRight,
+                        null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    )
+    if (equalizerOpen) SoundprintTab(
+        title = "Equalizer",
+        subtitle = "Shape the sound of every track.",
+        icon = SoundprintIcons.SlidersHorizontal,
+        context = SoundprintTabContext.AUDIO_EDITOR,
+        maxWidthOverride = 560.dp,
+        onDismissRequest = { equalizerOpen = false },
         actionsContent = {
             TextButton(onClick = {
                 eqEnabled = true
@@ -1458,7 +1532,7 @@ fun SoundprintNowPlayingScreen(
                 selectedEqPreset = "Flat"
             }) { Text("Reset") }
             Spacer(Modifier.weight(1f))
-            Button(onClick = { audioLabOpen = false }) { Text("Done") }
+            Button(onClick = { equalizerOpen = false }) { Text("Done") }
         },
         content = {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
