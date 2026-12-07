@@ -843,7 +843,7 @@ fun SoundprintNowPlayingScreen(
                 Spacer(Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerQuickAction("Audio Lab", SoundprintIcons.AudioWaveform, Modifier.weight(1f), selected = audioLabOpen) { audioLabOpen = true }
+                        PlayerQuickAction("Audio Lab", SoundprintIcons.SquareActivity, Modifier.weight(1f), selected = audioLabOpen) { audioLabOpen = true }
                         PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) { aura = true }
                         PlayerQuickAction("Playlist", SoundprintIcons.Plus, Modifier.weight(1f)) {
                             if (playlistOpen) {
@@ -910,7 +910,7 @@ fun SoundprintNowPlayingScreen(
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f)) { equalizerOpen = true }
-                            PlayerAction("Audio Lab", SoundprintIcons.AudioWaveform, Modifier.weight(1f)) { audioLabOpen = true }
+                            PlayerAction("Audio Lab", SoundprintIcons.SquareActivity, Modifier.weight(1f)) { audioLabOpen = true }
                         }
                     }
                 }
