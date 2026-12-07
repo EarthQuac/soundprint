@@ -78,7 +78,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -1455,8 +1459,8 @@ fun SoundprintNowPlayingScreen(
             }) { Text("Reset") }
             Spacer(Modifier.weight(1f))
             Button(onClick = { audioLabOpen = false }) { Text("Done") }
-        }
-    ) {
+        },
+        content = {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -1526,7 +1530,8 @@ fun SoundprintNowPlayingScreen(
                 Slider(value = treble, onValueChange = { treble = it; selectedEqPreset = "Custom" }, valueRange = -1f..1f, enabled = eqEnabled)
             }
         }
-    }
+        }
+    )
 }
 
 @Composable
@@ -2291,7 +2296,7 @@ private fun AudioLabBandFader(
             .then(
                 Modifier.semantics {
                     contentDescription = listOf("$label equalizer band")
-                    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value, -1f..1f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(value, -1f..1f)
                     setProgress { requested ->
                         if (enabled) onValueChange(requested.coerceIn(-1f, 1f))
                         true
