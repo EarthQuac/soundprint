@@ -316,12 +316,17 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, energy: Float, active
 
     val baseOrb = size.minDimension * (0.048f + 0.014f * energy)
 
-    fun DrawScope.orb(a: Float, scale: Float, alphaMul: Float) {
+    fun DrawScope.orb(a: Float, scale: Float, alphaMul: Float, detailed: Boolean) {
         val d = depth01(a)
         val radius = baseOrb * (0.65f + 0.35f * d) * scale
         val alpha = (0.50f + 0.50f * d) * alphaMul
         val color = lerp(accentA, accentB, (sin(a) + 1f) / 2f)
         val p = pos(a)
+        if (!detailed) {
+            // Trail particles stay cheap; only the moving orb gets soft shader glows.
+            drawCircle(color.copy(alpha = alpha * 0.42f), radius * 0.74f, p)
+            return
+        }
         if (dark) {
             drawCircle(
                 brush = Brush.radialGradient(
@@ -375,11 +380,11 @@ private fun DrawScope.drawAura(angle: Float, pulse: Float, energy: Float, active
 
     val dim = if (active) 1f else 0.35f
     val behind = cos(angle) < 0f
-    val trailSteps = (22 - 10 * energy).roundToInt()
+    val trailSteps = 8
 
-    if (behind) orbWithTrail(angle, dim, active, trailSteps, { a, s, m -> orb(a, s, m) })
+    if (behind) orbWithTrail(angle, dim, active, trailSteps, { a, s, m, detailed -> orb(a, s, m, detailed) })
     listener()
-    if (!behind) orbWithTrail(angle, dim, active, trailSteps, { a, s, m -> orb(a, s, m) })
+    if (!behind) orbWithTrail(angle, dim, active, trailSteps, { a, s, m, detailed -> orb(a, s, m, detailed) })
 }
 
 private fun DrawScope.orbWithTrail(
@@ -387,13 +392,13 @@ private fun DrawScope.orbWithTrail(
     dim: Float,
     active: Boolean,
     steps: Int,
-    orb: DrawScope.(Float, Float, Float) -> Unit,
+    orb: DrawScope.(Float, Float, Float, Boolean) -> Unit,
 ) {
     if (active) {
         for (k in steps downTo 1) {
             val frac = 1f - k / (steps + 1f)
-            orb(angle - k * 0.075f, 0.45f + 0.5f * frac, 0.45f * frac)
+            orb(angle - k * 0.075f, 0.45f + 0.5f * frac, 0.45f * frac, false)
         }
     }
-    orb(angle, 1f, dim)
+    orb(angle, 1f, dim, true)
 }
