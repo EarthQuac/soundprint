@@ -31,6 +31,8 @@ internal object SoundprintIcons {
     val ChevronLeft = LucideR.drawable.lucide_ic_chevron_left
     val Pencil = LucideR.drawable.lucide_ic_pencil
     val AudioWaveform = LucideR.drawable.lucide_ic_audio_waveform
+    val SquareActivity = LucideR.drawable.lucide_ic_square_activity
+    val Activity = LucideR.drawable.lucide_ic_activity
     val House = LucideR.drawable.lucide_ic_house
     val Library = LucideR.drawable.lucide_ic_library
     val Music2 = LucideR.drawable.lucide_ic_music_2
