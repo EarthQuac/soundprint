@@ -185,7 +185,7 @@ internal fun UpgradeCardContent(
                 .border(1.dp, proGold.copy(alpha = 0.55f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            SoundprintIcon(SoundprintIcons.AudioWaveform, null, Modifier.size(26.dp), tint = scheme.primary)
+            ProFeatureBadge(Modifier.size(26.dp))
         }
 
         Spacer(Modifier.height(10.dp))
