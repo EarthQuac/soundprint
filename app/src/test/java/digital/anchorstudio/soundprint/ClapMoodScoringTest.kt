@@ -36,4 +36,31 @@ class ClapMoodScoringTest {
         assertEquals(0.60f, profile.similarity(SoundprintMood.GYM_BEAST_MODE)!!, 0.00001f)
         assertEquals(null, profile.similarity(SoundprintMood.HEAVY_AND_AGGRESSIVE))
     }
+
+    @Test fun legacyInstrumentalAggregatesAllCredibleClapVibes() {
+        val profile = ClapMoodProfile("track", 1L, 2L, CLAP_PROFILE_VERSION, 3L, mapOf(
+            "deep_focus" to 0.70f,
+            "code_and_grind" to 0.72f,
+            "pure_instrumental" to 0.80f,
+            "classical_and_piano" to 0.75f,
+            "ambient_drift" to 0.68f,
+            "gym_beast_mode" to 0.95f
+        ))
+        val score = clapMoodMatchScore(profile, null, "instrumental")
+        assertEquals(0.60f, score!!, 0.00001f)
+    }
+
+    @Test fun legacyMoodRequiresAtLeastOneCredibleMappedVibe() {
+        val profile = ClapMoodProfile("track", 1L, 2L, CLAP_PROFILE_VERSION, 3L,
+            mapOf("pure_instrumental" to 0.58f, "gym_beast_mode" to 0.95f))
+        assertEquals(null, clapMoodMatchScore(profile, null, "instrumental"))
+    }
+
+    @Test fun manualCorrectionsOverrideBothExactAndLegacyMoodMatching() {
+        val profile = ClapMoodProfile("track", 1L, 2L, CLAP_PROFILE_VERSION, 3L,
+            mapOf("gym_beast_mode" to 0.95f))
+        assertEquals(1f, clapMoodMatchScore(profile, "ambient_drift", "instrumental")!!)
+        assertEquals(null, clapMoodMatchScore(profile, "ambient_drift", "workout"))
+        assertEquals(1f, clapMoodMatchScore(profile, "gym_beast_mode", "gym_beast_mode")!!)
+    }
 }
