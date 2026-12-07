@@ -107,6 +107,36 @@ private val LEGACY_MOOD_ENERGY = mapOf(
 internal fun legacyMoodLabelsForClapVibe(vibeId: String): Set<String> =
     CLAP_LEGACY_MOOD_LABELS[vibeId].orEmpty()
 
+/**
+ * The single matching contract shared by Discover and Find by Mood.
+ * A manual correction overrides model scores; legacy mood aliases aggregate all
+ * qualifying CLAP2 vibe scores mapped to that category.
+ */
+internal fun clapMoodMatchScore(
+    profile: ClapMoodProfile?,
+    correction: String?,
+    selectedMoodId: String
+): Float? {
+    if (correction != null) {
+        return when {
+            correction == selectedMoodId -> 1f
+            SoundprintMood.entries.none { it.id == selectedMoodId } &&
+                legacyMoodLabelsForClapVibe(correction).contains(selectedMoodId) -> 1f
+            else -> null
+        }
+    }
+    val exactMood = SoundprintMood.entries.firstOrNull { it.id == selectedMoodId }
+    if (exactMood != null) {
+        return profile?.similarity(exactMood)
+            ?.takeIf { it.isFinite() && it >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
+    }
+    return profile?.scores?.asSequence()
+        ?.filter { (vibeId, _) -> legacyMoodLabelsForClapVibe(vibeId).contains(selectedMoodId) }
+        ?.map { (_, storedScore) -> (storedScore * 2f - 1f).coerceIn(-1f, 1f) }
+        ?.filter { it.isFinite() && it >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
+        ?.maxOrNull()
+}
+
 enum class SmartField { PLAY_COUNT,LAST_PLAYED_DAYS_AGO,NEVER_PLAYED,SKIP_COUNT,USUAL_HOUR,DATE_ADDED,GENRE,ARTIST,ALBUM,FOLDER,YEAR,DURATION,FAVORITE,HAS_LYRICS,MOOD_LABEL,ENERGY,TEMPO }
 enum class SmartOperator { EQ,NEQ,CONTAINS,NOT_CONTAINS,GT,GTE,LT,LTE }
 enum class SmartJoin { AND,OR }
