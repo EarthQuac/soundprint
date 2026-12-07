@@ -397,6 +397,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         lowPassState = 0f
         delayLine.fill(0f)
         delayWriteIndex = 0
+        equalizerZ1.forEach { it.fill(0f) }
+        equalizerZ2.forEach { it.fill(0f) }
     }
 
     override fun onFlush() {
