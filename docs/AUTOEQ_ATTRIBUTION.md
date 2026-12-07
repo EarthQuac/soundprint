@@ -3,6 +3,7 @@
 Soundprint includes sampled 10-band correction curves derived from AutoEq's published GraphicEQ data for Sony WH-1000XM4 (ANC on) and Sony WH-1000XM5.
 
 Sources:
+- [Sennheiser HD 600, oratory1990 measurement](https://github.com/jaakkopasanen/AutoEq/blob/master/results/oratory1990/over-ear/Sennheiser%20HD%20600/Sennheiser%20HD%20600%20GraphicEQ.txt)
 - [WH-1000XM4 (ANC on), HypeTheSonics measurement](https://github.com/jaakkopasanen/AutoEq/blob/master/results/HypetheSonics/over-ear/Sony%20WH-1000XM4%20(ANC%20on)/Sony%20WH-1000XM4%20(ANC%20on)%20GraphicEQ.txt)
 - [WH-1000XM5, Super Review measurement](https://github.com/jaakkopasanen/AutoEq/blob/master/results/Super%20Review/over-ear/Sony%20WH-1000XM5/Sony%20WH-1000XM5%20GraphicEQ.txt)
 - [AutoEq project](https://github.com/jaakkopasanen/AutoEq)
