@@ -437,7 +437,6 @@ fun SoundprintNowPlayingScreen(
     }
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) {
-            audioLabOpen = false
             aura = false
             gapless = false
             loudness = false
@@ -723,7 +722,7 @@ fun SoundprintNowPlayingScreen(
                 Spacer(Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerQuickAction("Audio Lab", SoundprintIcons.Gauge, Modifier.weight(1f), proFeature = true) { audioLabOpen = true }
+                        PlayerQuickAction("Audio Lab", SoundprintIcons.Gauge, Modifier.weight(1f)) { audioLabOpen = true }
                         PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) { aura = true }
                         PlayerQuickAction("Playlist", SoundprintIcons.Plus, Modifier.weight(1f)) {
                             if (playlistOpen) {
