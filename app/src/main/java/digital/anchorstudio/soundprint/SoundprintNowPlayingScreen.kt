@@ -1471,7 +1471,7 @@ fun SoundprintNowPlayingScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Auto-EQ", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Text(clapGenreProfile?.primaryMood?.label?.let { "Tuned for " + it } ?: "Analyzes this song's mood", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(clapGenreProfile?.primaryMood?.title?.let { "Tuned for " + it } ?: "Analyzes this song's mood", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 SoundprintSwitch(checked = autoEqEnabled, onCheckedChange = { autoEqEnabled = it })
             }
