@@ -9,7 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.Intent
 import android.media.AudioManager
-import android.media.audiofx.Equalizer
 import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
@@ -599,27 +598,12 @@ fun SoundprintNowPlayingScreen(
         else -> List(10) { 0f }
     } else List(10) { 0f }
     val headphoneCurve = headphoneProfiles[selectedHeadphone] ?: List(10) { 0f }
-    DisposableEffect(controller?.audioSessionId, bass, treble, eqLevels, eqEnabled, preamp, autoEqEnabled, autoEqCurve, headphoneCurve) {
-        val sessionId = controller?.audioSessionId ?: 0
-        val effectiveLevels = List(10) { i -> (eqLevels[i] + autoEqCurve[i] + headphoneCurve[i]).coerceIn(-1f, 1f) }
-        val hasAdjustment = bass != 0f || treble != 0f || preamp != 0f || effectiveLevels.any { it != 0f }
-        var equalizer: Equalizer? = null
-        if (eqEnabled && sessionId > 0 && hasAdjustment) runCatching {
-            Equalizer(0, sessionId).also { eq ->
-                eq.enabled = true
-                val range = eq.bandLevelRange
-                for (band in 0 until eq.numberOfBands.toInt()) {
-                    val frequency = eq.getCenterFreq(band.toShort()) / 1000
-                    val bandIndex = when { frequency < 60 -> 0; frequency < 125 -> 1; frequency < 250 -> 2; frequency < 500 -> 3; frequency < 1000 -> 4; frequency < 2000 -> 5; frequency < 4000 -> 6; frequency < 8000 -> 7; frequency < 12000 -> 8; else -> 9 }
-                    val adjustment = (effectiveLevels.getOrNull(bandIndex) ?: 0f) + preamp +
-                        (if (frequency < 250) bass else if (frequency > 5000) treble else 0f)
-                    val level = (adjustment * range[1].toFloat()).toInt().coerceIn(range[0].toInt(), range[1].toInt())
-                    eq.setBandLevel(band.toShort(), level.toShort())
-                }
-                equalizer = eq
-            }
-        }
-        onDispose { runCatching { equalizer?.release() } }
+    val effectiveEqLevels = List(10) { i -> (eqLevels[i] + autoEqCurve[i] + headphoneCurve[i]).coerceIn(-1f, 1f) }
+    // PlaybackEngine owns the session-bound Equalizer; publish the composed curve once.
+    LaunchedEffect(eqEnabled, effectiveEqLevels, bass, treble, preamp) {
+        playbackOptionsPrefs.edit()
+            .putString("audio_lab_effective_eq_levels", effectiveEqLevels.joinToString(","))
+            .apply()
     }
 
 
@@ -854,7 +838,7 @@ fun SoundprintNowPlayingScreen(
                 Spacer(Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerQuickAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f), selected = audioLabOpen) { audioLabOpen = true }
+                        PlayerQuickAction("Audio Lab", SoundprintIcons.AudioWaveform, Modifier.weight(1f), selected = audioLabOpen) { audioLabOpen = true }
                         PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) { aura = true }
                         PlayerQuickAction("Playlist", SoundprintIcons.Plus, Modifier.weight(1f)) {
                             if (playlistOpen) {
@@ -1482,22 +1466,18 @@ fun SoundprintNowPlayingScreen(
                 SoundprintSwitch(checked = eqEnabled, onCheckedChange = { eqEnabled = it })
             }
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f))
-                    .padding(horizontal = 8.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f))
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("10-BAND GRAPHIC EQ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("−12 to +12 dB", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Top) {
                     val labels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
                     labels.forEachIndexed { index, label ->
                         Column(
-                            Modifier.width(27.dp),
+                            Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             AudioLabBandFader(
                                 value = eqLevels[index],
@@ -1508,17 +1488,10 @@ fun SoundprintNowPlayingScreen(
                                     selectedEqPreset = "Custom"
                                 }
                             )
-                            Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            Text(
-                                (if (eqLevels[index] > 0f) "+" else "") + String.format(java.util.Locale.getDefault(), "%.1f", eqLevels[index] * 12f),
-                                fontSize = 8.sp,
-                                color = if (eqLevels[index] == 0f) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                                maxLines = 1
-                            )
+                            Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                         }
                     }
                 }
-                Text("Drag each fader up to boost or down to cut that frequency.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -2314,7 +2287,7 @@ private fun AudioLabBandFader(
     val activeColor = MaterialTheme.colorScheme.primary
     val thumbColor = MaterialTheme.colorScheme.onPrimary
     Box(
-        Modifier.fillMaxWidth().height(142.dp)
+        Modifier.fillMaxWidth().height(112.dp)
             .then(
                 Modifier.semantics {
                     contentDescription = listOf("$label equalizer band")
@@ -2354,7 +2327,7 @@ private fun AudioLabBandFader(
             val bottom = size.height - 7.dp.toPx()
             val centerY = (top + bottom) / 2f
             val thumbY = centerY - value.coerceIn(-1f, 1f) * (bottom - top) / 2f
-            val trackWidth = 4.dp.toPx()
+            val trackWidth = 3.dp.toPx()
             drawRoundRect(
                 color = trackColor.copy(alpha = 0.75f),
                 topLeft = Offset(centerX - trackWidth / 2f, top),
@@ -2368,7 +2341,7 @@ private fun AudioLabBandFader(
                 size = Size(trackWidth, kotlin.math.abs(centerY - thumbY).coerceAtLeast(1.dp.toPx())),
                 cornerRadius = CornerRadius(trackWidth / 2f)
             )
-            drawCircle(activeColor, 8.dp.toPx(), Offset(centerX, thumbY))
+            drawCircle(activeColor, 7.dp.toPx(), Offset(centerX, thumbY))
             drawCircle(thumbColor, 3.dp.toPx(), Offset(centerX, thumbY))
         }
     }
