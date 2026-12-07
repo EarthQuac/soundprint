@@ -79,6 +79,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -2316,7 +2317,7 @@ private fun AudioLabBandFader(
         Modifier.fillMaxWidth().height(142.dp)
             .then(
                 Modifier.semantics {
-                    contentDescription = "$label equalizer band"
+                    contentDescription = listOf("$label equalizer band")
                     progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value, -1f..1f)
                     setProgress { requested ->
                         if (enabled) onValueChange(requested.coerceIn(-1f, 1f))
