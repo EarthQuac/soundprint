@@ -496,7 +496,7 @@ private fun TwinSenseComparedTrack(track: MusicTrack, index: Int, onRemove: (Mus
 
 
 @Composable
-private fun TwinSenseMark(modifier: Modifier = Modifier) {
+internal fun TwinSenseMark(modifier: Modifier = Modifier) {
     val strokeColor = MaterialTheme.colorScheme.onSurface
     androidx.compose.foundation.Canvas(modifier.size(28.dp)) {
         val scale = size.minDimension / 24f
