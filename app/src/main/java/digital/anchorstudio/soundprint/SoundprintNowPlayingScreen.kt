@@ -1439,7 +1439,7 @@ fun SoundprintNowPlayingScreen(
     }
     if (audioLabOpen) SoundprintTab(
         title = "Audio Lab",
-        subtitle = "Shape your sound with a 10-band equalizer.",
+        subtitle = "Your playback sound tools, in one place.",
         icon = SoundprintIcons.AudioWaveform,
         context = SoundprintTabContext.AUDIO_EDITOR,
         maxWidthOverride = 560.dp,
