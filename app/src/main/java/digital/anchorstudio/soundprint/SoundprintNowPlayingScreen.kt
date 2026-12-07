@@ -66,8 +66,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1494,6 +1497,87 @@ fun SoundprintNowPlayingScreen(
             PlayerChoiceRow(eqPresets.keys.toList(), selectedEqPreset) { preset ->
                 selectedEqPreset = preset
                 eqLevels = eqPresets[preset] ?: eqLevels
+            }
+            Text("EQ curve", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val animatedEqCurve = List(10) { index ->
+                val target = (
+                    eqLevels[index] + autoEqCurve[index] + headphoneCurve[index] + preamp +
+                        (if (index < 3) bass else if (index >= 8) treble else 0f)
+                    ).coerceIn(-1f, 1f)
+                animateFloatAsState(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                    label = "audio-lab-curve-$index"
+                ).value
+            }
+            Canvas(Modifier.fillMaxWidth().height(112.dp)) {
+                val horizontalInset = 10.dp.toPx()
+                val topInset = 10.dp.toPx()
+                val bottomInset = 10.dp.toPx()
+                val left = horizontalInset
+                val right = size.width - horizontalInset
+                val top = topInset
+                val bottom = size.height - bottomInset
+                val baseline = (top + bottom) / 2f
+                val amplitude = (bottom - top) * 0.38f
+                val primary = MaterialTheme.colorScheme.primary
+                val secondary = MaterialTheme.colorScheme.secondary
+                val axisColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                drawLine(axisColor, Offset(left, baseline), Offset(right, baseline), strokeWidth = 1.dp.toPx())
+
+                val barWidth = 7.dp.toPx()
+                val points = animatedEqCurve.mapIndexed { index, value ->
+                    val x = left + (right - left) * index / (animatedEqCurve.lastIndex.coerceAtLeast(1))
+                    val y = baseline - value * amplitude
+                    val height = (kotlin.math.abs(value) * amplitude).coerceAtLeast(2.dp.toPx())
+                    val barTop = if (value >= 0f) baseline - height else baseline
+                    val barColor = if (value >= 0f) primary else secondary
+                    drawRoundRect(
+                        color = barColor.copy(alpha = 0.24f),
+                        topLeft = Offset(x - barWidth / 2f, barTop),
+                        size = Size(barWidth, height),
+                        cornerRadius = CornerRadius(barWidth / 2f)
+                    )
+                    Offset(x, y)
+                }
+
+                val curve = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    for (index in 0 until points.lastIndex) {
+                        val previous = points[(index - 1).coerceAtLeast(0)]
+                        val start = points[index]
+                        val end = points[index + 1]
+                        val next = points[(index + 2).coerceAtMost(points.lastIndex)]
+                        cubicTo(
+                            start.x + (end.x - previous.x) / 6f,
+                            start.y + (end.y - previous.y) / 6f,
+                            end.x - (next.x - start.x) / 6f,
+                            end.y - (next.y - start.y) / 6f,
+                            end.x,
+                            end.y
+                        )
+                    }
+                }
+                val area = Path().apply {
+                    addPath(curve)
+                    lineTo(points.last().x, baseline)
+                    lineTo(points.first().x, baseline)
+                    close()
+                }
+                drawPath(
+                    path = area,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(primary.copy(alpha = 0.20f), primary.copy(alpha = 0.015f)),
+                        startY = top,
+                        endY = bottom
+                    )
+                )
+                drawPath(
+                    path = curve,
+                    brush = Brush.horizontalGradient(listOf(primary, secondary), startX = left, endX = right),
+                    style = Stroke(width = 2.5.dp.toPx())
+                )
+                points.forEach { point -> drawCircle(primary, radius = 2.dp.toPx(), center = point) }
             }
             Text("Preamp", fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Slider(value = preamp, onValueChange = { preamp = it }, valueRange = -1f..1f)
