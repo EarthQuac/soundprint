@@ -611,20 +611,32 @@ internal fun SoundprintSongsLibraryScreen(
                         val entries = recycleItems.toList()
                         recycleActionBusy = true
                         scope.launch {
-                            val results = withContext(Dispatchers.IO) {
-                                entries.map { entry ->
-                                    entry to runCatching { library.restoreFromRecycleBin(entry.track.id) }
+                            try {
+                                val results = withContext(Dispatchers.IO) {
+                                    entries.map { entry ->
+                                        entry to runCatching { library.restoreFromRecycleBin(entry.track.id) }
+                                    }
                                 }
+                                val refreshResult = runCatching { refreshLibrary() }
+                                if (refreshResult.isFailure) {
+                                    SoundprintNotificationCenter.error(
+                                        "Songs restored, but library refresh failed",
+                                        refreshResult.exceptionOrNull()?.message ?: "Reopen the Recycle Bin to refresh its contents."
+                                    )
+                                } else {
+                                    val restored = results.count { it.second.isSuccess }
+                                    val failed = results.size - restored
+                                    when {
+                                        failed == 0 -> SoundprintNotificationCenter.success("All songs restored", "$restored songs are back in your Soundprint library.")
+                                        restored == 0 -> SoundprintNotificationCenter.error("Could not restore songs", "None of the $failed songs could be restored.")
+                                        else -> SoundprintNotificationCenter.warning("Some songs were restored", "$restored restored; $failed could not be restored. Check the Recycle Bin for remaining songs.")
+                                    }
+                                }
+                            } catch (error: Exception) {
+                                SoundprintNotificationCenter.error("Could not restore all songs", error.message ?: "Please try again.")
+                            } finally {
+                                recycleActionBusy = false
                             }
-                            refreshLibrary()
-                            val restored = results.count { it.second.isSuccess }
-                            val failed = results.size - restored
-                            when {
-                                failed == 0 -> SoundprintNotificationCenter.success("All songs restored", "$restored songs are back in your Soundprint library.")
-                                restored == 0 -> SoundprintNotificationCenter.error("Could not restore songs", "None of the $failed songs could be restored.")
-                                else -> SoundprintNotificationCenter.warning("Some songs were restored", "$restored restored; $failed could not be restored. Check the Recycle Bin for remaining songs.")
-                            }
-                            recycleActionBusy = false
                         }
                     },
                     style = SoundprintTabActionStyle.PRIMARY,
