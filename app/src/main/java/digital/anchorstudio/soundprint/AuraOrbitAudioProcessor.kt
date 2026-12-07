@@ -22,11 +22,12 @@ import kotlin.math.exp
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Frame-based binaural orbit for Aura Mode.
+ * Shared Soundprint PCM processor for Audio Lab's ten-band EQ and Aura Mode's binaural orbit.
  *
- * The processor accepts signed 16-bit PCM mono/stereo and always emits stereo. Stereo input is
- * reduced to a coherent mid signal so the source travels as one object around the listener.
- * Mutable DSP state is confined to the audio thread; UI/service updates are volatile parameters.
+ * The processor accepts signed 16-bit PCM mono/stereo and always emits stereo. EQ is applied
+ * before optional spatial processing, including when Aura is off. Stereo input is reduced to a
+ * coherent mid signal only for the orbit path. Mutable DSP state stays on the audio thread;
+ * service updates publish immutable/volatile parameters at buffer boundaries.
  */
 /** Pure frame-ramp policy, kept separate so route-switch behavior is unit-testable. */
 internal fun nextAuraOrbitMix(currentMix: Float, requestedMix: Float, resetPending: Boolean, step: Float): Float {
