@@ -335,6 +335,22 @@ fun SoundprintNowPlayingScreen(
     var audioLabOpen by remember { mutableStateOf(false) }
     var bass by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_bass", 0f).coerceIn(-1f, 1f)) }
     var treble by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_treble", 0f).coerceIn(-1f, 1f)) }
+    var eqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_enabled", true)) }
+    var preamp by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_preamp", 0f).coerceIn(-1f, 1f)) }
+    var selectedEqPreset by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_preset", "Flat") ?: "Flat") }
+    val eqPresets = remember {
+        linkedMapOf(
+            "Flat" to List(10) { 0f },
+            "Bass" to listOf(0.75f, 0.65f, 0.45f, 0.2f, 0f, 0f, 0f, 0f, 0f, 0f),
+            "Treble" to listOf(0f, 0f, 0f, 0f, 0f, 0.1f, 0.25f, 0.45f, 0.6f, 0.7f),
+            "Vocal" to listOf(-0.25f, -0.15f, 0f, 0.2f, 0.4f, 0.5f, 0.35f, 0.1f, 0f, -0.1f),
+            "Rock" to listOf(0.45f, 0.3f, -0.1f, -0.25f, 0.05f, 0.3f, 0.5f, 0.55f, 0.45f, 0.45f),
+            "Pop" to listOf(-0.1f, 0.05f, 0.2f, 0.35f, 0.25f, 0f, -0.05f, -0.05f, 0.05f, 0.1f),
+            "Jazz" to listOf(0.25f, 0.15f, 0f, 0.15f, -0.1f, -0.1f, 0f, 0.1f, 0.2f, 0.3f),
+            "Classical" to listOf(0.35f, 0.25f, 0.1f, 0f, -0.1f, -0.1f, 0f, 0.15f, 0.25f, 0.35f),
+            "Custom" to List(10) { 0f }
+        )
+    }
     var eqLevels by remember {
         mutableStateOf(
             playbackOptionsPrefs.getString("audio_lab_eq_levels", null)
@@ -359,6 +375,16 @@ fun SoundprintNowPlayingScreen(
             sleepRemaining = (endAt - System.currentTimeMillis()).coerceAtLeast(0L)
             delay(1000L)
         }
+    }
+    LaunchedEffect(bass, treble, eqLevels, eqEnabled, preamp, selectedEqPreset) {
+        playbackOptionsPrefs.edit()
+            .putFloat("audio_lab_bass", bass.coerceIn(-1f, 1f))
+            .putFloat("audio_lab_treble", treble.coerceIn(-1f, 1f))
+            .putString("audio_lab_eq_levels", eqLevels.joinToString(","))
+            .putBoolean("audio_lab_enabled", eqEnabled)
+            .putFloat("audio_lab_preamp", preamp.coerceIn(-1f, 1f))
+            .putString("audio_lab_preset", selectedEqPreset)
+            .apply()
     }
     LaunchedEffect(gapless) {
         playbackOptionsPrefs.edit().putBoolean("gapless_enabled", gapless).apply()
@@ -479,18 +505,19 @@ fun SoundprintNowPlayingScreen(
     // Aura bass, reverb and optional virtualizer are owned by PlaybackService so
     // both the active and standby crossfade audio sessions receive the same effects.
 
-    DisposableEffect(controller?.audioSessionId, bass, treble, eqLevels) {
+    DisposableEffect(controller?.audioSessionId, bass, treble, eqLevels, eqEnabled, preamp) {
         val sessionId = controller?.audioSessionId ?: 0
-        val hasAdjustment = bass != 0f || treble != 0f || eqLevels.any { it != 0f }
+        val hasAdjustment = bass != 0f || treble != 0f || preamp != 0f || eqLevels.any { it != 0f }
         var equalizer: Equalizer? = null
-        if (sessionId > 0 && hasAdjustment) runCatching {
+        if (eqEnabled && sessionId > 0 && hasAdjustment) runCatching {
             Equalizer(0, sessionId).also { eq ->
                 eq.enabled = true
                 val range = eq.bandLevelRange
                 for (band in 0 until eq.numberOfBands.toInt()) {
                     val frequency = eq.getCenterFreq(band.toShort()) / 1000
                     val bandIndex = when { frequency < 60 -> 0; frequency < 125 -> 1; frequency < 250 -> 2; frequency < 500 -> 3; frequency < 1000 -> 4; frequency < 2000 -> 5; frequency < 4000 -> 6; frequency < 8000 -> 7; frequency < 12000 -> 8; else -> 9 }
-                    val adjustment = (eqLevels.getOrNull(bandIndex) ?: 0f) + if (frequency < 250) bass else if (frequency > 5000) treble else 0f
+                    val adjustment = (eqLevels.getOrNull(bandIndex) ?: 0f) + preamp +
+                        (if (frequency < 250) bass else if (frequency > 5000) treble else 0f)
                     val level = (adjustment * range[1].toFloat()).toInt().coerceIn(range[0].toInt(), range[1].toInt())
                     eq.setBandLevel(band.toShort(), level.toShort())
                 }
@@ -1336,24 +1363,49 @@ fun SoundprintNowPlayingScreen(
         title = "Audio Lab · 10-band EQ",
         maxWidth = 420.dp,
         actions = {
-            TextButton(onClick = { eqLevels = List(10) { 0f }; bass = 0f; treble = 0f }) { Text("Reset") }
+            TextButton(onClick = {
+                eqEnabled = true
+                eqLevels = List(10) { 0f }
+                bass = 0f
+                treble = 0f
+                preamp = 0f
+                selectedEqPreset = "Flat"
+            }) { Text("Reset") }
             Spacer(Modifier.weight(1f))
             Button(onClick = { audioLabOpen = false }) { Text("Done") }
         }
     ) {
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Equalizer", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(if (eqEnabled) "Adjusting playback" else "Bypassed", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                SoundprintSwitch(checked = eqEnabled, onCheckedChange = { eqEnabled = it })
+            }
+            Text("Presets", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PlayerChoiceRow(eqPresets.keys.toList(), selectedEqPreset) { preset ->
+                selectedEqPreset = preset
+                eqLevels = eqPresets[preset] ?: eqLevels
+            }
+            Text("Preamp", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Slider(value = preamp, onValueChange = { preamp = it }, valueRange = -1f..1f)
+            Text("Reduce preamp if boosting bands causes clipping.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val labels = listOf("31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz")
             labels.forEachIndexed { index, label ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label, modifier = Modifier.width(54.dp), fontSize = 10.sp)
-                    Slider(value = eqLevels[index], onValueChange = { value -> eqLevels = eqLevels.toMutableList().also { it[index] = value } }, valueRange = -1f..1f)
+                    Slider(value = eqLevels[index], onValueChange = { value ->
+                        eqLevels = eqLevels.toMutableList().also { it[index] = value }
+                        selectedEqPreset = "Custom"
+                    }, valueRange = -1f..1f)
                     Text(if (eqLevels[index] >= 0) "+" + String.format("%.1f", eqLevels[index]) else String.format("%.1f", eqLevels[index]), modifier = Modifier.width(30.dp), fontSize = 9.sp)
                 }
             }
             Text("Bass", fontSize = 11.sp)
-            Slider(value = bass, onValueChange = { bass = it }, valueRange = -1f..1f)
+            Slider(value = bass, onValueChange = { bass = it; selectedEqPreset = "Custom" }, valueRange = -1f..1f)
             Text("Treble", fontSize = 11.sp)
-            Slider(value = treble, onValueChange = { treble = it }, valueRange = -1f..1f)
+            Slider(value = treble, onValueChange = { treble = it; selectedEqPreset = "Custom" }, valueRange = -1f..1f)
         }
     }
 }
