@@ -103,6 +103,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1149,6 +1150,7 @@ private fun SoundprintApp(
     var openSongsRecycleBin by remember { mutableStateOf(false) }
     var returnToSettingsAfterRecycleBin by remember { mutableStateOf(false) }
     val settingsScrollState = rememberScrollState()
+    val screenStateHolder = rememberSaveableStateHolder()
     var addMusicDialogOpen by remember { mutableStateOf(false) }
     var proStatus by remember { mutableStateOf(SoundprintProStatus()) }
     var proMessage by remember { mutableStateOf<String?>(null) }
@@ -1496,6 +1498,7 @@ private fun SoundprintApp(
                     },
                     label = "soundprint-screen-transition"
                 ) { screen ->
+                    screenStateHolder.SaveableStateProvider(screen) {
                     when (screen) {
                         "now-playing" -> SoundprintNowPlayingScreen(
                             controller = playbackConnection.controller,
@@ -1679,7 +1682,7 @@ private fun SoundprintApp(
                             else -> ClapDiscoverScreen(libraryManager, clapScanner, playbackConnection) { selectedTab = 0 }
                         }
                     }
-
+                    }
                 }
                 // Float the mini player over the content viewport. Keeping this overlay
                 // inside the weighted screen Box prevents fillMaxSize() from consuming
