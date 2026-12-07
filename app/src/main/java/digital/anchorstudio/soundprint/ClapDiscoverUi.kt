@@ -583,24 +583,13 @@ fun ClapDiscoverScreen(
             try {
                 val profileSnapshot = profiles
                 val ranked = withContext(Dispatchers.Default) {
+                    val selectedId = mood?.id ?: legacyMood ?: return@withContext emptyList()
                     songSnapshot.mapNotNull { track ->
-                        val corrected = correctionSnapshot[track.id]
-                        if (legacyMood != null) {
-                            if (corrected != null) {
-                                return@mapNotNull if (legacyMoodLabelsForClapVibe(corrected).contains(legacyMood)) track to 1f else null
-                            }
-                            val profile = profileSnapshot[track.id] ?: return@mapNotNull null
-                            val score = profile.scores.entries.asSequence()
-                                .filter { (vibeId, _) -> legacyMoodLabelsForClapVibe(vibeId).contains(legacyMood) }
-                                .map { (_, storedScore) -> (storedScore * 2f - 1f).coerceIn(-1f, 1f) }
-                                .filter { it >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
-                                .maxOrNull()
-                            return@mapNotNull score?.let { track to it }
-                        }
-                        if (corrected == mood?.id) return@mapNotNull track to 1f
-                        if (corrected != null) return@mapNotNull null
-                        val score = profileSnapshot[track.id]?.similarity(mood!!) ?: return@mapNotNull null
-                        if (score < CLAP_MOOD_CONFIDENCE_THRESHOLD) null else track to score
+                        clapMoodMatchScore(
+                            profile = profileSnapshot[track.id],
+                            correction = correctionSnapshot[track.id],
+                            selectedMoodId = selectedId
+                        )?.let { track to it }
                     }.sortedByDescending { it.second }.take(30)
                 }
                 recommendations = ranked
