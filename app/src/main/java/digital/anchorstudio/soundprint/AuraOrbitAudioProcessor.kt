@@ -77,6 +77,13 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     private var lowPassState = 0f
     private var delayLine = FloatArray(2)
     private var delayWriteIndex = 0
+    @Volatile private var equalizerActive = false
+    @Volatile private var equalizerGainsDb = FloatArray(10)
+    private val equalizerGeneration = AtomicInteger(0)
+    private var handledEqualizerGeneration = 0
+    private var equalizerCoefficients = Array(10) { PeakingCoefficients.IDENTITY }
+    private val equalizerZ1 = Array(2) { FloatArray(10) }
+    private val equalizerZ2 = Array(2) { FloatArray(10) }
 
     fun setEnabled(value: Boolean) {
         if (enabled != value) {
@@ -118,6 +125,24 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     }
 
     fun setLowPassSoftening(value: Float) { lowPassSoftening = value.coerceIn(0.65f, 1f) }
+    /** Publishes a ten-band EQ curve; coefficient/state work stays on the audio thread. */
+    fun setAudioLabEqualizer(enabled: Boolean, levels: List<Float>, preamp: Float, bass: Float, treble: Float) {
+        val safePreamp = preamp.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        val safeBass = bass.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        val safeTreble = treble.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        val gains = FloatArray(10) { index ->
+            val manual = levels.getOrNull(index)?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+            ((manual + safePreamp + (if (index <= 2) safeBass else if (index >= 8) safeTreble else 0f))
+                .coerceIn(-1f, 1f) * 12f)
+        }
+        val active = enabled && gains.any { abs(it) >= 0.01f }
+        if (equalizerActive != active || !equalizerGainsDb.contentEquals(gains)) {
+            equalizerGainsDb = gains
+            equalizerActive = active
+            equalizerGeneration.incrementAndGet()
+        }
+    }
+
     fun setEstimatedOutputLatencySeconds(value: Float) { estimatedOutputLatencySeconds = value.coerceIn(0.025f, 0.120f) }
 
     /** A fresh immutable copy is made by the service thread, never by queueInput(). */
@@ -142,6 +167,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         }
         sampleRate = inputAudioFormat.sampleRate
         analyzer = if (analyzeAudio) AuraAudioAnalyzer(sampleRate) else null
+        rebuildEqualizerCoefficients()
         currentOrbitDurationSeconds = orbitDurationSeconds.toFloat()
         return AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
     }
@@ -149,6 +175,12 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     override fun queueInput(inputBuffer: ByteBuffer) {
         val requestedResetGeneration = resetGeneration.get()
         if (requestedResetGeneration != handledResetGeneration) resetAfterFade = true
+        val requestedEqualizerGeneration = equalizerGeneration.get()
+        if (requestedEqualizerGeneration != handledEqualizerGeneration) {
+            rebuildEqualizerCoefficients()
+            handledEqualizerGeneration = requestedEqualizerGeneration
+        }
+        val eqActiveForBuffer = equalizerActive
         val requestedAnalysisReset = analysisResetGeneration.get()
         if (requestedAnalysisReset != handledAnalysisResetGeneration || analysisEnabled != lastAnalysisEnabled) {
             analyzer?.reset()
@@ -192,14 +224,22 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
             val leftInput = leftSample.toFloat() / 32768f
             val rightInput = rightSample.toFloat() / 32768f
             if (analyzeAudio && analysisEnabled) analyzer?.processFrame((leftInput + rightInput) * 0.5f)
+            val dryLeft = if (eqActiveForBuffer) processEqualizerSample(leftInput, 0) else leftInput
+            val dryRight = if (eqActiveForBuffer) processEqualizerSample(rightInput, 1) else rightInput
             val targetMix = targetOrbitMix
             orbitMix = nextAuraOrbitMix(orbitMix, targetMix, resetAfterFade, rampStep)
             val mix = orbitMix.coerceIn(0f, 1f)
 
             if (mix <= 0f) {
-                // Exact source bypass while the orbit fades out or speaker mode is active.
-                output.putShort(leftSample)
-                output.putShort(rightSample)
+                // Preserve bit-exact source bypass when EQ is flat/off; otherwise emit the
+                // processed stereo samples even while Aura orbit itself is bypassed.
+                if (eqActiveForBuffer) {
+                    output.putShort(toPcm16(dryLeft))
+                    output.putShort(toPcm16(dryRight))
+                } else {
+                    output.putShort(leftSample)
+                    output.putShort(rightSample)
+                }
                 if (shouldCompleteAuraDspReset(resetAfterFade, mix)) {
                     resetDspState()
                     // Consume every reset request that arrived before this reset. A newer
@@ -215,7 +255,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
                 return@repeat
             }
 
-            val mono = (leftInput + rightInput) * 0.5f
+            val mono = (dryLeft + dryRight) * 0.5f
             val backness = ((1.0 - cos(orbitAngle)) * 0.5).toFloat()
             val pan = sin(orbitAngle).toFloat().coerceIn(-1f, 1f)
 
@@ -250,8 +290,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
             val orbitLeft = leftSignal * leftGain * rearGain
             val orbitRight = rightSignal * rightGain * rearGain
             // A short equal-power-style linear crossfade avoids abrupt route/toggle changes.
-            output.putShort(toPcm16(leftInput + (orbitLeft - leftInput) * mix))
-            output.putShort(toPcm16(rightInput + (orbitRight - rightInput) * mix))
+            output.putShort(toPcm16(dryLeft + (orbitLeft - dryLeft) * mix))
+            output.putShort(toPcm16(dryRight + (orbitRight - dryRight) * mix))
 
             orbitAngle += angleStep
             if (orbitAngle >= 2.0 * PI) orbitAngle -= 2.0 * PI
@@ -295,6 +335,63 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         (value.coerceIn(-1f, 1f) * 32767f).roundToInt()
             .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
 
+    private data class PeakingCoefficients(
+        val b0: Float,
+        val b1: Float,
+        val b2: Float,
+        val a1: Float,
+        val a2: Float
+    ) {
+        companion object {
+            val IDENTITY = PeakingCoefficients(1f, 0f, 0f, 0f, 0f)
+        }
+    }
+
+    /** Runs ten lightweight peaking filters independently for left and right PCM channels. */
+    private fun processEqualizerSample(input: Float, channel: Int): Float {
+        var sample = input
+        for (band in 0 until 10) {
+            val coefficients = equalizerCoefficients[band]
+            val output = coefficients.b0 * sample + equalizerZ1[channel][band]
+            equalizerZ1[channel][band] = coefficients.b1 * sample -
+                coefficients.a1 * output + equalizerZ2[channel][band]
+            equalizerZ2[channel][band] = coefficients.b2 * sample - coefficients.a2 * output
+            sample = output
+        }
+        return sample
+    }
+
+    /** Rebuilds biquad coefficients and clears filter history only at buffer boundaries. */
+    private fun rebuildEqualizerCoefficients() {
+        val gains = equalizerGainsDb
+        val rate = sampleRate
+        equalizerCoefficients = Array(10) { index ->
+            val gainDb = gains.getOrNull(index) ?: 0f
+            if (rate <= 0 || !gainDb.isFinite() || abs(gainDb) < 0.01f) {
+                PeakingCoefficients.IDENTITY
+            } else {
+                peakingCoefficients(EQ_FREQUENCIES_HZ[index].coerceAtMost(rate * 0.45f), rate, gainDb)
+            }
+        }
+        equalizerZ1.forEach { it.fill(0f) }
+        equalizerZ2.forEach { it.fill(0f) }
+    }
+
+    private fun peakingCoefficients(frequencyHz: Float, rate: Int, gainDb: Float): PeakingCoefficients {
+        val a = Math.pow(10.0, gainDb.toDouble() / 40.0)
+        val omega = 2.0 * PI * frequencyHz.toDouble() / rate.toDouble()
+        val cosine = cos(omega)
+        val alpha = sin(omega) / (2.0 * EQ_Q)
+        val a0 = 1.0 + alpha / a
+        return PeakingCoefficients(
+            b0 = ((1.0 + alpha * a) / a0).toFloat(),
+            b1 = ((-2.0 * cosine) / a0).toFloat(),
+            b2 = ((1.0 - alpha * a) / a0).toFloat(),
+            a1 = ((-2.0 * cosine) / a0).toFloat(),
+            a2 = ((1.0 - alpha / a) / a0).toFloat()
+        )
+    }
+
     private fun resetDspState() {
         orbitAngle = 0.0
         lowPassState = 0f
@@ -306,6 +403,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         val delayCapacity = max(2, (sampleRate * MAX_ITD_SECONDS).roundToInt() + 2)
         delayLine = FloatArray(delayCapacity)
         resetDspState()
+        handledEqualizerGeneration = equalizerGeneration.get()
+        rebuildEqualizerCoefficients()
         handledResetGeneration = resetGeneration.get()
         analyzer?.reset()
         handledAnalysisResetGeneration = analysisResetGeneration.get()
@@ -320,6 +419,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         sampleRate = 0
         delayLine = FloatArray(2)
         resetDspState()
+        equalizerCoefficients = Array(10) { PeakingCoefficients.IDENTITY }
+        handledEqualizerGeneration = equalizerGeneration.get()
         analyzer?.reset()
         analyzer = null
         publishedLevel = 0f; publishedBassBeat = 0f; publishedEnergy = 0f
@@ -330,6 +431,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     }
 
     private companion object {
+        val EQ_FREQUENCIES_HZ = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1_000f, 2_000f, 4_000f, 8_000f, 16_000f)
+        const val EQ_Q = 1.0
         const val MAX_ITD_SECONDS = 0.0006f
         const val MODE_CROSSFADE_SECONDS = 0.035f
     }
