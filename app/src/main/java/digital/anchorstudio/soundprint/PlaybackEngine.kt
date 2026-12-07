@@ -1024,12 +1024,13 @@ class SoundprintPlaybackService : MediaSessionService() {
                 Log.w("SoundprintPlayback", "Audio Lab EQ could not attach to playback session $sessionId.", it)
             }.getOrNull()
         }
-        if (effect != null) {
+        val activeEffect = effect
+        if (activeEffect != null) {
             runCatching {
-                val range = effect.bandLevelRange
+                val range = activeEffect.bandLevelRange
                 val maxMagnitude = maxOf(kotlin.math.abs(range[0].toInt()), kotlin.math.abs(range[1].toInt())).coerceAtLeast(1)
-                for (band in 0 until effect.numberOfBands.toInt()) {
-                    val frequencyHz = effect.getCenterFreq(band.toShort()).toInt() / 1000
+                for (band in 0 until activeEffect.numberOfBands.toInt()) {
+                    val frequencyHz = activeEffect.getCenterFreq(band.toShort()).toInt() / 1000
                     val index = when {
                         frequencyHz < 60 -> 0
                         frequencyHz < 125 -> 1
@@ -1046,12 +1047,12 @@ class SoundprintPlaybackService : MediaSessionService() {
                         (if (frequencyHz < 250) bass else if (frequencyHz > 5000) treble else 0f)
                     val level = (adjustment.coerceIn(-1f, 1f) * maxMagnitude)
                         .toInt().coerceIn(range[0].toInt(), range[1].toInt())
-                    effect.setBandLevel(band.toShort(), level.toShort())
+                    activeEffect.setBandLevel(band.toShort(), level.toShort())
                 }
-                effect.enabled = true
+                activeEffect.enabled = true
             }.onFailure {
                 Log.w("SoundprintPlayback", "Audio Lab EQ settings could not be applied to session $sessionId.", it)
-                runCatching { effect?.enabled = false }
+                runCatching { activeEffect.enabled = false }
             }
         }
         if (standby) {
@@ -1427,6 +1428,10 @@ class SoundprintPlaybackService : MediaSessionService() {
     }
 
     private companion object {
+        private val AUDIO_LAB_PREF_KEYS = setOf(
+            "audio_lab_enabled", "audio_lab_eq_levels", "audio_lab_effective_eq_levels",
+            "audio_lab_preamp", "audio_lab_bass", "audio_lab_treble"
+        )
         const val KEY_AURA_MODE_ACTIVE = "aura_mode_active"
         const val KEY_AURA_PRESET = "aura_preset"
         const val KEY_SPATIAL_AUDIO_ENABLED = "spatial_audio_enabled"
