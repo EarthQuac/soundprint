@@ -347,8 +347,7 @@ fun SoundprintNowPlayingScreen(
             "Rock" to listOf(0.45f, 0.3f, -0.1f, -0.25f, 0.05f, 0.3f, 0.5f, 0.55f, 0.45f, 0.45f),
             "Pop" to listOf(-0.1f, 0.05f, 0.2f, 0.35f, 0.25f, 0f, -0.05f, -0.05f, 0.05f, 0.1f),
             "Jazz" to listOf(0.25f, 0.15f, 0f, 0.15f, -0.1f, -0.1f, 0f, 0.1f, 0.2f, 0.3f),
-            "Classical" to listOf(0.35f, 0.25f, 0.1f, 0f, -0.1f, -0.1f, 0f, 0.15f, 0.25f, 0.35f),
-            "Custom" to List(10) { 0f }
+            "Classical" to listOf(0.35f, 0.25f, 0.1f, 0f, -0.1f, -0.1f, 0f, 0.15f, 0.25f, 0.35f)
         )
     }
     var eqLevels by remember {
