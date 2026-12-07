@@ -347,8 +347,8 @@ fun SoundprintNowPlayingScreen(
     val headphoneProfiles = remember {
         linkedMapOf(
             "Sony WH-1000XM4 (ANC on)" to listOf(-0.38f, -0.43f, -0.71f, -0.49f, -0.37f, -0.41f, -0.45f, -0.23f, -0.63f, 0f),
-            "Sony WH-1000XM5" to listOf(-0.70f, -0.62f, -0.78f, -0.67f, -0.47f, -0.15f, -0.31f, -0.20f, -0.23f, 0f)
-            ,"Sennheiser HD 600" to listOf(0f, -0.15f, -0.44f, -0.51f, -0.41f, -0.44f, -0.38f, -0.42f, -0.23f, -0.69f)
+            "Sony WH-1000XM5" to listOf(-0.70f, -0.62f, -0.78f, -0.67f, -0.47f, -0.15f, -0.31f, -0.20f, -0.23f, 0f),
+            "Sennheiser HD 600" to listOf(0f, -0.15f, -0.44f, -0.51f, -0.41f, -0.44f, -0.38f, -0.42f, -0.23f, -0.69f)
         )
     }
     val eqPresets = remember {
