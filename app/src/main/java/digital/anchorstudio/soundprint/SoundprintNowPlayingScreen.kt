@@ -1111,7 +1111,7 @@ fun SoundprintNowPlayingScreen(
                     maxWidthOverride = 440.dp,
                     onDismissRequest = { infoOpen = false },
                     content = {
-                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        Column(Modifier.fillMaxWidth()) {
                 val fileName = track?.uri?.let { runCatching { Uri.parse(it).lastPathSegment.orEmpty() }.getOrDefault("") }.orEmpty()
                 val extension = fileName.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()
                 val mime = track?.mimeType.orEmpty()
