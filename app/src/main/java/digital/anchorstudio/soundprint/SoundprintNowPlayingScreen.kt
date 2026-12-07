@@ -1510,6 +1510,9 @@ fun SoundprintNowPlayingScreen(
                     label = "audio-lab-curve-$index"
                 ).value
             }
+            val eqCurvePrimary = MaterialTheme.colorScheme.primary
+            val eqCurveSecondary = MaterialTheme.colorScheme.secondary
+            val eqCurveAxis = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
             Canvas(Modifier.fillMaxWidth().height(112.dp)) {
                 val horizontalInset = 10.dp.toPx()
                 val topInset = 10.dp.toPx()
@@ -1520,10 +1523,9 @@ fun SoundprintNowPlayingScreen(
                 val bottom = size.height - bottomInset
                 val baseline = (top + bottom) / 2f
                 val amplitude = (bottom - top) * 0.38f
-                val primary = MaterialTheme.colorScheme.primary
-                val secondary = MaterialTheme.colorScheme.secondary
-                val axisColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                drawLine(axisColor, Offset(left, baseline), Offset(right, baseline), strokeWidth = 1.dp.toPx())
+                val primary = eqCurvePrimary
+                val secondary = eqCurveSecondary
+                drawLine(eqCurveAxis, Offset(left, baseline), Offset(right, baseline), strokeWidth = 1.dp.toPx())
 
                 val barWidth = 7.dp.toPx()
                 val points = animatedEqCurve.mapIndexed { index, value ->
