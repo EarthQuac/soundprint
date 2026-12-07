@@ -73,7 +73,8 @@ internal fun SoundprintSongsLibraryScreen(
     onBack: () -> Unit,
     twinSenseController: TwinSenseScanController,
     initialRecycleBinOpen: Boolean = false,
-    onInitialRecycleBinConsumed: () -> Unit = {}
+    onInitialRecycleBinConsumed: () -> Unit = {},
+    onRecycleBinBack: (() -> Unit)? = null
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val scope = rememberCoroutineScope()
@@ -144,7 +145,10 @@ internal fun SoundprintSongsLibraryScreen(
         }
     }
 
-    BackHandler(enabled = recycleOpen) { recycleOpen = false }
+    fun leaveRecycleBin() {
+        if (onRecycleBinBack != null) onRecycleBinBack() else recycleOpen = false
+    }
+    BackHandler(enabled = recycleOpen) { leaveRecycleBin() }
 
     val matchingTracks = remember(tracks, query) {
         tracks.filter { track ->
@@ -194,7 +198,7 @@ internal fun SoundprintSongsLibraryScreen(
     if (recycleOpen) {
         SoundprintRecycleBinPage(
             items = recycleItems,
-            onBack = { recycleOpen = false },
+            onBack = { leaveRecycleBin() },
             onRestore = { entry -> confirmRestoreEntry = entry },
             onRestoreAll = { confirmRestoreAll = true },
             onEmpty = { confirmEmptyBin = true },
