@@ -343,6 +343,7 @@ fun SoundprintNowPlayingScreen(
     var selectedHeadphone by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_headphone", "") ?: "") }
     var outputRoute by remember { mutableStateOf("speaker") }
     var loadedEqProfileKey by remember { mutableStateOf("") }
+    var eqMemoryScope by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_memory_scope", "Song") ?: "Song") }
     val headphoneProfiles = remember {
         linkedMapOf(
             "Sony WH-1000XM4 (ANC on)" to listOf(-0.38f, -0.43f, -0.71f, -0.49f, -0.37f, -0.41f, -0.45f, -0.23f, -0.63f, 0f),
@@ -396,8 +397,11 @@ fun SoundprintNowPlayingScreen(
             .putString("audio_lab_preset", selectedEqPreset)
             .apply()
     }
-    LaunchedEffect(autoEqEnabled, selectedHeadphone) {
-        playbackOptionsPrefs.edit().putBoolean("audio_lab_auto", autoEqEnabled).putString("audio_lab_headphone", selectedHeadphone).apply()
+    LaunchedEffect(autoEqEnabled, selectedHeadphone, eqMemoryScope) {
+        playbackOptionsPrefs.edit().putBoolean("audio_lab_auto", autoEqEnabled)
+            .putString("audio_lab_headphone", selectedHeadphone)
+            .putString("audio_lab_memory_scope", eqMemoryScope)
+            .apply()
     }
     DisposableEffect(audioManager) {
         fun updateEqRoute() {
@@ -423,7 +427,13 @@ fun SoundprintNowPlayingScreen(
         updateEqRoute()
         onDispose { runCatching { audioManager.unregisterAudioDeviceCallback(callback) } }
     }
-    val eqProfileKey = "audio_lab_profile:" + trackId + ":" + outputRoute
+    val eqMemoryId = when (eqMemoryScope) {
+        "Album" -> album.takeIf { it.isNotBlank() } ?: trackId
+        "Genre" -> genre.takeIf { it.isNotBlank() } ?: trackId
+        "Queue" -> queueIds.sorted().joinToString(",").takeIf { it.isNotBlank() } ?: trackId
+        else -> trackId
+    }
+    val eqProfileKey = "audio_lab_profile:" + eqMemoryScope + ":" + eqMemoryId + ":" + outputRoute
     LaunchedEffect(eqProfileKey) {
         loadedEqProfileKey = ""
         val values = playbackOptionsPrefs.getString(eqProfileKey, null)?.split("|")
@@ -435,6 +445,14 @@ fun SoundprintNowPlayingScreen(
             selectedEqPreset = values[4]
             selectedHeadphone = values[5]
             eqLevels = values[6].split(",").let { saved -> List(10) { i -> saved.getOrNull(i)?.toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f } }
+        } else {
+            eqEnabled = true
+            bass = 0f
+            treble = 0f
+            preamp = 0f
+            selectedEqPreset = "Flat"
+            selectedHeadphone = ""
+            eqLevels = List(10) { 0f }
         }
         loadedEqProfileKey = eqProfileKey
     }
@@ -1462,7 +1480,9 @@ fun SoundprintNowPlayingScreen(
             PlayerChoiceRow(listOf("Off").filter { "Off".contains(headphoneQuery, ignoreCase = true) } + matchingHeadphones, if (selectedHeadphone.isBlank()) "Off" else selectedHeadphone) {
                 selectedHeadphone = if (it == "Off") "" else it
             }
-            Text("Saved per song and output: " + outputRoute.substringBefore(':'), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Remember EQ for", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            PlayerChoiceRow(listOf("Song", "Album", "Genre", "Queue"), eqMemoryScope) { eqMemoryScope = it }
+            Text("Output: " + outputRoute.substringBefore(':'), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Presets", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             PlayerChoiceRow(eqPresets.keys.toList(), selectedEqPreset) { preset ->
                 selectedEqPreset = preset
