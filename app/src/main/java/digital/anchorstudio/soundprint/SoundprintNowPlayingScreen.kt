@@ -582,10 +582,10 @@ fun SoundprintNowPlayingScreen(
     // Aura bass, reverb and optional virtualizer are owned by PlaybackService so
     // both the active and standby crossfade audio sessions receive the same effects.
 
-    val autoEqCurve = if (autoEqEnabled) when (clapGenreProfile?.primaryMood?.id) {
-        "club_and_festival", "heavy_and_aggressive", "gym_intensity" -> listOf(0.30f, 0.24f, 0.16f, 0.06f, 0f, 0f, 0f, 0f, 0f, 0f)
-        "calm_and_grounded", "sleepy_and_dreamy", "acoustic_unplugged" -> listOf(0.10f, 0.08f, 0.05f, 0.08f, 0.10f, 0.08f, 0.02f, -0.04f, -0.08f, -0.10f)
-        "focus_and_concentration", "study_and_learning" -> listOf(0.04f, 0.02f, 0f, 0.02f, 0.06f, 0.10f, 0.08f, 0.02f, 0f, 0f)
+    val autoEqCurve = if (autoEqEnabled) when (clapGenreProfile?.primaryMood?.category) {
+        "Main Character", "Groove" -> listOf(0.30f, 0.24f, 0.16f, 0.06f, 0f, 0f, 0f, 0f, 0f, 0f)
+        "Chill", "Late Night", "Feels" -> listOf(0.10f, 0.08f, 0.05f, 0.08f, 0.10f, 0.08f, 0.02f, -0.04f, -0.08f, -0.10f)
+        "Focus" -> listOf(0.04f, 0.02f, 0f, 0.02f, 0.06f, 0.10f, 0.08f, 0.02f, 0f, 0f)
         else -> List(10) { 0f }
     } else List(10) { 0f }
     val headphoneCurve = headphoneProfiles[selectedHeadphone] ?: List(10) { 0f }
