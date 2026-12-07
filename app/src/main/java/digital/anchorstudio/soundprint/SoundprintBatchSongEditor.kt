@@ -88,6 +88,9 @@ internal fun SoundprintSongsLibraryScreen(
     var sortMenuExpanded by remember { mutableStateOf(false) }
     var recycleOpen by remember { mutableStateOf(initialRecycleBinOpen) }
     var confirmEmptyBin by remember { mutableStateOf(false) }
+    var confirmRestoreEntry by remember { mutableStateOf<RecycleBinEntry?>(null) }
+    var confirmRestoreAll by remember { mutableStateOf(false) }
+    var recycleActionBusy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var informationTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -192,8 +195,10 @@ internal fun SoundprintSongsLibraryScreen(
         SoundprintRecycleBinPage(
             items = recycleItems,
             onBack = { recycleOpen = false },
-            onRestore = { entry -> scope.launch { withContext(Dispatchers.IO) { library.restoreFromRecycleBin(entry.track.id) }; refreshLibrary() } },
-            onEmpty = { confirmEmptyBin = true }
+            onRestore = { entry -> confirmRestoreEntry = entry },
+            onRestoreAll = { confirmRestoreAll = true },
+            onEmpty = { confirmEmptyBin = true },
+            actionsEnabled = !recycleActionBusy
         )
     } else Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -535,14 +540,16 @@ internal fun SoundprintSongsLibraryScreen(
         )
     }
 
-    if (confirmEmptyBin) {
+    confirmRestoreEntry?.let { entry ->
         SoundprintTab(
-            title = "Empty Recycle Bin?",
+            title = "Restore song?",
+            subtitle = entry.track.title,
             context = SoundprintTabContext.LIBRARY,
-            onDismissRequest = { confirmEmptyBin = false },
+            onDismissRequest = { if (!recycleActionBusy) confirmRestoreEntry = null },
+            dismissEnabled = !recycleActionBusy,
             content = {
                 Text(
-                    "This permanently removes the selected tracks from Soundprint's library and history. Original audio files on your device are not deleted.",
+                    "Restore this song to your Soundprint library? It will be removed from the Recycle Bin and become available in your library again.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -551,19 +558,119 @@ internal fun SoundprintSongsLibraryScreen(
             actions = listOf(
                 SoundprintTabAction(
                     label = "Cancel",
-                    onClick = { confirmEmptyBin = false },
-                    style = SoundprintTabActionStyle.SECONDARY
+                    onClick = { confirmRestoreEntry = null },
+                    style = SoundprintTabActionStyle.SECONDARY,
+                    enabled = !recycleActionBusy
                 ),
                 SoundprintTabAction(
-                    label = "Empty bin",
+                    label = if (recycleActionBusy) "Restoring…" else "Restore song",
+                    onClick = {
+                        confirmRestoreEntry = null
+                        recycleActionBusy = true
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) { library.restoreFromRecycleBin(entry.track.id) }
+                                refreshLibrary()
+                            }.onSuccess {
+                                SoundprintNotificationCenter.success("Song restored", "${entry.track.title} is back in your Soundprint library.")
+                            }.onFailure { error ->
+                                SoundprintNotificationCenter.error("Could not restore song", error.message ?: "Please try again.")
+                            }
+                            recycleActionBusy = false
+                        }
+                    },
+                    style = SoundprintTabActionStyle.PRIMARY,
+                    enabled = !recycleActionBusy,
+                    icon = SoundprintIcons.ArchiveRestore
+                )
+            )
+        )
+    }
+
+    if (confirmRestoreAll) {
+        val restoreCount = recycleItems.size
+        SoundprintTab(
+            title = "Restore all songs?",
+            context = SoundprintTabContext.LIBRARY,
+            onDismissRequest = { if (!recycleActionBusy) confirmRestoreAll = false },
+            dismissEnabled = !recycleActionBusy,
+            content = {
+                Text(
+                    "Restore all $restoreCount songs to your Soundprint library? They will be removed from the Recycle Bin and available in your library again.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            actions = listOf(
+                SoundprintTabAction("Cancel", { confirmRestoreAll = false }, SoundprintTabActionStyle.SECONDARY, enabled = !recycleActionBusy),
+                SoundprintTabAction(
+                    label = if (recycleActionBusy) "Restoring…" else "Restore all",
+                    onClick = {
+                        confirmRestoreAll = false
+                        val entries = recycleItems.toList()
+                        recycleActionBusy = true
+                        scope.launch {
+                            val results = withContext(Dispatchers.IO) {
+                                entries.map { entry ->
+                                    entry to runCatching { library.restoreFromRecycleBin(entry.track.id) }
+                                }
+                            }
+                            refreshLibrary()
+                            val restored = results.count { it.second.isSuccess }
+                            val failed = results.size - restored
+                            when {
+                                failed == 0 -> SoundprintNotificationCenter.success("All songs restored", "$restored songs are back in your Soundprint library.")
+                                restored == 0 -> SoundprintNotificationCenter.error("Could not restore songs", "None of the $failed songs could be restored.")
+                                else -> SoundprintNotificationCenter.warning("Some songs were restored", "$restored restored; $failed could not be restored. Check the Recycle Bin for remaining songs.")
+                            }
+                            recycleActionBusy = false
+                        }
+                    },
+                    style = SoundprintTabActionStyle.PRIMARY,
+                    enabled = !recycleActionBusy,
+                    icon = SoundprintIcons.ArchiveRestore
+                )
+            )
+        )
+    }
+
+    if (confirmEmptyBin) {
+        val deleteCount = recycleItems.size
+        SoundprintTab(
+            title = "Delete all from Recycle Bin?",
+            context = SoundprintTabContext.LIBRARY,
+            onDismissRequest = { if (!recycleActionBusy) confirmEmptyBin = false },
+            dismissEnabled = !recycleActionBusy,
+            content = {
+                Text(
+                    "This permanently removes all $deleteCount songs from Soundprint's library and listening history. You cannot restore them in Soundprint after deletion. The original audio files on your device will not be deleted.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            actions = listOf(
+                SoundprintTabAction("Cancel", { confirmEmptyBin = false }, SoundprintTabActionStyle.SECONDARY, enabled = !recycleActionBusy),
+                SoundprintTabAction(
+                    label = if (recycleActionBusy) "Deleting…" else "Delete all",
                     onClick = {
                         confirmEmptyBin = false
+                        recycleActionBusy = true
                         scope.launch {
-                            withContext(Dispatchers.IO) { library.emptyRecycleBin() }
-                            refreshLibrary()
+                            runCatching {
+                                withContext(Dispatchers.IO) { library.emptyRecycleBin() }
+                                refreshLibrary()
+                            }.onSuccess {
+                                SoundprintNotificationCenter.success("Recycle Bin deleted", "$deleteCount songs were permanently removed from Soundprint's library. They cannot be restored.")
+                            }.onFailure { error ->
+                                SoundprintNotificationCenter.error("Could not delete Recycle Bin", error.message ?: "Please try again.")
+                            }
+                            recycleActionBusy = false
                         }
                     },
                     style = SoundprintTabActionStyle.DESTRUCTIVE,
+                    enabled = !recycleActionBusy,
                     icon = SoundprintIcons.Trash
                 )
             )
@@ -669,7 +776,9 @@ private fun SoundprintRecycleBinPage(
     items: List<RecycleBinEntry>,
     onBack: () -> Unit,
     onRestore: (RecycleBinEntry) -> Unit,
-    onEmpty: () -> Unit
+    onRestoreAll: () -> Unit,
+    onEmpty: () -> Unit,
+    actionsEnabled: Boolean
 ) {
     val sortedItems = remember(items) { items.sortedByDescending { it.removedAt } }
     Column(Modifier.fillMaxSize()) {
@@ -700,8 +809,38 @@ private fun SoundprintRecycleBinPage(
                     Text("Restore songs to your library within 30 days. Original audio files on your device are never deleted.",
                         Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (sortedItems.isNotEmpty()) TextButton(onClick = onEmpty) {
-                    Text("Empty bin", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (sortedItems.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRestoreAll,
+                    enabled = actionsEnabled,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
+                ) {
+                    SoundprintIcon(SoundprintIcons.ArchiveRestore, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Restore all", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                }
+                Button(
+                    onClick = onEmpty,
+                    enabled = actionsEnabled,
+                    modifier = Modifier.weight(1f).height(44.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                ) {
+                    SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Delete all", fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -738,7 +877,7 @@ private fun SoundprintRecycleBinPage(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 16.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(sortedItems, key = { it.track.id }) { entry ->
@@ -754,7 +893,7 @@ private fun SoundprintRecycleBinPage(
                             Text("${entry.reason} · ${batchDaysRemaining(entry.removedAt)} days left",
                                 Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        TextButton(onClick = { onRestore(entry) }) {
+                        TextButton(onClick = { onRestore(entry) }, enabled = actionsEnabled) {
                             SoundprintIcon(SoundprintIcons.ArchiveRestore, null, Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Restore", fontSize = 11.sp)
