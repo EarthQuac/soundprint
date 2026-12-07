@@ -177,7 +177,8 @@ fun SoundprintNowPlayingMoodSection(
             )?.let { song to it }
         }.sortedByDescending { it.second }.take(30)
     }
-    val recommendationIds = recommendations.map { it.first.id }
+    val queueRecommendations = recommendations.filter { it.first.id != currentTrackId }
+    val recommendationIds = queueRecommendations.map { it.first.id }
 
     LaunchedEffect(musicRecommendationsEnabled) {
         if (!musicRecommendationsEnabled) {
@@ -198,7 +199,7 @@ fun SoundprintNowPlayingMoodSection(
                 attempts++
             }
             if (playback.controller != null) {
-                playback.replaceUpcoming(recommendations.map { it.first })
+                playback.replaceUpcoming(queueRecommendations.map { it.first })
             }
         }
     }
@@ -213,9 +214,9 @@ fun SoundprintNowPlayingMoodSection(
         moodStatus = when {
             scan.modelDownloadRequired -> "Download the offline CLAP2 model once to start matching your songs."
             recommendations.isNotEmpty() && unanalysed > 0 ->
-                "Queue updated with " + recommendations.size + " matching songs. Checking " + unanalysed + " songs without saved CLAP profiles; new matches will join automatically."
+                "Found " + recommendations.size + " matching songs. Added " + queueRecommendations.size + " upcoming songs; checking " + unanalysed + " unscanned songs for more matches."
             recommendations.isNotEmpty() ->
-                "Queue updated with " + recommendations.size + " matching songs for " + mood.label + "."
+                "Found " + recommendations.size + " matching songs for " + mood.label + "; " + queueRecommendations.size + " upcoming songs added to your queue."
             scan.running && unanalysed > 0 ->
                 "Checking " + unanalysed + " songs without saved CLAP profiles. New matches will join your queue automatically."
             scan.failed > 0 && !scan.running ->
@@ -363,6 +364,46 @@ fun SoundprintNowPlayingMoodSection(
                         lineHeight = 16.sp,
                         color = if (scan.stage == "Error") Color(0xFFD97968) else MaterialTheme.colorScheme.primary
                     )
+                }
+
+                if (selectedMood != null) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 12.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(horizontal = 11.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Matches for " + selectedMood!!.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Spacer(Modifier.weight(1f))
+                            Text(recommendations.size.toString(), fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
+                        if (recommendations.isEmpty()) {
+                            Text(
+                                if (scan.running) "Scanning your library. New matches will appear here automatically."
+                                else "No saved matches yet. Check the scan status below or try another mood.",
+                                fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            recommendations.take(6).forEachIndexed { index, (song, score) ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text((index + 1).toString(), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(18.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(song.title, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(song.artist.ifBlank { "Unknown artist" }, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text(String.format(java.util.Locale.getDefault(), "%.2f", score), fontSize = 9.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            if (recommendations.size > 6) {
+                                Text("+" + (recommendations.size - 6) + " more matches", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
 
                 if (tracks.isNotEmpty()) {
