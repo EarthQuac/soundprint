@@ -149,7 +149,7 @@ private fun TwinSenseAdvancedSpotlight() {
                     .background(scheme.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                SoundprintIcon(SoundprintIcons.AudioWaveform, null, Modifier.size(20.dp), tint = scheme.primary)
+                TwinSenseMark(Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text("THE FEATURE YOU SELECTED", fontSize = 9.sp, letterSpacing = 1.2.sp,
