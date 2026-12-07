@@ -348,7 +348,13 @@ fun SoundprintNowPlayingScreen(
         linkedMapOf(
             "Sony WH-1000XM4 (ANC on)" to listOf(-0.38f, -0.43f, -0.71f, -0.49f, -0.37f, -0.41f, -0.45f, -0.23f, -0.63f, 0f),
             "Sony WH-1000XM5" to listOf(-0.70f, -0.62f, -0.78f, -0.67f, -0.47f, -0.15f, -0.31f, -0.20f, -0.23f, 0f),
-            "Sennheiser HD 600" to listOf(0f, -0.15f, -0.44f, -0.51f, -0.41f, -0.44f, -0.38f, -0.42f, -0.23f, -0.69f)
+            "Sennheiser HD 600" to listOf(0f, -0.15f, -0.44f, -0.51f, -0.41f, -0.44f, -0.38f, -0.42f, -0.23f, -0.69f),
+            "AKG K371" to listOf(-0.557f, -0.378f, -0.494f, -0.492f, -0.400f, -0.449f, -0.353f, -0.031f, -0.361f, -0.295f),
+            "Audio-Technica ATH-M50x" to listOf(-0.233f, -0.227f, -0.497f, -0.231f, -0.168f, -0.231f, -0.187f, -0.212f, -0.088f, -0.583f),
+            "Beyerdynamic DT 770 Pro" to listOf(-0.620f, -0.573f, -0.615f, -0.246f, -0.373f, -0.431f, -0.362f, -0.162f, -0.588f, -0.756f),
+            "Beyerdynamic DT 990 Pro" to listOf(-0.087f, -0.330f, -0.508f, -0.457f, -0.244f, -0.332f, -0.314f, -0.428f, -0.692f, -1.103f),
+            "Sennheiser HD 650" to listOf(-0.013f, -0.183f, -0.465f, -0.539f, -0.433f, -0.452f, -0.353f, -0.359f, -0.130f, -0.611f),
+            "Sennheiser HD 599" to listOf(-0.013f, -0.180f, -0.542f, -0.618f, -0.456f, -0.357f, -0.168f, -0.449f, -0.194f, -0.478f)
         )
     }
     val eqPresets = remember {
