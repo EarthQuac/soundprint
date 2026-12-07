@@ -241,6 +241,14 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var standbyPlaylistBassBoost: BassBoost? = null
     private var standbyPlaylistBassEqualizer: Equalizer? = null
     private var standbyPlaylistBassSessionId = 0
+    // Audio Lab EQ belongs to the playback service so active and standby
+    // crossfade sessions receive the same session-bound processing.
+    private var audioLabEqualizer: Equalizer? = null
+    private var audioLabSessionId = 0
+    private var audioLabConfigKey = ""
+    private var standbyAudioLabEqualizer: Equalizer? = null
+    private var standbyAudioLabSessionId = 0
+    private var standbyAudioLabConfigKey = ""
     private data class AuraToneEffects(
         val bassBoost: BassBoost?,
         val reverb: EnvironmentalReverb?,
@@ -270,6 +278,9 @@ class SoundprintPlaybackService : MediaSessionService() {
         ) {
             applyAuraProcessorOptions()
         }
+    }
+    private val audioLabOptionsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key in AUDIO_LAB_PREF_KEYS) applyAudioLabEqualizer()
     }
     @Volatile private var queueRestoreFinished = false
     private var destroyed = false
@@ -349,8 +360,10 @@ class SoundprintPlaybackService : MediaSessionService() {
         standbyPlayer.shuffleOrder = NoRepeatShuffleOrder(0)
         mediaSession = MediaSession.Builder(this, player).build()
         playbackOptions.registerOnSharedPreferenceChangeListener(auraOptionsListener)
+        playbackOptions.registerOnSharedPreferenceChangeListener(audioLabOptionsListener)
         registerAuraAudioDeviceCallback()
         applyAuraProcessorOptions()
+        applyAudioLabEqualizer()
         handler.post(maintenance)
         servicePlayerListener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -474,6 +487,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         flushListeningTime()
         persistQueue()
         playbackOptions.unregisterOnSharedPreferenceChangeListener(auraOptionsListener)
+        playbackOptions.unregisterOnSharedPreferenceChangeListener(audioLabOptionsListener)
         auraToneEffects.keys.toList().forEach(::releaseAuraToneEffects)
         auraDeviceCallback?.let { callback ->
             runCatching { auraAudioManager?.unregisterAudioDeviceCallback(callback) }
@@ -503,6 +517,14 @@ class SoundprintPlaybackService : MediaSessionService() {
         runCatching { standbyPlaylistBassEqualizer?.release() }
         standbyPlaylistBassEqualizer = null
         standbyPlaylistBassSessionId = 0
+        runCatching { audioLabEqualizer?.release() }
+        audioLabEqualizer = null
+        audioLabSessionId = 0
+        audioLabConfigKey = ""
+        runCatching { standbyAudioLabEqualizer?.release() }
+        standbyAudioLabEqualizer = null
+        standbyAudioLabSessionId = 0
+        standbyAudioLabConfigKey = ""
         drainListeningWrites()
         // Let queued history writes finish, then stop the scope so nothing outlives the service.
         val writesRunning = synchronized(listeningWriteQueue) { listeningWriteInFlight }
@@ -892,6 +914,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         if (::standbyPlayer.isInitialized) standbyPlayer.pauseAtEndOfMediaItems = pauseAtEnd
         applyLoudnessLeveling()
         applyPlaylistBassBoost()
+        applyAudioLabEqualizer()
         applyAuraToneEffects()
 
         val wasCrossfading = crossfadePending || crossfadeActive
@@ -926,6 +949,117 @@ class SoundprintPlaybackService : MediaSessionService() {
             player.volume = sleepBaseVolume * (remaining.toFloat() / SLEEP_FADE_MS.toFloat()).coerceIn(0f, 1f)
         } else {
             player.volume = sleepBaseVolume
+        }
+    }
+
+    /**
+     * Audio Lab's graphic EQ is attached to the real Media3 audio sessions.
+     * Keep active and standby sessions in sync so crossfades never drop the EQ.
+     */
+    private fun applyAudioLabEqualizer() {
+        if (!::player.isInitialized) return
+        val enabled = playbackOptions.getBoolean("audio_lab_enabled", true)
+        val levels = playbackOptions.getString("audio_lab_effective_eq_levels", null)
+            ?.split(",")
+            ?.let { saved -> List(10) { index ->
+                saved.getOrNull(index)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+            } } ?: playbackOptions.getString("audio_lab_eq_levels", null)
+            ?.split(",")
+            ?.let { saved -> List(10) { index ->
+                saved.getOrNull(index)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+            } } ?: List(10) { 0f }
+        val preamp = playbackOptions.getFloat("audio_lab_preamp", 0f).takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        val bass = playbackOptions.getFloat("audio_lab_bass", 0f).takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        val treble = playbackOptions.getFloat("audio_lab_treble", 0f).takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
+        val configKey = listOf(enabled, preamp, bass, treble, levels.joinToString(",")).joinToString("|")
+        applyAudioLabEqualizerToSession(player.audioSessionId, enabled, levels, preamp, bass, treble, configKey, standby = false)
+        if (::standbyPlayer.isInitialized) {
+            applyAudioLabEqualizerToSession(standbyPlayer.audioSessionId, enabled, levels, preamp, bass, treble, configKey, standby = true)
+        }
+    }
+
+    private fun applyAudioLabEqualizerToSession(
+        sessionId: Int,
+        enabled: Boolean,
+        levels: List<Float>,
+        preamp: Float,
+        bass: Float,
+        treble: Float,
+        configKey: String,
+        standby: Boolean
+    ) {
+        if (sessionId <= 0) return
+        val currentSession = if (standby) standbyAudioLabSessionId else audioLabSessionId
+        val currentConfig = if (standby) standbyAudioLabConfigKey else audioLabConfigKey
+        var effect = if (standby) standbyAudioLabEqualizer else audioLabEqualizer
+        if (currentSession != sessionId) {
+            runCatching { effect?.release() }
+            effect = null
+            if (standby) {
+                standbyAudioLabEqualizer = null
+                standbyAudioLabSessionId = sessionId
+                standbyAudioLabConfigKey = ""
+            } else {
+                audioLabEqualizer = null
+                audioLabSessionId = sessionId
+                audioLabConfigKey = ""
+            }
+        }
+        if (currentSession == sessionId && currentConfig == configKey) return
+        val hasAdjustment = enabled && (preamp != 0f || bass != 0f || treble != 0f || levels.any { it != 0f })
+        if (!hasAdjustment) {
+            runCatching { effect?.enabled = false }
+            if (standby) standbyAudioLabConfigKey = configKey else audioLabConfigKey = configKey
+            return
+        }
+        if (effect == null) {
+            effect = runCatching {
+                Equalizer(0, sessionId).also { candidate ->
+                    if (!candidate.hasControl() || candidate.numberOfBands.toInt() <= 0) {
+                        candidate.release()
+                        throw IllegalStateException("The audio session does not expose a controllable equalizer")
+                    }
+                }
+            }.onFailure {
+                Log.w("SoundprintPlayback", "Audio Lab EQ could not attach to playback session $sessionId.", it)
+            }.getOrNull()
+        }
+        if (effect != null) {
+            runCatching {
+                val range = effect.bandLevelRange
+                val maxMagnitude = maxOf(kotlin.math.abs(range[0].toInt()), kotlin.math.abs(range[1].toInt())).coerceAtLeast(1)
+                for (band in 0 until effect.numberOfBands.toInt()) {
+                    val frequencyHz = effect.getCenterFreq(band.toShort()).toInt() / 1000
+                    val index = when {
+                        frequencyHz < 60 -> 0
+                        frequencyHz < 125 -> 1
+                        frequencyHz < 250 -> 2
+                        frequencyHz < 500 -> 3
+                        frequencyHz < 1000 -> 4
+                        frequencyHz < 2000 -> 5
+                        frequencyHz < 4000 -> 6
+                        frequencyHz < 8000 -> 7
+                        frequencyHz < 12000 -> 8
+                        else -> 9
+                    }
+                    val adjustment = levels[index] + preamp +
+                        (if (frequencyHz < 250) bass else if (frequencyHz > 5000) treble else 0f)
+                    val level = (adjustment.coerceIn(-1f, 1f) * maxMagnitude)
+                        .toInt().coerceIn(range[0].toInt(), range[1].toInt())
+                    effect.setBandLevel(band.toShort(), level.toShort())
+                }
+                effect.enabled = true
+            }.onFailure {
+                Log.w("SoundprintPlayback", "Audio Lab EQ settings could not be applied to session $sessionId.", it)
+                runCatching { effect?.enabled = false }
+            }
+        }
+        if (standby) {
+            standbyAudioLabEqualizer = effect
+            standbyAudioLabConfigKey = configKey
+        } else {
+            audioLabEqualizer = effect
+            audioLabConfigKey = configKey
         }
     }
 
