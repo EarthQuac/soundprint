@@ -26,6 +26,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -70,7 +72,8 @@ data class PlaybackQueueSnapshot(
     val shuffleEnabled: Boolean = false,
     val repeatMode: SoundprintRepeatMode = SoundprintRepeatMode.OFF,
     val savedAtMs: Long = 0L,
-    val shuffleIndices: List<Int> = emptyList()
+    val shuffleIndices: List<Int> = emptyList(),
+    val wasPlaying: Boolean = false
 )
 
 /**
@@ -129,7 +132,8 @@ class PlaybackQueueStore(context: Context) {
                 savedAtMs = json.optLong("savedAtMs", 0L).coerceAtLeast(0L),
                 shuffleIndices = (json.optJSONArray("shuffleIndices") ?: JSONArray()).let { array ->
                     (0 until array.length()).map { array.optInt(it, -1) }.filter { it >= 0 }
-                }
+                },
+                wasPlaying = json.optBoolean("wasPlaying", false)
             )
         }.getOrDefault(PlaybackQueueSnapshot())
     }
@@ -143,6 +147,7 @@ class PlaybackQueueStore(context: Context) {
             put("repeatMode", snapshot.repeatMode.name)
             put("savedAtMs", System.currentTimeMillis())
             put("shuffleIndices", JSONArray(snapshot.shuffleIndices))
+            put("wasPlaying", snapshot.wasPlaying)
         }
         preferences.edit().putString(KEY_SNAPSHOT, json.toString()).apply()
     }
@@ -321,6 +326,15 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId(MEDIA_NOTIFICATION_CHANNEL_ID)
+                .setChannelName(R.string.media_playback_channel_name)
+                .build()
+                .apply { setSmallIcon(R.drawable.ic_notification_soundprint) }
+        )
+        // A stop/close action should clear the media card instead of leaving an idle player notification.
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
         // Aura is activated by the live Now Playing surface; don't resurrect stale slow playback after a restart.
         // A/B comparison is transient. Clear a stale reference bypass if Android killed
         // the process while the user was listening to the comparison side.
@@ -355,7 +369,15 @@ class SoundprintPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         standbyPlayer.shuffleOrder = NoRepeatShuffleOrder(0)
-        mediaSession = MediaSession.Builder(this, player).build()
+        val closePlaybackButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(R.drawable.ic_notification_close)
+            .setDisplayName("Close player")
+            .setPlayerCommand(Player.COMMAND_STOP)
+            .setSlots(intArrayOf(CommandButton.SLOT_OVERFLOW))
+            .build()
+        mediaSession = MediaSession.Builder(this, player)
+            .setMediaButtonPreferences(listOf(closePlaybackButton))
+            .build()
         playbackOptions.registerOnSharedPreferenceChangeListener(auraOptionsListener)
         playbackOptions.registerOnSharedPreferenceChangeListener(audioLabOptionsListener)
         registerAuraAudioDeviceCallback()
@@ -1195,6 +1217,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         player.shuffleOrder = NoRepeatShuffleOrder.fromOrder(resolved.size, restoredShuffleIndices)
         player.shuffleModeEnabled = saved.shuffleEnabled
         player.prepare()
+        if (saved.wasPlaying) player.play()
         activeTrackId = player.currentMediaItem?.mediaId
         activeMediaIndex = restoredIndex
         activeOccurrenceKey = if (activeTrackId == null) null else "restored:${restoredIndex}:${activeTrackId}"
@@ -1216,7 +1239,8 @@ class SoundprintPlaybackService : MediaSessionService() {
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toSoundprintRepeatMode(),
-                shuffleIndices = (player.shuffleOrder as? NoRepeatShuffleOrder)?.snapshotIndices().orEmpty()
+                shuffleIndices = (player.shuffleOrder as? NoRepeatShuffleOrder)?.snapshotIndices().orEmpty(),
+                wasPlaying = player.playWhenReady || player.isPlaying
             )
         )
         lastPersistElapsedMs = SystemClock.elapsedRealtime()
@@ -1357,6 +1381,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         const val KEY_CROSSFADE_SECONDS = "crossfade_seconds"
         const val KEY_GAPLESS_ENABLED = "gapless_enabled"
         const val KEY_LOUDNESS_LEVELING = "loudness_leveling"
+        const val MEDIA_NOTIFICATION_CHANNEL_ID = "soundprint_media_playback"
     }
 }
 
