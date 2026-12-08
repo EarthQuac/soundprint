@@ -1,9 +1,18 @@
 package digital.anchorstudio.soundprint
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoundprintEqualizerTest {
+    @Test
+    fun comparisonReferenceBypassesEqWithoutChangingTheSavedEnabledSetting() {
+        assertTrue(shouldApplySoundprintEq(enabled = true, compareReference = false))
+        assertFalse(shouldApplySoundprintEq(enabled = true, compareReference = true))
+        assertFalse(shouldApplySoundprintEq(enabled = false, compareReference = false))
+    }
+
     @Test
     fun manualBandGainMapsToTwelveDecibels() {
         assertEquals(6f, soundprintEqBandGainDb(true, 0.5f, 0f, 0f, 0f, 4), 0.0001f)

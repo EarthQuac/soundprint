@@ -346,6 +346,9 @@ fun SoundprintNowPlayingScreen(
     var eqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_enabled", true)) }
     var preamp by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_preamp", 0f).coerceIn(-1f, 1f)) }
     var selectedEqPreset by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_preset", "Flat") ?: "Flat") }
+    var customEqPresets by remember { mutableStateOf(decodeCustomEqPresets(playbackOptionsPrefs.getString("audio_lab_custom_presets", null))) }
+    var newEqPresetName by remember { mutableStateOf("") }
+    var eqCompareReference by remember { mutableStateOf(false) }
     var autoEqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_auto", false)) }
     var outputRoute by remember { mutableStateOf("speaker") }
     var loadedEqProfileKey by remember { mutableStateOf("") }
@@ -396,6 +399,17 @@ fun SoundprintNowPlayingScreen(
             .putFloat("audio_lab_preamp", preamp.coerceIn(-1f, 1f))
             .putString("audio_lab_preset", selectedEqPreset)
             .apply()
+    }
+    LaunchedEffect(customEqPresets) {
+        playbackOptionsPrefs.edit()
+            .putString("audio_lab_custom_presets", encodeCustomEqPresets(customEqPresets))
+            .apply()
+    }
+    LaunchedEffect(eqCompareReference) {
+        playbackOptionsPrefs.edit().putBoolean("audio_lab_ab_reference", eqCompareReference).apply()
+    }
+    DisposableEffect(Unit) {
+        onDispose { playbackOptionsPrefs.edit().putBoolean("audio_lab_ab_reference", false).apply() }
     }
     LaunchedEffect(autoEqEnabled, eqMemoryScope) {
         playbackOptionsPrefs.edit().putBoolean("audio_lab_auto", autoEqEnabled)
@@ -518,6 +532,9 @@ fun SoundprintNowPlayingScreen(
             }
             if (key == null || key == "aura_force_speaker_orbit") {
                 forceAuraOrbitOnSpeakers = preferences.getBoolean("aura_force_speaker_orbit", false)
+            }
+            if (key == "audio_lab_ab_reference") {
+                eqCompareReference = preferences.getBoolean("audio_lab_ab_reference", false)
             }
             // Service recreation clears Aura to guarantee 1.0x playback speed. Keep the UI
             // honest without closing it when the user deliberately selects the Off preset.
@@ -1505,9 +1522,10 @@ fun SoundprintNowPlayingScreen(
         icon = SoundprintIcons.SlidersHorizontal,
         context = SoundprintTabContext.AUDIO_EDITOR,
         maxWidthOverride = 560.dp,
-        onDismissRequest = { equalizerOpen = false },
+        onDismissRequest = { eqCompareReference = false; equalizerOpen = false },
         actionsContent = {
             TextButton(onClick = {
+                eqCompareReference = false
                 eqEnabled = true
                 eqLevels = List(10) { 0f }
                 bass = 0f
@@ -1516,16 +1534,27 @@ fun SoundprintNowPlayingScreen(
                 selectedEqPreset = "Flat"
             }) { Text("Reset") }
             Spacer(Modifier.weight(1f))
-            Button(onClick = { equalizerOpen = false }) { Text("Done") }
+            Button(onClick = { eqCompareReference = false; equalizerOpen = false }) { Text("Done") }
         },
         content = {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Equalizer", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text(if (eqEnabled) "Adjusting playback" else "Bypassed", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        when {
+                            eqCompareReference -> "B · Reference (EQ bypassed)"
+                            eqEnabled -> "A · EQ enabled"
+                            else -> "EQ bypassed"
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                SoundprintSwitch(checked = eqEnabled, onCheckedChange = { eqEnabled = it })
+                SoundprintSwitch(checked = eqEnabled, onCheckedChange = {
+                    eqEnabled = it
+                    if (!it) eqCompareReference = false
+                })
             }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -1562,13 +1591,68 @@ fun SoundprintNowPlayingScreen(
                 }
                 SoundprintSwitch(checked = autoEqEnabled, onCheckedChange = { autoEqEnabled = it })
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("A/B compare", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("Switch between your EQ and the bypassed reference", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                SoundprintSwitch(checked = eqCompareReference, onCheckedChange = { eqCompareReference = it }, enabled = eqEnabled)
+            }
             Text("Remember EQ for", fontSize = 12.sp, fontWeight = FontWeight.Medium)
             PlayerChoiceRow(listOf("Song", "Album", "Genre", "Queue"), eqMemoryScope) { eqMemoryScope = it }
             Text("Output: " + outputRoute.substringBefore(':'), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Presets", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            PlayerChoiceRow(eqPresets.keys.toList(), selectedEqPreset) { preset ->
+            PlayerChoiceRow(eqPresets.keys.toList() + customEqPresets.map { it.name }, selectedEqPreset) { preset ->
                 selectedEqPreset = preset
-                eqLevels = eqPresets[preset] ?: eqLevels
+                val customPreset = customEqPresets.firstOrNull { it.name.equals(preset, ignoreCase = true) }
+                if (customPreset != null) {
+                    eqLevels = customPreset.levels
+                    bass = customPreset.bass
+                    treble = customPreset.treble
+                    preamp = customPreset.preamp
+                } else {
+                    eqLevels = eqPresets[preset] ?: eqLevels
+                }
+            }
+            OutlinedTextField(
+                value = newEqPresetName,
+                onValueChange = { newEqPresetName = it.take(MAX_CUSTOM_EQ_PRESET_NAME_LENGTH) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Save current EQ preset") },
+                placeholder = { Text("Preset name") },
+                singleLine = true,
+                colors = soundprintOutlinedFieldColors()
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = normalizeCustomEqPresetName(newEqPresetName).isNotBlank(),
+                    onClick = {
+                        val name = normalizeCustomEqPresetName(newEqPresetName)
+                        val duplicate = customEqPresets.any { it.name.equals(name, ignoreCase = true) }
+                        when {
+                            name.isBlank() -> SoundprintNotificationCenter.warning("Enter a preset name")
+                            eqPresets.keys.any { it.equals(name, ignoreCase = true) } -> SoundprintNotificationCenter.warning("Choose a different name", "Built-in presets cannot be overwritten.")
+                            customEqPresets.size >= MAX_CUSTOM_EQ_PRESETS && !duplicate -> SoundprintNotificationCenter.warning("Preset limit reached", "Delete a saved preset before adding another.")
+                            else -> {
+                                customEqPresets = upsertCustomEqPreset(
+                                    customEqPresets,
+                                    CustomEqPreset(name, eqLevels, bass, treble, preamp)
+                                )
+                                selectedEqPreset = name
+                                newEqPresetName = ""
+                                SoundprintNotificationCenter.success("EQ preset saved", name)
+                            }
+                        }
+                    }
+                ) { Text("Save preset") }
+                val selectedCustomPreset = customEqPresets.firstOrNull { it.name.equals(selectedEqPreset, ignoreCase = true) }
+                if (selectedCustomPreset != null) {
+                    TextButton(onClick = {
+                        customEqPresets = customEqPresets.filterNot { it.name.equals(selectedCustomPreset.name, ignoreCase = true) }
+                        selectedEqPreset = "Custom"
+                        SoundprintNotificationCenter.success("EQ preset deleted", selectedCustomPreset.name)
+                    }) { Text("Delete selected") }
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("Preamp", fontSize = 12.sp, fontWeight = FontWeight.Medium)

@@ -46,6 +46,9 @@ internal fun shouldCompleteAuraDspReset(resetPending: Boolean, currentMix: Float
 internal fun hasUnprocessedAuraDspReset(currentGeneration: Int, handledGeneration: Int): Boolean =
     currentGeneration != handledGeneration
 
+internal fun shouldApplySoundprintEq(enabled: Boolean, compareReference: Boolean): Boolean =
+    enabled && !compareReference
+
 internal fun soundprintEqBandGainDb(
     enabled: Boolean,
     level: Float,

@@ -322,7 +322,12 @@ class SoundprintPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         // Aura is activated by the live Now Playing surface; don't resurrect stale slow playback after a restart.
-        playbackOptions.edit().putBoolean(KEY_AURA_MODE_ACTIVE, false).apply()
+        // A/B comparison is transient. Clear a stale reference bypass if Android killed
+        // the process while the user was listening to the comparison side.
+        playbackOptions.edit()
+            .putBoolean(KEY_AURA_MODE_ACTIVE, false)
+            .putBoolean("audio_lab_ab_reference", false)
+            .apply()
         queueStore = PlaybackQueueStore(this)
         library = MusicLibraryManager.getInstance(applicationContext)
         val audioAttributes = AudioAttributes.Builder()
@@ -942,7 +947,10 @@ class SoundprintPlaybackService : MediaSessionService() {
      */
     private fun applyAudioLabEqualizer() {
         if (!::player.isInitialized) return
-        val enabled = playbackOptions.getBoolean("audio_lab_enabled", true)
+        val enabled = shouldApplySoundprintEq(
+            playbackOptions.getBoolean("audio_lab_enabled", true),
+            playbackOptions.getBoolean("audio_lab_ab_reference", false)
+        )
         val levels = playbackOptions.getString("audio_lab_effective_eq_levels", null)
             ?.split(",")
             ?.let { saved -> List(10) { index ->
@@ -1325,7 +1333,7 @@ class SoundprintPlaybackService : MediaSessionService() {
     private companion object {
         private val AUDIO_LAB_PREF_KEYS = setOf(
             "audio_lab_enabled", "audio_lab_eq_levels", "audio_lab_effective_eq_levels",
-            "audio_lab_preamp", "audio_lab_bass", "audio_lab_treble"
+            "audio_lab_preamp", "audio_lab_bass", "audio_lab_treble", "audio_lab_ab_reference"
         )
         const val KEY_AURA_MODE_ACTIVE = "aura_mode_active"
         const val KEY_AURA_PRESET = "aura_preset"
