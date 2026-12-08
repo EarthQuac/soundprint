@@ -772,7 +772,10 @@ class MusicLibraryDatabase(context: Context) :
                             is Int -> values.put(key,value)
                             is Long -> values.put(key,value)
                             is Double -> values.put(key,value)
-                            is String -> if(table=="soundprint_fingerprints" && key=="compressed_features") {
+                            is String -> if(
+                                (table=="soundprint_fingerprints" && key=="compressed_features") ||
+                                (table=="clap_audio_embeddings" && key=="embedding")
+                            ) {
                                 values.put(key,android.util.Base64.decode(value,android.util.Base64.DEFAULT))
                             } else values.put(key,value)
                             else -> values.put(key,value.toString())
