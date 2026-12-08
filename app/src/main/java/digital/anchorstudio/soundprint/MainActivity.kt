@@ -897,8 +897,7 @@ class MainActivity : ComponentActivity() {
                             // Rescan folders can rebuild the library after a clear.
                             folderWatchEnabled = false
                             preferences.edit().putBoolean("folder_watch_enabled", false).apply()
-                            withContext(Dispatchers.IO) { libraryManager.clearAllLibraryData() }
-                            refreshLibraryState()
+                            withContext(Dispatchers.IO) { libraryManager.clearAllLibraryData() }                            refreshLibraryState()
                             libraryStatus = "Library cleared. Your saved music locations are kept, so use Rescan folders to rebuild your library. Original audio files are untouched."
                         }
                     },
@@ -1797,8 +1796,7 @@ private fun SoundprintApp(
         SoundprintProGate.lockedFeature?.let { feature ->
             SoundprintUpgradePrompt(
                 feature = feature,
-                onExplore = {
-                    SoundprintProGate.lockedFeature = null
+                onExplore = {                    SoundprintProGate.lockedFeature = null
                     openPro(feature)
                 },
                 onDismiss = { SoundprintProGate.lockedFeature = null }
@@ -2697,8 +2695,7 @@ private fun ArtistHomeScreen(
                                         }.onFailure { actionError = it.message ?: "Could not add song to album." }
                                         busy = false
                                     }
-                                }.padding(horizontal = 9.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                }.padding(horizontal = 9.dp, vertical = 11.dp),                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             NativeArtwork(album.artworkUri, album.id, Modifier.size(38.dp), 8)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -3010,9 +3007,12 @@ private fun ProHeaderAction(onClick: () -> Unit) {
         modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        // Use the canonical Soundprint four-point sparkle marker; never a text badge.
-        // ProFeatureBadge automatically hides the marker for entitled accounts.
-        ProFeatureBadge()
+        // The Pro entry point is permanent navigation, not a gated feature badge.
+        // Keep the canonical marker visible for both Free and Pro accounts.
+        SoundprintProSparkle(
+            modifier = Modifier.size(16.dp),
+            contentDescription = "Soundprint Pro"
+        )
     }
 }
 
@@ -3597,8 +3597,7 @@ private fun SettingsScreen(
                                         fontSize = 9.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                    )                                }
                             }
                         }
                     }
