@@ -716,9 +716,9 @@ class MusicLibraryManager(context:Context) {
     fun writeBackup(output:java.io.OutputStream) = repository.writeBackup(output, state.exportBackupTables())
 
     fun restoreBackup(input:java.io.InputStream, replaceExisting:Boolean=false):Int {
-        val bytes = input.readBytes()
+        val bytes = readLibraryBackup(input)
         val root = JSONObject(bytes.toString(Charsets.UTF_8))
-        val restoredLibrary = repository.restoreBackup(bytes.inputStream(), replaceExisting)
+        val restoredLibrary = repository.restoreBackup(root, replaceExisting)
         val restoredManagement = state.restoreBackupTables(root.optJSONObject("managementTables") ?: JSONObject(), replaceExisting)
         return restoredLibrary + restoredManagement
     }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -23,6 +24,25 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
+
+private const val MAX_LIBRARY_BACKUP_BYTES = 128L * 1024L * 1024L
+
+/** Read external backups with a hard ceiling so malformed files cannot exhaust app memory. */
+internal fun readLibraryBackup(input: InputStream): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        total += count
+        require(total <= MAX_LIBRARY_BACKUP_BYTES) {
+            "This library backup is larger than Soundprint's 128 MB restore limit."
+        }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
 
 data class MusicTrack(
     val id: String, val uri: String, val title: String, val artist: String,
@@ -716,14 +736,24 @@ class MusicLibraryDatabase(context: Context) :
     }
 
     fun restoreBackup(input:InputStream,replaceExisting:Boolean):Int {
-        val root=JSONObject(input.readBytes().toString(Charsets.UTF_8))
+        val root=JSONObject(readLibraryBackup(input).toString(Charsets.UTF_8))
+        return restoreBackup(root, replaceExisting)
+    }
+
+    fun restoreBackup(root: JSONObject, replaceExisting:Boolean):Int {
         require(root.optString("format")=="soundprint-native-library") { "This is not a Soundprint library backup." }
         require(root.optInt("formatVersion",0) in 1..1) { "This backup version is not supported." }
         val tables=root.optJSONObject("tables") ?: throw IllegalArgumentException("Backup is missing its data tables.")
+        require(tables.optJSONArray("tracks") != null) { "Backup is missing the tracks table." }
+        backupTables.forEach { table ->
+            tables.optJSONArray(table)?.let { rows ->
+                for (index in 0 until rows.length()) rows.getJSONObject(index)
+            }
+        }
         val db=writableDatabase;var restored=0;db.beginTransaction()
         try {
             if(replaceExisting) backupTables.asReversed().forEach { db.delete(it,null,null) }
-            val order=listOf("tracks","library_sources","library_file_sources","track_sources","playlists","playlist_tracks","soundprint_trash","soundprint_fingerprints","audio_analysis_cache","library_scan_errors")
+            val order=listOf("tracks","library_sources","library_file_sources","track_sources","playlists","playlist_tracks","soundprint_trash","soundprint_fingerprints","audio_analysis_cache","clap_audio_embeddings","library_scan_errors")
             order.forEach { table ->
                 val rows=tables.optJSONArray(table) ?: JSONArray()
                 // Column names from the backup file end up in SQL text, so only accept real columns.
@@ -1395,6 +1425,7 @@ class MusicLibraryRepository(context:Context) {
     }
     fun writeBackup(output:OutputStream, managementTables:JSONObject? = null)=db.writeBackup(output, managementTables)
     fun restoreBackup(input:InputStream,replaceExisting:Boolean=false)=db.restoreBackup(input,replaceExisting)
+    fun restoreBackup(root:JSONObject,replaceExisting:Boolean=false)=db.restoreBackup(root,replaceExisting)
 
     fun removeTrackRecord(id:String) {
         db.removeTrackRecord(id)

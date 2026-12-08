@@ -214,6 +214,41 @@ class MusicLibraryDatabaseTest {
         db.close()
     }
 
+    @Test fun mergeRestoreIncludesClapEmbeddings() {
+        val db = MusicLibraryDatabase(context)
+        val item = track("content://music/clap-backup")
+        db.upsert(item)
+        db.saveClapEmbedding(item, "test-model", floatArrayOf(0.6f, 0.8f))
+        val backup = ByteArrayOutputStream()
+        db.writeBackup(backup)
+
+        db.deleteClapEmbedding(item.id)
+        db.restoreBackup(ByteArrayInputStream(backup.toByteArray()), replaceExisting = false)
+
+        assertArrayEquals(floatArrayOf(0.6f, 0.8f), db.clapEmbedding(item, "test-model")!!, 0.0001f)
+        db.close()
+    }
+
+    @Test fun malformedReplacementBackupDoesNotClearExistingLibrary() {
+        val db = MusicLibraryDatabase(context)
+        val item = track("content://music/keep-on-invalid-backup")
+        db.upsert(item)
+
+        val malformed = org.json.JSONObject()
+            .put("format", "soundprint-native-library")
+            .put("formatVersion", 1)
+            .put("tables", org.json.JSONObject())
+        try {
+            db.restoreBackup(malformed, replaceExisting = true)
+            fail("A backup missing its tables must be rejected.")
+        } catch (_: IllegalArgumentException) {
+            // Validation happens before the replacement transaction starts.
+        }
+
+        assertNotNull(db.findById(item.id))
+        db.close()
+    }
+
     @Test fun persistsOriginalAudioFileNameForDuplicateCleanup() {
         val db = MusicLibraryDatabase(context)
         val original = track("content://music/numbered-copy").copy(fileName = "Song (1).mp3")
