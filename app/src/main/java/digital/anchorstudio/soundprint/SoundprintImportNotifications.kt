@@ -96,7 +96,7 @@ class SoundprintImportNotifications(context: Context) {
     fun failed(message: String) {
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
-                .setSmallIcon(SoundprintIcons.CircleAlert)
+                .setSmallIcon(R.drawable.ic_notification_soundprint)
                 .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle("Music import stopped")
                 .setContentText(message.ifBlank { "Soundprint couldn't finish importing your music." })
