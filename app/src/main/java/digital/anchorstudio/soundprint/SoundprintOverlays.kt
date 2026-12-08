@@ -152,7 +152,7 @@ internal fun SoundprintAddMusicDialog(
                 SoundprintMenuItem("Choose one audio file", SoundprintIcons.Music2, onClick = onChooseSingle)
                 SoundprintMenuItem("Scan a music folder", SoundprintIcons.FolderOpen, onClick = onChooseFolder)
                 SoundprintMenuItem("Import from link", SoundprintIcons.Link, onClick = onImportLink)
-                SoundprintMenuItem("Rescan saved folders", SoundprintIcons.RefreshCw, onClick = onRescan)
+                SoundprintMenuItem("Find all music on device", SoundprintIcons.RefreshCw, onClick = onRescan)
             }
         }
     )
