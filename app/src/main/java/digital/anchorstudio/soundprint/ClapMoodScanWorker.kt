@@ -33,6 +33,7 @@ internal object ClapMoodScanWork {
     const val PROGRESS_FAILED = "failed"
     const val PROGRESS_PENDING = "pending"
     const val PROGRESS_MODEL_PERCENT = "model_percent"
+    const val PROGRESS_LAST_COMPLETED_TRACK_ID = "last_completed_track_id"
 
     fun progressData(state: ClapLibraryScanState): Data = workDataOf(
         PROGRESS_STAGE to state.stage,
@@ -43,7 +44,8 @@ internal object ClapMoodScanWork {
         PROGRESS_TOTAL to state.total,
         PROGRESS_FAILED to state.failed,
         PROGRESS_PENDING to state.pending,
-        PROGRESS_MODEL_PERCENT to state.modelPercent
+        PROGRESS_MODEL_PERCENT to state.modelPercent,
+        PROGRESS_LAST_COMPLETED_TRACK_ID to state.lastCompletedTrackId
     )
 }
 
