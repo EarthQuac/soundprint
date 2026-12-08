@@ -34,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,7 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
               founderRemaining: Int = 0, founderCapacity: Int = 100, founderOfferEnabled: Boolean = false, founderMessage: String? = null,
               signedIn: Boolean = false, onSignIn: (() -> Unit)? = null,
               focusFeature: String? = null) {
+    var policiesOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ProPageHeader(onBack)
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
@@ -124,12 +126,13 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
                 Text("Soundprint remains free to use for your music. Paid plans are not available until checkout launches. Founder Access remains subject to available spots and eligibility.",
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp), fontSize = 11.sp, lineHeight = 17.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Pro Terms   ·   Refund & Cancellation   ·   Privacy Policy   ·   Terms of Service",
-                    modifier = Modifier.fillMaxWidth(), fontSize = 10.sp, lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { policiesOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("View policies", fontSize = 11.sp, lineHeight = 16.sp)
+                }
             }
         }
     }
+    if (policiesOpen) SoundprintPolicyCenter(onDismissRequest = { policiesOpen = false })
 }
 
 @Composable

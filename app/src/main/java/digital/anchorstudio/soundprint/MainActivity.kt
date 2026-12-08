@@ -3380,6 +3380,7 @@ private fun SettingsScreen(
     var seekSeconds by remember { mutableIntStateOf(playbackPrefs.getInt("double_tap_seek_seconds", 10).coerceIn(5, 60)) }
     var replaceQueue by remember { mutableStateOf(playbackPrefs.getBoolean("replace_queue_on_play", false)) }
     var customArtwork by remember { mutableStateOf(artworkPreferences.getBoolean("custom_artwork_enabled", false)) }
+    var policiesOpen by remember { mutableStateOf(false) }
     val listeningPreferences = remember(settingsContext) { SoundprintListeningPreferences.preferences(settingsContext) }
     var historyEnabled by remember { mutableStateOf(SoundprintListeningPreferences.historyEnabled(settingsContext)) }
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(settingsContext)) }
@@ -3834,7 +3835,7 @@ private fun SettingsScreen(
                 SettingsSection("ABOUT") {
                     SettingsActionRow("Help & Info", "Learn how local playback, stats and backups work", "Open", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("help-info"))) { helpDialog = true }
                     SettingsActionRow("Soundprint Pro", "Explore Pro features", "View Pro", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("pro")), onClick = onOpenPro)
-                    SettingsActionRow("About & Legal", "Privacy, Terms, Pro terms, refunds and copyright", "View policies")
+                    SettingsActionRow("About & Legal", "Privacy, Terms, Pro terms, refunds and copyright", "View policies", onClick = { policiesOpen = true })
                     SettingsActionRow("Version", "Soundprint 1.0 · offline-first player", "1.0.0", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("version")))
                 }
             }
@@ -3878,6 +3879,7 @@ private fun SettingsScreen(
         },
         actions = listOf(SoundprintTabAction("Got it", { helpDialog = false }, SoundprintTabActionStyle.PRIMARY))
     )
+    if (policiesOpen) SoundprintPolicyCenter(onDismissRequest = { policiesOpen = false })
 }
 
 @Composable

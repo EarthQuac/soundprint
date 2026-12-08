@@ -1,0 +1,46 @@
+package digital.anchorstudio.soundprint
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SoundprintLegalPoliciesTest {
+    @Test
+    fun policyCenterContainsTheDraftDocumentsAndCurrentAvailabilityFacts() {
+        val documents = soundprintLegalDocuments.associateBy { it.id }
+
+        assertEquals(
+            setOf("privacy", "terms", "pro", "refunds", "copyright", "deletion"),
+            documents.keys
+        )
+        assertTrue(documents.values.all { it.title.isNotBlank() && it.sections.isNotEmpty() })
+
+        val proText = documents.getValue("pro").sections.joinToString(" ") { it.body }
+        val refundText = documents.getValue("refunds").sections.joinToString(" ") { it.body }
+        assertTrue(proText.contains("paid subscriptions are not available"))
+        assertTrue(refundText.contains("there is no Soundprint purchase to cancel or refund"))
+    }
+
+    @Test
+    fun childDataDraftDoesNotClaimGuardianConsentIsImplemented() {
+        val privacyText = documentsText("privacy")
+
+        assertTrue(privacyText.contains("anyone under 18 is a child"))
+        assertTrue(privacyText.contains("written consent"))
+        assertTrue(privacyText.contains("does not yet contain a guardian-consent flow"))
+        assertFalse(privacyText.contains("guardian consent has been verified"))
+    }
+
+    @Test
+    fun accountDeletionCopySeparatesCloudDeletionFromLocalLibraryData() {
+        val deletionText = documentsText("deletion")
+
+        assertTrue(deletionText.contains("SOUNDPRINT/DELETE"))
+        assertTrue(deletionText.contains("local audio files and local library are not deleted"))
+        assertTrue(deletionText.contains("account-deletion"))
+    }
+
+    private fun documentsText(id: String): String =
+        soundprintLegalDocuments.single { it.id == id }.sections.joinToString(" ") { it.body }
+}
