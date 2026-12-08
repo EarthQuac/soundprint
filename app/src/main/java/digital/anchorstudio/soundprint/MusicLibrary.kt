@@ -9,6 +9,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
@@ -1080,6 +1081,76 @@ class MusicLibraryRepository(context:Context) {
             visited++;onProgress(LibraryScanProgress(name,visited,imported,0,errors.size))
         }
         LibraryScanResult(visited,imported,updated,0,unavailable,errors)
+    }
+
+    /** Scan the device-wide MediaStore audio collection after Android grants audio access. */
+    suspend fun scanDeviceAudio(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult = withContext(Dispatchers.IO) {
+        val permission = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            android.Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(app, permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException("Allow Soundprint to access music and audio before scanning your device library.")
+        }
+        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DISPLAY_NAME
+        )
+        val errors = mutableListOf<LibraryScanError>()
+        var visited = 0
+        var imported = 0
+        var updated = 0
+        var skipped = 0
+        val cursor = app.contentResolver.query(
+            collection,
+            projection,
+            null,
+            null,
+            "${MediaStore.Audio.Media.DISPLAY_NAME} COLLATE NOCASE ASC"
+        ) ?: throw IllegalStateException("Android could not read the device music library.")
+        cursor.use { rows ->
+            val idColumn = rows.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val nameColumn = rows.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val total = rows.count
+            onProgress(LibraryScanProgress("Device music", 0, 0, 0, 0, total, 0, "Finding audio files", "Scanning device"))
+            while (rows.moveToNext()) {
+                coroutineContext.ensureActive()
+                visited++
+                val mediaUri = android.content.ContentUris.withAppendedId(collection, rows.getLong(idColumn))
+                val name = rows.getString(nameColumn) ?: "Audio file $visited"
+                try {
+                    val file = DocumentFile.fromSingleUri(app, mediaUri)
+                    if (file == null || !file.isFile || !isSupported(file)) {
+                        skipped++
+                    } else {
+                        val track = readMetadata(file, collection.toString(), isCustomArtworkEnabled())
+                        val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
+                        if (db.upsert(track.copy(duplicateOf = canonical))) imported++ else updated++
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    skipped++
+                    val message = error.message ?: "Could not read this audio file."
+                    errors += LibraryScanError(mediaUri.toString(), message)
+                    db.recordScanError(collection.toString(), mediaUri.toString(), message)
+                }
+                onProgress(LibraryScanProgress(
+                    sourceName = "Device music",
+                    visited = visited,
+                    imported = imported,
+                    skipped = skipped,
+                    errors = errors.size,
+                    total = total,
+                    updated = updated,
+                    currentTitle = name,
+                    stage = "Importing device music"
+                ))
+            }
+        }
+        LibraryScanResult(visited, imported, updated, skipped, 0, errors)
     }
 
     suspend fun rescanAllSavedSources(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult {
