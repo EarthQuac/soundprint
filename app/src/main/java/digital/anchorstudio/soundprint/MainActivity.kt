@@ -1881,7 +1881,7 @@ private fun SoundprintApp(
                                 nowPlayingOpen = true
                             },
                             SoundprintTabActionStyle.PRIMARY,
-                        weight = 1.35f
+                            weight = 1.35f
                         ),
                         SoundprintTabAction(
                             "Not now",
