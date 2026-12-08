@@ -335,17 +335,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-            val audioLibraryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Manifest.permission.READ_MEDIA_AUDIO
-            } else {
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            }
-            val audioLibraryPermissionLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                if (granted) scope.launch { scanDeviceAndSavedMusic() }
-                else libraryStatus = "Music access was not allowed. You can still add music by choosing a folder or individual audio files."
-            }
 
             var libraryTrackCount by remember { mutableIntStateOf(0) }
             var librarySources by remember { mutableStateOf(emptyList<MusicLibrarySource>()) }
@@ -405,6 +394,17 @@ class MainActivity : ComponentActivity() {
                 } catch (error: Exception) {
                     libraryStatus = "Music scan failed: ${error.message ?: "Unknown error"}"
                 }
+            }
+            val audioLibraryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            val audioLibraryPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) scope.launch { scanDeviceAndSavedMusic() }
+                else libraryStatus = "Music access was not allowed. You can still add music by choosing a folder or individual audio files."
             }
             suspend fun importPendingWatchedFolderSongs(): Int {
                 val pending = watchedFolderPendingUris.distinct()
