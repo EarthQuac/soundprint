@@ -1797,7 +1797,8 @@ private fun SoundprintApp(
         SoundprintProGate.lockedFeature?.let { feature ->
             SoundprintUpgradePrompt(
                 feature = feature,
-                onExplore = {                    SoundprintProGate.lockedFeature = null
+                onExplore = {
+                    SoundprintProGate.lockedFeature = null
                     openPro(feature)
                 },
                 onDismiss = { SoundprintProGate.lockedFeature = null }
@@ -2696,7 +2697,8 @@ private fun ArtistHomeScreen(
                                         }.onFailure { actionError = it.message ?: "Could not add song to album." }
                                         busy = false
                                     }
-                                }.padding(horizontal = 9.dp, vertical = 11.dp),                            verticalAlignment = Alignment.CenterVertically
+                                }.padding(horizontal = 9.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             NativeArtwork(album.artworkUri, album.id, Modifier.size(38.dp), 8)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -3598,7 +3600,8 @@ private fun SettingsScreen(
                                         fontSize = 9.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )                                }
+                                    )
+                                }
                             }
                         }
                     }
