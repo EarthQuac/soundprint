@@ -897,7 +897,8 @@ class MainActivity : ComponentActivity() {
                             // Rescan folders can rebuild the library after a clear.
                             folderWatchEnabled = false
                             preferences.edit().putBoolean("folder_watch_enabled", false).apply()
-                            withContext(Dispatchers.IO) { libraryManager.clearAllLibraryData() }                            refreshLibraryState()
+                            withContext(Dispatchers.IO) { libraryManager.clearAllLibraryData() }
+                            refreshLibraryState()
                             libraryStatus = "Library cleared. Your saved music locations are kept, so use Rescan folders to rebuild your library. Original audio files are untouched."
                         }
                     },
