@@ -201,7 +201,7 @@ fun MusicTrack.toSoundprintMediaItem(artworkData: ByteArray? = null): MediaItem 
         .setAlbumTitle(album.ifBlank { "Soundprint" })
         .apply {
             if (artwork != null) setArtworkUri(artwork)
-            if (!artworkData.isNullOrEmpty()) {
+            if (artworkData != null && artworkData.isNotEmpty()) {
                 setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
             }
         }
@@ -416,7 +416,7 @@ class SoundprintPlaybackService : MediaSessionService() {
                     .populate(currentMetadata)
                     .setArtworkUri(Uri.parse(resolvedArtworkUri))
                     .apply {
-                        if (!artworkBytes.isNullOrEmpty()) {
+                        if (artworkBytes != null && artworkBytes.isNotEmpty()) {
                             setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                         }
                     }
