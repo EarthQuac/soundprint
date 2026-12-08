@@ -87,7 +87,8 @@ class PlaybackEngineTest {
             positionMs = 48_321L,
             shuffleEnabled = true,
             repeatMode = SoundprintRepeatMode.ONE,
-            shuffleIndices = listOf(2, 0, 3, 1)
+            shuffleIndices = listOf(2, 0, 3, 1),
+            wasPlaying = true
         )
 
         store.write(expected)
@@ -99,6 +100,7 @@ class PlaybackEngineTest {
         assertEquals(expected.shuffleEnabled, restored.shuffleEnabled)
         assertEquals(expected.repeatMode, restored.repeatMode)
         assertEquals(expected.shuffleIndices, restored.shuffleIndices)
+        assertEquals(expected.wasPlaying, restored.wasPlaying)
         assertTrue(restored.savedAtMs > 0L)
     }
 
