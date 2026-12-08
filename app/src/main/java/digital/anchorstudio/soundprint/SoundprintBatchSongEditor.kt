@@ -29,6 +29,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -47,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,6 +117,9 @@ internal fun SoundprintSongsLibraryScreen(
     var batchFailures by remember { mutableStateOf(emptyList<Pair<MusicTrack, String>>()) }
     var batchUndoTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     val context = LocalContext.current
+    val artworkRevision by library.artworkRevision.collectAsState()
+    val metadataRevision by library.metadataRevision.collectAsState()
+    val refreshHintSignal = artworkRevision + metadataRevision
     val selectionMode = selectedIds.isNotEmpty()
     val selectedTracks = remember(tracks, selectedIds) { tracks.filter { it.id in selectedIds } }
     fun toggleSelection(track: MusicTrack) { selectedIds = if (track.id in selectedIds) selectedIds - track.id else selectedIds + track.id }
@@ -136,6 +142,9 @@ internal fun SoundprintSongsLibraryScreen(
         tracks = loaded.first
         recycleItems = loaded.second
         loading = false
+    }
+    LaunchedEffect(artworkRevision, metadataRevision) {
+        if (artworkRevision > 0 || metadataRevision > 0) refreshLibrary()
     }
     LaunchedEffect(initialRecycleBinOpen) {
         if (initialRecycleBinOpen) {
@@ -195,6 +204,11 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
 
+    SoundprintPullToRefresh(
+        hintSignal = refreshHintSignal,
+        modifier = Modifier.fillMaxSize(),
+        onRefresh = { refreshLibrary() }
+    ) {
     if (recycleOpen) {
         SoundprintRecycleBinPage(
             items = recycleItems,
@@ -302,7 +316,7 @@ internal fun SoundprintSongsLibraryScreen(
         if (loading) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
         } else if (visibleTracks.isEmpty()) {
-            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 28.dp, vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SoundprintIcon(SoundprintIcons.Music2, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
                 Text(if (query.isBlank()) "No music found" else "No matches", fontWeight = FontWeight.SemiBold)
                 Text(if (query.isBlank()) "Add music to your device to see your songs here." else "Try another title, artist or album.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -374,6 +388,7 @@ internal fun SoundprintSongsLibraryScreen(
                 }
             }
         }
+    }
     }
 
     AnimatedVisibility(visible = selectionMode, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
