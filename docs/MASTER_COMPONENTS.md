@@ -114,3 +114,15 @@ This registry must be updated in the same commit whenever:
 - a new app-wide governor (navigation, theme, access, playback, search, menus, animation, feedback, or persistence) is established.
 
 Do not invent a master path. Confirm it exists in the repository before listing it. If an area has no dedicated master yet, document it as a gap rather than claiming it is governed.
+
+
+## 12. Background playback, durable work and system notifications
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Media playback service and session | `app/src/main/java/digital/anchorstudio/soundprint/PlaybackEngine.kt` | Media3 `SoundprintPlaybackService`, `MediaSession`, audio focus, becoming-noisy/headphone disconnect handling, Bluetooth/media-button commands, lock-screen metadata, playback notification controls and persisted queue/resume state | Keep playback owned by the service, never by an Activity or Compose screen. Route UI, system UI, Bluetooth and wired headset controls through the same MediaSession/MediaController. Preserve queue snapshots and resume confirmation behavior. |
+| Durable music import | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintMusicImportWorker.kt` and `SoundprintImportNotifications.kt` | WorkManager-backed imports, progress, retries, persisted requests and import notifications | Imports must not be tied to screen or Activity coroutine scopes. Persist SAF permissions and import request data before enqueueing work. Keep progress/result notification dispatch on `SoundprintNotificationCenter`. |
+| Durable CLAP mood scan | `app/src/main/java/digital/anchorstudio/soundprint/ClapMoodScanWorker.kt` and `ClapDiscoverUi.kt` (`ClapLibraryScanner`) | WorkManager-backed offline mood scans, foreground progress, resumable per-track checkpoints, cancellation and UI observation after recreation | UI screens enqueue/observe/cancel the unique WorkManager job; only the worker owns the scan lifetime. Commit each completed track profile immediately so retries/process death skip completed work. Never move long scans back into a screen-owned coroutine. |
+| Notification glyphs | `app/src/main/res/drawable/ic_notification_soundprint.xml` and `ic_notification_close.xml` | Monochrome SoundPrint S status/notification glyph and player-card close action | Use the SoundPrint S glyph for app-owned progress and playback notifications. Use the close glyph only for the MediaSession stop/close control. Do not use a generic download icon as the app identity. |
+
+Android may stop ordinary app processes while WorkManager and a foreground media service continue under system lifecycle rules. A user force-stop is an OS-level hard stop: Android defers scheduled work until the user launches the app again. Never promise background work can run through force-stop.
