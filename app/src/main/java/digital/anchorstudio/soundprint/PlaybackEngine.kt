@@ -490,7 +490,9 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         persistQueue()
-        if (!player.isPlaying) stopSelf()
+        // Keep the foreground service alive while playback is requested, including buffering
+        // and transient audio-focus interruptions where isPlaying can temporarily be false.
+        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
         super.onTaskRemoved(rootIntent)
     }
 
