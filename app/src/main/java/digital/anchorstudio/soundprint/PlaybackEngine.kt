@@ -1197,14 +1197,15 @@ class SoundprintPlaybackService : MediaSessionService() {
         val sameTrack = resolved[restoredIndex].first == requestedIndex
         val rememberPosition = playbackOptions.getBoolean(KEY_REMEMBER_POSITION, true)
         val resumeAtMs = if (sameTrack && rememberPosition) saved.positionMs else 0L
-        if (!sameTrack || !rememberPosition || resumeAtMs <= 0L) {
-            queueStore.clearPendingResumePrompt()
-        } else if (shouldOfferResumePrompt(
+        val offerResumePrompt = sameTrack && rememberPosition && resumeAtMs > 0L && shouldOfferResumePrompt(
             saved.savedAtMs,
             System.currentTimeMillis(),
             resumeAtMs,
             rememberPosition
-        )) {
+        )
+        if (!sameTrack || !rememberPosition || resumeAtMs <= 0L) {
+            queueStore.clearPendingResumePrompt()
+        } else if (offerResumePrompt) {
             val track = resolved[restoredIndex].second
             queueStore.writePendingResumePrompt(
                 PlaybackResumePrompt(track.id, track.title, track.artist, resumeAtMs)
@@ -1217,7 +1218,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         player.shuffleOrder = NoRepeatShuffleOrder.fromOrder(resolved.size, restoredShuffleIndices)
         player.shuffleModeEnabled = saved.shuffleEnabled
         player.prepare()
-        if (saved.wasPlaying) player.play()
+        if (saved.wasPlaying && !offerResumePrompt) player.play()
         activeTrackId = player.currentMediaItem?.mediaId
         activeMediaIndex = restoredIndex
         activeOccurrenceKey = if (activeTrackId == null) null else "restored:${restoredIndex}:${activeTrackId}"
