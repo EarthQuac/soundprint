@@ -127,6 +127,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
             mutableState.value = mutableState.value.copy(
                 completed = completed, total = tracks.size, failed = failures.size,
                 pending = (tracks.size - completed - failures.size).coerceAtLeast(0),
+                lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                 failureMessages = failures
             )
         }
@@ -153,6 +154,8 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                         pending = data.getInt(ClapMoodScanWork.PROGRESS_PENDING, mutableState.value.pending),
                         currentTitle = data.getString(ClapMoodScanWork.PROGRESS_TITLE).orEmpty(),
                         currentTrackId = data.getString(ClapMoodScanWork.PROGRESS_TRACK_ID),
+                        lastCompletedTrackId = data.getString(ClapMoodScanWork.PROGRESS_LAST_COMPLETED_TRACK_ID)
+                            ?: mutableState.value.lastCompletedTrackId,
                         stage = stage,
                         message = data.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty()
                     )
@@ -172,6 +175,8 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                                 pending = output.getInt(ClapMoodScanWork.PROGRESS_PENDING, 0),
                                 currentTitle = "",
                                 currentTrackId = null,
+                                lastCompletedTrackId = output.getString(ClapMoodScanWork.PROGRESS_LAST_COMPLETED_TRACK_ID)
+                                    ?: mutableState.value.lastCompletedTrackId,
                                 stage = output.getString(ClapMoodScanWork.PROGRESS_STAGE).orEmpty(),
                                 message = output.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty()
                             )
