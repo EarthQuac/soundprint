@@ -69,6 +69,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
+import androidx.work.workDataOf
 import org.json.JSONObject
 
 data class ClapLibraryScanState(
@@ -130,6 +135,62 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     init {
         // Remove the retired optional mood-bookmark setting; it is not part of Discover.
         preferences.edit().remove("saved_moods").apply()
+        scope.launch {
+            WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(ClapMoodScanWork.WORK_NAME).collect { workInfos ->
+                val active = workInfos.lastOrNull { !it.state.isFinished }
+                if (active != null) {
+                    val data = active.progress
+                    val stage = data.getString(ClapMoodScanWork.PROGRESS_STAGE)
+                        ?: if (active.state == WorkInfo.State.ENQUEUED) "Queued" else "Preparing"
+                    mutableState.value = mutableState.value.copy(
+                        running = true,
+                        downloadingModel = stage == "Downloading offline model",
+                        modelDownloadRequired = false,
+                        modelPercent = data.getInt(ClapMoodScanWork.PROGRESS_MODEL_PERCENT, 0),
+                        completed = data.getInt(ClapMoodScanWork.PROGRESS_COMPLETED, mutableState.value.completed),
+                        total = data.getInt(ClapMoodScanWork.PROGRESS_TOTAL, mutableState.value.total),
+                        failed = data.getInt(ClapMoodScanWork.PROGRESS_FAILED, mutableState.value.failed),
+                        pending = data.getInt(ClapMoodScanWork.PROGRESS_PENDING, mutableState.value.pending),
+                        currentTitle = data.getString(ClapMoodScanWork.PROGRESS_TITLE).orEmpty(),
+                        currentTrackId = data.getString(ClapMoodScanWork.PROGRESS_TRACK_ID),
+                        stage = stage,
+                        message = data.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty()
+                    )
+                } else if (workInfos.isNotEmpty()) {
+                    val latest = workInfos.last()
+                    val output = latest.outputData
+                    when (latest.state) {
+                        WorkInfo.State.SUCCEEDED -> {
+                            refreshSummary()
+                            mutableState.value = mutableState.value.copy(
+                                running = false,
+                                downloadingModel = false,
+                                modelDownloadRequired = output.getBoolean(ClapMoodScanWork.OUTPUT_MODEL_REQUIRED, false),
+                                completed = output.getInt(ClapMoodScanWork.PROGRESS_COMPLETED, mutableState.value.completed),
+                                total = output.getInt(ClapMoodScanWork.PROGRESS_TOTAL, mutableState.value.total),
+                                failed = output.getInt(ClapMoodScanWork.PROGRESS_FAILED, mutableState.value.failed),
+                                pending = output.getInt(ClapMoodScanWork.PROGRESS_PENDING, 0),
+                                currentTitle = "",
+                                currentTrackId = null,
+                                stage = output.getString(ClapMoodScanWork.PROGRESS_STAGE).orEmpty(),
+                                message = output.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty()
+                            )
+                        }
+                        WorkInfo.State.FAILED -> mutableState.value = mutableState.value.copy(
+                            running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
+                            stage = "Error",
+                            message = output.getString("error") ?: "The background mood scan could not finish."
+                        )
+                        WorkInfo.State.CANCELLED -> mutableState.value = mutableState.value.copy(
+                            running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
+                            stage = "Paused",
+                            message = "Scan paused. Completed profiles are saved and will be reused next time."
+                        )
+                        else -> Unit
+                    }
+                }
+            }
+        }
     }
 
     fun autoScanEnabled(): Boolean = preferences.getBoolean("background_scan_enabled", false)
@@ -145,6 +206,32 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
 
     @Synchronized
     fun startScan(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false) {
+        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
+            mutableState.value = mutableState.value.copy(message = "Music recommendations are disabled in Settings.")
+            return
+        }
+        val request = OneTimeWorkRequestBuilder<ClapMoodScanWorker>()
+            .setInputData(workDataOf(
+                ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY to retryFailedOnly,
+                ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD to allowModelDownload
+            ))
+            .addTag(ClapMoodScanWork.WORK_NAME)
+            .build()
+        WorkManager.getInstance(app).enqueueUniqueWork(
+            ClapMoodScanWork.WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            request
+        )
+        mutableState.value = mutableState.value.copy(
+            running = true,
+            modelDownloadRequired = false,
+            stage = "Queued",
+            message = "Your offline mood scan will continue in the background."
+        )
+    }
+
+    @Synchronized
+    internal fun startScanInProcess(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
             mutableState.value = mutableState.value.copy(message = "Music recommendations are disabled in Settings.")
             return
@@ -309,10 +396,16 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
         job.start()
     }
 
+    internal suspend fun awaitScanCompletion() {
+        val activeJob = synchronized(this) { scanJob }
+        activeJob?.join()
+    }
+
     @Synchronized
     fun pause() {
         pendingScanMode = null
         scanJob?.cancel()
+        WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME)
     }
 
     suspend fun clearLibraryState() {
@@ -364,7 +457,9 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     }
 
     override fun close() {
-        pause()
+        // Closing a screen only detaches its observer. WorkManager owns the durable scan.
+        // The worker closes its own scanner instance after the work completes or is cancelled.
+        scanJob?.cancel()
         scope.cancel()
     }
 }
