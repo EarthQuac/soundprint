@@ -79,7 +79,7 @@ class SoundprintImportNotifications(context: Context) {
         val message = "✓ $done ${if (done == 1) "song" else "songs"} added"
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
-                .setSmallIcon(SoundprintIcons.Download)
+                .setSmallIcon(R.drawable.ic_notification_soundprint)
                 .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle("Music ready")
                 .setContentText(message)
@@ -119,7 +119,7 @@ class SoundprintImportNotifications(context: Context) {
         indeterminate: Boolean
     ): Notification =
         NotificationCompat.Builder(app, CHANNEL_ID)
-            .setSmallIcon(SoundprintIcons.Download)
+            .setSmallIcon(R.drawable.ic_notification_soundprint)
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle("Adding music")
             .setContentText(title)
