@@ -1,0 +1,152 @@
+package digital.anchorstudio.soundprint
+
+import android.app.Notification
+import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ForegroundInfo
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+
+internal object ClapMoodScanWork {
+    const val WORK_NAME = "soundprint_clap_mood_scan"
+    const val INPUT_RETRY_FAILED_ONLY = "retry_failed_only"
+    const val INPUT_ALLOW_MODEL_DOWNLOAD = "allow_model_download"
+    const val OUTPUT_MODEL_REQUIRED = "model_download_required"
+
+    const val PROGRESS_STAGE = "stage"
+    const val PROGRESS_MESSAGE = "message"
+    const val PROGRESS_TITLE = "title"
+    const val PROGRESS_TRACK_ID = "track_id"
+    const val PROGRESS_COMPLETED = "completed"
+    const val PROGRESS_TOTAL = "total"
+    const val PROGRESS_FAILED = "failed"
+    const val PROGRESS_PENDING = "pending"
+    const val PROGRESS_MODEL_PERCENT = "model_percent"
+
+    fun progressData(state: ClapLibraryScanState): Data = workDataOf(
+        PROGRESS_STAGE to state.stage,
+        PROGRESS_MESSAGE to state.message,
+        PROGRESS_TITLE to state.currentTitle,
+        PROGRESS_TRACK_ID to state.currentTrackId,
+        PROGRESS_COMPLETED to state.completed,
+        PROGRESS_TOTAL to state.total,
+        PROGRESS_FAILED to state.failed,
+        PROGRESS_PENDING to state.pending,
+        PROGRESS_MODEL_PERCENT to state.modelPercent
+    )
+}
+
+internal class ClapMoodScanNotifications(context: Context) {
+    private val app = context.applicationContext
+
+    init {
+        SoundprintNotificationCenter.ensureChannel(
+            app,
+            CHANNEL_ID,
+            "Offline mood scan",
+            "Progress while SoundPrint analyses your music locally",
+            android.app.NotificationManager.IMPORTANCE_LOW,
+            silent = true
+        )
+    }
+
+    fun foregroundInfo(state: ClapLibraryScanState): ForegroundInfo {
+        val notification = NotificationCompat.Builder(app, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_soundprint)
+            .setColor(SoundprintNotificationCenter.accentColor(app))
+            .setContentTitle(if (state.downloadingModel) "Preparing offline mood scan" else "Scanning your music")
+            .setContentText(state.currentTitle.ifBlank { state.stage.ifBlank { "Preparing your library" } })
+            .setSubText(state.message.ifBlank { "Analysis stays on this device" })
+            .setProgress(
+                state.total.coerceAtLeast(0),
+                (state.completed + state.failed).coerceAtLeast(0),
+                state.total <= 0
+            )
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else ForegroundInfo(NOTIFICATION_ID, notification)
+    }
+
+    fun dismiss() {
+        SoundprintNotificationCenter.cancel(app, NOTIFICATION_ID)
+    }
+
+    private companion object {
+        const val CHANNEL_ID = "soundprint_clap_mood_scan"
+        const val NOTIFICATION_ID = 4110
+    }
+}
+
+/**
+ * WorkManager owns the scan lifetime. Every completed profile is committed immediately, so
+ * process recreation simply resumes by skipping tracks whose source-bound profiles already exist.
+ */
+class ClapMoodScanWorker(
+    context: Context,
+    parameters: WorkerParameters
+) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val scanner = ClapLibraryScanner(
+            applicationContext,
+            MusicLibraryManager.getInstance(applicationContext)
+        )
+        val notifications = ClapMoodScanNotifications(applicationContext)
+        val reporterScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val reporter = reporterScope.launch {
+            scanner.state.collect { state ->
+                setProgress(ClapMoodScanWork.progressData(state))
+                if (state.running || state.downloadingModel) {
+                    setForeground(notifications.foregroundInfo(state))
+                }
+            }
+        }
+
+        return try {
+            scanner.startScanInProcess(
+                retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
+                allowModelDownload = inputData.getBoolean(ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD, false)
+            )
+            scanner.awaitScanCompletion()
+            val state = scanner.state.value
+            val output = Data.Builder()
+                .putAll(ClapMoodScanWork.progressData(state))
+                .putBoolean(ClapMoodScanWork.OUTPUT_MODEL_REQUIRED, state.modelDownloadRequired)
+                .build()
+            if (state.stage == "Error") {
+                Result.failure(
+                    workDataOf("error" to state.message.ifBlank { "The offline mood scan could not finish." })
+                )
+            } else {
+                Result.success(output)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.retry()
+        } finally {
+            reporter.cancelAndJoin()
+            scanner.close()
+            reporterScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            notifications.dismiss()
+        }
+    }
+}
