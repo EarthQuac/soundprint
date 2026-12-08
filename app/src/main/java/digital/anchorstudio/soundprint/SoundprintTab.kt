@@ -54,7 +54,8 @@ internal data class SoundprintTabAction(
     val onClick: () -> Unit,
     val style: SoundprintTabActionStyle = SoundprintTabActionStyle.SECONDARY,
     val enabled: Boolean = true,
-    val icon: Int? = null
+    val icon: Int? = null,
+    val weight: Float = 1f
 )
 
 /**
@@ -189,7 +190,7 @@ internal fun SoundprintTab(
                     else actions.forEach { action ->
                         SoundprintTabActionButton(
                             action = action,
-                            modifier = if (actions.size > 1) Modifier.weight(1f) else Modifier
+                            modifier = if (actions.size > 1) Modifier.weight(action.weight.coerceAtLeast(0.1f)) else Modifier
                         )
                     }
                 }
