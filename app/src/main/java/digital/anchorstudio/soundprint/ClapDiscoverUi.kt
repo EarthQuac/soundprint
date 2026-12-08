@@ -394,7 +394,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                     pendingScanMode = null
                     queued
                 }
-                if (nextScan != null) startScan(nextScan)
+                if (nextScan != null) startScanInProcess(nextScan)
             }
         }
         scanJob = job
