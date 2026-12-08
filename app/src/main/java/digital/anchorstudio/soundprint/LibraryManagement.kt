@@ -338,7 +338,16 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         },SQLiteDatabase.CONFLICT_REPLACE)
     }
     fun smartPlaylists():List<NativeSmartPlaylist> = readableDatabase.rawQuery("SELECT definition_json FROM smart_playlists ORDER BY name COLLATE NOCASE",null).use { c ->
-        buildList { while(c.moveToNext()) add(smartPlaylistFromJson(JSONObject(c.getString(0)))) }
+        buildList {
+            while (c.moveToNext()) {
+                // A corrupt or partially-written definition must not abort loading every
+                // saved smart playlist; skip the bad row instead of throwing.
+                runCatching { JSONObject(c.getString(0)) }
+                    .getOrNull()
+                    ?.let { smartPlaylistFromJson(it) }
+                    ?.let { add(it) }
+            }
+        }
     }
     fun deleteSmartPlaylist(id:String) { writableDatabase.delete("smart_playlists","id=? AND preset=0",arrayOf(id)) }
 
@@ -427,22 +436,54 @@ private fun NativeSmartPlaylist.toJson()=JSONObject().apply {
         }) } })
     }) } })
 }
-private fun smartPlaylistFromJson(json:JSONObject):NativeSmartPlaylist {
-    val groupArray=json.optJSONArray("groups") ?: JSONArray()
-    val groups=(0 until groupArray.length()).map { i ->
-        val group=groupArray.getJSONObject(i);val conditionsArray=group.optJSONArray("conditions") ?: JSONArray()
-        val conditions=(0 until conditionsArray.length()).map { j ->
-            val c=conditionsArray.getJSONObject(j)
-            SmartCondition(c.optString("id",UUID.randomUUID().toString()),SmartField.valueOf(c.getString("field")),SmartOperator.valueOf(c.getString("operator")),c.optString("value"))
+/**
+ * Parses a saved smart-playlist definition without ever throwing on corrupt input.
+ * Every enum and required field is validated individually: an invalid condition is
+ * dropped, an invalid group is dropped, and a playlist missing its id/name or all
+ * valid groups is skipped entirely. This keeps a hand-edited backup, a partial write,
+ * or enum version skew from crashing smart-playlist loading.
+ */
+private fun smartPlaylistFromJson(json: JSONObject): NativeSmartPlaylist? {
+    val id = json.optString("id") ?: return null
+    if (id.isBlank()) return null
+    val name = json.optString("name") ?: return null
+    if (name.isBlank()) return null
+    val groupsJoin = safeEnumValueOf(SmartJoin::class.java, json.optString("groupsJoin", "AND")) ?: SmartJoin.AND
+    val sortField = safeEnumValueOf(SmartSortField::class.java, json.optString("sortField", "PLAY_COUNT")) ?: SmartSortField.PLAY_COUNT
+
+    val groupArray = json.optJSONArray("groups") ?: JSONArray()
+    val groups = mutableListOf<SmartConditionGroup>()
+    for (i in 0 until groupArray.length()) {
+        val group = runCatching { groupArray.getJSONObject(i) }.getOrNull() ?: continue
+        val conditionsArray = group.optJSONArray("conditions") ?: JSONArray()
+        val conditions = mutableListOf<SmartCondition>()
+        for (j in 0 until conditionsArray.length()) {
+            val c = runCatching { conditionsArray.getJSONObject(j) }.getOrNull() ?: continue
+            val field = safeEnumValueOf(SmartField::class.java, c.optString("field")) ?: continue
+            val operator = safeEnumValueOf(SmartOperator::class.java, c.optString("operator")) ?: continue
+            val value = c.optString("value") ?: continue
+            if (value.isBlank()) continue
+            val conditionId = c.optString("id", UUID.randomUUID().toString()).takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+            conditions += SmartCondition(conditionId, field, operator, value)
         }
-        SmartConditionGroup(group.optString("id",UUID.randomUUID().toString()),SmartJoin.valueOf(group.optString("join","AND")),conditions)
+        if (conditions.isEmpty()) continue
+        val join = safeEnumValueOf(SmartJoin::class.java, group.optString("join", "AND")) ?: SmartJoin.AND
+        val groupId = group.optString("id", UUID.randomUUID().toString()).takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        groups += SmartConditionGroup(groupId, join, conditions)
     }
+    if (groups.isEmpty()) return null
+
     return NativeSmartPlaylist(
-        id=json.getString("id"),name=json.getString("name"),groupsJoin=SmartJoin.valueOf(json.optString("groupsJoin","AND")),groups=groups,
-        sortField=SmartSortField.valueOf(json.optString("sortField","PLAY_COUNT")),ascending=json.optBoolean("ascending",false),
-        limit=if(json.isNull("limit")) null else json.optInt("limit").takeIf { it>0 },preset=json.optBoolean("preset",false)
+        id = id, name = name.trim(), groupsJoin = groupsJoin, groups = groups,
+        sortField = sortField, ascending = json.optBoolean("ascending", false),
+        limit = if (json.isNull("limit")) null else json.optInt("limit").takeIf { it > 0 },
+        preset = json.optBoolean("preset", false)
     )
 }
+
+/** Safely parses an enum value, returning null instead of throwing on unknown input. */
+private fun <T : Enum<T>> safeEnumValueOf(enumClass: Class<T>, value: String): T? =
+    runCatching { Enum.valueOf(enumClass, value) }.getOrNull()
 
 /** Complete native library-management logic. UI screens consume this API; this class has no Compose dependency. */
 class MusicLibraryManager(context:Context) {

@@ -3,6 +3,7 @@ package digital.anchorstudio.soundprint
 import android.content.Context
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertDoesNotThrow
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -63,5 +64,53 @@ class LibraryManagementBackupTest {
         assertEquals(12_000L, stats.totalListenedMs)
         assertEquals(listOf(track.id), manager.playlists().single { it.name == "Road trip" }.trackIds)
         assertTrue(manager.smartPlaylists().any { it.name == "Electronic favorites" })
+    }
+
+    @Test fun restoreBackupToleratesCorruptSmartPlaylistDefinition() {
+        val manager = MusicLibraryManager(context)
+        val database = MusicLibraryDatabase.getInstance(context)
+        val track = MusicTrack(
+            id = UUID.randomUUID().toString(), uri = "content://music/corrupt-smart",
+            title = "Corrupt smart track", artist = "Artist", album = "Album", albumArtist = "Artist",
+            genre = "Electronic", durationMs = 180_000L, trackNumber = 1, year = 2025,
+            mimeType = "audio/mpeg", sizeBytes = 1024L, modifiedAt = 100L, folder = "Music",
+            artworkUri = null, addedAt = 100L, isFavorite = false, playCount = 0, lastPlayedAt = null
+        )
+        database.upsert(track)
+        manager.saveSmartPlaylist(
+            NativeSmartPlaylist(
+                name = "Electronic favorites",
+                groups = listOf(SmartConditionGroup(conditions = listOf(
+                    SmartCondition(field = SmartField.GENRE, operator = SmartOperator.EQ, value = "Electronic")
+                )))
+            )
+        )
+
+        val output = ByteArrayOutputStream()
+        manager.writeBackup(output)
+
+        // Corrupt the saved smart-playlist definition with unknown enum values, as a
+        // hand-edited backup, a partial write, or enum version skew could produce.
+        val root = JSONObject(output.toByteArray().toString(Charsets.UTF_8))
+        val management = root.optJSONObject("managementTables") ?: JSONObject()
+        val smartRows = management.optJSONArray("smart_playlists") ?: JSONArray()
+        for (i in 0 until smartRows.length()) {
+            val row = smartRows.getJSONObject(i)
+            if (row.has("definition_json")) {
+                row.put("definition_json",
+                    """{"id":"x","name":"Bad","groupsJoin":"NOT_A_REAL_JOIN","sortField":"NOT_A_REAL_SORT","groups":[{"id":"g","join":"AND","conditions":[{"id":"c","field":"NOT_A_REAL_FIELD","operator":"EQ","value":"Electronic"}]}]}""")
+            }
+        }
+        root.put("managementTables", management)
+
+        manager.clearAllLibraryData()
+        // Restoring a backup whose smart-playlist definitions contain invalid enums
+        // must not crash, and smart-playlist loading must not throw.
+        val restored = manager.restoreBackup(
+            ByteArrayInputStream(root.toString().toByteArray(Charsets.UTF_8)),
+            replaceExisting = true
+        )
+        assertTrue(restored > 0)
+        assertDoesNotThrow { manager.smartPlaylists() }
     }
 }
