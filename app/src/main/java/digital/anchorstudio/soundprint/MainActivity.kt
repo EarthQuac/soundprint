@@ -453,8 +453,21 @@ class MainActivity : ComponentActivity() {
                 if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
                 getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", SoundprintProGate.hasVerifiedArtworkWriteAccess()).apply()
                 pendingArtworkImport = null
-                pending.enqueue(allowed)
-                if (allowed) scope.launch { withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) } }
+                scope.launch {
+                    val artworkReady = if (allowed) {
+                        runCatching {
+                            withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
+                        }.onFailure {
+                            SoundprintNotificationCenter.error(
+                                "Artwork couldn't be enabled",
+                                it.message ?: "Your music will still be imported without generated artwork."
+                            )
+                        }.isSuccess
+                    } else false
+                    // Enable and persist artwork generation before the worker starts. Enqueueing
+                    // first races the worker against the preference write and can miss artwork.
+                    pending.enqueue(artworkReady)
+                }
             }
             fun requestArtworkImport(enqueue: (Boolean) -> Unit) {
                 // Logged-out imports never show an artwork upsell or enable generated covers.
@@ -2027,6 +2040,8 @@ private fun HomeScreen(
     var editGenreSuggestions by remember { mutableStateOf(emptyList<SoundprintGenreSuggestion>()) }
     var searchOpen by remember { mutableStateOf(false) }
     var refreshVersion by remember { mutableIntStateOf(0) }
+    val artworkRevision by libraryManager.artworkRevision.collectAsState()
+    val metadataRevision by libraryManager.metadataRevision.collectAsState()
     LaunchedEffect(favoriteRefreshSignal) { refreshVersion++ }
     var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
@@ -2086,6 +2101,21 @@ private fun HomeScreen(
         recentlyPlayedTracks = homeData.first
         homeAlbums = homeData.second
     }
+    LaunchedEffect(artworkRevision, metadataRevision) {
+        if (artworkRevision > 0 || metadataRevision > 0) refreshVersion++
+    }
+    suspend fun refreshHomeContent() {
+        val refreshed = withContext(Dispatchers.IO) {
+            Triple(
+                libraryManager.allSongs(sort = TrackSort.DATE_ADDED, ascending = false),
+                if (SoundprintListeningPreferences.historyEnabled(context)) libraryManager.recentlyPlayed(8) else emptyList<MusicTrack>(),
+                libraryManager.albums().take(10)
+            )
+        }
+        loadedLibraryTracks = refreshed.first
+        recentlyPlayedTracks = refreshed.second
+        homeAlbums = refreshed.third
+    }
     selectedShortcut?.let { shortcut ->
         SoundprintHomeShortcutScreen(
             title = shortcut,
@@ -2105,6 +2135,11 @@ private fun HomeScreen(
         Triple("Folders", SoundprintIcons.FolderPlus, -1),
         Triple("Favorites", SoundprintIcons.Heart, -1)
     )
+    SoundprintPullToRefresh(
+        hintSignal = artworkRevision + metadataRevision,
+        modifier = Modifier.fillMaxSize(),
+        onRefresh = { refreshHomeContent() }
+    ) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 16.dp),
@@ -2306,6 +2341,7 @@ private fun HomeScreen(
                 }
             }
         }
+    }
     }
 
     playlistTrack?.let { track ->
