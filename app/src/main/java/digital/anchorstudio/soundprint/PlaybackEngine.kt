@@ -373,7 +373,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             .setCustomIconResId(R.drawable.ic_notification_close)
             .setDisplayName("Close player")
             .setPlayerCommand(Player.COMMAND_STOP)
-            .setSlots(intArrayOf(CommandButton.SLOT_OVERFLOW))
+            .setSlots(intArrayOf(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW))
             .build()
         mediaSession = MediaSession.Builder(this, player)
             .setMediaButtonPreferences(listOf(closePlaybackButton))
