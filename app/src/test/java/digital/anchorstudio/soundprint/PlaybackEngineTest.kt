@@ -2,6 +2,8 @@ package digital.anchorstudio.soundprint
 
 import android.content.Context
 import org.junit.After
+import android.net.Uri
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -166,6 +168,17 @@ class PlaybackEngineTest {
         assertEquals(song.title, item.mediaMetadata.title.toString())
         assertEquals(song.artist, item.mediaMetadata.artist.toString())
         assertEquals(song.album, item.mediaMetadata.albumTitle.toString())
+    }
+
+    @Test fun mediaItemPublishesCompressedFrontCoverBytesForSystemMediaControls() {
+        val artworkUri = "content://soundprint/artwork/cover"
+        val artworkBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02, 0x03)
+        val song = track("content://music/provider/with-artwork").copy(artworkUri = artworkUri)
+
+        val item = song.toSoundprintMediaItem(artworkBytes)
+
+        assertEquals(Uri.parse(artworkUri), item.mediaMetadata.artworkUri)
+        assertArrayEquals(artworkBytes, item.mediaMetadata.artworkData)
     }
 
     @Test fun playbackEventsFeedPlaySkipAndListeningStatistics() {
