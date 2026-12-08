@@ -335,6 +335,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            val audioLibraryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            val audioLibraryPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) scope.launch { scanDeviceAndSavedMusic() }
+                else libraryStatus = "Music access was not allowed. You can still add music by choosing a folder or individual audio files."
+            }
+
             var libraryTrackCount by remember { mutableIntStateOf(0) }
             var librarySources by remember { mutableStateOf(emptyList<MusicLibrarySource>()) }
             var libraryStatus by remember { mutableStateOf("Checking your saved music locations…") }
@@ -380,6 +392,19 @@ class MainActivity : ComponentActivity() {
                 }
                 libraryTrackCount = snapshot.first
                 librarySources = snapshot.second
+            }
+            suspend fun scanDeviceAndSavedMusic() {
+                libraryStatus = "Scanning music on this device…"
+                try {
+                    val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio() }
+                    val savedScan = withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() }
+                    refreshLibraryState()
+                    libraryStatus = "Music scan complete: ${deviceScan.imported + savedScan.imported} added, ${deviceScan.updated + savedScan.updated} updated, ${deviceScan.skipped + savedScan.skipped} skipped, ${deviceScan.errors.size + savedScan.errors.size} errors."
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    libraryStatus = "Music scan failed: ${error.message ?: "Unknown error"}"
+                }
             }
             suspend fun importPendingWatchedFolderSongs(): Int {
                 val pending = watchedFolderPendingUris.distinct()
@@ -858,28 +883,10 @@ class MainActivity : ComponentActivity() {
                     onImportSingle = { singleFilePicker.launch(arrayOf("audio/*", "application/octet-stream")) },
                     onImportLink = { linkImportDialogOpen = true },
                     onRescan = {
-                        scope.launch {
-                            val savedSources = withContext(Dispatchers.IO) { libraryRepository.allSources() }
-                            if (savedSources.isEmpty()) {
-                                libraryStatus = "No saved music locations yet. Choose a folder to scan, or import audio files."
-                                // Rescan is also a recovery entry point for a brand-new library.
-                                folderPicker.launch(null)
-                                return@launch
-                            }
-                            val result = runScanWithoutSwallowingCancellation { withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() } }
-                            refreshLibraryState()
-                            libraryStatus = result.fold(
-                                {
-                                    if (it.unavailable > 0) {
-                                        "Rescan finished: ${it.imported} added, ${it.updated} updated. ${it.unavailable} saved location(s) need access; re-select affected folders or files using Add folder / Import audio files."
-                                    } else if (it.visited == 0 && it.imported == 0 && it.updated == 0) {
-                                        "No audio files were found in your saved locations. Check that the folders still contain supported music files."
-                                    } else {
-                                        "Rescan complete: ${it.imported} added, ${it.updated} updated, ${it.unavailable} unavailable, ${it.errors.size} errors."
-                                    }
-                                },
-                                { "Rescan failed: ${it.message ?: "Unknown error"}" }
-                            )
+                        if (checkSelfPermission(audioLibraryPermission) == PackageManager.PERMISSION_GRANTED) {
+                            scope.launch { scanDeviceAndSavedMusic() }
+                        } else {
+                            audioLibraryPermissionLauncher.launch(audioLibraryPermission)
                         }
                     },
                     onRemoveSource = { sourceUri ->
