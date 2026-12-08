@@ -99,6 +99,12 @@ Before writing code, answer these questions:
 - Full-screen, time-synchronized karaoke playback in `SoundprintLyricsPanel.kt` uses an immersive edge-to-edge surface rather than the content-sized `SoundprintTab`. This is an intentional playback experience, not a competing standard dialog. Keep its exit behavior, full-screen layout and lyric timing intact; any future shared immersive-surface master must preserve those requirements.
 - Android system notifications use platform `Notification` objects because WorkManager foreground services require them. Feature code may build the notification content/progress, but channel creation, accent, posting and cancellation must go through `SoundprintNotificationCenter`.
 
+## 11. Pull-to-refresh and live library updates
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Soundprint pull-to-refresh | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintPullToRefresh.kt` | Shared pull gesture, native circular refresh indicator, short-lived transparent pull hint, animated downward cue, refresh lifecycle and error feedback | Use `SoundprintPullToRefresh` for library surfaces that need a manual refresh gesture. Keep the hint inline and non-obscuring; do not add a refresh button or a competing local gesture implementation. Subscribe library screens to `MusicLibraryManager.artworkRevision` and `metadataRevision` so successful edits/import artwork changes also refresh visible data without requiring a gesture. |
+
 ## 10. Registry maintenance
 
 This registry must be updated in the same commit whenever:
