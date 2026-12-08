@@ -121,6 +121,15 @@ class ClapMoodScanWorker(
         }
 
         return try {
+            setForeground(
+                notifications.foregroundInfo(
+                    ClapLibraryScanState(
+                        running = true,
+                        stage = "Preparing",
+                        message = "Preparing offline music intelligence…"
+                    )
+                )
+            )
             scanner.startScanInProcess(
                 retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
                 allowModelDownload = inputData.getBoolean(ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD, false)
