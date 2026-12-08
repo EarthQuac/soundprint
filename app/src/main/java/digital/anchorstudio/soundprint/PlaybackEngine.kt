@@ -337,6 +337,50 @@ class SoundprintPlaybackService : MediaSessionService() {
         AuraAnalysisStore.reset()
     }
 
+    /** Keep secondary controls available to expanded media surfaces without crowding the compact row. */
+    private fun buildMediaButtonPreferences(): List<CommandButton> {
+        val shuffleButton = CommandButton.Builder(
+            if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+        )
+            .setDisplayName(if (player.shuffleModeEnabled) "Shuffle on" else "Shuffle off")
+            .setPlayerCommand(Player.COMMAND_SET_SHUFFLE_MODE)
+            .setSlots(CommandButton.SLOT_BACK_SECONDARY)
+            .build()
+        val nextRepeatMode = when (player.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        val repeatIcon = when (player.repeatMode) {
+            Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
+            Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
+            else -> CommandButton.ICON_REPEAT_OFF
+        }
+        val repeatLabel = when (player.repeatMode) {
+            Player.REPEAT_MODE_ALL -> "Repeat all"
+            Player.REPEAT_MODE_ONE -> "Repeat one"
+            else -> "Repeat off"
+        }
+        val repeatButton = CommandButton.Builder(repeatIcon)
+            .setDisplayName(repeatLabel)
+            .setPlayerCommand(Player.COMMAND_SET_REPEAT_MODE, nextRepeatMode)
+            .setSlots(CommandButton.SLOT_FORWARD_SECONDARY)
+            .build()
+        val closePlaybackButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(R.drawable.ic_notification_close)
+            .setDisplayName("Close player")
+            .setPlayerCommand(Player.COMMAND_STOP)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+        return listOf(shuffleButton, repeatButton, closePlaybackButton)
+    }
+
+    private fun updateMediaButtonPreferences() {
+        if (::mediaSession.isInitialized && ::player.isInitialized) {
+            mediaSession.setMediaButtonPreferences(buildMediaButtonPreferences())
+        }
+    }
+
     /**
      * Android System UI builds its lock-screen/expanded media presentation from the active
      * MediaSession metadata. Supply compressed front-cover bytes as well as the URI so SystemUI
@@ -490,14 +534,8 @@ class SoundprintPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         standbyPlayer.shuffleOrder = NoRepeatShuffleOrder(0)
-        val closePlaybackButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-            .setCustomIconResId(R.drawable.ic_notification_close)
-            .setDisplayName("Close player")
-            .setPlayerCommand(Player.COMMAND_STOP)
-            .setSlots(CommandButton.SLOT_FORWARD_SECONDARY)
-            .build()
         mediaSession = MediaSession.Builder(this, player)
-            .setMediaButtonPreferences(listOf(closePlaybackButton))
+            .setMediaButtonPreferences(buildMediaButtonPreferences())
             .build()
         playbackOptions.registerOnSharedPreferenceChangeListener(auraOptionsListener)
         playbackOptions.registerOnSharedPreferenceChangeListener(audioLabOptionsListener)
@@ -561,6 +599,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                updateMediaButtonPreferences()
                 if (shuffleModeEnabled && player.mediaItemCount > 0 &&
                     player.currentMediaItemIndex in 0 until player.mediaItemCount
                 ) {
@@ -586,6 +625,11 @@ class SoundprintPlaybackService : MediaSessionService() {
                 }
                 lastSamplePositionMs = newPosition.positionMs.coerceAtLeast(0L)
                 lastSampleElapsedMs = SystemClock.elapsedRealtime()
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                updateMediaButtonPreferences()
+                persistQueue()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -955,6 +999,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             outgoing.volume = 0f
             mediaSession.setPlayer(incoming)
             player = incoming
+            updateMediaButtonPreferences()
             standbyPlayer = outgoing
             // Keep each processor reference attached to the ExoPlayer that owns its AudioSink.
             val outgoingAuraProcessor = auraAudioProcessor
