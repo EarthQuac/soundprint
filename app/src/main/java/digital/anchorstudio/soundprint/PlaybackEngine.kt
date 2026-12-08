@@ -3,6 +3,8 @@ package digital.anchorstudio.soundprint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -18,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.util.LruCache
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -34,6 +37,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Random
 import java.util.concurrent.Executor
@@ -189,13 +193,18 @@ class PlaybackQueueStore(context: Context) {
     }
 }
 
-fun MusicTrack.toSoundprintMediaItem(): MediaItem {
+fun MusicTrack.toSoundprintMediaItem(artworkData: ByteArray? = null): MediaItem {
     val artwork = artworkUri?.let { raw -> if (raw.startsWith("/")) Uri.fromFile(File(raw)) else Uri.parse(raw) }
     val metadata = MediaMetadata.Builder()
         .setTitle(title.ifBlank { "Unknown title" })
         .setArtist(artist.ifBlank { "Unknown artist" })
         .setAlbumTitle(album.ifBlank { "Soundprint" })
-        .apply { if (artwork != null) setArtworkUri(artwork) }
+        .apply {
+            if (artwork != null) setArtworkUri(artwork)
+            if (!artworkData.isNullOrEmpty()) {
+                setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            }
+        }
         .build()
     return MediaItem.Builder()
         .setMediaId(id)
@@ -281,6 +290,10 @@ class SoundprintPlaybackService : MediaSessionService() {
     }
     @Volatile private var queueRestoreFinished = false
     private var destroyed = false
+    private var artworkRequestGeneration = 0L
+    private val lockScreenArtworkCache = object : LruCache<String, ByteArray>(LOCK_SCREEN_ARTWORK_CACHE_KB) {
+        override fun sizeOf(key: String, value: ByteArray): Int = (value.size / 1024).coerceAtLeast(1)
+    }
 
     private val maintenance = object : Runnable {
         override fun run() {
@@ -322,6 +335,114 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     private fun publishEmptyAuraAnalysis() {
         AuraAnalysisStore.reset()
+    }
+
+    /**
+     * Android System UI builds its lock-screen/expanded media presentation from the active
+     * MediaSession metadata. Supply compressed front-cover bytes as well as the URI so SystemUI
+     * does not have to open an app-private file URI (which it cannot reliably access).
+     */
+    private fun refreshMediaSessionArtwork(mediaItem: MediaItem?) {
+        val trackId = mediaItem?.mediaId?.takeIf(String::isNotBlank)
+        if (trackId == null) {
+            artworkRequestGeneration++
+            return
+        }
+        val originalMetadata = mediaItem.mediaMetadata
+        if (originalMetadata.artworkData != null && originalMetadata.artworkUri != null) return
+        val requestGeneration = ++artworkRequestGeneration
+        val originalArtworkUri = originalMetadata.artworkUri?.toString()
+        serviceScope.launch {
+            val latestTrack = runCatching { library.ensureArtwork(trackId) ?: library.song(trackId) }.getOrNull()
+            val storedArtworkUri = latestTrack?.artworkUri?.takeIf(String::isNotBlank)
+            // Give tracks without embedded/custom art a deterministic SoundPrint cover instead
+            // of leaving the system media surface with an empty image slot.
+            val resolvedArtworkUri = storedArtworkUri ?: originalArtworkUri
+                ?: SoundprintArtwork.uri(this@SoundprintPlaybackService, trackId)
+            val artworkBytes = loadLockScreenArtwork(resolvedArtworkUri)
+            withContext(Dispatchers.Main) {
+                if (destroyed || requestGeneration != artworkRequestGeneration || !::player.isInitialized) return@withContext
+                val currentIndex = player.currentMediaItemIndex
+                val currentItem = player.currentMediaItem ?: return@withContext
+                if (currentIndex !in 0 until player.mediaItemCount || currentItem.mediaId != trackId) return@withContext
+                val currentMetadata = currentItem.mediaMetadata
+                val currentUri = currentMetadata.artworkUri?.toString()
+                if (currentMetadata.artworkData != null && currentUri == resolvedArtworkUri) return@withContext
+                val updatedMetadata = MediaMetadata.Builder()
+                    .populate(currentMetadata)
+                    .setArtworkUri(Uri.parse(resolvedArtworkUri))
+                    .apply {
+                        if (!artworkBytes.isNullOrEmpty()) {
+                            setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                        }
+                    }
+                    .build()
+                val updatedItem = currentItem.buildUpon().setMediaMetadata(updatedMetadata).build()
+                // Media3 retains the active MediaSource and playback position when only metadata
+                // changes, so enriching the cover does not restart or interrupt the song.
+                player.replaceMediaItem(currentIndex, updatedItem)
+            }
+        }
+    }
+
+    /** Decode artwork off the player thread and downsample it before publishing to System UI. */
+    private fun loadLockScreenArtwork(rawUri: String): ByteArray? {
+        lockScreenArtworkCache.get(rawUri)?.let { return it }
+        val encoded = try {
+            val stream = if (rawUri.startsWith("/")) File(rawUri).inputStream()
+                else contentResolver.openInputStream(Uri.parse(rawUri))
+            stream?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0
+                var exceededLimit = false
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_LOCK_SCREEN_ARTWORK_SOURCE_BYTES) {
+                        exceededLimit = true
+                        break
+                    }
+                    output.write(buffer, 0, count)
+                }
+                if (exceededLimit) null else output.toByteArray()
+            }
+        } catch (error: Exception) {
+            Log.w("SoundprintPlayback", "Could not read lock-screen artwork from $rawUri.", error)
+            null
+        } ?: return null
+        if (encoded.isEmpty()) return null
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(encoded, 0, encoded.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+        if (pixels > MAX_LOCK_SCREEN_ARTWORK_PIXELS) return null
+        var sampleSize = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > MAX_LOCK_SCREEN_ARTWORK_DIMENSION) {
+            sampleSize *= 2
+        }
+        val bitmap = BitmapFactory.decodeByteArray(
+            encoded,
+            0,
+            encoded.size,
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+        ) ?: return null
+        val compressed = try {
+            ByteArrayOutputStream().use { output ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, LOCK_SCREEN_ARTWORK_QUALITY, output)) return null
+                output.toByteArray()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+        if (compressed.isEmpty() || compressed.size > MAX_LOCK_SCREEN_ARTWORK_BYTES) return null
+        lockScreenArtworkCache.put(rawUri, compressed)
+        return compressed
     }
 
     override fun onCreate() {
@@ -386,6 +507,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         handler.post(maintenance)
         servicePlayerListener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                refreshMediaSessionArtwork(mediaItem)
                 // A new item starts a fresh spatial pass, including gapless transitions.
                 auraAudioProcessor?.resetForDiscontinuity()
                 standbyAuraAudioProcessor?.resetForDiscontinuity()
@@ -501,6 +623,8 @@ class SoundprintPlaybackService : MediaSessionService() {
         handler.removeCallbacks(maintenance)
         handler.removeCallbacks(crossfadeTicker)
         handler.removeCallbacks(auraAnalysisTicker)
+        artworkRequestGeneration++
+        lockScreenArtworkCache.evictAll()
         publishEmptyAuraAnalysis()
         if (::player.isInitialized && ::standbyPlayer.isInitialized && (crossfadeActive || crossfadePending)) {
             cancelCrossfade(restoreVolume = false)
@@ -865,6 +989,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             lastSamplePositionMs = position
             lastSampleElapsedMs = SystemClock.elapsedRealtime()
             recordCurrentPlayIfNeeded()
+            refreshMediaSessionArtwork(player.currentMediaItem)
             persistQueue()
         }.onFailure {
             Log.e("SoundprintPlayback", "Crossfade handover failed.", it)
@@ -1221,6 +1346,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         player.shuffleModeEnabled = saved.shuffleEnabled
         player.prepare()
         if (saved.wasPlaying && !offerResumePrompt) player.play()
+        refreshMediaSessionArtwork(player.currentMediaItem)
         activeTrackId = player.currentMediaItem?.mediaId
         activeMediaIndex = restoredIndex
         activeOccurrenceKey = if (activeTrackId == null) null else "restored:${restoredIndex}:${activeTrackId}"
@@ -1385,6 +1511,12 @@ class SoundprintPlaybackService : MediaSessionService() {
         const val KEY_GAPLESS_ENABLED = "gapless_enabled"
         const val KEY_LOUDNESS_LEVELING = "loudness_leveling"
         const val MEDIA_NOTIFICATION_CHANNEL_ID = "soundprint_media_playback"
+        const val LOCK_SCREEN_ARTWORK_CACHE_KB = 4 * 1024
+        const val MAX_LOCK_SCREEN_ARTWORK_SOURCE_BYTES = 12 * 1024 * 1024
+        const val MAX_LOCK_SCREEN_ARTWORK_PIXELS = 100_000_000L
+        const val MAX_LOCK_SCREEN_ARTWORK_DIMENSION = 768
+        const val MAX_LOCK_SCREEN_ARTWORK_BYTES = 1024 * 1024
+        const val LOCK_SCREEN_ARTWORK_QUALITY = 86
     }
 }
 
