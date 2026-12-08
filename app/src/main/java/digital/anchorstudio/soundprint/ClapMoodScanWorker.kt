@@ -141,7 +141,7 @@ class ClapMoodScanWorker(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Result.retry()
+            Result.failure(workDataOf("error" to (error.message ?: "The offline mood scan could not finish.")))
         } finally {
             reporter.cancelAndJoin()
             scanner.close()
