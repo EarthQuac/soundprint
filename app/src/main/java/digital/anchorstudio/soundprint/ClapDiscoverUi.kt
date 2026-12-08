@@ -409,6 +409,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     }
 
     suspend fun clearLibraryState() {
+        pause()
         val activeJob = synchronized(this) {
             pendingScanMode = null
             scanJob
