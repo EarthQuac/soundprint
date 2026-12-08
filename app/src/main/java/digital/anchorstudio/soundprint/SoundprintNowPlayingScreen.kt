@@ -347,24 +347,9 @@ fun SoundprintNowPlayingScreen(
     var preamp by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_preamp", 0f).coerceIn(-1f, 1f)) }
     var selectedEqPreset by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_preset", "Flat") ?: "Flat") }
     var autoEqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_auto", false)) }
-    var headphoneQuery by remember { mutableStateOf("") }
-    var selectedHeadphone by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_headphone", "") ?: "") }
     var outputRoute by remember { mutableStateOf("speaker") }
     var loadedEqProfileKey by remember { mutableStateOf("") }
     var eqMemoryScope by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_memory_scope", "Song") ?: "Song") }
-    val headphoneProfiles = remember {
-        linkedMapOf(
-            "Sony WH-1000XM4 (ANC on)" to listOf(-0.38f, -0.43f, -0.71f, -0.49f, -0.37f, -0.41f, -0.45f, -0.23f, -0.63f, 0f),
-            "Sony WH-1000XM5" to listOf(-0.70f, -0.62f, -0.78f, -0.67f, -0.47f, -0.15f, -0.31f, -0.20f, -0.23f, 0f),
-            "Sennheiser HD 600" to listOf(0f, -0.15f, -0.44f, -0.51f, -0.41f, -0.44f, -0.38f, -0.42f, -0.23f, -0.69f),
-            "AKG K371" to listOf(-0.557f, -0.378f, -0.494f, -0.492f, -0.400f, -0.449f, -0.353f, -0.031f, -0.361f, -0.295f),
-            "Audio-Technica ATH-M50x" to listOf(-0.233f, -0.227f, -0.497f, -0.231f, -0.168f, -0.231f, -0.187f, -0.212f, -0.088f, -0.583f),
-            "Beyerdynamic DT 770 Pro" to listOf(-0.620f, -0.573f, -0.615f, -0.246f, -0.373f, -0.431f, -0.362f, -0.162f, -0.588f, -0.756f),
-            "Beyerdynamic DT 990 Pro" to listOf(-0.087f, -0.330f, -0.508f, -0.457f, -0.244f, -0.332f, -0.314f, -0.428f, -0.692f, -1.103f),
-            "Sennheiser HD 650" to listOf(-0.013f, -0.183f, -0.465f, -0.539f, -0.433f, -0.452f, -0.353f, -0.359f, -0.130f, -0.611f),
-            "Sennheiser HD 599" to listOf(-0.013f, -0.180f, -0.542f, -0.618f, -0.456f, -0.357f, -0.168f, -0.449f, -0.194f, -0.478f)
-        )
-    }
     val eqPresets = remember {
         linkedMapOf(
             "Flat" to List(10) { 0f },
@@ -412,9 +397,8 @@ fun SoundprintNowPlayingScreen(
             .putString("audio_lab_preset", selectedEqPreset)
             .apply()
     }
-    LaunchedEffect(autoEqEnabled, selectedHeadphone, eqMemoryScope) {
+    LaunchedEffect(autoEqEnabled, eqMemoryScope) {
         playbackOptionsPrefs.edit().putBoolean("audio_lab_auto", autoEqEnabled)
-            .putString("audio_lab_headphone", selectedHeadphone)
             .putString("audio_lab_memory_scope", eqMemoryScope)
             .apply()
     }
@@ -452,28 +436,29 @@ fun SoundprintNowPlayingScreen(
     LaunchedEffect(eqProfileKey) {
         loadedEqProfileKey = ""
         val values = playbackOptionsPrefs.getString(eqProfileKey, null)?.split("|")
-        if (values != null && values.size >= 7) {
+        if (values != null && values.size >= 6) {
             eqEnabled = values[0].toBooleanStrictOrNull() ?: true
             bass = values[1].toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f
             treble = values[2].toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f
             preamp = values[3].toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f
             selectedEqPreset = values[4]
-            selectedHeadphone = values[5]
-            eqLevels = values[6].split(",").let { saved -> List(10) { i -> saved.getOrNull(i)?.toFloatOrNull()?.coerceIn(-1f, 1f) ?: 0f } }
+            // Profiles written before headphone correction was removed have seven
+            // fields; retain their saved band values while ignoring that legacy field.
+            val savedLevels = values[if (values.size >= 7) 6 else 5]
+            eqLevels = savedLevels.split(",").let { saved -> List(10) { i -> saved.getOrNull(i)?.toFloatOrNull()?.takeIf(Float::isFinite)?.coerceIn(-1f, 1f) ?: 0f } }
         } else {
             eqEnabled = true
             bass = 0f
             treble = 0f
             preamp = 0f
             selectedEqPreset = "Flat"
-            selectedHeadphone = ""
             eqLevels = List(10) { 0f }
         }
         loadedEqProfileKey = eqProfileKey
     }
-    LaunchedEffect(eqProfileKey, bass, treble, eqLevels, eqEnabled, preamp, selectedEqPreset, selectedHeadphone) {
+    LaunchedEffect(eqProfileKey, bass, treble, eqLevels, eqEnabled, preamp, selectedEqPreset) {
         if (loadedEqProfileKey == eqProfileKey) {
-            val value = listOf(eqEnabled.toString(), bass.toString(), treble.toString(), preamp.toString(), selectedEqPreset, selectedHeadphone, eqLevels.joinToString(",")).joinToString("|")
+            val value = listOf(eqEnabled.toString(), bass.toString(), treble.toString(), preamp.toString(), selectedEqPreset, eqLevels.joinToString(",")).joinToString("|")
             playbackOptionsPrefs.edit().putString(eqProfileKey, value).apply()
         }
     }
@@ -602,8 +587,7 @@ fun SoundprintNowPlayingScreen(
         "Focus" -> listOf(0.04f, 0.02f, 0f, 0.02f, 0.06f, 0.10f, 0.08f, 0.02f, 0f, 0f)
         else -> List(10) { 0f }
     } else List(10) { 0f }
-    val headphoneCurve = headphoneProfiles[selectedHeadphone] ?: List(10) { 0f }
-    val effectiveEqLevels = List(10) { i -> (eqLevels[i] + autoEqCurve[i] + headphoneCurve[i]).coerceIn(-1f, 1f) }
+    val effectiveEqLevels = List(10) { i -> (eqLevels[i] + autoEqCurve[i]).coerceIn(-1f, 1f) }
     // PlaybackEngine owns the session-bound Equalizer; publish the composed curve once.
     LaunchedEffect(eqEnabled, effectiveEqLevels, bass, treble, preamp) {
         playbackOptionsPrefs.edit()
@@ -1500,7 +1484,7 @@ fun SoundprintNowPlayingScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Equalizer", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "10-band EQ, presets and headphone correction",
+                            "10-band EQ, presets and sound controls",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1577,12 +1561,6 @@ fun SoundprintNowPlayingScreen(
                     Text(clapGenreProfile?.primaryMood?.title?.let { "Tuned for " + it } ?: "Analyzes this song's mood", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 SoundprintSwitch(checked = autoEqEnabled, onCheckedChange = { autoEqEnabled = it })
-            }
-            Text("Headphone correction · AutoEq profiles", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SoundprintSearchField(value = headphoneQuery, onValueChange = { headphoneQuery = it }, placeholder = "Search headphone models", compact = true)
-            val matchingHeadphones = headphoneProfiles.keys.filter { it.contains(headphoneQuery, ignoreCase = true) }
-            PlayerChoiceRow(listOf("Off").filter { "Off".contains(headphoneQuery, ignoreCase = true) } + matchingHeadphones, if (selectedHeadphone.isBlank()) "Off" else selectedHeadphone) {
-                selectedHeadphone = if (it == "Off") "" else it
             }
             Text("Remember EQ for", fontSize = 12.sp, fontWeight = FontWeight.Medium)
             PlayerChoiceRow(listOf("Song", "Album", "Genre", "Queue"), eqMemoryScope) { eqMemoryScope = it }
