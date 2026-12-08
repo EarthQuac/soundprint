@@ -483,7 +483,7 @@ private fun smartPlaylistFromJson(json: JSONObject): NativeSmartPlaylist? {
 
 /** Safely parses an enum value, returning null instead of throwing on unknown input. */
 private fun <T : Enum<T>> safeEnumValueOf(enumClass: Class<T>, value: String): T? =
-    runCatching { Enum.valueOf(enumClass, value) }.getOrNull()
+    enumClass.enumConstants?.firstOrNull { it.name == value }
 
 /** Complete native library-management logic. UI screens consume this API; this class has no Compose dependency. */
 class MusicLibraryManager(context:Context) {
