@@ -164,7 +164,6 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                     val output = latest.outputData
                     when (latest.state) {
                         WorkInfo.State.SUCCEEDED -> {
-                            refreshSummary()
                             mutableState.value = mutableState.value.copy(
                                 running = false,
                                 downloadingModel = false,
@@ -180,6 +179,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
                                 stage = output.getString(ClapMoodScanWork.PROGRESS_STAGE).orEmpty(),
                                 message = output.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty()
                             )
+                            refreshSummary()
                         }
                         WorkInfo.State.FAILED -> mutableState.value = mutableState.value.copy(
                             running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
