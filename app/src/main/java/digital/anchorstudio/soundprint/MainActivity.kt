@@ -1880,7 +1880,8 @@ private fun SoundprintApp(
                                 playbackConnection.controller?.play()
                                 nowPlayingOpen = true
                             },
-                            SoundprintTabActionStyle.PRIMARY
+                            SoundprintTabActionStyle.PRIMARY,
+                        weight = 1.35f
                         ),
                         SoundprintTabAction(
                             "Not now",
