@@ -3,7 +3,6 @@ package digital.anchorstudio.soundprint
 import android.content.Context
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertDoesNotThrow
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -11,6 +10,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -111,6 +112,6 @@ class LibraryManagementBackupTest {
             replaceExisting = true
         )
         assertTrue(restored > 0)
-        assertDoesNotThrow { manager.smartPlaylists() }
+        assertTrue(manager.smartPlaylists().none { it.name == "Bad" })
     }
 }
