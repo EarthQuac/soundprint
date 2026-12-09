@@ -53,7 +53,7 @@ DSP contract:
 - STFT: non-centred, with 2049 one-sided bins.
 - The model consumes bins 0–1023; bins above that are zeroed during reconstruction, matching the documented export inference path.
 
-The production engine processes the track in 15-second windows with 2-second overlaps and crossfades the output boundaries to limit memory use and reduce boundary clicks.
+The production engine processes the track in 15-second windows with 2-second overlaps, and the 512-frame model windows also overlap by 64 frames. It crossfades the output boundaries to limit memory use and reduce boundary clicks.
 
 ## Test it from the phone
 
