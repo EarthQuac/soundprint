@@ -87,7 +87,7 @@ internal fun PrimeScreen(track: MusicTrack, controller: MediaController?, onClos
         withContext(Dispatchers.IO) {
             modelsInstalled = PrimeModelInstaller.installed(context)
             stems = PrimeRepository.cached(context, track)
-            libraryTracks = MusicLibraryRepository(context).tracks(availableOnly = true)
+            libraryTracks = MusicLibraryRepository(context).tracks()
         }
         if (stems != null) PrimeLibraryQueue.markReady(context, track)
         while (isActive) {
@@ -106,7 +106,7 @@ internal fun PrimeScreen(track: MusicTrack, controller: MediaController?, onClos
             queueRefreshTick++
             if (queueRefreshTick % 10 == 0) {
                 val refreshed = withContext(Dispatchers.IO) {
-                    MusicLibraryRepository(context).tracks(availableOnly = true)
+                    MusicLibraryRepository(context).tracks()
                 }
                 libraryTracks = refreshed
             }

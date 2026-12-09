@@ -253,7 +253,7 @@ internal class PrimeLibraryPreparationWorker(
         } catch (cancelled: CancellationException) {
             withContext(Dispatchers.IO) {
                 val statuses = PrimeLibraryQueue.statuses(app)
-                MusicLibraryRepository.getInstance(app).tracks(availableOnly = true).forEach { song ->
+                MusicLibraryRepository(app).tracks().forEach { song ->
                     val state = statuses[song.id]?.state
                     if (state == "queued" || state == "processing") {
                         PrimeLibraryQueue.updateStatus(app, song.id, "paused", 0, "Paused")
@@ -265,7 +265,7 @@ internal class PrimeLibraryPreparationWorker(
             android.util.Log.e(TAG, "Prime library preparation failed", error)
             withContext(Dispatchers.IO) {
                 val statuses = PrimeLibraryQueue.statuses(app)
-                MusicLibraryRepository.getInstance(app).tracks(availableOnly = true).forEach { song ->
+                MusicLibraryRepository(app).tracks().forEach { song ->
                     val state = statuses[song.id]?.state
                     if (state == "queued" || state == "processing") {
                         PrimeLibraryQueue.updateStatus(app, song.id, "failed", 0, "Preparation failed", error.message)
