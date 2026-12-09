@@ -62,7 +62,7 @@ The production engine processes the track in 15-second windows with 2-second ove
 3. Open **Now Playing → Quick actions → Audio Lab → Prime**.
 4. On first use, tap **Install Prime and separate**. Keep the phone online while the two models and their licence are downloaded and verified.
 5. Wait for the foreground processing progress to complete. You can leave the page while the WorkManager job continues.
-6. Try **Vocals** to hear the isolated singer, **Beat** to hear the accompaniment without the vocal stem, or **Blend** to mix both.
+6. Try **Prime Vocals** to remove the beat, **Prime Beat** to remove the vocals, or **Original** to return to the untouched track.
 7. Adjust **Vocal level** and **Vocal pitch**. Pitch changes only the vocal preview; the instrumental stays at its original pitch.
 
 Prime requires verified Soundprint Pro access. If the current track is unavailable or there is not enough free storage for the two WAV stems, the page reports the reason instead of starting a partial job.
