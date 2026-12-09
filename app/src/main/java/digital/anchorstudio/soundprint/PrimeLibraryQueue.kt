@@ -168,7 +168,7 @@ internal class PrimeLibraryPreparationWorker(
 
             val tracks = withContext(Dispatchers.IO) {
                 val library = MusicLibraryRepository(app)
-                val all = library.tracks(availableOnly = true)
+                val all = library.tracks()
                 if (requestedTrackId == null) all else all.filter { it.id == requestedTrackId }
             }.filter { it.durationMs >= 1_000L }
 
