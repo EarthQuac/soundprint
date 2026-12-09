@@ -69,13 +69,17 @@ class PrimeSpleeterDebugTest {
         val environment = OrtEnvironment.getEnvironment()
         val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
         var inferenceMs = 0L
+        var vocalsInferenceMs = 0L
+        var accompanimentInferenceMs = 0L
         val masks = try {
             environment.createSession(vocalsModel.absolutePath, options).use { vocalsSession ->
                 environment.createSession(accompanimentModel.absolutePath, options).use { accompanimentSession ->
                     validateModel(vocalsSession, "vocals")
                     validateModel(accompanimentSession, "accompaniment")
                     val inferenceStart = SystemClock.elapsedRealtimeNanos()
-                    runSpleeter(vocalsSession, accompanimentSession, spectrum).also {
+                    runSpleeter(vocalsSession, accompanimentSession, spectrum) { model, elapsed ->
+                        if (model == "vocals") vocalsInferenceMs += elapsed else accompanimentInferenceMs += elapsed
+                    }.also {
                         inferenceMs = elapsedMs(inferenceStart)
                     }
                 }
@@ -111,7 +115,8 @@ class PrimeSpleeterDebugTest {
             TAG,
             "PRIME_BENCHMARK " +
                 "input=${input.name} duration_s=$OUTPUT_SECONDS sample_rate=$OUTPUT_SAMPLE_RATE " +
-                "decode_ms=$decodeMs stft_ms=$stftMs inference_both_models_ms=$inferenceMs " +
+                "decode_ms=$decodeMs stft_ms=$stftMs vocals_model_inference_ms=$vocalsInferenceMs " +
+                "accompaniment_model_inference_ms=$accompanimentInferenceMs inference_and_mask_ms=$inferenceMs " +
                 "vocals_istft_wav_ms=$vocalsIStftMs accompaniment_istft_wav_ms=$accompanimentIStftMs " +
                 "total_ms=$totalMs vocals_bytes=${vocalsOutput.length()} " +
                 "accompaniment_bytes=${accompanimentOutput.length()} " +
