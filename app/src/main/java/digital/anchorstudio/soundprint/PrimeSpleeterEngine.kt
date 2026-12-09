@@ -347,6 +347,8 @@ internal object PrimeSpleeterEngine {
     private const val OVERLAP_MS = 2_000L
     private const val STEP_MS = SEGMENT_MS - OVERLAP_MS
     private const val MODEL_FRAMES = 512
+    private const val MODEL_FRAME_OVERLAP = 64
+    private const val MODEL_FRAME_STEP = MODEL_FRAMES - MODEL_FRAME_OVERLAP
     private const val MODEL_BINS = 1024
     private const val MASK_EPSILON = 1e-10
     private const val INPUT_NAME = "x"
@@ -478,15 +480,22 @@ internal object PrimeSpleeterEngine {
                             val vocalPower = vocalMagnitude * vocalMagnitude
                             val accompanimentPower = accompanimentMagnitude * accompanimentMagnitude
                             val denominator = vocalPower + accompanimentPower + MASK_EPSILON
-                            masks[destinationOffset + bin] =
+                            val estimatedMask =
                                 ((vocalPower + MASK_EPSILON / 2.0) / denominator).toFloat().coerceIn(0f, 1f)
+                            if (chunkStart > 0 && frameInChunk < MODEL_FRAME_OVERLAP) {
+                                val blend = (frameInChunk + 1f) / (MODEL_FRAME_OVERLAP + 1f)
+                                val previousMask = masks[destinationOffset + bin]
+                                masks[destinationOffset + bin] = previousMask * (1f - blend) + estimatedMask * blend
+                            } else {
+                                masks[destinationOffset + bin] = estimatedMask
+                            }
                         }
                     }
                 }
             } finally {
                 tensor.close()
             }
-            chunkStart += MODEL_FRAMES
+            chunkStart += MODEL_FRAME_STEP
         }
         return masks
     }
