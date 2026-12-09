@@ -56,6 +56,24 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private suspend fun rampPrimeVolume(player: ExoPlayer?, target: Float) {
+    if (player == null) return
+    val start = player.volume
+    repeat(8) { step ->
+        val fraction = (step + 1) / 8f
+        player.volume = start + (target - start) * fraction
+        delay(16L)
+    }
+    player.volume = target
+}
+
+private suspend fun rampPrimePlayers(vocals: ExoPlayer?, beat: ExoPlayer?, vocalTarget: Float, beatTarget: Float) {
+    kotlinx.coroutines.coroutineScope {
+        launch { rampPrimeVolume(vocals, vocalTarget) }
+        launch { rampPrimeVolume(beat, beatTarget) }
+    }
+}
+
 private enum class PrimeMixMode(val title: String, val description: String) {
     ORIGINAL("Original", "Return to the original track"),
     VOCALS("Prime Vocals", "Remove the beat"),
@@ -181,30 +199,37 @@ internal fun PrimeScreen(
         val ratio = 2.0.pow(pitchSemitones.toDouble() / 12.0).toFloat().coerceIn(0.5f, 2f)
         vocalsPlayer?.playbackParameters = PlaybackParameters(1f, ratio)
     }
-    LaunchedEffect(vocalsPlayer, accompanimentPlayer, mixMode, vocalLevel) {
-        vocalsPlayer?.volume = if (mixMode == PrimeMixMode.VOCALS) vocalLevel.coerceIn(0f, 1f) else 0f
-        accompanimentPlayer?.volume = if (mixMode == PrimeMixMode.BEAT) 1f else 0f
+    LaunchedEffect(vocalsPlayer, accompanimentPlayer, mixMode, vocalLevel, previewing) {
+        val vocals = vocalsPlayer ?: return@LaunchedEffect
+        val beat = accompanimentPlayer ?: return@LaunchedEffect
+        if (previewing && mixMode != PrimeMixMode.ORIGINAL) {
+            if (!vocals.isPlaying && !beat.isPlaying) {
+                vocals.volume = 0f
+                beat.volume = 0f
+                vocals.play()
+                beat.play()
+            }
+            val vocalTarget = if (mixMode == PrimeMixMode.VOCALS) vocalLevel.coerceIn(0f, 1f) else 0f
+            val beatTarget = if (mixMode == PrimeMixMode.BEAT) 1f else 0f
+            rampPrimePlayers(vocals, beat, vocalTarget, beatTarget)
+        } else if (!previewing) {
+            vocals.volume = 0f
+            beat.volume = 0f
+        }
     }
     LaunchedEffect(previewing, vocalsPlayer, accompanimentPlayer) {
         val vocals = vocalsPlayer ?: return@LaunchedEffect
         val beat = accompanimentPlayer ?: return@LaunchedEffect
-        if (previewing) {
-            vocals.play()
-            beat.play()
-            while (isActive && previewing) {
-                if (vocals.playbackState == Player.STATE_ENDED) {
-                    vocals.pause()
-                    beat.pause()
-                    previewing = false
-                    break
-                }
-                val drift = abs(vocals.currentPosition - beat.currentPosition)
-                if (drift > 70L) beat.seekTo(vocals.currentPosition)
-                delay(250L)
+        while (isActive && previewing) {
+            if (vocals.playbackState == Player.STATE_ENDED) {
+                vocals.pause()
+                beat.pause()
+                previewing = false
+                break
             }
-        } else {
-            vocals.pause()
-            beat.pause()
+            val drift = abs(vocals.currentPosition - beat.currentPosition)
+            if (drift > 70L) beat.seekTo(vocals.currentPosition)
+            delay(250L)
         }
     }
 
@@ -270,22 +295,37 @@ internal fun PrimeScreen(
         }
     }
 
-    fun restoreOriginalPlayback() {
-        vocalsPlayer?.pause()
-        accompanimentPlayer?.pause()
-        previewing = false
-        if (originalPausedByPrime) {
-            controller?.seekTo(originalPositionMs.coerceAtLeast(0L))
-            if (originalWasPlaying) controller?.play() else controller?.pause()
-            originalPausedByPrime = false
+    fun restoreOriginalPlayback(closeWhenDone: Boolean = false) {
+        if (previewing) {
+            scope.launch {
+                rampPrimePlayers(vocalsPlayer, accompanimentPlayer, 0f, 0f)
+                vocalsPlayer?.pause()
+                accompanimentPlayer?.pause()
+                previewing = false
+                if (originalPausedByPrime) {
+                    controller?.seekTo(originalPositionMs.coerceAtLeast(0L))
+                    if (originalWasPlaying) controller?.play() else controller?.pause()
+                    originalPausedByPrime = false
+                }
+                if (closeWhenDone) onClose()
+            }
+        } else {
+            if (originalPausedByPrime) {
+                controller?.seekTo(originalPositionMs.coerceAtLeast(0L))
+                if (originalWasPlaying) controller?.play() else controller?.pause()
+                originalPausedByPrime = false
+            }
+            if (closeWhenDone) onClose()
         }
+    }
+
+    fun closePage() {
+        restoreOriginalPlayback(closeWhenDone = true)
     }
 
     fun selectMode(option: PrimeMixMode) {
         if (option != PrimeMixMode.ORIGINAL && !SoundprintProGate.require("Prime")) return
-        if (option == PrimeMixMode.ORIGINAL) {
-            restoreOriginalPlayback()
-        }
+        if (option == PrimeMixMode.ORIGINAL) restoreOriginalPlayback()
         mixMode = option
     }
 
@@ -295,9 +335,12 @@ internal fun PrimeScreen(
         val vocals = vocalsPlayer ?: return
         val beat = accompanimentPlayer ?: return
         if (previewing) {
-            vocals.pause()
-            beat.pause()
-            previewing = false
+            scope.launch {
+                rampPrimePlayers(vocals, beat, 0f, 0f)
+                vocals.pause()
+                beat.pause()
+                previewing = false
+            }
         } else {
             if (!originalPausedByPrime) {
                 originalPositionMs = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
@@ -318,8 +361,8 @@ internal fun PrimeScreen(
         icon = SoundprintIcons.AudioLines,
         context = SoundprintTabContext.AUDIO_EDITOR,
         maxWidthOverride = 560.dp,
-        onDismissRequest = onClose,
-        actions = listOf(SoundprintTabAction("Done", onClose, SoundprintTabActionStyle.PRIMARY)),
+        onDismissRequest = ::closePage,
+        actions = listOf(SoundprintTabAction("Done", ::closePage, SoundprintTabActionStyle.PRIMARY)),
         content = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(
