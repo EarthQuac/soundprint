@@ -413,11 +413,11 @@ internal fun PrimeScreen(
                             accompanimentPlayer?.seekTo(0L)
                             pitchSemitones = 0f
                             vocalLevel = 0.75f
-                            mixMode = PrimeMixMode.ORIGINAL
+                            selectMode(PrimeMixMode.ORIGINAL)
                         }) { Text("Reset") }
                     }
                     Text(
-                        "Preview temporarily pauses the original player. Closing Prime restores the original queue and playback position.",
+                        "Prime previews temporarily pause the original player. Choose Original or close Prime to restore its queue and playback position.",
                         fontSize = 10.sp,
                         lineHeight = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
