@@ -80,7 +80,7 @@ jobs:
 
       # One Gradle invocation shares configuration and task graph between tests and APK assembly.
       - name: Test and build debug APK
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug assembleDebugAndroidTest
 
       - name: Verify debug APK signing certificate
         run: |
