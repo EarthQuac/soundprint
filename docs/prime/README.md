@@ -1,25 +1,38 @@
-# Prime Phase 1 — Spleeter device proof
+# Prime — on-device Spleeter separation
 
-This is a **debug-only proof harness**, not the Prime product feature. It does not change playback, Aura Mode, Twin Sense, the production audio pipeline, or app navigation.
+Prime is being integrated into Soundprint as a Pro feature. Its entry point is a separate **Prime** page opened from **Now Playing → Quick actions → Audio Lab**. The Prime interface is not embedded into the Audio Lab panel.
+
+## What is implemented
+
+- A Prime entry card in Audio Lab, using Soundprint's shared Pro gate, Pro badge, theme and modal/page surface.
+- A dedicated Prime page with **Vocals**, **Beat**, and **Blend** listening modes.
+- A vocal-level slider and an independent vocal-pitch slider.
+- An in-app model installer. On first use, Soundprint downloads the two ONNX model files into app-private storage, verifies their SHA-256 hashes, downloads and verifies the MIT weight licence, and then keeps the models locally. No ADB, computer, or manual file copying is required for normal app use.
+- On-device separation through ONNX Runtime. Music audio is decoded locally; it is not uploaded.
+- WorkManager foreground processing with progress and cancellation. Leaving the Prime page does not cancel the job.
+- Track-stem caching keyed by track ID, modified timestamp, source size and duration.
+- A two-player preview for vocal and accompaniment stems. Preview never replaces the MediaSession queue; when Prime closes, the original player position and play state are restored.
+
+The ONNX weights are **not embedded in the APK**. The first Prime run needs an internet connection to install them; subsequent separations can use the installed model files offline, subject to the app's Pro entitlement verification. The model download is separate from the user's music: Soundprint does not send audio to the model host.
 
 ## Model and licenses
 
-Prime Phase 1 uses the paired Spleeter 2-stem FP16 ONNX models:
+Prime uses the paired Spleeter 2-stem FP16 ONNX models:
 
-- Model repository and weight-specific license: [ADI98211/spleeter-2stems-onnx-fp16](https://huggingface.co/ADI98211/spleeter-2stems-onnx-fp16).
-- Original trained model: [Deezer Spleeter](https://github.com/deezer/spleeter), 2-stem (vocals + accompaniment).
-- The model repository includes `LICENSE.spleeter`, the MIT license for the pretrained Spleeter weights. The weights are not treated as licensed merely because the converter is open source.
-- The ONNX export is derived from the sherpa-onnx Spleeter export. The sherpa-onnx conversion/reference implementation is Apache-2.0; that code license is separate from the pretrained-weight license.
+- Model repository and weight-specific licence: [ADI98211/spleeter-2stems-onnx-fp16](https://huggingface.co/ADI98211/spleeter-2stems-onnx-fp16).
+- Original trained model: [Deezer Spleeter](https://github.com/deezer/spleeter), vocals + accompaniment.
+- The model repository provides `LICENSE.spleeter`, the MIT licence for the pretrained Spleeter weights. The pretrained weights are not treated as licensed merely because the converter is open source.
+- The ONNX export is derived from the sherpa-onnx Spleeter export. The sherpa-onnx conversion/reference implementation is Apache-2.0; that code licence is separate from the pretrained-weight licence.
 - Runtime: Soundprint's existing `com.microsoft.onnxruntime:onnxruntime-android:1.22.0`, MIT.
 
-The model download script pins and verifies both ONNX SHA-256 hashes and downloads the weight license alongside them. Do not replace either model without rechecking the new weights' license and updating the hashes.
+The in-app installer pins and verifies both model SHA-256 hashes and verifies the downloaded MIT licence text. Do not replace either model without rechecking the pretrained-weight licence and updating the hashes.
 
 | File | SHA-256 |
 |---|---|
 | `vocals.fp16.onnx` | `24cef84aedcd1fe87c0b743ef3370ad34dc1fabf6c9014d6128a75a538c7b668` |
 | `accompaniment.fp16.onnx` | `d14cea55793cc531a5875f5f4da08207d1c5ab9292e8e0099a104eecb014fcc0` |
 
-## Tensor and audio contract
+## Model tensor and audio contract
 
 The paired models expose one float32 input named `x` and one float32 output named `y`:
 
@@ -29,81 +42,44 @@ The paired models expose one float32 input named `x` and one float32 output name
 - Model frames per split: 512
 - Magnitude bins supplied to the model: 1024
 
-The device test validates the actual loaded input/output names, tensor types and shapes before inference. It performs the model's magnitude-mask workflow: calculate channel-wise STFT magnitudes, run the vocals and accompaniment networks, form complementary squared-magnitude masks, apply those masks to the original complex spectrum, then reconstruct each stem.
+The production engine validates the loaded input/output names, tensor types and shapes before inference. It calculates channel-wise STFT magnitudes, runs the vocals and accompaniment networks, forms complementary squared-magnitude masks, applies those masks to the original complex spectrum, then reconstructs each stem.
 
-Kotlin DSP settings:
+DSP contract:
 
-- Sample rate: 44,100 Hz (input is decoded and resampled on-device).
+- Sample rate: 44,100 Hz (decoded and resampled on-device).
 - FFT size: 4096.
 - Hop: 1024.
 - Window: Hann.
 - STFT: non-centred, with 2049 one-sided bins.
 - The model consumes bins 0–1023; bins above that are zeroed during reconstruction, matching the documented export inference path.
 
-## Run on a physical Android device
+The production engine processes the track in 15-second windows with 2-second overlaps and crossfades the output boundaries to limit memory use and reduce boundary clicks.
 
-Use a debug build and a physical phone. The test requires a local audio file of at least 30 seconds and the two model files. Nothing is downloaded by the app and no audio is sent to a server.
+## Test it from the phone
 
-1. Download and hash-verify the weights on your development computer:
+1. Install the newest Soundprint debug APK from the repository's GitHub Actions artifact.
+2. Open Soundprint and play a song from your local library.
+3. Open **Now Playing → Quick actions → Audio Lab → Prime**.
+4. On first use, tap **Install Prime and separate**. Keep the phone online while the two models and their licence are downloaded and verified.
+5. Wait for the foreground processing progress to complete. You can leave the page while the WorkManager job continues.
+6. Try **Vocals** to hear the isolated singer, **Beat** to hear the accompaniment without the vocal stem, or **Blend** to mix both.
+7. Adjust **Vocal level** and **Vocal pitch**. Pitch changes only the vocal preview; the instrumental stays at its original pitch.
 
-   ```bash
-   bash tools/prime/download-spleeter-models.sh
-   ```
+Prime requires verified Soundprint Pro access. If the current track is unavailable or there is not enough free storage for the two WAV stems, the page reports the reason instead of starting a partial job.
 
-2. Prepare a 30-second or longer local test clip. Any audio format supported by Android's `MediaExtractor`/`MediaCodec` decoder is accepted. It is decoded to stereo 44.1 kHz PCM by the test.
+The older `PrimeSpleeterDebugTest` instrumentation test remains in the repository for engineering diagnostics. It is not required for ordinary in-app testing and still requires a development computer/ADB to run.
 
-3. Install the debug APK and copy the files into the app-specific external-files directory:
+## Output and known limitations
 
-   ```bash
-   adb install -r app/build/outputs/apk/debug/app-debug.apk
-   adb shell mkdir -p /sdcard/Android/data/com.anchorstudios.soundprint/files/prime-models
-   adb push build/prime-models/vocals.fp16.onnx /sdcard/Android/data/com.anchorstudios.soundprint/files/prime-models/
-   adb push build/prime-models/accompaniment.fp16.onnx /sdcard/Android/data/com.anchorstudios.soundprint/files/prime-models/
-   adb push /path/to/your-30-second-test-track.mp3 /sdcard/Android/data/com.anchorstudios.soundprint/files/prime-input.wav
-   ```
-
-   The final filename is only a path; the decoder detects the real audio format. Use a filename with the real extension if preferred and pass it with the `primeInput` instrumentation argument.
-
-4. Run the device test:
-
-   ```bash
-   ./gradlew :app:connectedDebugAndroidTest \
-     -Pandroid.testInstrumentationRunnerArguments.class=digital.anchorstudio.soundprint.PrimeSpleeterDebugTest
-   ```
-
-   Or run it with explicit app-specific paths using Android's instrumentation runner arguments:
-   
-   ```bash
-   adb shell am instrument -w \
-     -e class digital.anchorstudio.soundprint.PrimeSpleeterDebugTest \
-     -e primeInput /sdcard/Android/data/com.anchorstudios.soundprint/files/prime-input.wav \
-     -e primeVocalsModel /sdcard/Android/data/com.anchorstudios.soundprint/files/prime-models/vocals.fp16.onnx \
-     -e primeAccompanimentModel /sdcard/Android/data/com.anchorstudios.soundprint/files/prime-models/accompaniment.fp16.onnx \
-     com.anchorstudios.soundprint.test/androidx.test.runner.AndroidJUnitRunner
-   ```
-
-5. Collect the generated files and timing log:
-
-   ```bash
-   adb pull /sdcard/Android/data/com.anchorstudios.soundprint/files/prime-debug-output ./prime-debug-output
-   adb logcat -d -s PrimeSpleeterDebug:I
-   ```
-
-The test writes `vocals.wav` and `accompaniment.wav` as 44.1 kHz, stereo, 16-bit PCM, 30 seconds each. The `PRIME_BENCHMARK` log records decode, STFT, both-model inference, each iSTFT/WAV write, total elapsed time, model/device details and output sizes.
-
-CI compiles the instrumentation APK but does not run this hardware-dependent test on a hosted emulator. The 30-second inference time must be measured on the target low-end phone (Tecno Spark 40 class) before Phase 1 can be approved.
-
-## How to swap the model
-
-Only replace the two paired ONNX files with a model trained/exported for this same contract, or update the test's validated tensor contract and preprocessing together. Update the pinned SHA-256 values in `tools/prime/download-spleeter-models.sh`, recheck the actual pretrained-weight license (not just the exporter/runtime license), retain the license file and attribution, and rerun the full physical-device test. A model with different FFT, hop, channel, bin, normalization or tensor dimensions is not a drop-in replacement.
-
-## Known limitations / not yet proven
-
-- This test is a one-time 30-second model proof, not the chunked, overlap-aware production worker.
-- It processes 512-frame blocks without crossfading adjacent blocks; boundary artifacts are possible. Phase 2 must add overlap/crossfade and bounded-memory processing.
-- The Spleeter export uses only the first 1024 of 2049 one-sided FFT bins. The documented path therefore drops frequencies above roughly 11 kHz; cymbals and other high-frequency material can sound dull.
+- Stems are stored in app-private storage as 44.1 kHz stereo PCM16 WAV files.
+- The current Prime page previews the stems; a user-facing export/share action and cache-management controls are not yet implemented.
+- The Spleeter export uses only the first 1024 of 2049 one-sided FFT bins. Frequencies above roughly 11 kHz are dropped, so cymbals and other high-frequency material can sound dull.
 - Spleeter is not lossless. Vocal leakage, instrumental leakage, transient smearing and artifacts depend on the source mix.
-- The current proof outputs PCM WAV only. It does not implement FLAC/AAC storage, caching, cancellation, WorkManager, playback integration or UI.
-- The test logs timing and writes actual stems; it does not automatically score perceptual quality. Listen to both output files and record subjective issues.
-- No Tecno Spark 40 benchmark or listening evaluation has been performed yet. Do not infer its performance from a different SoC's published benchmark.
-- Do not proceed to Phase 2 until the model loads on-device, both WAVs are verified/listened to, and measured inference time for 30 seconds is reviewed.
+- The pitch slider changes preview pitch with Media3 playback parameters; it does not rewrite the saved vocal WAV.
+- Model weights are stored in app-private storage after the first download. They are not bundled into the debug APK.
+- No physical-device run, listening-quality review, or Tecno Spark 40-class performance benchmark has been completed in this environment. The code and CI build are not proof of real-time performance or acceptable separation quality on the target phone.
+- If the low-end device is slow or runs out of memory, reduce segment size or inference threads and rerun the physical-device evaluation before declaring Prime production-ready.
+
+## Engineering-only model download
+
+For local development or the retained instrumentation test, `tools/prime/download-spleeter-models.sh` downloads the same pinned model pair and verifies their hashes and licence. Normal app testing does not require this script.
