@@ -330,7 +330,7 @@ class PrimeSpleeterDebugTest {
             require(left.size >= sourceRate * OUTPUT_SECONDS) {
                 "Could not decode 30 seconds; decoded ${left.size / sourceRate.toFloat()} seconds."
             }
-            return StereoPcm(
+            return PrimeStereoPcm(
                 resample(left.toArray(), sourceRate, OUTPUT_SAMPLE_RATE),
                 resample(right.toArray(), sourceRate, OUTPUT_SAMPLE_RATE)
             )
@@ -403,8 +403,6 @@ class PrimeSpleeterDebugTest {
         fun toArray(): FloatArray = values.copyOf(size)
     }
 
-    private data class StereoPcm(val left: FloatArray, val right: FloatArray)
-
     private fun elapsedMs(startNanos: Long): Long =
         (SystemClock.elapsedRealtimeNanos() - startNanos) / 1_000_000L
 
@@ -422,7 +420,9 @@ class PrimeSpleeterDebugTest {
     }
 }
 
-private data class PrimeStereoPcm(val left: FloatArray, val right: FloatArray)\n\nprivate object SpleeterStft {
+private data class PrimeStereoPcm(val left: FloatArray, val right: FloatArray)
+
+private object SpleeterStft {
     const val FFT_SIZE = 4096
     const val HOP_SIZE = 1024
     const val FFT_BINS = FFT_SIZE / 2 + 1
