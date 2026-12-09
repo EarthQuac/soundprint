@@ -320,7 +320,7 @@ internal class PrimeSeparationWorker(
             .setOngoing(true)
             .setProgress(100, progress.coerceIn(0, 100), indeterminate)
             .build()
-        SoundprintNotificationCenter.foregroundInfo(
+        return SoundprintNotificationCenter.foregroundInfo(
             NOTIFICATION_ID,
             notification,
             android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
@@ -515,7 +515,7 @@ internal object PrimeSpleeterEngine {
         }
     }
 
-    private fun decodeSegment(context: Context, source: Uri, startMs: Long, durationMs: Long): PrimeStereoPcm {
+    private suspend fun decodeSegment(context: Context, source: Uri, startMs: Long, durationMs: Long): PrimeStereoPcm {
         val startUs = startMs * 1_000L
         val endUs = (startMs + durationMs) * 1_000L
         val extractor = MediaExtractor()
