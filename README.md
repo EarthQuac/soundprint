@@ -40,7 +40,7 @@ CLAP2 uses the `laion/clap2-small-audioxl-s1B` audio tower exported to ONNX and 
 
 ## Prime
 
-Prime is available from **Now Playing → Quick actions → Audio Lab → Prime** for verified Pro users. It opens its own page rather than embedding the controls into Audio Lab. The first run downloads and hash-verifies the MIT-licensed Spleeter ONNX models inside Soundprint; no computer, ADB or manual model copying is required. WorkManager performs on-device separation into vocals and accompaniment stems, and the Prime page previews Vocals, Beat or Blend with vocal-level and pitch controls. See [docs/prime/README.md](docs/prime/README.md) for the model licence, tensor/DSP contract, in-app test steps and known limitations. Physical-device performance and listening quality still need validation on the target low-end phone.
+Prime is available from **Now Playing → Quick actions → Audio Lab → Prime** for verified Pro users. It opens its own page rather than embedding the controls into Audio Lab. The first run downloads and hash-verifies the MIT-licensed Spleeter ONNX models inside Soundprint; no computer, ADB or manual model copying is required. WorkManager performs on-device separation into vocals and accompaniment stems, and the Prime page previews Original, Prime Beat or Prime Vocals with vocal-level and pitch controls. See [docs/prime/README.md](docs/prime/README.md) for the model licence, tensor/DSP contract, in-app test steps and known limitations. Physical-device performance and listening quality still need validation on the target low-end phone.
 
 ## App icon
 
