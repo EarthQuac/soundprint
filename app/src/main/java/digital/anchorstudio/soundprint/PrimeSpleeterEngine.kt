@@ -217,9 +217,11 @@ internal object PrimeRepository {
         )
     }
 
-    fun hasEnoughStorage(context: Context, durationMs: Long): Boolean {
+    fun hasEnoughStorage(context: Context, durationMs: Long, modelsInstalled: Boolean): Boolean {
         val available = android.os.StatFs(context.filesDir.absolutePath).availableBytes
-        val estimate = (durationMs.coerceAtLeast(0L) * 400L) + 32L * 1024L * 1024L
+        // Reserve room for both model downloads on first use, temporary segment WAVs and final stems.
+        val modelReserve = if (modelsInstalled) 32L else 160L
+        val estimate = (durationMs.coerceAtLeast(0L) * 400L) + modelReserve * 1024L * 1024L
         return available >= estimate
     }
 
@@ -258,8 +260,9 @@ internal class PrimeSeparationWorker(
                 SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
                 if (!status.hasPro) return failure("Prime requires verified Soundprint Pro access.")
             }
-            if (!PrimeRepository.hasEnoughStorage(applicationContext, durationMs)) {
-                return failure("Not enough free storage to create both separated audio stems.")
+            val modelsAlreadyInstalled = PrimeModelInstaller.installed(applicationContext)
+            if (!PrimeRepository.hasEnoughStorage(applicationContext, durationMs, modelsAlreadyInstalled)) {
+                return failure("Not enough free storage for the Prime models and both separated audio stems.")
             }
             setForeground(foreground("Preparing Prime", "Installing on-device models", 0, false))
             val models = PrimeModelInstaller.ensureInstalled(applicationContext) { stage, progress ->
