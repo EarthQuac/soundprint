@@ -341,6 +341,8 @@ fun SoundprintNowPlayingScreen(
     var auraAccentB by remember { mutableStateOf(Color(0xFFEC4899)) }
     var audioLabOpen by remember { mutableStateOf(false) }
     var equalizerOpen by remember { mutableStateOf(false) }
+    var primeOpen by remember { mutableStateOf(false) }
+    var primeTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var bass by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_bass", 0f).coerceIn(-1f, 1f)) }
     var treble by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_treble", 0f).coerceIn(-1f, 1f)) }
     var eqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_enabled", true)) }
@@ -1513,9 +1515,70 @@ fun SoundprintNowPlayingScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "prime") {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f))
+                            .clickable {
+                                if (SoundprintProGate.require("Prime")) {
+                                    scope.launch {
+                                        val selectedTrack = withContext(Dispatchers.IO) { library.song(trackId) }
+                                        if (selectedTrack == null) {
+                                            SoundprintNotificationCenter.error("Prime", "The current track is no longer available in your library.")
+                                        } else {
+                                            primeTrack = selectedTrack
+                                            audioLabOpen = false
+                                            primeOpen = true
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SoundprintIcon(
+                                SoundprintIcons.AudioLines,
+                                "Prime",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Prime", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                ProFeatureBadge()
+                            }
+                            Text(
+                                "Separate vocals and instrumentals, then shape the vocal stem",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        SoundprintIcon(
+                            SoundprintIcons.ChevronRight,
+                            null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
     )
+    if (primeOpen && primeTrack != null) {
+        PrimeScreen(
+            track = primeTrack!!,
+            controller = controller,
+            onClose = { primeOpen = false }
+        )
+    }
     if (equalizerOpen) SoundprintTab(
         title = "Equalizer",
         subtitle = "Shape the sound of every track.",
