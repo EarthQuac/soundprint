@@ -285,6 +285,7 @@ internal fun PrimeScreen(
     }
 
     fun selectMode(option: PrimeMixMode) {
+        if (option != PrimeMixMode.ORIGINAL && !SoundprintProGate.require("Prime")) return
         if (option == PrimeMixMode.ORIGINAL) {
             restoreOriginalPlayback()
         }
@@ -293,6 +294,7 @@ internal fun PrimeScreen(
 
     fun togglePreview() {
         if (mixMode == PrimeMixMode.ORIGINAL) return
+        if (!SoundprintProGate.require("Prime")) return
         val vocals = vocalsPlayer ?: return
         val beat = accompanimentPlayer ?: return
         if (previewing) {
