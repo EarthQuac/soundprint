@@ -69,15 +69,15 @@ class PrimeSpleeterDebugTest {
         val environment = OrtEnvironment.getEnvironment()
         val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
         var inferenceMs = 0L
-        val masks: FloatArray
-        try {
+        val masks = try {
             environment.createSession(vocalsModel.absolutePath, options).use { vocalsSession ->
                 environment.createSession(accompanimentModel.absolutePath, options).use { accompanimentSession ->
                     validateModel(vocalsSession, "vocals")
                     validateModel(accompanimentSession, "accompaniment")
                     val inferenceStart = SystemClock.elapsedRealtimeNanos()
-                    masks = runSpleeter(vocalsSession, accompanimentSession, spectrum)
-                    inferenceMs = elapsedMs(inferenceStart)
+                    runSpleeter(vocalsSession, accompanimentSession, spectrum).also {
+                        inferenceMs = elapsedMs(inferenceStart)
+                    }
                 }
             }
         } finally {
@@ -236,7 +236,7 @@ class PrimeSpleeterDebugTest {
         }
     }
 
-    private fun decodeThirtySeconds(file: File): StereoPcm {
+    private fun decodeThirtySeconds(file: File): PrimeStereoPcm {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         val left = FloatAccumulator()
@@ -422,7 +422,7 @@ class PrimeSpleeterDebugTest {
     }
 }
 
-private object SpleeterStft {
+private data class PrimeStereoPcm(val left: FloatArray, val right: FloatArray)\n\nprivate object SpleeterStft {
     const val FFT_SIZE = 4096
     const val HOP_SIZE = 1024
     const val FFT_BINS = FFT_SIZE / 2 + 1
@@ -437,7 +437,7 @@ private object SpleeterStft {
         val sampleCount: Int
     )
 
-    fun forward(pcm: PrimeSpleeterDebugTest.StereoPcm): Spectrum {
+    fun forward(pcm: PrimeStereoPcm): Spectrum {
         require(pcm.left.size == pcm.right.size && pcm.left.size >= FFT_SIZE)
         val frameCount = 1 + (pcm.left.size - FFT_SIZE) / HOP_SIZE
         val real = FloatArray(2 * frameCount * FFT_BINS)
