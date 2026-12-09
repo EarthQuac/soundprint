@@ -375,6 +375,9 @@ internal object PrimeSpleeterEngine {
             while (startMs < durationMs) {
                 currentCoroutineContext().ensureActive()
                 val segmentDuration = min(SEGMENT_MS, durationMs - startMs)
+                // The previous overlapped window already contains this tiny tail. It is too short
+                // for one full STFT frame, so don't run an invalid final inference window.
+                if (segmentDuration * SAMPLE_RATE / 1_000L < SpleeterStft.FFT_SIZE) break
                 onProgress("Decoding segment ${segmentIndex + 1} of $totalSegments", (segmentIndex * 100 / totalSegments).coerceIn(0, 95))
                 val pcm = decodeSegment(context, source, startMs, segmentDuration)
                 require(pcm.left.size >= SpleeterStft.FFT_SIZE) { "The selected track contains too little decodable audio." }
@@ -531,7 +534,7 @@ internal object PrimeSpleeterEngine {
             decoder.configure(format, null, null, 0)
             decoder.start()
             val info = MediaCodec.BufferInfo()
-            val requiredFrames = ceil(durationMs * sampleRate / 1000.0).toInt()
+            var requiredFrames = ceil(durationMs * sampleRate / 1000.0).toInt()
             var idleCycles = 0
             while (!outputEnded && left.size < requiredFrames) {
                 currentCoroutineContext().ensureActive()
@@ -556,6 +559,7 @@ internal object PrimeSpleeterEngine {
                         val decoded = decoder.outputFormat
                         sampleRate = decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channelCount = decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        requiredFrames = ceil(durationMs * sampleRate / 1000.0).toInt()
                         if (decoded.containsKey(MediaFormat.KEY_PCM_ENCODING)) encoding = decoded.getInteger(MediaFormat.KEY_PCM_ENCODING)
                     }
                     MediaCodec.INFO_TRY_AGAIN_LATER -> {
