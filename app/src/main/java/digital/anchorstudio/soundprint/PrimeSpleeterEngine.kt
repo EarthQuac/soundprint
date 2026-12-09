@@ -57,9 +57,10 @@ internal object PrimeModelInstaller {
 
     fun installed(context: Context): Boolean {
         val directory = File(context.filesDir, MODEL_DIRECTORY)
+        val license = runCatching { File(directory, "LICENSE.spleeter").readText() }.getOrDefault("")
         return valid(File(directory, "vocals.fp16.onnx"), VOCALS_SHA256) &&
             valid(File(directory, "accompaniment.fp16.onnx"), ACCOMPANIMENT_SHA256) &&
-            File(directory, "LICENSE.spleeter").isFile
+            license.contains("MIT License") && license.contains("Permission is hereby granted")
     }
 
     suspend fun ensureInstalled(
