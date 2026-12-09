@@ -2,11 +2,14 @@ package digital.anchorstudio.soundprint
 
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.Notification
 import android.app.NotificationManager
+import android.os.Build
 import android.content.Context
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import androidx.work.ForegroundInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
@@ -80,6 +83,21 @@ internal object SoundprintNotificationCenter {
             }
         }
         app.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    /**
+     * WorkManager must dispatch foreground-service notifications through setForeground().
+     * Centralize the ForegroundInfo construction here so feature workers still use the shared
+     * notification owner; WorkManager itself removes the foreground notification on completion.
+     */
+    internal fun foregroundInfo(
+        notificationId: Int,
+        notification: Notification,
+        serviceType: Int? = null
+    ): ForegroundInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && serviceType != null) {
+        ForegroundInfo(notificationId, notification, serviceType)
+    } else {
+        ForegroundInfo(notificationId, notification)
     }
 
     internal fun post(context: Context, notificationId: Int, notification: Notification) {
