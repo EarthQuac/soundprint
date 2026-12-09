@@ -283,11 +283,11 @@ class MainActivity : ComponentActivity() {
                 workManager.cancelUniqueWork("soundprint_prime_library_preparation").result.get()
                 workManager.cancelAllWorkByTag("soundprint-prime-library").result.get()
             }
-            repeat(20) {
+            for (attempt in 0 until 20) {
                 val active = runCatching { workManager.getWorkInfosByTag("soundprint-prime-library").get() }
                     .getOrDefault(emptyList())
                     .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED }
-                if (!active) return@repeat
+                if (!active) break
                 delay(250)
             }
             app.getSharedPreferences("soundprint_prime_library", android.content.Context.MODE_PRIVATE)
