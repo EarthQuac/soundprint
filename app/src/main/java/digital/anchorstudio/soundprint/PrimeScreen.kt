@@ -1,15 +1,12 @@
 package digital.anchorstudio.soundprint
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -322,10 +319,7 @@ internal fun PrimeScreen(
         context = SoundprintTabContext.AUDIO_EDITOR,
         maxWidthOverride = 560.dp,
         onDismissRequest = onClose,
-        actionsContent = {
-            Spacer(Modifier.weight(1f))
-            Button(onClick = onClose) { Text("Done") }
-        },
+        actions = listOf(SoundprintTabAction("Done", onClose, SoundprintTabActionStyle.PRIMARY)),
         content = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(
