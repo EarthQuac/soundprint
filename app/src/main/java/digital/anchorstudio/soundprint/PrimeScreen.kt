@@ -253,7 +253,7 @@ internal fun PrimeScreen(
             .setInputData(
                 workDataOf(
                     PrimeSeparationWorker.KEY_TRACK_ID to track.id,
-                    PrimeSeparationWorker.KEY_URI to (track.sourceUri ?: track.uri),
+                    PrimeSeparationWorker.KEY_URI to track.uri,
                     PrimeSeparationWorker.KEY_MODIFIED_AT to track.modifiedAt,
                     PrimeSeparationWorker.KEY_SIZE_BYTES to track.sizeBytes,
                     PrimeSeparationWorker.KEY_DURATION_MS to track.durationMs
