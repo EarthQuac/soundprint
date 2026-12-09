@@ -31,6 +31,7 @@ import java.nio.FloatBuffer
 import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
