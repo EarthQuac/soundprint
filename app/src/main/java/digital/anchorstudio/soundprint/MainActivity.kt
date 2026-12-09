@@ -275,6 +275,28 @@ private fun palette(name: String, dark: Boolean): SoundprintPalette = when (name
 private data class PendingArtworkImport(val enqueue: (Boolean) -> Unit)
 
 class MainActivity : ComponentActivity() {
+    private fun cleanupRetiredAudioSeparationData() {
+        val app = applicationContext
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
+            val workManager = WorkManager.getInstance(app)
+            runCatching {
+                workManager.cancelUniqueWork("soundprint_prime_library_preparation").result.get()
+                workManager.cancelAllWorkByTag("soundprint-prime-library").result.get()
+            }
+            repeat(20) {
+                val active = runCatching { workManager.getWorkInfosByTag("soundprint-prime-library").get() }
+                    .getOrDefault(emptyList())
+                    .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.BLOCKED }
+                if (!active) return@repeat
+                delay(250)
+            }
+            app.getSharedPreferences("soundprint_prime_library", android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit()
+            java.io.File(app.filesDir, "prime").deleteRecursively()
+            app.getSystemService(android.app.NotificationManager::class.java)?.cancel(74021)
+        }
+    }
+
     private val accountReturnRequestCount = mutableIntStateOf(0)
     private val proCelebrationViewModel by lazy {
         ViewModelProvider(this)[SoundprintProCelebrationViewModel::class.java]
@@ -293,6 +315,7 @@ class MainActivity : ComponentActivity() {
         val systemSplash = installSplashScreen()
         systemSplash.setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
+        cleanupRetiredAudioSeparationData()
         handleAccountReturnIntent(intent)
         SoundprintSupabase.client.handleDeeplinks(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)

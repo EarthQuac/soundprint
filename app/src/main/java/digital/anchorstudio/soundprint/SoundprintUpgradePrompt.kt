@@ -67,8 +67,6 @@ internal fun proFeatureBlurb(feature: String): String = when {
         "Remove gaps between tracks or blend the end of one song into the next."
     feature.equals("Pro Audio Lab", ignoreCase = true) ->
         "Shape your sound with a 10-band equalizer, bass and treble controls and loudness leveling."
-    feature.equals("Prime", ignoreCase = true) ->
-        "Separate vocals and instrumentals on your device, then adjust vocal level and pitch."
     feature.equals("Discover music for your mood", ignoreCase = true) ->
         "Explore your library through personalized mood and activity matching."
     feature.equals("Synced lyrics & karaoke", ignoreCase = true) ->
