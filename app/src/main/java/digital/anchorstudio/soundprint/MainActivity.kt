@@ -293,7 +293,11 @@ class MainActivity : ComponentActivity() {
             app.getSharedPreferences("soundprint_prime_library", android.content.Context.MODE_PRIVATE)
                 .edit().clear().commit()
             java.io.File(app.filesDir, "prime").deleteRecursively()
-            app.getSystemService(android.app.NotificationManager::class.java)?.cancel(74021)
+            app.getSystemService(android.app.NotificationManager::class.java)?.let { manager ->
+                manager.cancel(74021)
+                manager.cancel(74022)
+                manager.cancel(74023)
+            }
         }
     }
 
