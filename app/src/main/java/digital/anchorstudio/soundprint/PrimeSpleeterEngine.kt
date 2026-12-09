@@ -582,8 +582,8 @@ internal object PrimeSpleeterEngine {
             val sourceLeft = left.toArray()
             val sourceRight = right.toArray()
             return PrimeStereoPcm(
-                resample(sourceLeft, SAMPLE_RATE, (durationMs * SAMPLE_RATE / 1000L).toInt()),
-                resample(sourceRight, SAMPLE_RATE, (durationMs * SAMPLE_RATE / 1000L).toInt())
+                resample(sourceLeft, sampleRate, (durationMs * SAMPLE_RATE / 1000L).toInt()),
+                resample(sourceRight, sampleRate, (durationMs * SAMPLE_RATE / 1000L).toInt())
             )
         } finally {
             runCatching { decoder?.stop() }
