@@ -257,7 +257,6 @@ internal class PrimeSeparationWorker(
         return try {
             if (!SoundprintProGate.hasVerifiedProAccess()) {
                 val status = SoundprintProAccess.refresh()
-                SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
                 if (!status.hasPro) return failure("Prime requires verified Soundprint Pro access.")
             }
             val modelsAlreadyInstalled = PrimeModelInstaller.installed(applicationContext)
