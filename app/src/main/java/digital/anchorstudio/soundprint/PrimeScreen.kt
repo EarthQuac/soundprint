@@ -241,7 +241,7 @@ internal fun PrimeScreen(
             errorMessage = "This track is not currently available in your library."
             return
         }
-        if (!PrimeRepository.hasEnoughStorage(context, track.durationMs)) {
+        if (!PrimeRepository.hasEnoughStorage(context, track.durationMs, modelsInstalled)) {
             errorMessage = "Free up storage before separating this track. Prime needs room for two audio stems."
             return
         }
