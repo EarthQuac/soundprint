@@ -351,33 +351,37 @@ internal object PrimeSpleeterEngine {
     private fun sessionsFor(models: PrimeModelFiles): ModelSessions = synchronized(sessionLock) {
         val vocalsPath = models.vocals.absolutePath
         val accompanimentPath = models.accompaniment.absolutePath
-        cachedSessions?.takeIf { it.vocalsPath == vocalsPath && it.accompanimentPath == accompanimentPath }?.let { return it }
-        val options = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceAtLeast(1).let { (it / 2).coerceIn(1, 2) })
-        }
-        try {
-            val environment = OrtEnvironment.getEnvironment()
-            val vocals = environment.createSession(vocalsPath, options)
+        val existing = cachedSessions
+        if (existing != null && existing.vocalsPath == vocalsPath && existing.accompanimentPath == accompanimentPath) {
+            existing
+        } else {
+            val options = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceAtLeast(1).let { (it / 2).coerceIn(1, 2) })
+            }
             try {
-                val accompaniment = environment.createSession(accompanimentPath, options)
+                val environment = OrtEnvironment.getEnvironment()
+                val vocals = environment.createSession(vocalsPath, options)
                 try {
-                    validateModel(vocals, "vocals")
-                    validateModel(accompaniment, "accompaniment")
-                    cachedSessions?.let { previous ->
-                        runCatching { previous.vocals.close() }
-                        runCatching { previous.accompaniment.close() }
+                    val accompaniment = environment.createSession(accompanimentPath, options)
+                    try {
+                        validateModel(vocals, "vocals")
+                        validateModel(accompaniment, "accompaniment")
+                        cachedSessions?.let { previous ->
+                            runCatching { previous.vocals.close() }
+                            runCatching { previous.accompaniment.close() }
+                        }
+                        ModelSessions(vocalsPath, accompanimentPath, vocals, accompaniment).also { cachedSessions = it }
+                    } catch (error: Exception) {
+                        accompaniment.close()
+                        throw error
                     }
-                    ModelSessions(vocalsPath, accompanimentPath, vocals, accompaniment).also { cachedSessions = it }
                 } catch (error: Exception) {
-                    accompaniment.close()
+                    vocals.close()
                     throw error
                 }
-            } catch (error: Exception) {
-                vocals.close()
-                throw error
+            } finally {
+                options.close()
             }
-        } finally {
-            options.close()
         }
     }
     private const val SAMPLE_RATE = 44_100
