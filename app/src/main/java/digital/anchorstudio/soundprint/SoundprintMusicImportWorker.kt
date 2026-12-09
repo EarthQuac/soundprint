@@ -297,6 +297,10 @@ class SoundprintMusicImportWorker(
                 else -> throw IllegalArgumentException("Unknown music import type.")
             }
             notifications.complete(result)
+            if ((result.imported > 0 || result.updated > 0) && PrimeLibraryQueue.isAutomaticEnabled(applicationContext)) {
+                // Append a durable Prime sweep after the import has committed so new songs join the queue.
+                PrimeLibraryQueue.enqueueAll(applicationContext)
+            }
             if (result.imported > 0 || result.updated > 0) {
                 // The import worker writes directly through the repository, so explicitly
                 // notify the in-process player screens that track artwork may have changed.

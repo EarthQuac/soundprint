@@ -344,6 +344,42 @@ internal class PrimeSeparationWorker(
 }
 
 internal object PrimeSpleeterEngine {
+    private data class ModelSessions(val vocalsPath: String, val accompanimentPath: String, val vocals: OrtSession, val accompaniment: OrtSession)
+    @Volatile private var cachedSessions: ModelSessions? = null
+    private val sessionLock = Any()
+
+    private fun sessionsFor(models: PrimeModelFiles): ModelSessions = synchronized(sessionLock) {
+        val vocalsPath = models.vocals.absolutePath
+        val accompanimentPath = models.accompaniment.absolutePath
+        cachedSessions?.takeIf { it.vocalsPath == vocalsPath && it.accompanimentPath == accompanimentPath }?.let { return it }
+        val options = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceAtLeast(1).let { (it / 2).coerceIn(1, 2) })
+        }
+        try {
+            val environment = OrtEnvironment.getEnvironment()
+            val vocals = environment.createSession(vocalsPath, options)
+            try {
+                val accompaniment = environment.createSession(accompanimentPath, options)
+                try {
+                    validateModel(vocals, "vocals")
+                    validateModel(accompaniment, "accompaniment")
+                    cachedSessions?.let { previous ->
+                        runCatching { previous.vocals.close() }
+                        runCatching { previous.accompaniment.close() }
+                    }
+                    ModelSessions(vocalsPath, accompanimentPath, vocals, accompaniment).also { cachedSessions = it }
+                } catch (error: Exception) {
+                    accompaniment.close()
+                    throw error
+                }
+            } catch (error: Exception) {
+                vocals.close()
+                throw error
+            }
+        } finally {
+            options.close()
+        }
+    }
     private const val SAMPLE_RATE = 44_100
     private const val SEGMENT_MS = 15_000L
     private const val OVERLAP_MS = 2_000L
@@ -365,31 +401,34 @@ internal object PrimeSpleeterEngine {
         onProgress: suspend (String, Int) -> Unit
     ) = withContext(Dispatchers.IO) {
         require(durationMs >= 1_000L) { "This track is too short for Prime to process." }
-        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
-        val environment = OrtEnvironment.getEnvironment()
         val vocalsWriter = PrimeWavAppender(destination.vocals)
         val accompanimentWriter = PrimeWavAppender(destination.accompaniment)
-        var vocalsSession: OrtSession? = null
-        var accompanimentSession: OrtSession? = null
         val totalSegments = ceil(durationMs.toDouble() / STEP_MS).toInt().coerceAtLeast(1)
         try {
-            vocalsSession = environment.createSession(models.vocals.absolutePath, options)
-            accompanimentSession = environment.createSession(models.accompaniment.absolutePath, options)
-            validateModel(vocalsSession, "vocals")
-            validateModel(accompanimentSession, "accompaniment")
+            val sessions = sessionsFor(models)
             var segmentIndex = 0
             var startMs = 0L
             while (startMs < durationMs) {
                 currentCoroutineContext().ensureActive()
                 val segmentDuration = min(SEGMENT_MS, durationMs - startMs)
-                // The previous overlapped window already contains this tiny tail. It is too short
-                // for one full STFT frame, so don't run an invalid final inference window.
                 if (segmentDuration * SAMPLE_RATE / 1_000L < SpleeterStft.FFT_SIZE) break
-                onProgress("Decoding segment ${segmentIndex + 1} of $totalSegments", (segmentIndex * 100 / totalSegments).coerceIn(0, 95))
+                val segmentStarted = SystemClock.elapsedRealtime()
+                val basePercent = (segmentIndex * 100f / totalSegments)
+                onProgress("Decoding audio · segment ${segmentIndex + 1} of $totalSegments", basePercent.toInt().coerceIn(0, 98))
                 val pcm = decodeSegment(context, source, startMs, segmentDuration)
                 require(pcm.left.size >= SpleeterStft.FFT_SIZE) { "The selected track contains too little decodable audio." }
+                val decodeMs = SystemClock.elapsedRealtime() - segmentStarted
+                onProgress("Analysing audio · segment ${segmentIndex + 1} of $totalSegments", (basePercent + 1f / totalSegments).toInt().coerceIn(0, 98))
                 val spectrum = SpleeterStft.forward(pcm)
-                val masks = inferMasks(vocalsSession, accompanimentSession, spectrum)
+                val stftMs = SystemClock.elapsedRealtime() - segmentStarted - decodeMs
+                val inferenceStarted = SystemClock.elapsedRealtime()
+                val masks = inferMasks(sessions.vocals, sessions.accompaniment, spectrum) { stage, fraction ->
+                    val segmentFraction = fraction.coerceIn(0f, 1f) * 0.8f
+                    val percent = ((segmentIndex + segmentFraction) * 100f / totalSegments).toInt().coerceIn(0, 99)
+                    onProgress("$stage · segment ${segmentIndex + 1} of $totalSegments", percent)
+                }
+                val inferenceMs = SystemClock.elapsedRealtime() - inferenceStarted
+                onProgress("Rebuilding vocals and beats · segment ${segmentIndex + 1} of $totalSegments", (basePercent + 90f / totalSegments).toInt().coerceIn(0, 99))
                 val vocalsTemp = File(destination.vocals.parentFile, ".prime-vocal-$segmentIndex.wav")
                 val accompanimentTemp = File(destination.accompaniment.parentFile, ".prime-beat-$segmentIndex.wav")
                 try {
@@ -405,21 +444,19 @@ internal object PrimeSpleeterEngine {
                 }
                 segmentIndex++
                 startMs += STEP_MS
-                onProgress("Separated segment $segmentIndex of $totalSegments", (segmentIndex * 100 / totalSegments).coerceIn(1, 99))
+                val elapsed = SystemClock.elapsedRealtime() - segmentStarted
+                android.util.Log.d("PrimeEngine", "segment=$segmentIndex/$totalSegments decode_ms=$decodeMs stft_ms=$stftMs inference_ms=$inferenceMs total_ms=$elapsed")
+                onProgress("Saved segment $segmentIndex of $totalSegments", (segmentIndex * 100 / totalSegments).coerceIn(1, 99))
             }
             vocalsWriter.finish()
             accompanimentWriter.finish()
-            onProgress("Prime stems ready", 100)
+            onProgress("Prime vocals and beats are ready", 100)
         } catch (error: Exception) {
             vocalsWriter.close()
             accompanimentWriter.close()
             destination.vocals.delete()
             destination.accompaniment.delete()
             throw error
-        } finally {
-            runCatching { vocalsSession?.close() }
-            runCatching { accompanimentSession?.close() }
-            options.close()
         }
     }
 
@@ -442,13 +479,21 @@ internal object PrimeSpleeterEngine {
         }
     }
 
-    private fun inferMasks(vocals: OrtSession, accompaniment: OrtSession, spectrum: SpleeterStft.Spectrum): FloatArray {
+    private suspend fun inferMasks(
+        vocals: OrtSession,
+        accompaniment: OrtSession,
+        spectrum: SpleeterStft.Spectrum,
+        onProgress: suspend (String, Float) -> Unit
+    ): FloatArray {
         val frames = spectrum.frameCount
         val masks = FloatArray(2 * frames * MODEL_BINS)
         val inputData = FloatArray(2 * MODEL_FRAMES * MODEL_BINS)
         val inputShape = longArrayOf(2L, 1L, MODEL_FRAMES.toLong(), MODEL_BINS.toLong())
+        val totalWindows = ceil(frames.toDouble() / MODEL_FRAME_STEP).toInt().coerceAtLeast(1)
         var chunkStart = 0
+        var windowIndex = 0
         while (chunkStart < frames) {
+            currentCoroutineContext().ensureActive()
             val inputBuffer = inputData
             inputBuffer.fill(0f)
             for (channel in 0..1) {
@@ -467,7 +512,9 @@ internal object PrimeSpleeterEngine {
             }
             val tensor = OnnxTensor.createTensor(OrtEnvironment.getEnvironment(), FloatBuffer.wrap(inputBuffer), inputShape)
             try {
+                onProgress("Running vocals model · window ${windowIndex + 1} of $totalWindows", (windowIndex * 2f) / (totalWindows * 2f))
                 val vocalsOutput = runModel(vocals, tensor)
+                onProgress("Running accompaniment model · window ${windowIndex + 1} of $totalWindows", (windowIndex * 2f + 1f) / (totalWindows * 2f))
                 val accompanimentOutput = runModel(accompaniment, tensor)
                 val validFrames = min(MODEL_FRAMES, frames - chunkStart)
                 for (channel in 0..1) {
@@ -482,22 +529,21 @@ internal object PrimeSpleeterEngine {
                             val vocalPower = vocalMagnitude * vocalMagnitude
                             val accompanimentPower = accompanimentMagnitude * accompanimentMagnitude
                             val denominator = vocalPower + accompanimentPower + MASK_EPSILON
-                            val estimatedMask =
-                                ((vocalPower + MASK_EPSILON / 2.0) / denominator).toFloat().coerceIn(0f, 1f)
+                            val estimatedMask = ((vocalPower + MASK_EPSILON / 2.0) / denominator).toFloat().coerceIn(0f, 1f)
                             if (chunkStart > 0 && frameInChunk < MODEL_FRAME_OVERLAP) {
                                 val blend = (frameInChunk + 1f) / (MODEL_FRAME_OVERLAP + 1f)
                                 val previousMask = masks[destinationOffset + bin]
                                 masks[destinationOffset + bin] = previousMask * (1f - blend) + estimatedMask * blend
-                            } else {
-                                masks[destinationOffset + bin] = estimatedMask
-                            }
+                            } else masks[destinationOffset + bin] = estimatedMask
                         }
                     }
                 }
             } finally {
                 tensor.close()
             }
+            windowIndex++
             chunkStart += MODEL_FRAME_STEP
+            onProgress("Combining vocal and beat estimates · window $windowIndex of $totalWindows", windowIndex.toFloat() / totalWindows)
         }
         return masks
     }

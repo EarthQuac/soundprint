@@ -1556,7 +1556,7 @@ fun SoundprintNowPlayingScreen(
                                 ProFeatureBadge()
                             }
                             Text(
-                                "Separate vocals and instrumentals, then shape the vocal stem",
+                                "Prepare vocals and beats in advance, then mix them with two live sliders",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

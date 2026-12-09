@@ -4,14 +4,16 @@ Prime is being integrated into Soundprint as a Pro feature. Its entry point is a
 
 ## What is implemented
 
-- A Prime entry card in Audio Lab, using Soundprint's shared Pro gate, Pro badge, theme and modal/page surface.
-- A dedicated Prime page with **Vocals**, **Beat**, and **Blend** listening modes.
-- A vocal-level slider and an independent vocal-pitch slider.
-- An in-app model installer. On first use, Soundprint downloads the two ONNX model files into app-private storage, verifies their SHA-256 hashes, downloads and verifies the MIT weight licence, and then keeps the models locally. No ADB, computer, or manual file copying is required for normal app use.
-- On-device separation through ONNX Runtime. Music audio is decoded locally; it is not uploaded.
-- WorkManager foreground processing with progress and cancellation. Leaving the Prime page does not cancel the job.
+- A dedicated Prime page opened from Now Playing → Quick actions → Audio Lab. The Prime page is separate from the Audio Lab panel and uses Soundprint's shared Pro gate, theme and page surface.
+- Automatic library preparation: enabling the switch queues all currently available songs. Newly imported songs are appended to the durable queue while automatic preparation remains enabled.
+- One persistent WorkManager queue processes songs sequentially. Per-track state is persisted as queued, processing, ready, failed or paused, and completed stems are reused when the source metadata still matches.
+- The verified ONNX model pair is installed once and reused across songs in the same app process. The queue reports model download, audio decoding, STFT analysis, individual vocals/accompaniment model windows, reconstruction and segment-save stages.
+- Two independent live faders: **Vocals** and **Beats**. Both stems play together; lowering either slider mutes only that stem. Slider changes only adjust player volume and never trigger model inference.
+- WorkManager foreground progress uses one quiet, low-importance notification with a compact title, current song and aggregate progress. A single specific completion notification reports the number ready and any failures. No full-screen notification is used.
+- On-device separation through ONNX Runtime. Music audio is decoded locally and is never uploaded.
 - Track-stem caching keyed by track ID, modified timestamp, source size and duration.
-- A two-player preview for vocal and accompaniment stems. Preview never replaces the MediaSession queue; when Prime closes, the original player position and play state are restored.
+- A two-player preview that does not replace the MediaSession queue. The original player's position and play state are restored when Prime preview closes.
+- Verified Pro entitlement is checked before queue processing and at the worker boundary.
 
 The ONNX weights are **not embedded in the APK**. The first Prime run needs an internet connection to install them; subsequent separations can use the installed model files offline, subject to the app's Pro entitlement verification. The model download is separate from the user's music: Soundprint does not send audio to the model host.
 
@@ -53,17 +55,17 @@ DSP contract:
 - STFT: non-centred, with 2049 one-sided bins.
 - The model consumes bins 0–1023; bins above that are zeroed during reconstruction, matching the documented export inference path.
 
-The production engine processes the track in 15-second windows with 2-second overlaps, and the 512-frame model windows also overlap by 64 frames. It crossfades the output boundaries to limit memory use and reduce boundary clicks.
+The production engine processes the track in 15-second windows with 2-second overlaps, and the 512-frame model windows also overlap by 64 frames. It crossfades the output boundaries to limit memory use and reduce boundary clicks. Progress reports the active decode, analysis, model-inference window, reconstruction and save stage rather than appearing idle throughout model inference.
 
 ## Test it from the phone
 
 1. Install the newest Soundprint debug APK from the repository's GitHub Actions artifact.
 2. Open Soundprint and play a song from your local library.
 3. Open **Now Playing → Quick actions → Audio Lab → Prime**.
-4. On first use, tap **Install Prime and separate**. Keep the phone online while the two models and their licence are downloaded and verified.
-5. Wait for the foreground processing progress to complete. You can leave the page while the WorkManager job continues.
-6. Try **Prime Vocals** to remove the beat, **Prime Beat** to remove the vocals, or **Original** to return to the untouched track.
-7. Adjust **Vocal level** and **Vocal pitch**. Pitch changes only the vocal preview; the instrumental stays at its original pitch.
+4. Turn on **Automatic library preparation** to queue all available songs, including songs imported later. Keep the phone online for the first model download.
+5. Leave Prime or Soundprint while WorkManager prepares songs sequentially. A quiet notification identifies the current song and reports aggregate progress; the completion notification reports ready and failed counts.
+6. When a song is ready, open Prime and use the **Vocals** and **Beats** sliders together. Set either to 0% to mute that stem. Moving sliders does not run the model.
+7. With automatic preparation off, **Prepare this song** queues only the current song.
 
 Prime requires verified Soundprint Pro access. If the current track is unavailable or there is not enough free storage for the two WAV stems, the page reports the reason instead of starting a partial job.
 
@@ -72,7 +74,7 @@ The older `PrimeSpleeterDebugTest` instrumentation test remains in the repositor
 ## Output and known limitations
 
 - Stems are stored in app-private storage as 44.1 kHz stereo PCM16 WAV files.
-- The current Prime page previews the stems; a user-facing export/share action and cache-management controls are not yet implemented.
+- The Prime page controls live playback of the prepared stems; a user-facing export/share action and cache-management controls are not yet implemented.
 - The Spleeter export uses only the first 1024 of 2049 one-sided FFT bins. Frequencies above roughly 11 kHz are dropped, so cymbals and other high-frequency material can sound dull.
 - Spleeter is not lossless. Vocal leakage, instrumental leakage, transient smearing and artifacts depend on the source mix.
 - The pitch slider changes preview pitch with Media3 playback parameters; it does not rewrite the saved vocal WAV.
