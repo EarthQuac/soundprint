@@ -79,6 +79,7 @@ internal fun PrimeScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var stems by remember(track.id, track.modifiedAt, track.sizeBytes) { mutableStateOf<PrimeStemFiles?>(null) }
+    var modelsInstalled by remember { mutableStateOf(false) }
     var workId by remember(track.id) { mutableStateOf<UUID?>(null) }
     var workProgress by remember(track.id) { mutableFloatStateOf(0f) }
     var workStage by remember(track.id) { mutableStateOf("Ready to separate") }
@@ -93,6 +94,7 @@ internal fun PrimeScreen(
     var originalPositionMs by remember(track.id) { mutableLongStateOf(0L) }
 
     LaunchedEffect(track.id, track.modifiedAt, track.sizeBytes) {
+        modelsInstalled = withContext(Dispatchers.IO) { PrimeModelInstaller.installed(context) }
         stems = withContext(Dispatchers.IO) { PrimeRepository.cached(context, track) }
         val pending = withContext(Dispatchers.IO) {
             runCatching {
@@ -126,6 +128,7 @@ internal fun PrimeScreen(
                     stems = result
                     workRunning = false
                     workProgress = 100f
+                    modelsInstalled = withContext(Dispatchers.IO) { PrimeModelInstaller.installed(context) }
                     workStage = if (result != null) "Both stems are ready" else "Prime finished without usable stem files"
                     if (result == null) errorMessage = "Prime finished, but the separated audio files could not be found. Please try again."
                     workId = null
@@ -309,7 +312,7 @@ internal fun PrimeScreen(
                     Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(track.artist, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        if (PrimeModelInstaller.installed(context)) "On-device models installed" else "First run downloads the separation models",
+                        if (modelsInstalled) "On-device models installed" else "First run downloads the separation models",
                         Modifier.padding(top = 4.dp),
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -338,7 +341,7 @@ internal fun PrimeScreen(
                             }) { Text("Cancel separation") }
                         } else {
                             Button(onClick = ::startWork, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (PrimeModelInstaller.installed(context)) "Separate this track" else "Install Prime and separate")
+                                Text(if (modelsInstalled) "Separate this track" else "Install Prime and separate")
                             }
                         }
                         errorMessage?.let {
