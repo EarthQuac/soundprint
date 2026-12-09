@@ -167,7 +167,7 @@ internal class PrimeLibraryPreparationWorker(
             }
 
             val tracks = withContext(Dispatchers.IO) {
-                val library = MusicLibraryRepository.getInstance(app)
+                val library = MusicLibraryRepository(app)
                 val all = library.tracks(availableOnly = true)
                 if (requestedTrackId == null) all else all.filter { it.id == requestedTrackId }
             }.filter { it.durationMs >= 1_000L }
@@ -178,7 +178,6 @@ internal class PrimeLibraryPreparationWorker(
             tracks.filter { it.id !in cachedIds }.let { PrimeLibraryQueue.markQueued(app, it) }
             if (cachedIds.size == tracks.size) {
                 tracks.forEach { PrimeLibraryQueue.markReady(app, it) }
-                postCompletion(tracks.size, 0)
                 return Result.success(workDataOf(KEY_READY to tracks.size, KEY_FAILED to 0, KEY_TOTAL to tracks.size))
             }
             setForeground(foreground("Preparing your music", "Installing on-device models", 0, 0, tracks.size, true))
