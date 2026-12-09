@@ -323,7 +323,7 @@ internal fun PrimeScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Stem separation", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Prime separates this track on your phone. The audio stays on-device; the first run downloads the licensed Spleeter models.",
+                            "Prime separates this track on your phone. The audio stays on-device; the first run downloads about 40 MB of licensed Spleeter models.",
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
