@@ -133,7 +133,7 @@ class PrimeSpleeterDebugTest {
         val inputTensor = input.value.info as? TensorInfo
             ?: error("Spleeter $label input is not a tensor.")
         val inputShape = inputTensor.shape
-        require(inputShape.size == 4 && inputShape[0] == 2L &&
+        require(inputShape.size == 4 && inputShape[0] == 2L && inputShape[1] == -1L &&
             inputShape[2] == MODEL_FRAMES.toLong() && inputShape[3] == MODEL_BINS.toLong()) {
             "Unexpected Spleeter $label input shape: ${inputShape.contentToString()}"
         }
@@ -143,12 +143,13 @@ class PrimeSpleeterDebugTest {
         val outputTensor = session.outputInfo[outputName]?.info as? TensorInfo
             ?: error("Spleeter $label output is not a tensor.")
         val outputShape = outputTensor.shape
-        require(outputShape.size == 4 && outputShape[0] == 2L &&
+        require(outputShape.size == 4 && outputShape[0] == 2L && outputShape[1] == -1L &&
             outputShape[2] == MODEL_FRAMES.toLong() && outputShape[3] == MODEL_BINS.toLong()) {
             "Unexpected Spleeter $label output shape: ${outputShape.contentToString()}"
         }
-        require(inputTensor.type.toString().contains("FLOAT", ignoreCase = true)) {
-            "Spleeter $label input must be float32, got ${inputTensor.type}"
+        require(inputTensor.type.toString().contains("FLOAT", ignoreCase = true) &&
+            outputTensor.type.toString().contains("FLOAT", ignoreCase = true)) {
+            "Spleeter $label input and output must be float32, got ${inputTensor.type} / ${outputTensor.type}"
         }
         Log.i(TAG, "PRIME_MODEL $label input=${input.key}${inputShape.contentToString()} " +
             "output=$outputName${outputShape.contentToString()} type=${inputTensor.type}")
@@ -157,7 +158,8 @@ class PrimeSpleeterDebugTest {
     private fun runSpleeter(
         vocalsSession: OrtSession,
         accompanimentSession: OrtSession,
-        spectrum: SpleeterStft.Spectrum
+        spectrum: SpleeterStft.Spectrum,
+        onModelInference: (String, Long) -> Unit
     ): FloatArray {
         val frames = spectrum.frameCount
         val masks = FloatArray(2 * frames * MODEL_BINS)
@@ -193,10 +195,14 @@ class PrimeSpleeterDebugTest {
                 inputShape
             )
             try {
+                val vocalsStart = SystemClock.elapsedRealtimeNanos()
                 val vocalsBuffer = runModel(vocalsSession, vocalsInputName, vocalsOutputName, tensor)
+                onModelInference("vocals", elapsedMs(vocalsStart))
+                val accompanimentStart = SystemClock.elapsedRealtimeNanos()
                 val accompanimentBuffer = runModel(
                     accompanimentSession, accompanimentInputName, accompanimentOutputName, tensor
                 )
+                onModelInference("accompaniment", elapsedMs(accompanimentStart))
                 val validFrames = min(MODEL_FRAMES, frames - chunkStart)
                 for (channel in 0..1) {
                     val modelChannelOffset = channel * MODEL_FRAMES * MODEL_BINS
