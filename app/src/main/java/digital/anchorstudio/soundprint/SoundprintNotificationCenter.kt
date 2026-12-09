@@ -2,9 +2,7 @@ package digital.anchorstudio.soundprint
 
 import android.app.Notification
 import android.app.NotificationChannel
-import android.app.Notification
 import android.app.NotificationManager
-import android.os.Build
 import android.content.Context
 import android.os.Build
 import android.util.Log
