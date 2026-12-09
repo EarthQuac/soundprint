@@ -60,9 +60,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class PrimeMixMode(val title: String, val description: String) {
-    VOCALS("Vocals", "Hear the isolated vocal stem"),
-    BEAT("Beat", "Hear the instrumental stem"),
-    BLEND("Blend", "Mix both stems together")
+    ORIGINAL("Original", "Return to the original track"),
+    VOCALS("Prime Vocals", "Remove the beat"),
+    BEAT("Prime Beat", "Remove the vocals")
 }
 
 /**
@@ -85,7 +85,7 @@ internal fun PrimeScreen(
     var workStage by remember(track.id) { mutableStateOf("Ready to separate") }
     var workRunning by remember(track.id) { mutableStateOf(false) }
     var errorMessage by remember(track.id) { mutableStateOf<String?>(null) }
-    var mixMode by remember(track.id) { mutableStateOf(PrimeMixMode.BLEND) }
+    var mixMode by remember(track.id) { mutableStateOf(PrimeMixMode.ORIGINAL) }
     var vocalLevel by remember(track.id) { mutableFloatStateOf(0.75f) }
     var pitchSemitones by remember(track.id) { mutableFloatStateOf(0f) }
     var previewing by remember(track.id) { mutableStateOf(false) }
@@ -185,14 +185,8 @@ internal fun PrimeScreen(
         vocalsPlayer?.playbackParameters = PlaybackParameters(1f, ratio)
     }
     LaunchedEffect(vocalsPlayer, accompanimentPlayer, mixMode, vocalLevel) {
-        vocalsPlayer?.volume = when (mixMode) {
-            PrimeMixMode.BEAT -> 0f
-            else -> vocalLevel.coerceIn(0f, 1f)
-        }
-        accompanimentPlayer?.volume = when (mixMode) {
-            PrimeMixMode.VOCALS -> 0f
-            else -> 1f
-        }
+        vocalsPlayer?.volume = if (mixMode == PrimeMixMode.VOCALS) vocalLevel.coerceIn(0f, 1f) else 0f
+        accompanimentPlayer?.volume = if (mixMode == PrimeMixMode.BEAT) 1f else 0f
     }
     LaunchedEffect(previewing, vocalsPlayer, accompanimentPlayer) {
         val vocals = vocalsPlayer ?: return@LaunchedEffect
@@ -279,7 +273,26 @@ internal fun PrimeScreen(
         }
     }
 
+    fun restoreOriginalPlayback() {
+        vocalsPlayer?.pause()
+        accompanimentPlayer?.pause()
+        previewing = false
+        if (originalPausedByPrime) {
+            controller?.seekTo(originalPositionMs.coerceAtLeast(0L))
+            if (originalWasPlaying) controller?.play() else controller?.pause()
+            originalPausedByPrime = false
+        }
+    }
+
+    fun selectMode(option: PrimeMixMode) {
+        if (option == PrimeMixMode.ORIGINAL) {
+            restoreOriginalPlayback()
+        }
+        mixMode = option
+    }
+
     fun togglePreview() {
+        if (mixMode == PrimeMixMode.ORIGINAL) return
         val vocals = vocalsPlayer ?: return
         val beat = accompanimentPlayer ?: return
         if (previewing) {
@@ -366,7 +379,7 @@ internal fun PrimeScreen(
                             Column(
                                 Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
                                     .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                                    .clickable { mixMode = option }
+                                    .clickable { selectMode(option) }
                                     .padding(horizontal = 9.dp, vertical = 11.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
@@ -380,27 +393,27 @@ internal fun PrimeScreen(
                             Text("Vocal level", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             Text("${(vocalLevel * 100).toInt()}%", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                         }
-                        Slider(value = vocalLevel, onValueChange = { vocalLevel = it }, valueRange = 0f..1f)
-                        Text("Controls the isolated vocal stem without changing the beat level.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Slider(value = vocalLevel, onValueChange = { vocalLevel = it }, valueRange = 0f..1f, enabled = mixMode == PrimeMixMode.VOCALS)
+                        Text("Adjusts the isolated vocal stem in Prime Vocals mode.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Vocal pitch", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             Text(if (pitchSemitones > 0f) "+${pitchSemitones.toInt()} st" else "${pitchSemitones.toInt()} st", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                         }
-                        Slider(value = pitchSemitones, onValueChange = { pitchSemitones = it }, valueRange = -6f..6f, steps = 11)
-                        Text("Pitch changes the vocal stem only. The instrumental stays at its original pitch.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Slider(value = pitchSemitones, onValueChange = { pitchSemitones = it }, valueRange = -6f..6f, steps = 11, enabled = mixMode == PrimeMixMode.VOCALS)
+                        Text("Pitch changes the vocal stem only in Prime Vocals mode.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = ::togglePreview, enabled = vocalsPlayer != null && accompanimentPlayer != null, modifier = Modifier.weight(1f)) {
-                            Text(if (previewing) "Pause preview" else "Play separated stems")
+                        Button(onClick = ::togglePreview, enabled = mixMode != PrimeMixMode.ORIGINAL && vocalsPlayer != null && accompanimentPlayer != null, modifier = Modifier.weight(1f)) {
+                            Text(if (previewing) "Pause Prime preview" else "Play ${mixMode.title}")
                         }
                         TextButton(onClick = {
                             vocalsPlayer?.seekTo(0L)
                             accompanimentPlayer?.seekTo(0L)
                             pitchSemitones = 0f
                             vocalLevel = 0.75f
-                            mixMode = PrimeMixMode.BLEND
+                            mixMode = PrimeMixMode.ORIGINAL
                         }) { Text("Reset") }
                     }
                     Text(
