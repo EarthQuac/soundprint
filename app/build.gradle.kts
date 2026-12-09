@@ -28,6 +28,7 @@ android {
         targetSdk = 36
         versionCode = 6
         versionName = "0.1.5"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "CLAP_MODEL_SHA256", "\"$clapModelSha256\"")
     }
 
@@ -124,6 +125,11 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+
+    // Device-only proof harness for the real Spleeter ONNX models (not run on CI emulators).
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 
