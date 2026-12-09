@@ -261,12 +261,22 @@ internal fun PrimeScreen(
             )
             .addTag("soundprint-prime")
             .build()
-        workId = request.id
+        val workName = PrimeRepository.workName(track.id)
         WorkManager.getInstance(context).enqueueUniqueWork(
-            PrimeRepository.workName(track.id),
+            workName,
             ExistingWorkPolicy.KEEP,
             request
         )
+        // KEEP may attach us to an already-running request, so observe the actual unique-work ID.
+        scope.launch {
+            val activeId = withContext(Dispatchers.IO) {
+                runCatching {
+                    WorkManager.getInstance(context).getWorkInfosForUniqueWork(workName).get()
+                        .firstOrNull { !it.state.isFinished }?.id
+                }.getOrNull()
+            }
+            workId = activeId ?: request.id
+        }
     }
 
     fun togglePreview() {
