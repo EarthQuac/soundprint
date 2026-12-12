@@ -65,7 +65,7 @@ internal class ClapMoodScanNotifications(context: Context) {
 
     fun foregroundInfo(state: ClapLibraryScanState): ForegroundInfo {
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_soundprint)
+            .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle(if (state.downloadingModel) "Preparing offline mood scan" else "Scanning your music")
             .setContentText(state.currentTitle.ifBlank { state.stage.ifBlank { "Preparing your library" } })

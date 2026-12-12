@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
@@ -40,6 +41,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Random
+import com.google.common.collect.ImmutableList
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -491,13 +493,39 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this)
-                .setChannelId(MEDIA_NOTIFICATION_CHANNEL_ID)
-                .setChannelName(R.string.media_playback_channel_name)
-                .build()
-                .apply { setSmallIcon(R.drawable.ic_notification_soundprint) }
-        )
+        val defaultMediaNotificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(MEDIA_NOTIFICATION_CHANNEL_ID)
+            .setChannelName(R.string.media_playback_channel_name)
+            .build()
+            .apply { setSmallIcon(R.drawable.ic_stat_notification) }
+        setMediaNotificationProvider(object : MediaNotification.Provider {
+            private fun applyAccent(notification: MediaNotification): MediaNotification {
+                notification.notification.color = SoundprintNotificationCenter.accentColor(this@SoundprintPlaybackService)
+                return notification
+            }
+
+            override fun createNotification(
+                mediaSession: MediaSession,
+                mediaButtonPreferences: ImmutableList<CommandButton>,
+                actionFactory: MediaNotification.ActionFactory,
+                onNotificationChangedCallback: MediaNotification.Provider.Callback
+            ): MediaNotification = applyAccent(
+                defaultMediaNotificationProvider.createNotification(
+                    mediaSession,
+                    mediaButtonPreferences,
+                    actionFactory,
+                    MediaNotification.Provider.Callback { changed ->
+                        onNotificationChangedCallback.onNotificationChanged(applyAccent(changed))
+                    }
+                )
+            )
+
+            override fun handleCustomCommand(session: MediaSession, action: String, extras: android.os.Bundle): Boolean =
+                defaultMediaNotificationProvider.handleCustomCommand(session, action, extras)
+
+            override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
+                defaultMediaNotificationProvider.notificationChannelInfo
+        })
         // A stop/close action should clear the media card instead of leaving an idle player notification.
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
         // Aura is activated by the live Now Playing surface; don't resurrect stale slow playback after a restart.

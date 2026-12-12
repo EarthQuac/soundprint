@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="brand_color">#C4B5FD</color>
     <color name="soundprint_window_background">#0C0A07</color>
     <color name="soundprint_splash_background">#FF140D2E</color>
 </resources>

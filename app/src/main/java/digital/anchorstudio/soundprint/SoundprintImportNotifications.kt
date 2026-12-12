@@ -79,7 +79,7 @@ class SoundprintImportNotifications(context: Context) {
         val message = "✓ $done ${if (done == 1) "song" else "songs"} added"
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_soundprint)
+                .setSmallIcon(R.drawable.ic_stat_notification)
                 .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle("Music ready")
                 .setContentText(message)
@@ -96,7 +96,7 @@ class SoundprintImportNotifications(context: Context) {
     fun failed(message: String) {
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification_soundprint)
+                .setSmallIcon(R.drawable.ic_stat_notification)
                 .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle("Music import stopped")
                 .setContentText(message.ifBlank { "Soundprint couldn't finish importing your music." })
@@ -119,7 +119,7 @@ class SoundprintImportNotifications(context: Context) {
         indeterminate: Boolean
     ): Notification =
         NotificationCompat.Builder(app, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_soundprint)
+            .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle("Adding music")
             .setContentText(title)
