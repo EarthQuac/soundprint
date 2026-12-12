@@ -1,8 +1,10 @@
 package digital.anchorstudio.soundprint
 
 import android.content.ComponentName
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioDeviceCallback
@@ -36,6 +38,7 @@ import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -50,6 +53,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 
 enum class SoundprintRepeatMode { OFF, ALL, ONE }
 
@@ -231,6 +235,22 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var listeningWriteInFlight = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val handler = Handler(Looper.getMainLooper())
+    private var screenOffReceiverRegistered = false
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return
+            serviceScope.launch {
+                val enabled = runCatching { SoundprintPreferences.themeSettings(applicationContext).first().lockScreenPlayerEnabled }
+                    .getOrDefault(false)
+                if (enabled && ::player.isInitialized && player.isPlaying) {
+                    runCatching {
+                        startActivity(Intent(this@SoundprintPlaybackService, LockScreenPlayerActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    }
+                }
+            }
+        }
+    }
     private val playbackOptions by lazy {
         getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
     }
@@ -493,6 +513,8 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        ContextCompat.registerReceiver(this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+        screenOffReceiverRegistered = true
         val defaultMediaNotificationProvider = DefaultMediaNotificationProvider.Builder(this)
             .setChannelId(MEDIA_NOTIFICATION_CHANNEL_ID)
             .setChannelName(R.string.media_playback_channel_name)
@@ -501,6 +523,16 @@ class SoundprintPlaybackService : MediaSessionService() {
         setMediaNotificationProvider(object : MediaNotification.Provider {
             private fun applyAccent(notification: MediaNotification): MediaNotification {
                 notification.notification.color = SoundprintNotificationCenter.accentColor(this@SoundprintPlaybackService)
+                val lockPlayerEnabled = getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
+                    .getBoolean("lock_screen_player_enabled", false)
+                if (lockPlayerEnabled) {
+                    val intent = Intent(this@SoundprintPlaybackService, LockScreenPlayerActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    notification.notification.contentIntent = android.app.PendingIntent.getActivity(
+                        this@SoundprintPlaybackService, 4201, intent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
                 return notification
             }
 
@@ -691,6 +723,10 @@ class SoundprintPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (screenOffReceiverRegistered) {
+            runCatching { unregisterReceiver(screenOffReceiver) }
+            screenOffReceiverRegistered = false
+        }
         destroyed = true
         handler.removeCallbacks(maintenance)
         handler.removeCallbacks(crossfadeTicker)

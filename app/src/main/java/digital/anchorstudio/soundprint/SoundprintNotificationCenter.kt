@@ -4,10 +4,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.compose.ui.graphics.toArgb
 import androidx.work.ForegroundInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -49,20 +51,16 @@ internal object SoundprintNotificationCenter {
 
     internal fun accentColor(context: Context): Int {
         val app = context.applicationContext
-        val brandColor = ContextCompat.getColor(app, R.color.brand_color)
-        val palette = app
+        val preferences = app
             .getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
-            .getString("palette", "Lavender")
-        return when (palette) {
-            "Amber" -> 0xFFFC9E47.toInt()
-            "Blue", "Blue & white" -> 0xFF59AAF8.toInt()
-            "Emerald" -> 0xFF5ACA94.toInt()
-            "Mono" -> 0xFFE8E8E8.toInt()
-            "Aurora" -> 0xFF63E0D2.toInt()
-            "Sakura" -> 0xFFF29AB8.toInt()
-            "Vesper" -> 0xFFD9F36A.toInt()
-            else -> brandColor
+        val mode = preferences.getString("theme", "dark") ?: "dark"
+        val dark = when (mode) {
+            "light" -> false
+            "system" -> (app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            else -> true
         }
+        val paletteName = preferences.getString("palette", "Lavender") ?: "Lavender"
+        return palette(paletteName, dark).primary.toArgb()
     }
 
     internal fun ensureChannel(

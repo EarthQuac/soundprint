@@ -21,6 +21,7 @@ internal object SoundprintIcons {
     val Plus = LucideR.drawable.lucide_ic_plus
     val X = LucideR.drawable.lucide_ic_x
     val Heart = LucideR.drawable.lucide_ic_heart
+    val Lock = LucideR.drawable.lucide_ic_lock
     val Search = LucideR.drawable.lucide_ic_search
     val Disc3 = LucideR.drawable.lucide_ic_disc_3
     val FileMusic = LucideR.drawable.lucide_ic_file_music

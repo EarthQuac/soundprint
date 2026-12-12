@@ -133,8 +133,8 @@ import java.util.Date
 
 private val soundprintFavoriteRefreshSignal = mutableIntStateOf(0)
 
-private val SoundprintFontFamily = FontFamily(Font(R.font.inter_tight_variable))
-private val SoundprintShapes = Shapes(
+internal val SoundprintFontFamily = FontFamily(Font(R.font.inter_tight_variable))
+internal val SoundprintShapes = Shapes(
     extraSmall = RoundedCornerShape(14.dp),
     small = RoundedCornerShape(18.dp),
     medium = RoundedCornerShape(24.dp),
@@ -261,7 +261,7 @@ private val VesperDark = SoundprintPalette(
     border = Color(0xFF4D5136), onPrimary = Color(0xFF20250D)
 )
 
-private fun palette(name: String, dark: Boolean): SoundprintPalette = when (name) {
+internal fun palette(name: String, dark: Boolean): SoundprintPalette = when (name) {
     "Blue", "Blue & white" -> if (dark) BlueDark else BlueLight
     "Emerald" -> if (dark) EmeraldDark else EmeraldLight
     "Mono" -> if (dark) MonoDark else MonoLight
@@ -341,8 +341,14 @@ class MainActivity : ComponentActivity() {
                 listeningPrefs.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { listeningPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
-            var themeMode by remember { mutableStateOf(preferences.getString("theme", "dark") ?: "dark") }
-            var selectedPalette by remember { mutableStateOf(preferences.getString("palette", "Lavender") ?: "Lavender") }
+            val themeSettings by SoundprintPreferences.themeSettings(applicationContext).collectAsState(
+                initial = SoundprintThemeSettings(
+                    preferences.getString("theme", "dark") ?: "dark",
+                    preferences.getString("palette", "Lavender") ?: "Lavender"
+                )
+            )
+            val themeMode = themeSettings.themeMode
+            val selectedPalette = themeSettings.palette
             var enteredLibrary by remember { mutableStateOf(preferences.getBoolean("has_seen_launch_landing", false)) }
             LaunchedEffect(accountReturnRequestCount.intValue) {
                 if (accountReturnRequestCount.intValue > 0) {
@@ -860,9 +866,15 @@ class MainActivity : ComponentActivity() {
                     onFounderAccessClaimed = proCelebrationViewModel::onFounderAccessClaimed,
                     proEntitled = proEntitled,
                     themeMode = themeMode,
-                    onThemeModeChange = { mode -> themeMode = mode; preferences.edit().putString("theme", mode).apply() },
+                    onThemeModeChange = { mode ->
+                        preferences.edit().putString("theme", mode).apply()
+                        scope.launch { SoundprintPreferences.setThemeMode(applicationContext, mode) }
+                    },
                     selectedPalette = selectedPalette,
-                    onPaletteChange = { name -> selectedPalette = name; preferences.edit().putString("palette", name).apply() },
+                    onPaletteChange = { name ->
+                        preferences.edit().putString("palette", name).apply()
+                        scope.launch { SoundprintPreferences.setPalette(applicationContext, name) }
+                    },
                     enteredLibrary = enteredLibrary,
                     appReady = !showSplash,
                     onEnterLibrary = {
@@ -3440,6 +3452,9 @@ private fun SettingsScreen(
     var query by remember { mutableStateOf("") }
     val settingsContext = LocalContext.current
     val settingsScope = rememberCoroutineScope()
+    val lockScreenPrefs by SoundprintPreferences.themeSettings(settingsContext).collectAsState(
+        initial = SoundprintThemeSettings(lockScreenPlayerEnabled = false)
+    )
     val artworkPreferences = remember(settingsContext) { settingsContext.getSharedPreferences("soundprint_native_preferences", 0) }
     val playbackPrefs = remember(settingsContext) { settingsContext.getSharedPreferences("soundprint_playback_options", 0) }
     var gapless by remember { mutableStateOf(playbackPrefs.getBoolean("gapless_enabled", false)) }
@@ -3479,7 +3494,7 @@ private fun SettingsScreen(
         soundprintSearchMatches(needle, *words)
     val settingRequesters = remember {
         listOf(
-            "theme", "palette", "gapless", "fade", "loudness", "equalizer", "crossfade", "mood-scan",
+            "theme", "palette", "lock-screen-player", "gapless", "fade", "loudness", "equalizer", "crossfade", "mood-scan",
             "resume", "remember-position", "double-tap", "replace-queue", "auto-add",
             "folder-watch", "history-enabled", "music-recommendations", "playlist-recommendations",
             "automatic-playlists", "background-activity", "custom-artwork", "your-music", "rescan", "tag-editor",
@@ -3575,7 +3590,7 @@ private fun SettingsScreen(
                     }
                 }
             }
-            if (matches("appearance theme colour palette amber blue emerald mono lavender purple aurora sakura vesper citron lime")) {
+            if (matches("appearance theme colour palette amber blue emerald mono lavender purple aurora sakura vesper citron lime lock screen player")) {
                 SettingsSection("APPEARANCE") {
                     Column(Modifier.fillMaxWidth().bringIntoViewRequester(settingRequesters.getValue("theme")).padding(horizontal = 16.dp, vertical = 14.dp)) {
                         Text("Theme", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
@@ -3606,6 +3621,24 @@ private fun SettingsScreen(
                                 PaletteChoice("Blue & white", selectedPalette == "Blue", Modifier.weight(1f)) { selectPalette("Blue") }
                                 PaletteChoice("Vesper", selectedPalette == "Vesper", Modifier.weight(1f)) { selectPalette("Vesper") }
                             }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SettingsToggleRow(
+                            "Lock screen player",
+                            "Tap the playback notification to open Soundprint's themed player while music plays",
+                            lockScreenPrefs.lockScreenPlayerEnabled,
+                            modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("lock-screen-player"))
+                        ) { enabled -> settingsScope.launch { SoundprintPreferences.setLockScreenPlayerEnabled(settingsContext, enabled) } }
+                        if (lockScreenPrefs.lockScreenPlayerEnabled) {
+                            SettingsActionRow(
+                                "Open lock screen player",
+                                "Preview the player while music is playing",
+                                "Open",
+                                onClick = {
+                                    settingsContext.startActivity(android.content.Intent(settingsContext, LockScreenPlayerActivity::class.java)
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }
+                            )
                         }
                     }
                 }
