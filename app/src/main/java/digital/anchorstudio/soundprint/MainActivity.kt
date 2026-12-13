@@ -1959,14 +1959,6 @@ private fun SoundprintApp(
                             },
                             SoundprintTabActionStyle.PRIMARY,
                             weight = 1.35f
-                        ),
-                        SoundprintTabAction(
-                            "Not now",
-                            {
-                                playbackQueueStore.clearPendingResumePrompt()
-                                resumePrompt = null
-                            },
-                            SoundprintTabActionStyle.SECONDARY
                         )
                     )
                 )
