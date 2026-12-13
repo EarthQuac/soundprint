@@ -187,7 +187,7 @@ internal fun VibeBlenderPanel(
                         OutlinedButton(onClick = { addMoodOpen = true }, enabled = selectedMoods.size < VibeBlender.MAX_BLEND_MOODS) {
                             Text("＋ Add mood", fontSize = 11.sp)
                         }
-                        DropdownMenu(expanded = addMoodOpen, onDismissRequest = { addMoodOpen = false }) {
+                        SoundprintDropdownMenu(expanded = addMoodOpen, onDismissRequest = { addMoodOpen = false }) {
                             SoundprintMood.entries.filter { it.id !in selectedIds }.forEach { mood ->
                                 DropdownMenuItem(
                                     text = { Text(mood.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },

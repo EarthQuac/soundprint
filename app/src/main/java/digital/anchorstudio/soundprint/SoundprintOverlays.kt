@@ -37,31 +37,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * Shared native menu surface for SoundPrint contextual actions.
- * Uses the active SoundPrint palette, so Lavender and the other supported
- * palettes remain correct in both light and dark mode.
- */
-@Composable
-internal fun SoundprintDropdownMenu(
-    expanded: Boolean,
-    onDismissRequest: () -> Unit,
-    width: Dp = 232.dp,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
-        modifier = Modifier.width(width),
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 5.dp,
-        shadowElevation = 16.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.54f)),
-        content = content
-    )
-}
-
 @Composable
 internal fun SoundprintMenuItem(
     label: String,

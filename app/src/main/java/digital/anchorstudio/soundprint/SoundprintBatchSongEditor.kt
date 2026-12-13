@@ -261,7 +261,7 @@ internal fun SoundprintSongsLibraryScreen(
                         Spacer(Modifier.width(4.dp))
                         Text("Sort: $sortBy", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, softWrap = false)
                     }
-                    DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                    SoundprintDropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
                         listOf("Title", "Artist", "Album", "Date added", "Duration").forEach { option ->
                             DropdownMenuItem(text = { Text(if (sortBy == option) "✓ $option" else option) }, onClick = { sortBy = option; sortMenuExpanded = false })
                         }

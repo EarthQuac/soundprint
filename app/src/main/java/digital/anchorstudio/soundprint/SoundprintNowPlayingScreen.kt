@@ -891,7 +891,7 @@ fun SoundprintNowPlayingScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = if (moreOpen) 180f else 0f }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SoundprintDropdownArrow(moreOpen)
                 }
                 AnimatedVisibility(
                     visible = moreOpen,
@@ -2206,13 +2206,13 @@ private fun SoundprintGenrePicker(
         OutlinedTextField(
             value = value, onValueChange = {}, readOnly = true,
             label = { Text("Genre") },
-            trailingIcon = { SoundprintIcon(SoundprintIcons.ChevronDown, null) },
+            trailingIcon = { SoundprintDropdownArrow(expanded) },
             modifier = Modifier.fillMaxWidth().clickable { expanded = true },
             singleLine = true
         ,
             colors = soundprintOutlinedFieldColors()
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+        SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, width = 280.dp, modifier = Modifier.heightIn(max = 360.dp)) {
             if (suggestions.isNotEmpty()) {
                 DropdownMenuItem(text = { Text("SUGGESTED FROM SOUND + LYRICS", fontSize = 10.sp, fontWeight = FontWeight.Bold) }, onClick = {}, enabled = false)
                 suggestions.forEach { suggestion ->
@@ -2299,20 +2299,17 @@ internal fun SoundprintGenreMenu(
                     },
                     contentAlignment = Alignment.Center
                 ) {
-                    SoundprintIcon(
-                        SoundprintIcons.ChevronDown,
-                        "Open genre list",
-                        modifier = Modifier.size(17.dp)
-                    )
+                    SoundprintDropdownArrow(expanded, description = "Open genre list")
                 }
             },
             singleLine = true,
             colors = soundprintOutlinedFieldColors()
         )
-        DropdownMenu(
+        SoundprintDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            modifier = Modifier.widthIn(min = 240.dp, max = 290.dp).heightIn(max = 370.dp)
+            width = 280.dp,
+            modifier = Modifier.heightIn(max = 370.dp)
         ) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 SoundprintSearchField(

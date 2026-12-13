@@ -483,12 +483,7 @@ fun SoundprintNowPlayingMoodSection(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            SoundprintIcon(
-                                if (showSongStatuses) SoundprintIcons.ChevronUp else SoundprintIcons.ChevronDown,
-                                null,
-                                modifier = Modifier.padding(start = 3.dp).size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            SoundprintDropdownArrow(showSongStatuses, Modifier.padding(start = 6.dp))
                         }
                         if (failedCount > 0) {
                             TextButton(

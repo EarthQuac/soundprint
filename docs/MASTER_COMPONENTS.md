@@ -46,6 +46,12 @@ Pro entitlement and feature enforcement remain part of Soundprint. **The only pe
 | Switch | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintSwitch.kt` | `SoundprintSwitch` checked/unchecked visuals and theme colors | Use for standard Soundprint toggles; do not substitute a locally styled switch. |
 | Icons | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintIcons.kt` | `SoundprintIcons`, `SoundprintIcon`, favorite icon treatment | Use the central icon catalogue and wrapper. Add missing icons to the catalogue instead of scattering resource references or drawing substitutes. |
 
+## Dropdowns (mandatory)
+
+| Component | Path | Responsibility | Rules |
+|---|---|---|---|
+| Dropdown menu and arrow | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintDropdown.kt` | `SoundprintDropdownMenu` and `SoundprintDropdownArrow` | Every dropdown must use `SoundprintDropdownMenu`; never call Material `DropdownMenu` directly. Every dropdown or expand/collapse indicator must use `SoundprintDropdownArrow`; no local chevron icons or text arrows. Directional action buttons (reorder, previous/next line, minimize) are not dropdowns. |
+
 ## 5. Artwork and metadata editing
 
 | Master | Source file | Governs | Required usage |

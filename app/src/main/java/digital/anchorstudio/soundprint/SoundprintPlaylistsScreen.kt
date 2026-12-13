@@ -1642,9 +1642,9 @@ private fun NativeChoice(value: String, options: List<Pair<String, String>>, onS
             
             .clickable { expanded = true }.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("⌄", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SoundprintDropdownArrow(expanded)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (key, text) -> DropdownMenuItem(text = { Text(text, fontSize = 12.sp) }, onClick = { onSelect(key); expanded = false }) }
         }
     }

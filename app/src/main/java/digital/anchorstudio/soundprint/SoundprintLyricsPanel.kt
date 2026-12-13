@@ -976,7 +976,7 @@ Column(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            SoundprintIcon(SoundprintIcons.ChevronDown, null, modifier = Modifier.size(18.dp))
+                            SoundprintDropdownArrow(syncMenuOpen)
                         }
                         Button(
                             onClick = { saveSyncAnchor() },

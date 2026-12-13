@@ -782,12 +782,7 @@ fun ClapDiscoverScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    Text(
-                        if (scanSongsExpanded) "Hide  ⌃" else "Show  ⌄",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    SoundprintDropdownArrow(scanSongsExpanded, description = if (scanSongsExpanded) "Hide songs" else "Show songs")
                 }
                 AnimatedVisibility(
                     visible = scanSongsExpanded,
@@ -1003,7 +998,7 @@ fun ClapDiscoverScreen(
                         var expanded by remember(track.id) { mutableStateOf(false) }
                         Box {
                             Text("···", modifier = Modifier.clickable { expanded = true }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                                 DropdownMenuItem(text = { Text("Song insights") }, onClick = { expanded = false; insightTrackId = if (insightTrackId == track.id) null else track.id })
                                 DropdownMenuItem(text = { Text("Change mood") }, onClick = { expanded = false; editingTrack = track })
                                 if (corrections.containsKey(track.id)) DropdownMenuItem(text = { Text("Reset correction") }, onClick = { scanner.removeMoodCorrection(track.id); corrections = scanner.moodCorrections(); expanded = false })
