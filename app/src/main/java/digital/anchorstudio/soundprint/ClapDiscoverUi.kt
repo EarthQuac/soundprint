@@ -1,5 +1,7 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -470,31 +472,6 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     }
 }
 
-private data class DiscoverLegacyMood(val id: String, val title: String)
-
-private val discoverLegacyMoods = listOf(
-    DiscoverLegacyMood("workout", "Workout"),
-    DiscoverLegacyMood("chill", "Chill"),
-    DiscoverLegacyMood("focus", "Focus"),
-    DiscoverLegacyMood("happy", "Happy"),
-    DiscoverLegacyMood("sad", "Sad"),
-    DiscoverLegacyMood("party", "Party"),
-    DiscoverLegacyMood("sleep", "Sleep"),
-    DiscoverLegacyMood("driving", "Driving"),
-    DiscoverLegacyMood("romantic", "Romantic"),
-    DiscoverLegacyMood("angry", "Angry"),
-    DiscoverLegacyMood("upbeat", "Upbeat"),
-    DiscoverLegacyMood("intense", "Intense"),
-    DiscoverLegacyMood("peaceful", "Peaceful"),
-    DiscoverLegacyMood("dreamy", "Dreamy"),
-    DiscoverLegacyMood("nostalgic", "Nostalgic"),
-    DiscoverLegacyMood("instrumental", "Instrumental")
-)
-
-private fun moodSearchMatches(query: String, id: String, title: String): Boolean =
-    query.isBlank() || title.contains(query, ignoreCase = true) ||
-        id.replace('_', ' ').contains(query, ignoreCase = true)
-
 /**
  * Individual artwork restored from the original Discover screen and extended
  * across the complete 36-vibe CLAP2 catalogue. Visual mapping only.
@@ -651,8 +628,8 @@ fun ClapDiscoverScreen(
     }
     var corrections by remember { mutableStateOf(scanner.moodCorrections()) }
     var selectedMood by remember { mutableStateOf<SoundprintMood?>(null) }
-    var selectedLegacyMood by remember { mutableStateOf<String?>(null) }
-    var moodSearchQuery by remember { mutableStateOf("") }
+    var selectedGroupId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("feel_good") }
+    val selectedGroup = discoverMoodGroups.first { it.id == selectedGroupId }
     var vibeBlenderExpanded by remember { mutableStateOf(false) }
     var scanSongsExpanded by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -668,14 +645,9 @@ fun ClapDiscoverScreen(
 
     // Profiles retain every credible vibe score, so discovery reuses the compact saved
     // profile instead of loading every large audio embedding into memory per selection.
-    LaunchedEffect(selectedMood?.id, selectedLegacyMood, trackSnapshotKey, corrections, scan.running) {
+    LaunchedEffect(selectedMood?.id, selectedGroupId, trackSnapshotKey, corrections, scan.running) {
         val mood = selectedMood
-        val legacyMood = selectedLegacyMood
-        if (mood == null && legacyMood == null) {
-            recommendations = emptyList()
-            recommendationError = null
-            recommendationsLoading = false
-        } else {
+        run {
             val songSnapshot = tracks
             val correctionSnapshot = corrections
             recommendations = emptyList()
@@ -684,13 +656,12 @@ fun ClapDiscoverScreen(
             try {
                 val profileSnapshot = profiles
                 val ranked = withContext(Dispatchers.Default) {
-                    val selectedId = mood?.id ?: legacyMood ?: return@withContext emptyList()
+                    val group = selectedGroup
                     songSnapshot.mapNotNull { track ->
-                        clapMoodMatchScore(
-                            profile = profileSnapshot[track.id],
-                            correction = correctionSnapshot[track.id],
-                            selectedMoodId = selectedId
-                        )?.let { track to it }
+                        val profile = profileSnapshot[track.id]
+                        val correction = correctionSnapshot[track.id]
+                        (if (mood == null) group.score(profile, correction)
+                        else clapMoodMatchScore(profile, correction, mood.id))?.let { track to it }
                     }.sortedByDescending { it.second }.take(30)
                 }
                 recommendations = ranked
@@ -721,19 +692,7 @@ fun ClapDiscoverScreen(
             expanded = vibeBlenderExpanded,
             onClose = { vibeBlenderExpanded = false }
         )
-        Text(
-            "Find your next mood.",
-            modifier = Modifier.padding(top = 22.dp),
-            fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            "Pick a feeling or a moment. Soundprint finds the tracks in your own library that fit.",
-            modifier = Modifier.padding(top = 6.dp, bottom = 22.dp),
-            fontSize = 13.sp, lineHeight = 19.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (tracks.isNotEmpty()) {
+        if (tracks.isNotEmpty() && (scan.running || scan.pending > 0 || scan.failed > 0)) {
             val processed = (scan.completed + scan.failed).coerceAtMost(scan.total)
             val waitingCount = (scan.pending - if (scan.currentTrackId != null) 1 else 0).coerceAtLeast(0)
             val progress = if (scan.total > 0) processed.toFloat() / scan.total.toFloat() else 0f
@@ -925,83 +884,39 @@ fun ClapDiscoverScreen(
             }
         }
 
-        Text("Choose a mood", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Text("16 quick moods, with the full catalogue searchable.", modifier = Modifier.padding(top = 4.dp, bottom = 10.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(
-            value = moodSearchQuery,
-            onValueChange = { moodSearchQuery = it },
-            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            singleLine = true,
-            placeholder = { Text("Search all moods…") },
-            leadingIcon = { SoundprintIcon(SoundprintIcons.Search, null, modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            colors = soundprintOutlinedFieldColors()
-        )
-        val quickMoods = if (moodSearchQuery.isBlank()) discoverLegacyMoods
-            else discoverLegacyMoods.filter { moodSearchMatches(moodSearchQuery.trim(), it.id, it.title) }
-        val catalogMoods = if (moodSearchQuery.isBlank()) emptyList()
-            else SoundprintMood.entries.filter { candidateMood: SoundprintMood -> moodSearchMatches(moodSearchQuery.trim(), candidateMood.id, candidateMood.title) }
-        FlowRow(
-            maxItemsInEachRow = 4,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            quickMoods.forEach { mood ->
-                val active = selectedLegacyMood == mood.id
-                Row(
-                    modifier = Modifier.weight(1f).clip(CircleShape)
-                        .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
-                        .clickable {
-                            selectedMood = null
-                            selectedLegacyMood = mood.id
-                            if (!scan.running) scanner.startScan()
-                        }
-                        .padding(horizontal = 6.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+            discoverMoodGroups.forEach { group ->
+                val active = group.id == selectedGroupId
+                Column(
+                    Modifier.width(IntrinsicSize.Max).clickable {
+                        selectedGroupId = group.id
+                        selectedMood = null
+                        if (!scan.running) scanner.startScan()
+                    }.padding(top = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        mood.title,
-                        fontSize = 10.sp,
+                    Text(group.title, fontSize = 15.sp, maxLines = 1, softWrap = false,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                        color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(2.dp)
+                        .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent))
                 }
             }
-            catalogMoods.forEach { mood ->
-                val active = selectedMood == mood
-                Row(
-                    modifier = Modifier.weight(1f).clip(CircleShape)
-                        .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f))
-                        .clickable {
-                            selectedLegacyMood = null
-                            selectedMood = mood
-                            if (!scan.running) scanner.startScan()
-                        }
-                        .padding(horizontal = 6.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    SoundprintIcon(
-                        moodIcon(mood),
-                        contentDescription = null,
-                        modifier = Modifier.size(12.dp),
-                        tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        mood.title,
-                        fontSize = 10.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (quickMoods.isEmpty() && catalogMoods.isEmpty()) {
-                Text("No moods match that search.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            (listOf<SoundprintMood?>(null) + selectedGroup.vibes).forEach { vibe ->
+                Text(
+                    vibe?.title ?: "All",
+                    modifier = Modifier.clickable { selectedMood = vibe }.padding(vertical = 14.dp),
+                    fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    color = if (selectedMood == vibe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         if (scan.modelDownloadRequired) {
@@ -1027,13 +942,11 @@ fun ClapDiscoverScreen(
             }
         }
 
-        if (selectedMood != null || selectedLegacyMood != null) {
-            val selectedMoodTitle = selectedMood?.title
-                ?: discoverLegacyMoods.firstOrNull { it.id == selectedLegacyMood }?.title.orEmpty()
-            Spacer(Modifier.height(24.dp))
+        run {
+            val selectedMoodTitle = selectedMood?.title ?: selectedGroup.title
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("PICKED FOR THIS MOOD", fontSize = 10.sp, letterSpacing = 1.2.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     Text(selectedMoodTitle, modifier = Modifier.padding(top = 3.dp), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 }
                 if (recommendations.isNotEmpty()) {
@@ -1077,7 +990,7 @@ fun ClapDiscoverScreen(
             } else {
                 recommendations.forEachIndexed { index, (track, score) ->
                     Row(Modifier.fillMaxWidth().clickable { playback.playTracks(recommendations.map { it.first }, startIndex = index) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SoundprintIcon(SoundprintIcons.Music2, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp))
+                        TrackArtwork(track.artworkUri, track.title, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), seed = track.id)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(track.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1088,7 +1001,7 @@ fun ClapDiscoverScreen(
                             Spacer(Modifier.width(6.dp))
                         }
                         var expanded by remember(track.id) { mutableStateOf(false) }
-                        androidx.compose.foundation.layout.Box {
+                        Box {
                             Text("···", modifier = Modifier.clickable { expanded = true }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                                 DropdownMenuItem(text = { Text("Song insights") }, onClick = { expanded = false; insightTrackId = if (insightTrackId == track.id) null else track.id })
