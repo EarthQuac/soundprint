@@ -133,3 +133,10 @@ Do not invent a master path. Confirm it exists in the repository before listing 
 | Notification glyphs | `app/src/main/res/drawable/ic_notification_soundprint.xml` and `ic_notification_close.xml` | Monochrome SoundPrint S status/notification glyph and player-card close action | Use the SoundPrint S glyph for app-owned progress and playback notifications. Use the close glyph only for the MediaSession stop/close control. Do not use a generic download icon as the app identity. |
 
 Android may stop ordinary app processes while WorkManager and a foreground media service continue under system lifecycle rules. A user force-stop is an OS-level hard stop: Android defers scheduled work until the user launches the app again. Never promise background work can run through force-stop.
+
+## 13. Discover mood selection
+
+| Master | Source file | Governs | Required usage |
+|---|---|---|---|
+| Mood tiles and moment chips | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintMoodTiles.kt` | `SoundprintMoodTile` (large selectable mood button) and `SoundprintMomentChip` (small selectable situation pill): palette-aware selected/unselected fill, outline and content colours, animated state change, radio-button semantics | Use for any "pick one mood or situation" control. Pass a Lucide icon from `SoundprintIcons`. Do not draw local tile or chip imitations; extend these two composables for new states. |
+| Discover choices | `app/src/main/java/digital/anchorstudio/soundprint/DiscoverMoodGroups.kt` | `discoverMainMoods`, `discoverMoments` and the instrumental filter: which CLAP2 vibes each Discover choice ranks by. Pure data, no resources; the 36-vibe catalogue and scoring contract (`clapMoodMatchScore`) are unchanged | Add or change a Discover mood here. Every vibe id must exist in `SoundprintMood`; `DiscoverMoodGroupsTest` enforces this. Icons for the choices live in `ClapDiscoverUi.kt` and come from `SoundprintIcons`. |

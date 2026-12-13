@@ -107,6 +107,12 @@ internal object SoundprintIcons {
     val RotateCcw = LucideR.drawable.lucide_ic_rotate_ccw
     val Settings2 = LucideR.drawable.lucide_ic_settings_2
     val Maximize = LucideR.drawable.lucide_ic_maximize
+    val Sunset = LucideR.drawable.lucide_ic_sunset
+    val Sunrise = LucideR.drawable.lucide_ic_sunrise
+    val Footprints = LucideR.drawable.lucide_ic_footprints
+    val Briefcase = LucideR.drawable.lucide_ic_briefcase
+    val MicOff = LucideR.drawable.lucide_ic_mic_off
+    val MapPin = LucideR.drawable.lucide_ic_map_pin
 }
 
 @Composable
