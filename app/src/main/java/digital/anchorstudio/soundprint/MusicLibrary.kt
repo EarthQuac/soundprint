@@ -1296,6 +1296,7 @@ class MusicLibraryRepository(context:Context) {
             album=value(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() } ?: album
             albumArtist=value(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() } ?: albumArtist
             genre=value(MediaMetadataRetriever.METADATA_KEY_GENRE)?.takeIf { it.isNotBlank() } ?: genre
+            if (artist == "Unknown artist") splitArtistTitle(title)?.let { (foundArtist, foundTitle) -> artist = foundArtist; title = foundTitle }
             duration=value(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: duration
             val trackTag=value(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER).orEmpty()
             trackNumber=trackTag.substringBefore('/').toIntOrNull() ?: trackNumber
@@ -1559,4 +1560,12 @@ class MusicLibraryRepository(context:Context) {
 
         private val AUDIO_EXTENSIONS=setOf("mp3","m4a","aac","flac","wav","ogg","opus","wma","aiff","aif","alac","3gp","amr")
     }
+}
+
+/** Reads "Artist - Title" names, used only when a file has no artist tag. */
+internal fun splitArtistTitle(name: String): Pair<String, String>? {
+    val parts = name.split(" - ", limit = 2).map { it.trim() }
+    if (parts.size != 2 || parts.any { it.isEmpty() } || parts[0].all { it.isDigit() }) return null
+    val suffix = Regex("(?i)^(remix|live|remaster(ed)?|instrumental|acoustic|radio edit)\\b.*")
+    return if (suffix.matches(parts[1])) null else parts[0] to parts[1]
 }

@@ -75,6 +75,13 @@ class SoundprintImportNotifications(context: Context) {
     }
 
     fun complete(result: LibraryScanResult) {
+        // The in-app card already reports this while Soundprint is on screen.
+        val state = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(state)
+        if (state.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
+            SoundprintNotificationCenter.cancel(app, COMPLETION_NOTIFICATION_ID)
+            return
+        }
         val done = result.imported + result.updated
         val message = "✓ $done ${if (done == 1) "song" else "songs"} added"
         post(

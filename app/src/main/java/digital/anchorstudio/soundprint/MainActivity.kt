@@ -668,7 +668,7 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(importUiProgress?.finished) {
                 if (importUiProgress?.finished == true) {
-                    delay(6_000)
+                    delay(3_000)
                     if (importUiProgress?.finished == true) importUiProgress = null
                 }
             }
