@@ -2185,7 +2185,8 @@ private fun HomeScreen(
         Triple("Favorites", SoundprintIcons.Heart, -1)
     )
     SoundprintPullToRefresh(
-        hintSignal = artworkRevision + metadataRevision,
+        hintKey = "home",
+        tracks = libraryTracks,
         modifier = Modifier.fillMaxSize(),
         onRefresh = { refreshHomeContent() }
     ) {

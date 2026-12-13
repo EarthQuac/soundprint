@@ -47,7 +47,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SoundprintPullToRefresh(
-    hintSignal: Int,
+    hintKey: String,
+    tracks: List<MusicTrack>,
     modifier: Modifier = Modifier,
     onRefresh: suspend () -> Unit,
     content: @Composable () -> Unit
@@ -57,8 +58,18 @@ internal fun SoundprintPullToRefresh(
     var refreshing by remember { mutableStateOf(false) }
     var showHint by remember { mutableStateOf(false) }
 
-    LaunchedEffect(hintSignal) {
-        if (hintSignal > 0) {
+    // Show the hint once per real library change (songs, details or artwork), not on every visit.
+    // The last seen state is saved so app restarts and navigation don't bring it back.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val libraryStamp = remember(tracks) {
+        if (tracks.isEmpty()) null else "${tracks.size}:" + tracks.sumOf {
+            listOf(it.id, it.title, it.artist, it.album, it.artworkUri).hashCode().toLong()
+        }
+    }
+    LaunchedEffect(libraryStamp) {
+        val prefs = context.getSharedPreferences("soundprint_pull_hint", android.content.Context.MODE_PRIVATE)
+        if (libraryStamp != null && prefs.getString(hintKey, null) != libraryStamp) {
+            prefs.edit().putString(hintKey, libraryStamp).apply()
             showHint = true
             delay(7_000L)
             showHint = false

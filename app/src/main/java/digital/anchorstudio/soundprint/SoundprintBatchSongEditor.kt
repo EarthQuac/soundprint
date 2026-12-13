@@ -118,7 +118,6 @@ internal fun SoundprintSongsLibraryScreen(
     val context = LocalContext.current
     val artworkRevision by library.artworkRevision.collectAsState()
     val metadataRevision by library.metadataRevision.collectAsState()
-    val refreshHintSignal = artworkRevision + metadataRevision
     val selectionMode = selectedIds.isNotEmpty()
     val selectedTracks = remember(tracks, selectedIds) { tracks.filter { it.id in selectedIds } }
     fun toggleSelection(track: MusicTrack) { selectedIds = if (track.id in selectedIds) selectedIds - track.id else selectedIds + track.id }
@@ -204,7 +203,8 @@ internal fun SoundprintSongsLibraryScreen(
 
 
     SoundprintPullToRefresh(
-        hintSignal = refreshHintSignal,
+        hintKey = "songs",
+        tracks = tracks,
         modifier = Modifier.fillMaxSize(),
         onRefresh = { refreshLibrary() }
     ) {
