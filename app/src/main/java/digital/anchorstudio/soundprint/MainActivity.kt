@@ -635,7 +635,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 libraryStatus = "Music import is running in the background. You can safely leave Soundprint."
                             } else {
-                                importUiProgress = null
+                                if (importUiProgress?.finished != true) importUiProgress = null
                                 val latest = workInfos.last()
                                 val seenBefore = preferences.getString("last_handled_import_work", null) == latest.id.toString()
                                 if (!seenBefore) preferences.edit().putString("last_handled_import_work", latest.id.toString()).apply()
@@ -644,6 +644,17 @@ class MainActivity : ComponentActivity() {
                                         refreshLibraryState()
                                         val output = latest.outputData
                                         libraryStatus = "Import complete: ${output.getInt("imported", 0)} added, ${output.getInt("updated", 0)} updated, ${output.getInt("skipped", 0)} skipped, ${output.getInt("errors", 0)} errors."
+                                        importUiProgress = SoundprintImportUiProgress(
+                                            stage = "Finished",
+                                            currentTitle = "",
+                                            total = 0,
+                                            visited = 0,
+                                            imported = output.getInt("imported", 0),
+                                            updated = output.getInt("updated", 0),
+                                            skipped = output.getInt("skipped", 0),
+                                            errors = output.getInt("errors", 0),
+                                            finished = true
+                                        )
                                     }
                                     WorkInfo.State.FAILED -> libraryStatus = "Music import failed: ${latest.outputData.getString("error") ?: "Open the notification for details."}"
                                     WorkInfo.State.CANCELLED -> libraryStatus = "Music import was cancelled."
@@ -654,6 +665,12 @@ class MainActivity : ComponentActivity() {
                             importUiProgress = null
                         }
                     }
+            }
+            LaunchedEffect(importUiProgress?.finished) {
+                if (importUiProgress?.finished == true) {
+                    delay(6_000)
+                    if (importUiProgress?.finished == true) importUiProgress = null
+                }
             }
             LaunchedEffect(Unit) {
                 refreshLibraryState()
@@ -969,6 +986,7 @@ class MainActivity : ComponentActivity() {
                 importUiProgress?.let { progress ->
                     SoundprintImportProgressBanner(
                         progress = progress,
+                        onDismiss = { importUiProgress = null },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
