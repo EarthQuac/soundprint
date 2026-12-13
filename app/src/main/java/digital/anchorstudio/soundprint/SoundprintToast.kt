@@ -162,6 +162,11 @@ internal object SoundprintToast {
     private const val MAX_PENDING = 3
 }
 
+/** Amber accent for warnings; the active theme has no warning token. */
+@Composable
+private fun soundprintWarningColor(): Color =
+    if (LocalSoundprintDarkTheme.current) Color(0xFFE5A93D) else Color(0xFFA85F00)
+
 @Composable
 internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
     val message by SoundprintToast.message.collectAsState()
@@ -178,55 +183,54 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
             exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 })
         ) {
             displayedMessage?.let { toast ->
-                val darkTheme = LocalSoundprintDarkTheme.current
                 val scheme = MaterialTheme.colorScheme
-                val themeTokens = LocalSoundprintThemeTokens.current
+                val successColor = soundprintSuccessColor()
+                val warningColor = soundprintWarningColor()
                 val accent = when (toast.kind) {
-                    SoundprintToastKind.SUCCESS, SoundprintToastKind.WARNING, SoundprintToastKind.LOADING -> if (darkTheme) Color(0xFFD6A45C) else themeTokens.proGold
-                    SoundprintToastKind.ERROR -> if (darkTheme) Color(0xFFD97968) else scheme.error
-                    SoundprintToastKind.INFO -> if (darkTheme) Color(0xFF9AABBC) else scheme.primary
+                    SoundprintToastKind.SUCCESS -> successColor
+                    SoundprintToastKind.ERROR -> scheme.error
+                    SoundprintToastKind.WARNING -> warningColor
+                    SoundprintToastKind.INFO, SoundprintToastKind.LOADING -> scheme.primary
                 }
+                val shape = RoundedCornerShape(18.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .then(if (darkTheme) Modifier.shadow(16.dp, RoundedCornerShape(12.dp)) else Modifier.shadow(12.dp, RoundedCornerShape(12.dp), ambientColor = scheme.primary.copy(alpha = 0.06f), spotColor = scheme.primary.copy(alpha = 0.06f)))
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (darkTheme) Color(0xFF1B1A18) else scheme.surface)
-                        
-                        .heightIn(min = 56.dp, max = maxToastHeight)
+                        .shadow(14.dp, shape)
+                        .clip(shape)
+                        .background(scheme.surface)
+                        .border(1.dp, accent.copy(alpha = 0.28f), shape)
+                        .heightIn(min = 60.dp, max = maxToastHeight)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.width(2.dp).heightIn(min = 56.dp).background(when (toast.kind) {
-                        SoundprintToastKind.SUCCESS, SoundprintToastKind.WARNING, SoundprintToastKind.LOADING -> Color(0xFFD6A45C)
-                        SoundprintToastKind.ERROR -> Color(0xFFD97968)
-                        SoundprintToastKind.INFO -> Color(0xFF9AABBC)
-                    }))
                     Row(
-                        modifier = Modifier.weight(1f).padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (toast.kind == SoundprintToastKind.LOADING) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(17.dp),
-                                color = accent,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            val glyph = when (toast.kind) {
-                                SoundprintToastKind.SUCCESS -> "✓"
-                                SoundprintToastKind.ERROR -> "!"
-                                SoundprintToastKind.WARNING -> "!"
-                                SoundprintToastKind.INFO -> "i"
-                                SoundprintToastKind.LOADING -> ""
-                            }
-                            Box(
-                                modifier = Modifier.size(18.dp).clip(CircleShape).background(accent.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(glyph, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Box(
+                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (toast.kind == SoundprintToastKind.LOADING) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = accent,
+                                    strokeWidth = 2.5.dp
+                                )
+                            } else {
+                                SoundprintIcon(
+                                    when (toast.kind) {
+                                        SoundprintToastKind.SUCCESS -> SoundprintIcons.Check
+                                        SoundprintToastKind.INFO -> SoundprintIcons.Info
+                                        else -> SoundprintIcons.CircleAlert
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = accent
+                                )
                             }
                         }
                         androidx.compose.foundation.layout.Column(
@@ -234,9 +238,9 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
                         ) {
                             Text(
                                 toast.title,
-                                color = if (darkTheme) Color(0xFFF3F0E9) else scheme.onSurface,
-                                fontSize = 13.sp,
-                                lineHeight = 17.sp,
+                                color = scheme.onSurface,
+                                fontSize = 14.sp,
+                                lineHeight = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = Int.MAX_VALUE
                             )
@@ -244,31 +248,43 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
                                 Text(
                                     it,
                                     modifier = Modifier.padding(top = 3.dp),
-                                    color = if (darkTheme) Color(0xFFAAA59B) else scheme.onSurfaceVariant,
+                                    color = scheme.onSurfaceVariant,
                                     fontSize = 12.sp,
-                                    lineHeight = 16.sp,
+                                    lineHeight = 17.sp,
                                     maxLines = Int.MAX_VALUE
                                 )
                             }
                         }
                         if (toast.actionLabel != null && toast.onAction != null) {
-                            Text(toast.actionLabel, modifier = Modifier.padding(start = 6.dp).clickable(role = Role.Button) {
-                                toast.onAction.invoke()
-                                SoundprintNotificationCenter.dismiss()
-                            }, color = scheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                toast.actionLabel,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(role = Role.Button) {
+                                        toast.onAction.invoke()
+                                        SoundprintNotificationCenter.dismiss()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                color = accent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                     Box(
-                        modifier = Modifier.padding(end = 8.dp).size(26.dp)
+                        modifier = Modifier.padding(end = 6.dp).size(44.dp)
                             .clip(CircleShape)
-                            .background(if (darkTheme) Color.White.copy(alpha = 0.06f) else scheme.surfaceVariant)
                             .clickable(role = Role.Button) { SoundprintNotificationCenter.dismiss() }
                             .semantics { contentDescription = "Dismiss notification" },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("×", color = if (darkTheme) Color.White.copy(alpha = 0.62f) else scheme.onSurfaceVariant, fontSize = 17.sp, lineHeight = 18.sp)
+                        SoundprintIcon(
+                            SoundprintIcons.X,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = scheme.onSurfaceVariant
+                        )
                     }
-                    Spacer(Modifier.width(2.dp))
                 }
             }
         }
