@@ -83,14 +83,16 @@ class SoundprintImportNotifications(context: Context) {
             return
         }
         val done = result.imported + result.updated
-        val message = "✓ $done ${if (done == 1) "song" else "songs"} added"
+        val noMusicFound = done == 0 && result.errors.isEmpty()
+        val message = if (noMusicFound) "No music was found in the selected files or folder."
+            else "✓ $done ${if (done == 1) "song" else "songs"} added"
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_notification)
                 .setColor(SoundprintNotificationCenter.accentColor(app))
-                .setContentTitle("Music ready")
+                .setContentTitle(if (noMusicFound) "No music found" else "Music ready")
                 .setContentText(message)
-                .setSubText(if (result.skipped > 0) "${result.skipped} files skipped" else "Your library is up to date")
+                .setSubText(if (noMusicFound) "Choose audio files or a folder containing music." else if (result.skipped > 0) "${result.skipped} files skipped" else "Your library is up to date")
                 .setProgress(0, 0, false)
                 .setOngoing(false)
                 .setAutoCancel(true)
