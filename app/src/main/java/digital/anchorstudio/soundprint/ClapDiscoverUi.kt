@@ -445,7 +445,14 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
     fun moodCorrections(): Map<String,String> = runCatching {
         val raw = preferences.getString("mood_corrections", null) ?: return emptyMap()
         val json = JSONObject(raw)
-        json.keys().asSequence().associateWith { json.getString(it) }
+        val stored = json.keys().asSequence().associateWith { json.getString(it) }
+        // Drop corrections that referenced retired catalogue entries. Only the 11 curated
+        // mood/moment IDs remain valid after the CLAP profile-version migration.
+        val current = stored.filterValues { moodId -> SoundprintMood.entries.any { it.id == moodId } }
+        if (current.size != stored.size) {
+            preferences.edit().putString("mood_corrections", JSONObject(current as Map<*, *>).toString()).apply()
+        }
+        current
     }.getOrDefault(emptyMap())
 
     fun saveMoodCorrection(trackId: String, moodId: String) {
