@@ -87,34 +87,8 @@ private val playerMoodChoices = SoundprintMood.entries.map { mood ->
     )
 }
 
-/** Legacy category aliases exposed by Discover, backed by the same CLAP2 profiles. */
-private val playerLegacyMoodChoices = listOf(
-    "workout" to "Workout",
-    "chill" to "Chill",
-    "focus" to "Focus",
-    "happy" to "Happy",
-    "sad" to "Sad",
-    "party" to "Party",
-    "sleep" to "Sleep",
-    "driving" to "Driving",
-    "romantic" to "Romantic",
-    "angry" to "Angry",
-    "upbeat" to "Upbeat",
-    "intense" to "Intense",
-    "peaceful" to "Peaceful",
-    "dreamy" to "Dreamy",
-    "nostalgic" to "Nostalgic",
-    "instrumental" to "Instrumental"
-).map { (id, label) ->
-    PlayerMoodChoice(
-        id = "legacy:$id",
-        label = label,
-        clapMoodId = id,
-        category = "Classic moods",
-        icon = if (id == "instrumental") "music" else "brain"
-    )
-}
-private val allPlayerMoodChoices = playerMoodChoices + playerLegacyMoodChoices
+
+private val allPlayerMoodChoices = playerMoodChoices
 
 @Composable
 fun SoundprintNowPlayingMoodSection(
@@ -141,7 +115,7 @@ fun SoundprintNowPlayingMoodSection(
     val scan by scanner.state.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     var selectedMood by remember { mutableStateOf<PlayerMoodChoice?>(null) }
-    var selectedMoodCategory by remember { mutableStateOf("Late Night") }
+    var selectedMoodCategory by remember { mutableStateOf("Main Mood") }
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var profiles by remember { mutableStateOf(emptyMap<String, ClapMoodProfile>()) }
     var corrections by remember { mutableStateOf(emptyMap<String, String>()) }
