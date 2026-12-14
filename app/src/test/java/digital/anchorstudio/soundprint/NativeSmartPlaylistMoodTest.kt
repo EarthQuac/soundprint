@@ -73,7 +73,7 @@ class NativeSmartPlaylistMoodTest {
             tracks = listOf(workout, chill),
             stats = emptyMap(),
             audioProfiles = mapOf(
-                workout.id to AudioRuleProfile(moodLabels = setOf("workout"), moodIds = setOf("gym_beast_mode")),
+                workout.id to AudioRuleProfile(moodLabels = setOf("workout"), moodIds = setOf("work_out")),
                 chill.id to AudioRuleProfile(moodLabels = setOf("chill"), moodIds = setOf("wind_down"))
             )
         )
@@ -106,7 +106,7 @@ class NativeSmartPlaylistMoodTest {
         )
 
         assertEquals(listOf(rainyTrack), evaluateNativeSmartPlaylist(moodPlaylist("rainy_night_drive"), context))
-        assertEquals(listOf(gymTrack), evaluateNativeSmartPlaylist(moodPlaylist("gym_beast_mode"), context))
+        assertEquals(listOf(gymTrack), evaluateNativeSmartPlaylist(moodPlaylist("work_out"), context))
         assertEquals(listOf(gymTrack), evaluateNativeSmartPlaylist(moodPlaylist("workout"), context))
     }
 
@@ -118,7 +118,7 @@ class NativeSmartPlaylistMoodTest {
             tracks = listOf(chillTrack, focusTrack, legacyTrack),
             stats = emptyMap(),
             audioProfiles = mapOf(
-                chillTrack.id to AudioRuleProfile(moodIds = setOf("lo_fi_chill"), moodLabels = setOf("chill", "focus")),
+                chillTrack.id to AudioRuleProfile(moodIds = setOf("wind_down"), moodLabels = setOf("chill", "focus")),
                 focusTrack.id to AudioRuleProfile(moodIds = setOf("focus"), moodLabels = setOf("focus", "instrumental")),
                 legacyTrack.id to AudioRuleProfile(moodLabel = "chill")
             )
