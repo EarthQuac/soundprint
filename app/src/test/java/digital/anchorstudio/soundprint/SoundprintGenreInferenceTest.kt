@@ -52,11 +52,11 @@ class SoundprintGenreInferenceTest {
         }
     }
 
-    @Test fun workoutRapVibePrefersHipHopWhileHeavyInstrumentationPrefersMetal() {
-        val workout = SoundprintGenreInference.suggest(profile(mapOf("gym_beast_mode" to 1f)), "")
-        val heavy = SoundprintGenreInference.suggest(profile(mapOf("heavy_and_aggressive" to 1f)), "")
+    @Test fun workOutAndEnergizePromptsProduceDifferentGenreEvidence() {
+        val workout = SoundprintGenreInference.suggest(profile(mapOf("work_out" to 1f)), "")
+        val energize = SoundprintGenreInference.suggest(profile(mapOf("energize" to 1f)), "")
         assertEquals("Hip-Hop", workout.first().genre)
-        assertEquals("Metal", heavy.first().genre)
+        assertEquals("Dance", energize.first().genre)
     }
 
     @Test fun lyricsCanSuggestGenreBeforeClapProfileExists() {
