@@ -97,7 +97,7 @@ internal fun VibeBlenderPanel(
     var matches by remember { mutableStateOf(emptyList<ScoredTrack>()) }
     var matchCount by remember { mutableStateOf(0) }
     var saving by remember { mutableStateOf(false) }
-    var playlistName by remember { mutableStateOf("Rainy Night Drive × Villain Arc × Deep Focus") }
+    var playlistName by remember { mutableStateOf("Work out × Feel good × Energize") }
     var savedName by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
