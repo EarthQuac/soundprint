@@ -26,7 +26,7 @@ object SoundprintGenreInference {
         "Soul", "Funk", "Disco", "Soundtrack"
     )
 
-    // The 11 curated CLAP2 mood and moment prompts provide evidence for genre suggestions.
+    // The curated CLAP2 mood and moment prompts provide evidence for genre suggestions.
     private val moodGenres = mapOf(
         "work_out" to listOf("Hip-Hop", "Rock", "Electronic", "Metal"),
         "feel_good" to listOf("Pop", "Soul", "Funk", "Disco"),
@@ -34,6 +34,8 @@ object SoundprintGenreInference {
         "wind_down" to listOf("R&B", "Soul", "Indie", "Folk"),
         "focus" to listOf("Ambient", "Electronic", "Classical", "Hip-Hop"),
         "sleep" to listOf("Ambient", "Classical", "Soundtrack"),
+        "peaceful" to listOf("Ambient", "Classical", "Folk", "Soundtrack"),
+        "sad_melancholy" to listOf("Indie", "R&B", "Soul", "Blues", "Trip-hop"),
         "morning_run" to listOf("Pop", "Rock", "Dance", "Electronic"),
         "after_work" to listOf("R&B", "Soul", "Indie", "Hip-Hop"),
         "rainy_night_drive" to listOf("Synth-pop", "R&B", "Ambient", "Trip-hop"),
