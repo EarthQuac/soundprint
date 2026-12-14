@@ -19,6 +19,8 @@ class ClapMoodScoringTest {
         assertTrue(stored.containsKey("sad_melancholy"))
         assertTrue(stored.containsKey("party"))
         assertTrue(stored.containsKey("hype"))
+        assertEquals(0.42f - SoundprintMood.entries.indexOf(SoundprintMood.HYPE) * 0.001f,
+            stored.getValue("hype") * 2f - 1f, 0.00001f)
     }
 
     @Test fun appliesThresholdIndependentlyAndRejectsInvalidSimilarities() {
