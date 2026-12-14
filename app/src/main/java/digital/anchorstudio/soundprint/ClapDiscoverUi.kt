@@ -493,7 +493,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
 
 /**
  * Individual artwork restored from the original Discover screen and extended
- * for the 11 curated CLAP2 moods and moments. Visual mapping only.
+ * for the 14 curated CLAP2 moods and moments. Visual mapping only.
  */
 private fun moodIcon(mood: SoundprintMood): Int = when (mood.id) {
     "work_out" -> SoundprintIcons.Dumbbell
@@ -502,6 +502,9 @@ private fun moodIcon(mood: SoundprintMood): Int = when (mood.id) {
     "wind_down" -> SoundprintIcons.Sunset
     "focus" -> SoundprintIcons.Brain
     "sleep" -> SoundprintIcons.MoonStar
+    "peaceful" -> SoundprintIcons.Cloud
+    "sad_melancholy" -> SoundprintIcons.Frown
+    "party" -> SoundprintIcons.PartyPopper
     "morning_run" -> SoundprintIcons.Sunrise
     "after_work" -> SoundprintIcons.Briefcase
     "rainy_night_drive" -> SoundprintIcons.CarFront
