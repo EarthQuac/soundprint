@@ -912,10 +912,10 @@ fun evaluateNativeSmartPlaylist(playlist:NativeSmartPlaylist,context:SmartPlayli
 fun nativeSmartPlaylistPresets():List<NativeSmartPlaylist> = listOf(
     NativeSmartPlaylist(id="preset-night-drive",name="Night drive",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
         SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="rainy_night_drive")
-    ))),sortField=SmartSortField.ENERGY,ascending=false,limit=40),
+    ))),sortField=SmartSortField.ENERGY,ascending=false),
     NativeSmartPlaylist(id="preset-workout",name="Workout",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
         SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="work_out")
-    ))),sortField=SmartSortField.ENERGY,ascending=false,limit=60),
+    ))),sortField=SmartSortField.ENERGY,ascending=false),
     NativeSmartPlaylist(id="preset-rediscover",name="Rediscover",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
         SmartCondition(field=SmartField.PLAY_COUNT,operator=SmartOperator.LTE,value="2")
     ))),sortField=SmartSortField.LAST_PLAYED_DAYS_AGO,ascending=false,limit=50),
