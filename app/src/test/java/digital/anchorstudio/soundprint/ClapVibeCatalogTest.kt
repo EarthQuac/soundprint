@@ -13,9 +13,9 @@ import kotlin.math.sqrt
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ClapVibeCatalogTest {
-    @Test fun catalogContainsAllThirtySixCategorizedVibesWithNormalizedVectors() {
+    @Test fun catalogContainsExactlyElevenCuratedMoodAndMomentVectors() {
         val catalog = ClapVibeCatalog(RuntimeEnvironment.getApplication())
-        assertEquals(36, catalog.vibes.size)
+        assertEquals(11, catalog.vibes.size)
         assertEquals(SoundprintMood.entries.toSet(), catalog.byMood.keys)
         catalog.vibes.forEach { vibe ->
             assertTrue(vibe.prompt.isNotBlank())
@@ -26,12 +26,12 @@ class ClapVibeCatalogTest {
         }
     }
 
-    @Test fun gymIntensityAndHeavyInstrumentationRemainDistinctVibeDefinitions() {
+    @Test fun everyCuratedChoiceHasItsOwnDistinctDescription() {
         val catalog = ClapVibeCatalog(RuntimeEnvironment.getApplication())
-        val gym = catalog.vibe("gym_beast_mode").prompt.lowercase()
-        val heavy = catalog.vibe("heavy_and_aggressive").prompt.lowercase()
-        assertNotEquals(gym, heavy)
-        assertTrue(gym.isNotBlank())
-        assertTrue(heavy.isNotBlank())
+        assertEquals(11, catalog.vibes.map { it.prompt }.toSet().size)
+        assertNotEquals(catalog.vibe("morning_run").prompt, catalog.vibe("road_trip").prompt)
+        assertNotEquals(catalog.vibe("night_walking").prompt, catalog.vibe("rainy_night_drive").prompt)
+        assertNotEquals(catalog.vibe("work_out").prompt, catalog.vibe("energize").prompt)
+        assertNotEquals(catalog.vibe("wind_down").prompt, catalog.vibe("sleep").prompt)
     }
 }
