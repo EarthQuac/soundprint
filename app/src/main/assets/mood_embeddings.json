@@ -3641,7 +3641,7 @@
   },
   {
     "id": "sad_melancholy",
-    "label": "Sad / Melancholy",
+    "label": "Sad",
     "category": "Main Mood",
     "prompt": "Emotionally sad, wistful and melancholic songs for sitting with difficult feelings: minor-key piano ballads, plaintive acoustic guitar, expressive strings, slow or restrained drums, intimate vulnerable vocals and lyrics about loss, loneliness, longing or heartbreak. Favor bittersweet harmony, aching melodic phrases and a reflective emotional weight. Unlike peaceful music, the feeling should be clearly sorrowful; avoid upbeat party grooves, triumphant energy and neutral background ambience.",
     "vector": [
