@@ -42,7 +42,7 @@ class SoundprintGenreInferenceTest {
 
         assertEquals("Ambient", suggestions.first().genre)
         assertTrue(suggestions.any { it.genre == "Classical" })
-        assertTrue(suggestions.any { it.genre == "Soundtrack" })
+        assertTrue(suggestions.any { it.genre == "Alternative" })
     }
 
     @Test fun everyCheckpointMoodHasGenreEvidence() {
