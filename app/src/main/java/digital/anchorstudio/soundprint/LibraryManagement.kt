@@ -42,6 +42,7 @@ private val CLAP_LEGACY_MOOD_LABELS = mapOf(
     "driving" to setOf("driving"),
     "chill" to setOf("chill"),
     "party" to setOf("party", "upbeat"),
+    "hype" to setOf("intense", "confident"),
     "upbeat" to setOf("upbeat"),
     "happy" to setOf("happy"),
     "sad" to setOf("sad"),
@@ -61,7 +62,7 @@ private val CLAP_VIBE_ENERGY = mapOf(
     "work_out" to .96, "feel_good" to .75, "energize" to .95,
     "wind_down" to .30, "focus" to .28, "sleep" to .05,
     "morning_run" to .84, "after_work" to .38, "rainy_night_drive" to .24,
-    "night_walking" to .48, "road_trip" to .78,
+    "night_walking" to .48, "road_trip" to .78, "hype" to .98,
     "studying" to .24, "winding_down" to .22,
     "peaceful" to .12, "sad_melancholy" to .14, "party" to .94
 )
