@@ -36,7 +36,7 @@ object SoundprintGenreInference {
         "sleep" to listOf("Ambient", "Classical", "Soundtrack"),
         "peaceful" to listOf("Ambient", "Classical", "Folk", "Soundtrack"),
         "sad_melancholy" to listOf("Indie", "R&B", "Soul", "Blues", "Trip-hop"),
-        "hype" to listOf("Hip-Hop", "Rock", "Alternative", "Hard Rock", "Soundtrack"),
+        "hype" to listOf("Hip-Hop", "Rock", "Soundtrack", "Alternative", "Hard Rock"),
         "morning_run" to listOf("Pop", "Rock", "Dance", "Electronic"),
         "after_work" to listOf("R&B", "Soul", "Indie", "Hip-Hop"),
         "rainy_night_drive" to listOf("Synth-pop", "R&B", "Ambient", "Trip-hop"),
