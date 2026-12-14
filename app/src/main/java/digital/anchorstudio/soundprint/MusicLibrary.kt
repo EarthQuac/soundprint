@@ -1107,7 +1107,7 @@ class MusicLibraryRepository(context:Context) {
                     imported = 0,
                     skipped = skipped,
                     errors = errors.size,
-                    total = selectedAudio.size + archiveCount,
+                    total = selected.size,
                     currentTitle = name.ifBlank { "ZIP archive" },
                     stage = "Extracting audio from ZIP"
                 ))
@@ -1144,7 +1144,7 @@ class MusicLibraryRepository(context:Context) {
                     imported = imported,
                     skipped = skipped,
                     errors = errors.size,
-                    total = selected.size,
+                    total = selectedAudio.size + archiveCount,
                     updated = updated,
                     currentTitle = currentTitle
                 ))
