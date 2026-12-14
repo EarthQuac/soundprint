@@ -125,7 +125,7 @@ internal fun SoundprintVinylDeck(
                 Modifier.fillMaxSize().pointerInput(showArm, latestPlaybackChange) {
                     if (showArm) detectDragGestures(
                         onDragStart = { point ->
-                            val s = size.minDimension.toFloat()
+                            val s = minOf(size.width, size.height).toFloat()
                             val pivot = Offset(s * 0.90f, s * 0.12f)
                             val theta = latestArmDegrees.value * (PI.toFloat() / 180f)
                             val tip = pivot + Offset(cos(theta), sin(theta)) * (s * 0.50f)
@@ -145,7 +145,7 @@ internal fun SoundprintVinylDeck(
                         onDrag = { change, _ ->
                             if (draggingArm) {
                                 change.consume()
-                                val s = size.minDimension.toFloat()
+                                val s = minOf(size.width, size.height).toFloat()
                                 val pivot = Offset(s * 0.90f, s * 0.12f)
                                 val vector = change.position - pivot
                                 draggedArmDegrees = Math.toDegrees(atan2(vector.y.toDouble(), vector.x.toDouble()))
