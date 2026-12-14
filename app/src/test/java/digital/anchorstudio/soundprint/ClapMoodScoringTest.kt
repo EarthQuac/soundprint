@@ -11,13 +11,14 @@ class ClapMoodScoringTest {
             mood.id to (0.42f - index * 0.001f)
         }
         val stored = ClapMoodScoring.storeAboveThreshold(matches, CLAP_MOOD_CONFIDENCE_THRESHOLD)
-        assertEquals(16, SoundprintMood.entries.size)
+        assertEquals(17, SoundprintMood.entries.size)
         assertEquals(SoundprintMood.entries.size, stored.size)
         assertTrue(stored.containsKey("work_out"))
         assertTrue(stored.containsKey("road_trip"))
         assertTrue(stored.containsKey("peaceful"))
         assertTrue(stored.containsKey("sad_melancholy"))
         assertTrue(stored.containsKey("party"))
+        assertTrue(stored.containsKey("hype"))
     }
 
     @Test fun appliesThresholdIndependentlyAndRejectsInvalidSimilarities() {
