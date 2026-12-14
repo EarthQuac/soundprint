@@ -757,9 +757,9 @@ fun ClapDiscoverScreen(
             expanded = vibeBlenderExpanded,
             onClose = { vibeBlenderExpanded = false }
         )
-        Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            discoverMainMoods.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            discoverMainMoods.chunked(3).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { mood ->
                         SoundprintMoodTile(
                             title = mood.title,
