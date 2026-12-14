@@ -99,7 +99,7 @@ class NativeSmartPlaylistMoodTest {
             audioProfiles = mapOf(
                 rainyTrack.id to AudioRuleProfile(moodIds = setOf("rainy_night_drive")),
                 gymTrack.id to AudioRuleProfile(
-                    moodIds = setOf("gym_beast_mode"),
+                    moodIds = setOf("work_out"),
                     moodLabels = setOf("workout", "upbeat")
                 )
             )
