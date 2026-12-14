@@ -88,6 +88,7 @@ class NativeSmartPlaylistMoodTest {
             }
         }
         val playlist = nativeSmartPlaylistPresets().first { it.id == "preset-workout" }
+        assertEquals(null, playlist.limit)
         val result = evaluateNativeSmartPlaylist(
             playlist,
             SmartPlaylistContext(tracks = workouts + otherHighEnergy, stats = emptyMap(), audioProfiles = profiles)
