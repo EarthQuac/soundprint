@@ -80,7 +80,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         embeddings: Map<SoundprintMood, FloatArray>
     ) {
         require(embeddings.keys == SoundprintMood.entries.toSet()) {
-            "The CLAP2 text embeddings do not match Soundprint's 16 curated moods and moments."
+            "The CLAP2 text embeddings do not match Soundprint's 17 curated moods and moments."
         }
         val input = session.inputInfo.entries.singleOrNull()
             ?: error("The CLAP2 audio model must expose exactly one waveform input.")
