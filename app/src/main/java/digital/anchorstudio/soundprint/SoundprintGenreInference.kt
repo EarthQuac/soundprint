@@ -52,6 +52,7 @@ object SoundprintGenreInference {
         "instrumental" to listOf("Ambient", "Classical", "Soundtrack"),
         "chill" to listOf("Ambient", "Dream Pop", "Indie"),
         "party" to listOf("Dance", "Pop", "Electronic"),
+        "hype" to listOf("Hip-Hop", "Hard Rock", "Metal", "Rock"),
         "sleep" to listOf("Ambient", "Classical", "Soundtrack"),
         "focus" to listOf("Ambient", "Electronic", "Classical"),
         "sad" to listOf("Indie", "R&B", "Soul"),
