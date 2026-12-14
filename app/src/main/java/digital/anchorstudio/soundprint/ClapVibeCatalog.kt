@@ -10,7 +10,7 @@ data class ClapVibeDefinition(
     val vector: FloatArray
 )
 
-/** Validated, shared source of truth for all 36 CLAP2 vibe vectors. */
+/** Validated, shared source of truth for the 11 curated CLAP2 mood and moment vectors. */
 class ClapVibeCatalog(context: Context) {
     val vibes: List<ClapVibeDefinition>
     val byMood: Map<SoundprintMood, FloatArray>
@@ -20,7 +20,7 @@ class ClapVibeCatalog(context: Context) {
         val json = JSONArray(context.applicationContext.assets.open("mood_embeddings.json")
             .bufferedReader().use { it.readText() })
         require(json.length() == SoundprintMood.entries.size) {
-            "The CLAP2 catalog must contain exactly 36 vibes."
+            "The CLAP2 catalog must contain exactly one vector for each of the 11 curated choices."
         }
         val expected = SoundprintMood.entries.associateBy { it.id }
         val seen = HashSet<String>(json.length())
@@ -46,7 +46,7 @@ class ClapVibeCatalog(context: Context) {
             })
             parsed += ClapVibeDefinition(mood, prompt, vector)
         }
-        require(seen == expected.keys) { "The CLAP2 catalog is missing one or more of the 36 vibes." }
+        require(seen == expected.keys) { "The CLAP2 catalog is missing one or more curated mood or moment vectors." }
         vibes = parsed
         byId = parsed.associateBy { it.mood.id }
         byMood = parsed.associate { it.mood to it.vector }
