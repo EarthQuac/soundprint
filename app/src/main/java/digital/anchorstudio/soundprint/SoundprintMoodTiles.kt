@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Large selectable mood button used by Discover. The selected tile is filled with the active
+ * Compact selectable mood button used by Discover. The selected tile is filled with the active
  * palette's primary container and outlined in primary; unselected tiles stay quiet.
  */
 @Composable
@@ -50,10 +50,10 @@ internal fun SoundprintMoodTile(
         if (selected) scheme.onPrimaryContainer else scheme.onSurface,
         tween(180), label = "mood-tile-content"
     )
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(16.dp)
     Column(
         modifier
-            .height(100.dp)
+            .height(76.dp)
             .clip(shape)
             .background(container)
             .border(if (selected) 2.dp else 1.dp, outline, shape)
@@ -61,11 +61,11 @@ internal fun SoundprintMoodTile(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        SoundprintIcon(icon, null, Modifier.size(34.dp), tint = content)
+        SoundprintIcon(icon, null, Modifier.size(27.dp), tint = content)
         Text(
             title,
             modifier = Modifier.padding(top = 9.dp),
-            fontSize = 15.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = content
         )
