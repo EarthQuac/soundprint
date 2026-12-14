@@ -63,20 +63,25 @@ private data class PlayerMoodChoice(
     val icon: String
 )
 
-// Keep Find by mood bound to the exact 36 categorized vibes emitted by CLAP2.
+// Keep Find by mood bound to the same 11 curated choices used by Discover and Vibe Blender.
 private val playerMoodChoices = SoundprintMood.entries.map { mood ->
     PlayerMoodChoice(
         id = mood.id,
         label = mood.title,
         clapMoodId = mood.id,
         category = mood.category,
-        icon = when (mood.category) {
-            "Late Night" -> "moon"
-            "Main Character" -> "zap"
-            "Chill" -> "waves"
-            "Focus" -> "brain"
-            "Feels" -> "heart"
-            "Groove" -> "music"
+        icon = when (mood.id) {
+            "work_out" -> "dumbbell"
+            "feel_good" -> "smile"
+            "energize" -> "zap"
+            "wind_down" -> "waves"
+            "focus" -> "brain"
+            "sleep" -> "moon"
+            "morning_run" -> "footprints"
+            "after_work" -> "briefcase"
+            "rainy_night_drive" -> "cloud-rain"
+            "night_walking" -> "moon-star"
+            "road_trip" -> "map"
             else -> "music"
         }
     )
