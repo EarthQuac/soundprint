@@ -486,29 +486,20 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
 
 /**
  * Individual artwork restored from the original Discover screen and extended
- * across the complete 36-vibe CLAP2 catalogue. Visual mapping only.
+ * for the 11 curated CLAP2 moods and moments. Visual mapping only.
  */
 private fun moodIcon(mood: SoundprintMood): Int = when (mood.id) {
-    "rainy_night_drive", "highway_cruise" -> SoundprintIcons.CarFront
-    "3_am_overthinking" -> SoundprintIcons.MoonStar
-    "midnight_city_neon", "villain_arc", "heavy_and_aggressive" -> SoundprintIcons.Zap
-    "afterhours_lounge", "pure_instrumental", "classical_and_piano",
-    "late_night_randb", "acoustic_unplugged" -> SoundprintIcons.Music2
-    "windows_down_sunset", "golden_hour", "sunday_morning_coffee",
-    "beach_and_poolside" -> SoundprintIcons.Sun
-    "main_character_walk", "boss_mode" -> SoundprintIcons.ShieldCheck
-    "gym_beast_mode" -> SoundprintIcons.Dumbbell
-    "pre_game_hype", "club_and_festival" -> SoundprintIcons.PartyPopper
-    "unstoppable", "euphoric_rush" -> SoundprintIcons.Flame
-    "cloud_nine", "cozy_rainy_window", "bittersweet" -> SoundprintIcons.Cloud
-    "lo_fi_chill", "ambient_drift" -> SoundprintIcons.Waves
-    "deep_focus" -> SoundprintIcons.Brain
-    "code_and_grind" -> SoundprintIcons.Gauge
-    "sleep_and_wind_down", "dark_and_broody" -> SoundprintIcons.Moon
-    "heartbreak_ballad", "sad_and_rainy" -> SoundprintIcons.Frown
-    "nostalgic_throwback" -> SoundprintIcons.History
-    "feel_good_singalong" -> SoundprintIcons.Smile
-    "afro_and_amapiano_groove" -> SoundprintIcons.Music
+    "work_out" -> SoundprintIcons.Dumbbell
+    "feel_good" -> SoundprintIcons.Smile
+    "energize" -> SoundprintIcons.Zap
+    "wind_down" -> SoundprintIcons.Sunset
+    "focus" -> SoundprintIcons.Brain
+    "sleep" -> SoundprintIcons.MoonStar
+    "morning_run" -> SoundprintIcons.Sunrise
+    "after_work" -> SoundprintIcons.Briefcase
+    "rainy_night_drive" -> SoundprintIcons.CarFront
+    "night_walking" -> SoundprintIcons.Footprints
+    "road_trip" -> SoundprintIcons.MapPin
     else -> SoundprintIcons.Music2
 }
 
