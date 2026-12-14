@@ -421,7 +421,7 @@ class MainActivity : ComponentActivity() {
                     val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio() }
                     val savedScan = withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() }
                     refreshLibraryState()
-                    libraryStatus = if (deviceScan.visited == 0 && savedScan.visited == 0 && deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated == 0) "No music was found on this device." else "Music scan complete: ${deviceScan.imported + savedScan.imported} added, ${deviceScan.updated + savedScan.updated} updated, ${deviceScan.skipped + savedScan.skipped} skipped, ${deviceScan.errors.size + savedScan.errors.size} errors."
+                    libraryStatus = if (deviceScan.visited == 0 && savedScan.visited == 0 && deviceScan.errors.isEmpty() && savedScan.errors.isEmpty() && deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated == 0) "No music was found on this device." else "Music scan complete: ${deviceScan.imported + savedScan.imported} added, ${deviceScan.updated + savedScan.updated} updated, ${deviceScan.skipped + savedScan.skipped} skipped, ${deviceScan.errors.size + savedScan.errors.size} errors."
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (error: Exception) {
