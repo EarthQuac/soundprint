@@ -8,16 +8,18 @@ class DiscoverMoodGroupsTest {
     private val choices = discoverMainMoods + discoverMoments
     private val realVibeIds = SoundprintMood.entries.map { it.id }.toSet()
 
-    @Test fun exactlySixMoodsAndFiveMomentsMapOneToOneToTheElevenClapDefinitions() {
-        assertEquals(6, discoverMainMoods.size)
+    @Test fun exactlyNineMoodsAndFiveMomentsMapOneToOneToTheFourteenClapDefinitions() {
+        assertEquals(9, discoverMainMoods.size)
         assertEquals(5, discoverMoments.size)
-        assertEquals(11, choices.size)
+        assertEquals(14, choices.size)
         choices.forEach { choice ->
             assertEquals(1, choice.vibeIds.size)
             assertEquals(choice.id, choice.vibeIds.single())
             assertTrue(realVibeIds.contains(choice.vibeIds.single()))
         }
         assertEquals(realVibeIds, choices.map { it.id }.toSet())
+        assertTrue(discoverMainMoods.map { it.id }.containsAll(listOf("peaceful", "sad_melancholy", "party")))
+        assertEquals("Sad / Melancholy", discoverMainMoods.first { it.id == "sad_melancholy" }.title)
     }
 
     @Test fun choiceIdsAreUnique() {
