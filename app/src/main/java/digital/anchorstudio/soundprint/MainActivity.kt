@@ -947,9 +947,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onScanWatchedFolder = { scope.launch { scanWatchedFolderNow() } },
                     onImportMusic = { folderPicker.launch(null) },
-                    // Include generic-MIME files too; the importer validates audio MIME types and extensions.
-                    onImportFiles = { filesPicker.launch(arrayOf("*/*")) },
-                    onImportSingle = { singleFilePicker.launch(arrayOf("*/*")) },
+                    // Audio files and ZIP archives only; unrelated documents, images and videos stay hidden.
+                    onImportFiles = { filesPicker.launch(arrayOf("audio/*", "application/zip", "application/x-zip-compressed")) },
+                    onImportSingle = { singleFilePicker.launch(arrayOf("audio/*", "application/zip", "application/x-zip-compressed")) },
                     onImportLink = { linkImportDialogOpen = true },
                     onRescan = {
                         if (checkSelfPermission(audioLibraryPermission) == PackageManager.PERMISSION_GRANTED) {
