@@ -55,16 +55,19 @@ class NativeSmartPlaylistMoodTest {
     @Test fun exactClapMoodIdsAreMatchableInSmartPlaylists() {
         val rainy = track("content://music/rainy-drive")
         val gym = track("content://music/gym")
+        val hype = track("content://music/hype")
         val context = SmartPlaylistContext(
-            tracks = listOf(rainy, gym),
+            tracks = listOf(rainy, gym, hype),
             stats = emptyMap(),
             audioProfiles = mapOf(
                 rainy.id to AudioRuleProfile(moodIds = setOf("rainy_night_drive")),
-                gym.id to AudioRuleProfile(moodIds = setOf("work_out"))
+                gym.id to AudioRuleProfile(moodIds = setOf("work_out")),
+                hype.id to AudioRuleProfile(moodIds = setOf("hype"))
             )
         )
         assertEquals(listOf(rainy), evaluateNativeSmartPlaylist(moodPlaylist("rainy_night_drive"), context))
         assertEquals(listOf(gym), evaluateNativeSmartPlaylist(moodPlaylist("work_out"), context))
+        assertEquals(listOf(hype), evaluateNativeSmartPlaylist(moodPlaylist("hype"), context))
     }
 
     @Test fun workoutPresetMatchesOnlyTheExactDiscoverWorkOutMood() {
