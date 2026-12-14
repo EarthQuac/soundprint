@@ -22,33 +22,33 @@ class NativeSmartPlaylistMoodTest {
         )))
     )
 
-    @Test fun clap2WorkoutAndHeavyVibesMapToDifferentLegacyLabels() {
-        assertEquals(setOf("workout", "upbeat"), legacyMoodLabelsForClapVibe("gym_beast_mode"))
-        assertEquals(setOf("intense", "angry"), legacyMoodLabelsForClapVibe("heavy_and_aggressive"))
+    @Test fun curatedWorkoutAndRoadTripMapToTheirLegacyLabels() {
+        assertEquals(setOf("workout", "upbeat"), legacyMoodLabelsForClapVibe("work_out"))
+        assertEquals(setOf("driving", "upbeat"), legacyMoodLabelsForClapVibe("road_trip"))
         SoundprintMood.entries.forEach { mood ->
             assertTrue("Missing legacy mood mapping for ${mood.id}", legacyMoodLabelsForClapVibe(mood.id).isNotEmpty())
         }
     }
 
-    @Test fun workoutAndIntenseAreSeparateLegacyAliasesForNewVibes() {
-        val gymTrack = track("content://music/gym-track")
-        val heavyTrack = track("content://music/heavy-track")
+    @Test fun workOutAndRoadTripRemainDistinctLegacyAliases() {
+        val gymTrack = track("content://music/workout-track")
+        val roadTrack = track("content://music/road-track")
         val profiles = mapOf(
             gymTrack.id to AudioRuleProfile(
                 energy = 97.0, moodLabel = "workout", moodLabels = setOf("workout", "upbeat")
             ),
-            heavyTrack.id to AudioRuleProfile(
-                energy = 99.0, moodLabel = "intense", moodLabels = setOf("intense", "angry")
+            roadTrack.id to AudioRuleProfile(
+                energy = 78.0, moodLabel = "driving", moodLabels = setOf("driving", "upbeat")
             )
         )
         val context = SmartPlaylistContext(
-            tracks = listOf(gymTrack, heavyTrack),
+            tracks = listOf(gymTrack, roadTrack),
             stats = emptyMap(),
             audioProfiles = profiles
         )
 
         assertEquals(listOf(gymTrack), evaluateNativeSmartPlaylist(moodPlaylist("workout"), context))
-        assertEquals(listOf(heavyTrack), evaluateNativeSmartPlaylist(moodPlaylist("intense"), context))
+        assertEquals(listOf(roadTrack), evaluateNativeSmartPlaylist(moodPlaylist("driving"), context))
     }
 
     @Test fun exactClapMoodIdsAreMatchableInSmartPlaylists() {
@@ -59,11 +59,11 @@ class NativeSmartPlaylistMoodTest {
             stats = emptyMap(),
             audioProfiles = mapOf(
                 rainy.id to AudioRuleProfile(moodIds = setOf("rainy_night_drive")),
-                gym.id to AudioRuleProfile(moodIds = setOf("gym_beast_mode"))
+                gym.id to AudioRuleProfile(moodIds = setOf("work_out"))
             )
         )
         assertEquals(listOf(rainy), evaluateNativeSmartPlaylist(moodPlaylist("rainy_night_drive"), context))
-        assertEquals(listOf(gym), evaluateNativeSmartPlaylist(moodPlaylist("gym_beast_mode"), context))
+        assertEquals(listOf(gym), evaluateNativeSmartPlaylist(moodPlaylist("work_out"), context))
     }
 
     @Test fun familiarAliasesStillMatchClapMoodProfiles() {
@@ -74,7 +74,7 @@ class NativeSmartPlaylistMoodTest {
             stats = emptyMap(),
             audioProfiles = mapOf(
                 workout.id to AudioRuleProfile(moodLabels = setOf("workout"), moodIds = setOf("gym_beast_mode")),
-                chill.id to AudioRuleProfile(moodLabels = setOf("chill"), moodIds = setOf("lo_fi_chill"))
+                chill.id to AudioRuleProfile(moodLabels = setOf("chill"), moodIds = setOf("wind_down"))
             )
         )
         assertEquals(listOf(workout), evaluateNativeSmartPlaylist(moodPlaylist("workout"), context))
@@ -119,7 +119,7 @@ class NativeSmartPlaylistMoodTest {
             stats = emptyMap(),
             audioProfiles = mapOf(
                 chillTrack.id to AudioRuleProfile(moodIds = setOf("lo_fi_chill"), moodLabels = setOf("chill", "focus")),
-                focusTrack.id to AudioRuleProfile(moodIds = setOf("deep_focus"), moodLabels = setOf("focus", "instrumental")),
+                focusTrack.id to AudioRuleProfile(moodIds = setOf("focus"), moodLabels = setOf("focus", "instrumental")),
                 legacyTrack.id to AudioRuleProfile(moodLabel = "chill")
             )
         )
