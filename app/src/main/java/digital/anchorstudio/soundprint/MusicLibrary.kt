@@ -1167,7 +1167,7 @@ class MusicLibraryRepository(context:Context) {
                 imported = imported,
                 skipped = skipped,
                 errors = errors.size,
-                total = selected.size,
+                total = selectedAudio.size + archiveCount,
                 updated = updated,
                 currentTitle = currentTitle
             ))
