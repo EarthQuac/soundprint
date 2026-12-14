@@ -446,7 +446,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
         val raw = preferences.getString("mood_corrections", null) ?: return emptyMap()
         val json = JSONObject(raw)
         val stored = json.keys().asSequence().associateWith { json.getString(it) }
-        // Drop corrections that referenced retired catalogue entries. Only the 11 curated
+        // Drop corrections that referenced retired catalogue entries. Only the 14 curated
         // mood/moment IDs remain valid after the CLAP profile-version migration.
         val current = stored.filterValues { moodId -> SoundprintMood.entries.any { it.id == moodId } }
         if (current.size != stored.size) {
@@ -520,6 +520,9 @@ private fun discoverChoiceIcon(id: String): Int = when (id) {
     "wind_down" -> SoundprintIcons.Sunset
     "focus" -> SoundprintIcons.Brain
     "sleep" -> SoundprintIcons.MoonStar
+    "peaceful" -> SoundprintIcons.Cloud
+    "sad_melancholy" -> SoundprintIcons.Frown
+    "party" -> SoundprintIcons.PartyPopper
     "morning_run" -> SoundprintIcons.Sunrise
     "after_work" -> SoundprintIcons.Briefcase
     "rainy_night_drive" -> SoundprintIcons.CarFront
