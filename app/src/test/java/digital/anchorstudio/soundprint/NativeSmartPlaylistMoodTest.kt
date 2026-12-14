@@ -117,6 +117,8 @@ class NativeSmartPlaylistMoodTest {
         assertTrue(legacyMoodLabelsForClapVibe("peaceful").contains("peaceful"))
         assertTrue(legacyMoodLabelsForClapVibe("sad_melancholy").containsAll(setOf("sad", "melancholy")))
         assertTrue(legacyMoodLabelsForClapVibe("party").contains("party"))
+        assertTrue(legacyMoodLabelsForClapVibe("studying").contains("focus"))
+        assertTrue(legacyMoodLabelsForClapVibe("winding_down").contains("chill"))
     }
 
     @Test fun heavyRotationRemainsBasedOnActualPlayCount() {
