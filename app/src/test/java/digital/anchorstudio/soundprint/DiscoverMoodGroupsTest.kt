@@ -27,6 +27,7 @@ class DiscoverMoodGroupsTest {
             discoverMoments.map { it.id }.toSet()
         )
         assertEquals("Sad", discoverMainMoods.first { it.id == "sad_melancholy" }.title)
+        assertEquals("Hype", discoverMainMoods.first { it.id == "hype" }.title)
         assertTrue(discoverMoments.all { it.description.isNotBlank() })
         assertEquals("Working out", discoverMoments.first { it.id == "work_out" }.title)
         assertEquals("Moment", SoundprintMood.WORK_OUT.category)
