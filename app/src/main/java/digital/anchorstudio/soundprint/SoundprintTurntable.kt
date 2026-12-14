@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +34,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 /*
  * A small turntable: dark plinth, platter, a grooved record with a static light sheen,
@@ -54,6 +58,7 @@ internal fun SoundprintVinylDeck(
     spin: Boolean,
     spinSeconds: Int,
     accent: Color,
+    onPlaybackChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val seconds = spinSeconds.coerceAtLeast(1)
@@ -69,11 +74,14 @@ internal fun SoundprintVinylDeck(
             }
         }
     }
-    val armDegrees by animateFloatAsState(
+    val animatedArmDegrees by animateFloatAsState(
         targetValue = if (playing) ARM_PLAY_DEGREES else ARM_REST_DEGREES,
         animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
         label = "tonearm-angle"
     )
+    var draggingArm by remember { mutableStateOf(false) }
+    var draggedArmDegrees by remember { mutableFloatStateOf(ARM_REST_DEGREES) }
+    val armDegrees = if (draggingArm) draggedArmDegrees else animatedArmDegrees
     val colors = when (finish) {
         PlayerDiscFinish.CLASSIC -> Color(0xFF1B1B20) to Color(0xFF050507)
         PlayerDiscFinish.PRISMATIC -> Color(0xFF2E1A5C) to Color(0xFF070B1F)
@@ -105,7 +113,49 @@ internal fun SoundprintVinylDeck(
                     drawCircle(color = Color.White.copy(alpha = 0.35f), radius = r, style = Stroke(width = 1.5f))
                 }
             }
-            Canvas(Modifier.fillMaxSize()) {
+            Canvas(
+                Modifier.fillMaxSize().pointerInput(showArm, playing, onPlaybackChange) {
+                    if (showArm) detectDragGestures(
+                        onDragStart = { point ->
+                            val s = size.minDimension.toFloat()
+                            val pivot = Offset(s * 0.90f, s * 0.12f)
+                            val theta = armDegrees * (PI.toFloat() / 180f)
+                            val tip = pivot + Offset(cos(theta), sin(theta)) * (s * 0.50f)
+                            val segment = tip - pivot
+                            val lengthSquared = segment.x * segment.x + segment.y * segment.y
+                            val projection = (((point - pivot).x * segment.x + (point - pivot).y * segment.y) /
+                                lengthSquared.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val nearest = pivot + segment * projection
+                            if (hypot(point.x - nearest.x, point.y - nearest.y) <= s * 0.075f) {
+                                draggingArm = true
+                                draggedArmDegrees = armDegrees
+                            }
+                        },
+                        onDrag = { change, _ ->
+                            if (draggingArm) {
+                                change.consume()
+                                val s = size.minDimension.toFloat()
+                                val pivot = Offset(s * 0.90f, s * 0.12f)
+                                val vector = change.position - pivot
+                                draggedArmDegrees = Math.toDegrees(atan2(vector.y.toDouble(), vector.x.toDouble()))
+                                    .toFloat().coerceIn(65f, 135f)
+                            }
+                        },
+                        onDragEnd = {
+                            if (draggingArm) {
+                                val s = size.minDimension.toFloat()
+                                val theta = draggedArmDegrees * (PI.toFloat() / 180f)
+                                val tip = Offset(s * 0.90f, s * 0.12f) + Offset(cos(theta), sin(theta)) * (s * 0.50f)
+                                val recordCenter = Offset(s * 0.44f, s * 0.56f)
+                                val onRecord = hypot(tip.x - recordCenter.x, tip.y - recordCenter.y) <= s * 0.37f
+                                draggingArm = false
+                                onPlaybackChange(onRecord)
+                            }
+                        },
+                        onDragCancel = { draggingArm = false }
+                    )
+                }
+            ) {
                 drawSheen()
                 if (showArm) drawTonearm(armDegrees, accent)
             }
