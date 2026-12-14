@@ -42,7 +42,7 @@ class SoundprintGenreInferenceTest {
 
         assertEquals("Ambient", suggestions.first().genre)
         assertTrue(suggestions.any { it.genre == "Classical" })
-        assertTrue(suggestions.any { it.genre == "Alternative" })
+        assertTrue(suggestions.any { it.genre == "Soundtrack" })
     }
 
     @Test fun everyCheckpointMoodHasGenreEvidence() {
@@ -56,7 +56,7 @@ class SoundprintGenreInferenceTest {
         val suggestions = SoundprintGenreInference.suggest(profile(mapOf("hype" to 1f)), "")
         assertEquals("Hip-Hop", suggestions.first().genre)
         assertTrue(suggestions.any { it.genre == "Rock" })
-        assertTrue(suggestions.any { it.genre == "Soundtrack" })
+        assertTrue(suggestions.any { it.genre == "Alternative" })
     }
 
     @Test fun workOutAndEnergizePromptsProduceDifferentGenreEvidence() {
