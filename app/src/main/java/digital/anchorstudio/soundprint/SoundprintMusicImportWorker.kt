@@ -127,7 +127,7 @@ class SoundprintMusicImportWorker(
         val name = parsed.lastPathSegment?.takeIf { it.contains('.') } ?: "SoundPrint-audio.mp3"
         val safeName = name.replace(Regex("[\\\\/:*?\\\"<>|]+"), "_").take(120)
         val extension = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        val supported = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma", "aiff", "aif", "ape", "alac", "3gp", "amr")
+        val supported = setOf("mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "opus", "wma", "aiff", "aif", "ape", "alac", "mka", "ac3", "eac3", "caf", "3gp", "3gpp", "3g2", "amr", "au", "snd", "mp2", "mpa", "mpeg", "mpg", "tta", "wv", "tak", "dsf", "dff")
         require(extension in supported) { "Use a direct link to a supported audio file (MP3, M4A, FLAC, WAV, OGG and more)." }
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, safeName)
