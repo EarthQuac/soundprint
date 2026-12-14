@@ -8,20 +8,23 @@ class DiscoverMoodGroupsTest {
     private val choices = discoverMainMoods + discoverMoments
     private val realVibeIds = SoundprintMood.entries.map { it.id }.toSet()
 
-    @Test fun everyChoiceUsesRealVibes() {
+    @Test fun exactlySixMoodsAndFiveMomentsMapOneToOneToTheElevenClapDefinitions() {
+        assertEquals(6, discoverMainMoods.size)
+        assertEquals(5, discoverMoments.size)
+        assertEquals(11, choices.size)
         choices.forEach { choice ->
-            assertTrue("${choice.title} has no vibes", choice.vibeIds.isNotEmpty())
-            assertTrue("${choice.title} uses an unknown vibe", realVibeIds.containsAll(choice.vibeIds))
+            assertEquals(1, choice.vibeIds.size)
+            assertEquals(choice.id, choice.vibeIds.single())
+            assertTrue(realVibeIds.contains(choice.vibeIds.single()))
         }
-        assertTrue(realVibeIds.containsAll(discoverInstrumentalVibeIds))
+        assertEquals(realVibeIds, choices.map { it.id }.toSet())
     }
 
     @Test fun choiceIdsAreUnique() {
         assertEquals(choices.size, choices.map { it.id }.toSet().size)
     }
 
-    @Test fun sixBigMoodsAndFiveMoments() {
-        assertEquals(6, discoverMainMoods.size)
-        assertEquals(5, discoverMoments.size)
+    @Test fun instrumentalPreferenceUsesOnlyCuratedLowVocalChoices() {
+        assertTrue(realVibeIds.containsAll(discoverInstrumentalVibeIds))
     }
 }
