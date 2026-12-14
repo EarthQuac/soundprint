@@ -13,9 +13,9 @@ import kotlin.math.sqrt
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ClapVibeCatalogTest {
-    @Test fun catalogContainsExactlyElevenCuratedMoodAndMomentVectors() {
+    @Test fun catalogContainsExactlyFourteenCuratedMoodAndMomentVectors() {
         val catalog = ClapVibeCatalog(RuntimeEnvironment.getApplication())
-        assertEquals(11, catalog.vibes.size)
+        assertEquals(14, catalog.vibes.size)
         assertEquals(SoundprintMood.entries.toSet(), catalog.byMood.keys)
         catalog.vibes.forEach { vibe ->
             assertTrue(vibe.prompt.isNotBlank())
