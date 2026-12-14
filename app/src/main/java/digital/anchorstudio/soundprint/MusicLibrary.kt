@@ -1557,6 +1557,6 @@ class MusicLibraryRepository(context:Context) {
         private val holder = ContextScopedSingleton { MusicLibraryRepository(it) }
         fun getInstance(context: Context): MusicLibraryRepository = holder.get(context)
 
-        private val AUDIO_EXTENSIONS=setOf("mp3","m4a","aac","flac","wav","ogg","opus","wma","aiff","aif","alac","3gp","amr")
+        private val AUDIO_EXTENSIONS=setOf("mp3","m4a","m4b","aac","flac","wav","ogg","opus","wma","aiff","aif","alac","ape","mka","ac3","eac3","caf","3gp","3gpp","3g2","amr","au","snd","mp2","mpa","mpeg","mpg","tta","wv","tak","dsf","dff")
     }
 }
