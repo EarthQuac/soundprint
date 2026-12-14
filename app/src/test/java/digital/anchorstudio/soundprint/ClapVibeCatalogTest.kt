@@ -13,9 +13,9 @@ import kotlin.math.sqrt
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ClapVibeCatalogTest {
-    @Test fun catalogContainsExactlySixteenCuratedMoodAndMomentVectors() {
+    @Test fun catalogContainsExactlySeventeenCuratedMoodAndMomentVectors() {
         val catalog = ClapVibeCatalog(RuntimeEnvironment.getApplication())
-        assertEquals(16, catalog.vibes.size)
+        assertEquals(17, catalog.vibes.size)
         assertEquals(SoundprintMood.entries.toSet(), catalog.byMood.keys)
         catalog.vibes.forEach { vibe ->
             assertTrue(vibe.prompt.isNotBlank())
@@ -28,13 +28,18 @@ class ClapVibeCatalogTest {
 
     @Test fun everyCuratedChoiceHasItsOwnDistinctDescription() {
         val catalog = ClapVibeCatalog(RuntimeEnvironment.getApplication())
-        assertEquals(16, catalog.vibes.map { it.prompt }.toSet().size)
+        assertEquals(17, catalog.vibes.map { it.prompt }.toSet().size)
         assertNotEquals(catalog.vibe("morning_run").prompt, catalog.vibe("road_trip").prompt)
         assertNotEquals(catalog.vibe("night_walking").prompt, catalog.vibe("rainy_night_drive").prompt)
         assertNotEquals(catalog.vibe("work_out").prompt, catalog.vibe("energize").prompt)
         assertNotEquals(catalog.vibe("wind_down").prompt, catalog.vibe("sleep").prompt)
         assertNotEquals(catalog.vibe("peaceful").prompt, catalog.vibe("sad_melancholy").prompt)
         assertNotEquals(catalog.vibe("party").prompt, catalog.vibe("energize").prompt)
+        assertNotEquals(catalog.vibe("hype").prompt, catalog.vibe("energize").prompt)
+        assertNotEquals(catalog.vibe("hype").prompt, catalog.vibe("work_out").prompt)
+        assertNotEquals(catalog.vibe("hype").prompt, catalog.vibe("party").prompt)
+        assertEquals("Main Mood", catalog.vibe("hype").mood.category)
+        assertEquals("Hype", catalog.vibe("hype").mood.title)
         assertEquals("Main Mood", catalog.vibe("sad_melancholy").mood.category)
         assertEquals("Sad", catalog.vibe("sad_melancholy").mood.title)
         assertEquals("Moment", catalog.vibe("work_out").mood.category)
