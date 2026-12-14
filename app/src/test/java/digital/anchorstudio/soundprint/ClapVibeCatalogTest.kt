@@ -35,6 +35,6 @@ class ClapVibeCatalogTest {
         assertNotEquals(catalog.vibe("wind_down").prompt, catalog.vibe("sleep").prompt)
         assertNotEquals(catalog.vibe("peaceful").prompt, catalog.vibe("sad_melancholy").prompt)
         assertNotEquals(catalog.vibe("party").prompt, catalog.vibe("energize").prompt)
-        assertEquals("Main Mood", catalog.vibe("sad_melancholy").category)
+        assertEquals("Main Mood", catalog.vibe("sad_melancholy").mood.category)
     }
 }
