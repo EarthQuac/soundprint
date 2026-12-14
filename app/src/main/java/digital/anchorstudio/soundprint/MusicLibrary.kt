@@ -9,6 +9,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
@@ -22,6 +23,7 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
+import java.util.zip.ZipInputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
@@ -983,14 +985,152 @@ class MusicLibraryRepository(context:Context) {
         LibraryScanResult(visited, imported, updated, skipped, 0, errors)
     }
 
+    private data class ZipAudioExtraction(val uris: List<Uri>, val skippedEntries: Int)
+
+    /**
+     * Extract audio entries only. Entries are streamed directly into app-owned
+     * Music/SoundPrint storage; archive paths are never written to disk.
+     */
+    private suspend fun extractAudioFromZip(archiveUri: Uri): ZipAudioExtraction {
+        val maxEntryBytes = 250L * 1024L * 1024L
+        val maxArchiveAudioBytes = 500L * 1024L * 1024L
+        val resolver = app.contentResolver
+        val created = mutableListOf<Uri>()
+        var totalBytes = 0L
+        var skippedEntries = 0
+        try {
+            val source = resolver.openInputStream(archiveUri)
+                ?: throw java.io.IOException("Soundprint could not open this ZIP archive.")
+            ZipInputStream(source.buffered()).use { zip ->
+                var entryCount = 0
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val entry = zip.nextEntry ?: break
+                    entryCount++
+                    require(entryCount <= 1000) { "This ZIP contains too many entries (maximum 1,000)." }
+                    if (entry.isDirectory) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    val entryName = entry.name.substringAfterLast('/').substringAfterLast(92.toChar())
+                    val extension = entryName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                    if (extension !in AUDIO_EXTENSIONS) {
+                        skippedEntries++
+                        zip.closeEntry()
+                        continue
+                    }
+                    val safeName = entryName.filter { it.isLetterOrDigit() || it in " ._()-" }
+                        .trim().take(120).ifBlank { "SoundPrint-audio.$extension" }
+                    val mime = when (extension) {
+                        "mp3", "mp2", "mpa", "mpeg", "mpg" -> "audio/mpeg"
+                        "m4a", "m4b" -> "audio/mp4"
+                        "wav" -> "audio/wav"
+                        "flac" -> "audio/flac"
+                        "ogg", "opus" -> "audio/ogg"
+                        "aac" -> "audio/aac"
+                        "amr" -> "audio/amr"
+                        else -> "audio/$extension"
+                    }
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, safeName)
+                        put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/SoundPrint/Extracted")
+                            put(MediaStore.Audio.Media.IS_PENDING, 1)
+                        }
+                    }
+                    val destination = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: throw java.io.IOException("Android could not create an extracted audio file.")
+                    created += destination
+                    var entryBytes = 0L
+                    try {
+                        val output = resolver.openOutputStream(destination, "w")
+                            ?: throw java.io.IOException("Android could not write an extracted audio file.")
+                        output.use { out ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val count = zip.read(buffer)
+                                if (count < 0) break
+                                entryBytes += count
+                                totalBytes += count
+                                require(entryBytes <= maxEntryBytes) { "A ZIP audio file exceeds the 250 MB extraction limit." }
+                                require(totalBytes <= maxArchiveAudioBytes) { "This ZIP exceeds the 500 MB total audio extraction limit." }
+                                out.write(buffer, 0, count)
+                            }
+                        }
+                        if (entryBytes == 0L) {
+                            resolver.delete(destination, null, null)
+                            created.remove(destination)
+                            skippedEntries++
+                        } else if (Build.VERSION.SDK_INT >= 29) {
+                            resolver.update(destination, ContentValues().apply {
+                                put(MediaStore.Audio.Media.IS_PENDING, 0)
+                            }, null, null)
+                        }
+                    } catch (error: Exception) {
+                        resolver.delete(destination, null, null)
+                        created.remove(destination)
+                        throw error
+                    } finally {
+                        zip.closeEntry()
+                    }
+                }
+            }
+            return ZipAudioExtraction(created, skippedEntries)
+        } catch (error: Exception) {
+            created.forEach { uri -> runCatching { resolver.delete(uri, null, null) } }
+            throw error
+        }
+    }
+
     suspend fun importFiles(
         fileUris:List<Uri>,
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
-        val errors=mutableListOf<LibraryScanError>();var visited=0;var imported=0;var updated=0;var skipped=0
+        val errors=mutableListOf<LibraryScanError>()
         val selected=fileUris.distinctBy { it.toString() }
+        val audioUris=mutableListOf<Uri>()
+        var archiveCount=0
+        var skipped=0
         selected.forEach { uri ->
+            coroutineContext.ensureActive()
+            val name=DocumentFile.fromSingleUri(app,uri)?.name.orEmpty()
+            val mime=app.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
+            val isZip=name.endsWith(".zip", ignoreCase=true) || mime == "application/zip" || mime == "application/x-zip-compressed"
+            if (isZip) {
+                archiveCount++
+                onProgress(LibraryScanProgress(
+                    sourceName = "Selected audio files",
+                    visited = archiveCount - 1,
+                    imported = 0,
+                    skipped = skipped,
+                    errors = errors.size,
+                    total = selectedAudio.size + archiveCount,
+                    currentTitle = name.ifBlank { "ZIP archive" },
+                    stage = "Extracting audio from ZIP"
+                ))
+                try {
+                    val extraction = extractAudioFromZip(uri)
+                    audioUris += extraction.uris
+                    skipped += extraction.skippedEntries
+                    if (extraction.uris.isEmpty()) skipped++
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    skipped++
+                    errors += LibraryScanError(uri.toString(), error.message ?: "Could not extract audio from this ZIP archive.")
+                }
+            } else {
+                audioUris += uri
+            }
+        }
+        var visited=archiveCount
+        var imported=0
+        var updated=0
+        val selectedAudio=audioUris.distinctBy { it.toString() }
+        selectedAudio.forEach { uri ->
             coroutineContext.ensureActive();visited++
             var currentTitle = "Audio file $visited"
             try {
