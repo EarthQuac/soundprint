@@ -1209,7 +1209,7 @@ private fun SmartPlaylistDetailNative(
         tracks = loaded.first.second
         isRule = loaded.first.third
         playbackStats = loaded.second
-        canManageRule = if (loaded.third) withContext(Dispatchers.IO) {
+        canManageRule = if (loaded.first.third) withContext(Dispatchers.IO) {
             libraryManager.smartPlaylists().firstOrNull { it.id == smartId }?.preset == false
         } else false
     }
