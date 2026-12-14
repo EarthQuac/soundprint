@@ -52,6 +52,13 @@ class SoundprintGenreInferenceTest {
         }
     }
 
+    @Test fun hypeMoodSuggestsRapRockAndCinematicGenres() {
+        val suggestions = SoundprintGenreInference.suggest(profile(mapOf("hype" to 1f)), "")
+        assertEquals("Hip-Hop", suggestions.first().genre)
+        assertTrue(suggestions.any { it.genre == "Rock" })
+        assertTrue(suggestions.any { it.genre == "Soundtrack" })
+    }
+
     @Test fun workOutAndEnergizePromptsProduceDifferentGenreEvidence() {
         val workout = SoundprintGenreInference.suggest(profile(mapOf("work_out" to 1f)), "")
         val energize = SoundprintGenreInference.suggest(profile(mapOf("energize" to 1f)), "")
