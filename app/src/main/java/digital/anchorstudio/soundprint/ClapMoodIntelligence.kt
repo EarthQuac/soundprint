@@ -12,7 +12,7 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v3"
-const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-11-curated-moods-moments-32khz-center20-v4"
+const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-14-curated-moods-moments-32khz-center20-v5"
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
 private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
@@ -23,6 +23,9 @@ enum class SoundprintMood(val id: String, val title: String, val category: Strin
     WIND_DOWN("wind_down", "Wind down", "Main Mood"),
     FOCUS("focus", "Focus", "Main Mood"),
     SLEEP("sleep", "Sleep", "Main Mood"),
+    PEACEFUL("peaceful", "Peaceful", "Main Mood"),
+    SAD_MELANCHOLY("sad_melancholy", "Sad / Melancholy", "Main Mood"),
+    PARTY("party", "Party", "Main Mood"),
     MORNING_RUN("morning_run", "Morning Run", "Moment"),
     AFTER_WORK("after_work", "After Work", "Moment"),
     RAINY_NIGHT_DRIVE("rainy_night_drive", "Rainy Night Drive", "Moment"),
