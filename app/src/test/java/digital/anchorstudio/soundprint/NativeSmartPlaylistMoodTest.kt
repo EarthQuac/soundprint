@@ -25,6 +25,7 @@ class NativeSmartPlaylistMoodTest {
     @Test fun curatedWorkoutAndRoadTripMapToTheirLegacyLabels() {
         assertEquals(setOf("workout", "upbeat"), legacyMoodLabelsForClapVibe("work_out"))
         assertEquals(setOf("driving", "upbeat"), legacyMoodLabelsForClapVibe("road_trip"))
+        assertEquals(setOf("intense", "confident"), legacyMoodLabelsForClapVibe("hype"))
         SoundprintMood.entries.forEach { mood ->
             assertTrue("Missing legacy mood mapping for ${mood.id}", legacyMoodLabelsForClapVibe(mood.id).isNotEmpty())
         }
