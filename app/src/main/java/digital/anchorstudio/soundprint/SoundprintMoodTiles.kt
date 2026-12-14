@@ -64,7 +64,7 @@ internal fun SoundprintMoodTile(
         SoundprintIcon(icon, null, Modifier.size(27.dp), tint = content)
         Text(
             title,
-            modifier = Modifier.padding(top = 9.dp),
+            modifier = Modifier.padding(top = 6.dp),
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = content
