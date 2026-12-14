@@ -66,6 +66,68 @@ class NativeSmartPlaylistMoodTest {
         assertEquals(listOf(gym), evaluateNativeSmartPlaylist(moodPlaylist("work_out"), context))
     }
 
+    @Test fun workoutPresetMatchesOnlyTheExactDiscoverWorkOutMood() {
+        val workouts = listOf(
+            track("content://music/workout-one"),
+            track("content://music/workout-two")
+        )
+        val otherHighEnergy = (1..9).map { track("content://music/high-energy-$it") }
+        val profiles = buildMap {
+            workouts.forEach { put(it.id, AudioRuleProfile(
+                energy = 96.0,
+                moodIds = setOf("work_out"),
+                moodLabels = setOf("workout", "upbeat", "party")
+            )) }
+            otherHighEnergy.forEachIndexed { index, song ->
+                val moodId = if (index % 2 == 0) "party" else "energize"
+                put(song.id, AudioRuleProfile(
+                    energy = 98.0,
+                    moodIds = setOf(moodId),
+                    moodLabels = setOf("party", "upbeat", "intense")
+                ))
+            }
+        }
+        val playlist = nativeSmartPlaylistPresets().first { it.id == "preset-workout" }
+        val result = evaluateNativeSmartPlaylist(
+            playlist,
+            SmartPlaylistContext(tracks = workouts + otherHighEnergy, stats = emptyMap(), audioProfiles = profiles)
+        )
+        assertEquals("Workout must contain exactly the tracks Discover classifies as Work out.", workouts, result)
+    }
+
+    @Test fun nightDrivePresetMatchesItsSpecificClapMoment() {
+        val rainyDrive = track("content://music/rainy-night-drive")
+        val chillOnly = track("content://music/chill-only")
+        val roadTrip = track("content://music/road-trip")
+        val context = SmartPlaylistContext(
+            tracks = listOf(rainyDrive, chillOnly, roadTrip),
+            stats = emptyMap(),
+            audioProfiles = mapOf(
+                rainyDrive.id to AudioRuleProfile(moodIds = setOf("rainy_night_drive"), moodLabels = setOf("late-night", "driving")),
+                chillOnly.id to AudioRuleProfile(moodIds = setOf("wind_down"), moodLabels = setOf("chill")),
+                roadTrip.id to AudioRuleProfile(moodIds = setOf("road_trip"), moodLabels = setOf("driving", "upbeat"))
+            )
+        )
+        val playlist = nativeSmartPlaylistPresets().first { it.id == "preset-night-drive" }
+        assertEquals(listOf(rainyDrive), evaluateNativeSmartPlaylist(playlist, context))
+    }
+
+    @Test fun newCuratedMoodsHaveSmartPlaylistEnergyAndLegacyMappings() {
+        assertTrue(legacyMoodLabelsForClapVibe("peaceful").contains("peaceful"))
+        assertTrue(legacyMoodLabelsForClapVibe("sad_melancholy").containsAll(setOf("sad", "melancholy")))
+        assertTrue(legacyMoodLabelsForClapVibe("party").contains("party"))
+    }
+
+    @Test fun heavyRotationRemainsBasedOnActualPlayCount() {
+        val heavy = track("content://music/heavy-rotation").copy(playCount = 7)
+        val fresh = track("content://music/fresh-track").copy(playCount = 1)
+        val playlist = nativeSmartPlaylistPresets().first { it.id == "preset-heavy-rotation" }
+        assertEquals(listOf(heavy), evaluateNativeSmartPlaylist(
+            playlist,
+            SmartPlaylistContext(tracks = listOf(heavy, fresh), stats = emptyMap())
+        ))
+    }
+
     @Test fun familiarAliasesStillMatchClapMoodProfiles() {
         val workout = track("content://music/workout-alias")
         val chill = track("content://music/chill-alias")
