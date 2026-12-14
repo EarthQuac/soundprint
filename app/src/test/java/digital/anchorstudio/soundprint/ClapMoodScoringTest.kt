@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClapMoodScoringTest {
-    @Test fun storesEveryCredibleMatchAcrossExactlySixteenCuratedChoices() {
+    @Test fun storesEveryCredibleMatchAcrossExactlySeventeenCuratedChoices() {
         val matches = SoundprintMood.entries.mapIndexed { index, mood ->
             mood.id to (0.42f - index * 0.001f)
         }
