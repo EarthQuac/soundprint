@@ -28,10 +28,13 @@ class ClapVibeCatalogTest {
 
     @Test fun everyCuratedChoiceHasItsOwnDistinctDescription() {
         val catalog = ClapVibeCatalog(RuntimeEnvironment.getApplication())
-        assertEquals(11, catalog.vibes.map { it.prompt }.toSet().size)
+        assertEquals(14, catalog.vibes.map { it.prompt }.toSet().size)
         assertNotEquals(catalog.vibe("morning_run").prompt, catalog.vibe("road_trip").prompt)
         assertNotEquals(catalog.vibe("night_walking").prompt, catalog.vibe("rainy_night_drive").prompt)
         assertNotEquals(catalog.vibe("work_out").prompt, catalog.vibe("energize").prompt)
         assertNotEquals(catalog.vibe("wind_down").prompt, catalog.vibe("sleep").prompt)
+        assertNotEquals(catalog.vibe("peaceful").prompt, catalog.vibe("sad_melancholy").prompt)
+        assertNotEquals(catalog.vibe("party").prompt, catalog.vibe("energize").prompt)
+        assertEquals("Main Mood", catalog.vibe("sad_melancholy").category)
     }
 }
