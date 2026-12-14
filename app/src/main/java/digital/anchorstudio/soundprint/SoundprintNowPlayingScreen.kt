@@ -688,7 +688,14 @@ fun SoundprintNowPlayingScreen(
                             SoundprintVinylDeck(
                                 artwork = artwork, title = title, trackId = trackId, finish = discFinish,
                                 showArm = tonearm, playing = playing, spin = spin, spinSeconds = spinSpeed,
-                                accent = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxSize()
+                                accent = MaterialTheme.colorScheme.primary,
+                                onPlaybackChange = { shouldPlay ->
+                                    controller?.let { player ->
+                                        if (shouldPlay && !player.isPlaying) player.play()
+                                        else if (!shouldPlay && player.isPlaying) player.pause()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
                             )
                         } else {
                             Box(Modifier.fillMaxWidth(.82f).aspectRatio(1f).clip(CircleShape)
