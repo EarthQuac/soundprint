@@ -41,7 +41,7 @@ object SoundprintGenreInference {
         "road_trip" to listOf("Rock", "Pop", "Indie", "Electronic")
     )
 
-    // Read-only aliases for profiles created before the 36-vibe migration.
+    // Read-only aliases for older generic mood labels.
     private val legacyMoodGenres = mapOf(
         "intense" to listOf("Metal", "Hard Rock", "Electronic"),
         "workout" to listOf("Metal", "Hip-Hop", "Rock"),
