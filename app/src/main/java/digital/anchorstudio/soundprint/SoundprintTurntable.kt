@@ -16,7 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -32,20 +34,21 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 /*
  * A small turntable: dark plinth, platter, a grooved record with a static light sheen,
- * the song's artwork as the label, and a tonearm that swings onto the record while
- * playing and rests off to the side when paused. Everything lives in one square whose
- * geometry is expressed as fractions of its side, so it scales to any width.
+ * the song's artwork as the label, and a touch-draggable tonearm. The arm rests off
+ * the record while paused and returns to the playing groove when playback resumes.
+ * All geometry is expressed as fractions of the square deck so it scales cleanly.
  */
 
 private const val ARM_PLAY_DEGREES = 112f
 private const val ARM_REST_DEGREES = 84f
+private const val ARM_PLAY_THRESHOLD_DEGREES = 98f
 
 @Composable
 internal fun SoundprintVinylDeck(
@@ -63,7 +66,6 @@ internal fun SoundprintVinylDeck(
 ) {
     val seconds = spinSeconds.coerceAtLeast(1)
     var angle by remember { mutableFloatStateOf(0f) }
-    // Only runs while the record should turn, and keeps its angle when paused.
     LaunchedEffect(spin, playing, seconds) {
         if (spin && playing) {
             var last = withFrameNanos { it }
@@ -74,14 +76,20 @@ internal fun SoundprintVinylDeck(
             }
         }
     }
+
     val animatedArmDegrees by animateFloatAsState(
         targetValue = if (playing) ARM_PLAY_DEGREES else ARM_REST_DEGREES,
         animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
         label = "tonearm-angle"
     )
     var draggingArm by remember { mutableStateOf(false) }
-    var draggedArmDegrees by remember { mutableFloatStateOf(ARM_REST_DEGREES) }
+    var draggedArmDegrees by remember { mutableFloatStateOf(if (playing) ARM_PLAY_DEGREES else ARM_REST_DEGREES) }
     val armDegrees = if (draggingArm) draggedArmDegrees else animatedArmDegrees
+    // Pointer input is long-lived; always read the latest animated angle and callback
+    // rather than retaining values from the composition in which the gesture began.
+    val latestArmDegrees = rememberUpdatedState(armDegrees)
+    val latestPlaybackChange = rememberUpdatedState(onPlaybackChange)
+
     val colors = when (finish) {
         PlayerDiscFinish.CLASSIC -> Color(0xFF1B1B20) to Color(0xFF050507)
         PlayerDiscFinish.PRISMATIC -> Color(0xFF2E1A5C) to Color(0xFF070B1F)
@@ -114,21 +122,24 @@ internal fun SoundprintVinylDeck(
                 }
             }
             Canvas(
-                Modifier.fillMaxSize().pointerInput(showArm, playing, onPlaybackChange) {
+                Modifier.fillMaxSize().pointerInput(showArm, latestPlaybackChange) {
                     if (showArm) detectDragGestures(
                         onDragStart = { point ->
                             val s = size.minDimension.toFloat()
                             val pivot = Offset(s * 0.90f, s * 0.12f)
-                            val theta = armDegrees * (PI.toFloat() / 180f)
+                            val theta = latestArmDegrees.value * (PI.toFloat() / 180f)
                             val tip = pivot + Offset(cos(theta), sin(theta)) * (s * 0.50f)
                             val segment = tip - pivot
                             val lengthSquared = segment.x * segment.x + segment.y * segment.y
                             val projection = (((point - pivot).x * segment.x + (point - pivot).y * segment.y) /
                                 lengthSquared.coerceAtLeast(1f)).coerceIn(0f, 1f)
                             val nearest = pivot + segment * projection
-                            if (hypot(point.x - nearest.x, point.y - nearest.y) <= s * 0.075f) {
+                            // Generous enough for a fingertip, while keeping record gestures clear.
+                            if (hypot(point.x - nearest.x, point.y - nearest.y) <= s * 0.095f ||
+                                hypot(point.x - pivot.x, point.y - pivot.y) <= s * 0.105f
+                            ) {
                                 draggingArm = true
-                                draggedArmDegrees = armDegrees
+                                draggedArmDegrees = latestArmDegrees.value
                             }
                         },
                         onDrag = { change, _ ->
@@ -143,13 +154,9 @@ internal fun SoundprintVinylDeck(
                         },
                         onDragEnd = {
                             if (draggingArm) {
-                                val s = size.minDimension.toFloat()
-                                val theta = draggedArmDegrees * (PI.toFloat() / 180f)
-                                val tip = Offset(s * 0.90f, s * 0.12f) + Offset(cos(theta), sin(theta)) * (s * 0.50f)
-                                val recordCenter = Offset(s * 0.44f, s * 0.56f)
-                                val onRecord = hypot(tip.x - recordCenter.x, tip.y - recordCenter.y) <= s * 0.37f
+                                val shouldPlay = draggedArmDegrees >= ARM_PLAY_THRESHOLD_DEGREES
                                 draggingArm = false
-                                onPlaybackChange(onRecord)
+                                latestPlaybackChange.value(shouldPlay)
                             }
                         },
                         onDragCancel = { draggingArm = false }
