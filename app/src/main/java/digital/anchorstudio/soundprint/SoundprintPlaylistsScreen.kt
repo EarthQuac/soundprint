@@ -1,5 +1,7 @@
 package digital.anchorstudio.soundprint
 
+import android.text.format.DateUtils
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.painterResource
 import android.graphics.BitmapFactory
@@ -1181,6 +1183,7 @@ private fun SmartPlaylistDetailNative(
     }
     val scan by clapScanner.state.collectAsState()
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
+    var playbackStats by remember { mutableStateOf(emptyMap<String, LibraryListeningStats>()) }
     var title by remember { mutableStateOf("") }
     var isRule by remember { mutableStateOf(false) }
     var canManageRule by remember { mutableStateOf(false) }
@@ -1191,7 +1194,7 @@ private fun SmartPlaylistDetailNative(
     }
     LaunchedEffect(smartId, refreshVersion, scan.running, scan.failed, scan.moodRevision) {
         val loaded = withContext(Dispatchers.IO) {
-            when (smartId) {
+            val detail = when (smartId) {
                 "liked" -> Triple("Liked Songs", libraryManager.allSongs().filter { it.isFavorite }, false)
                 "recent" -> Triple("Recently Played", if (SoundprintListeningPreferences.historyEnabled(context)) libraryManager.listeningHistory(500).mapNotNull { it.second }.distinctBy { it.id }.take(30) else emptyList(), false)
                 "added" -> Triple("Recently Added", libraryManager.allSongs().sortedByDescending { it.addedAt }.take(20), false)
@@ -1200,10 +1203,12 @@ private fun SmartPlaylistDetailNative(
                     Triple(rule?.name ?: "Smart playlist", libraryManager.evaluateSmartPlaylist(smartId), rule != null)
                 }
             }
+            detail to libraryManager.listeningStats()
         }
-        title = loaded.first
-        tracks = loaded.second
-        isRule = loaded.third
+        title = loaded.first.first
+        tracks = loaded.first.second
+        isRule = loaded.first.third
+        playbackStats = loaded.second
         canManageRule = if (loaded.third) withContext(Dispatchers.IO) {
             libraryManager.smartPlaylists().firstOrNull { it.id == smartId }?.preset == false
         } else false
@@ -1274,7 +1279,11 @@ private fun SmartPlaylistDetailNative(
                 Text("No matching songs yet", Modifier.fillMaxWidth().padding(top = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Text("This playlist updates automatically when songs in your library match its rules.", Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else tracks.forEachIndexed { index, track ->
-                NativeTrackRow(track, onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) })
+                NativeTrackRow(
+                    track,
+                    onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) },
+                    playbackMarker = smartPlaylistPlaybackMarker(track, playbackStats[track.id])
+                )
             }
         }
     }
@@ -1709,13 +1718,17 @@ private fun NativeTrackRow(
     onClick: () -> Unit,
     onRemove: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    playbackMarker: String? = null
 ) {
     Row(modifier.weightlessClickRow(onClick), verticalAlignment = Alignment.CenterVertically) {
         NativeArtwork(track.artworkUri, track.id, Modifier.size(44.dp), 8)
         Column(Modifier.weight(1f).padding(start = 10.dp, end = 7.dp)) {
             Text(track.title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${track.artist}${if (track.album.isNotBlank()) " · ${track.album}" else ""}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (playbackMarker != null) {
+                Text(playbackMarker, modifier = Modifier.padding(top = 3.dp), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (track.isFavorite) {
             SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
@@ -1726,6 +1739,20 @@ private fun NativeTrackRow(
             SoundprintIcon(SoundprintIcons.X, "Remove", Modifier.padding(start = 7.dp).size(17.dp).clickable(onClick = onRemove), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         trailing?.invoke()
+    }
+}
+
+internal fun smartPlaylistPlaybackMarker(
+    track: MusicTrack,
+    stats: LibraryListeningStats?,
+    now: Long = System.currentTimeMillis()
+): String {
+    val lastPlayedAt = stats?.lastPlayedAt ?: track.lastPlayedAt?.takeIf { it > 0L }
+    val plays = stats?.plays ?: track.playCount
+    return when {
+        lastPlayedAt != null -> "Last played · " + DateUtils.getRelativeTimeSpanString(lastPlayedAt, now, DateUtils.DAY_IN_MILLIS).toString()
+        plays <= 0 -> "Never played"
+        else -> "Last played"
     }
 }
 
