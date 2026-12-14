@@ -35,6 +35,9 @@ private val CLAP_LEGACY_MOOD_LABELS = mapOf(
     "rainy_night_drive" to setOf("late-night", "driving"),
     "night_walking" to setOf("late-night", "driving"),
     "road_trip" to setOf("driving", "upbeat"),
+    "peaceful" to setOf("peaceful"),
+    "sad_melancholy" to setOf("sad", "melancholy"),
+    "party" to setOf("party", "upbeat"),
     "workout" to setOf("workout"),
     "driving" to setOf("driving"),
     "chill" to setOf("chill"),
@@ -58,7 +61,8 @@ private val CLAP_VIBE_ENERGY = mapOf(
     "work_out" to .96, "feel_good" to .75, "energize" to .95,
     "wind_down" to .30, "focus" to .28, "sleep" to .05,
     "morning_run" to .84, "after_work" to .38, "rainy_night_drive" to .24,
-    "night_walking" to .48, "road_trip" to .78
+    "night_walking" to .48, "road_trip" to .78,
+    "peaceful" to .12, "sad_melancholy" to .14, "party" to .94
 )
 
 private val LEGACY_MOOD_ENERGY = mapOf(
@@ -908,15 +912,11 @@ fun evaluateNativeSmartPlaylist(playlist:NativeSmartPlaylist,context:SmartPlayli
 }
 
 fun nativeSmartPlaylistPresets():List<NativeSmartPlaylist> = listOf(
-    NativeSmartPlaylist(id="preset-night-drive",name="Night drive",preset=true,groupsJoin=SmartJoin.OR,groups=listOf(SmartConditionGroup(join=SmartJoin.OR,conditions=listOf(
-        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="late-night"),
-        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="chill")
-    ))),sortField=SmartSortField.LAST_PLAYED_DAYS_AGO,ascending=true,limit=40),
-    NativeSmartPlaylist(id="preset-workout",name="Workout",preset=true,groups=listOf(SmartConditionGroup(join=SmartJoin.OR,conditions=listOf(
-        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="workout"),
-        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="intense"),
-        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="party"),
-        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="upbeat")
+    NativeSmartPlaylist(id="preset-night-drive",name="Night drive",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
+        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="rainy_night_drive")
+    ))),sortField=SmartSortField.ENERGY,ascending=false,limit=40),
+    NativeSmartPlaylist(id="preset-workout",name="Workout",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
+        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="work_out")
     ))),sortField=SmartSortField.ENERGY,ascending=false,limit=60),
     NativeSmartPlaylist(id="preset-rediscover",name="Rediscover",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
         SmartCondition(field=SmartField.PLAY_COUNT,operator=SmartOperator.LTE,value="2")
