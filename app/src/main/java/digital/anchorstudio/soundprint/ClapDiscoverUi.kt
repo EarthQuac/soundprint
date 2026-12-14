@@ -526,6 +526,7 @@ private fun discoverChoiceIcon(id: String): Int = when (id) {
     "peaceful" -> SoundprintIcons.Cloud
     "sad_melancholy" -> SoundprintIcons.Frown
     "party" -> SoundprintIcons.PartyPopper
+    "hype" -> SoundprintIcons.Flame
     "morning_run" -> SoundprintIcons.Sunrise
     "after_work" -> SoundprintIcons.Briefcase
     "rainy_night_drive" -> SoundprintIcons.CarFront
