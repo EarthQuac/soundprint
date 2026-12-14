@@ -88,9 +88,9 @@ internal fun VibeBlenderPanel(
     val blender = remember(context, libraryManager) { VibeBlender(context, libraryManager) }
     val selectedMoods = remember {
         mutableStateListOf(
-            BlenderMoodSelection("rainy_night_drive"),
-            BlenderMoodSelection("villain_arc"),
-            BlenderMoodSelection("deep_focus")
+            BlenderMoodSelection("work_out"),
+            BlenderMoodSelection("feel_good"),
+            BlenderMoodSelection("energize")
         )
     }
     var addMoodOpen by remember { mutableStateOf(false) }
