@@ -54,7 +54,7 @@ internal fun SoundprintMoodTile(
     Column(
         modifier
             // Keep all nine main moods compact and scannable on the Discover page.
-            .height(76.dp)
+            .height(72.dp)
             .clip(shape)
             .background(container)
             .border(if (selected) 2.dp else 1.dp, outline, shape)
@@ -62,11 +62,11 @@ internal fun SoundprintMoodTile(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        SoundprintIcon(icon, null, Modifier.size(27.dp), tint = content)
+        SoundprintIcon(icon, null, Modifier.size(24.dp), tint = content)
         Text(
             title,
-            modifier = Modifier.padding(top = 6.dp),
-            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 5.dp),
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = content
         )
