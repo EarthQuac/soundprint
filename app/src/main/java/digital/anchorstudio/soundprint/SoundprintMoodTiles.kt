@@ -53,6 +53,7 @@ internal fun SoundprintMoodTile(
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier
+            // Keep all nine main moods compact and scannable on the Discover page.
             .height(76.dp)
             .clip(shape)
             .background(container)
