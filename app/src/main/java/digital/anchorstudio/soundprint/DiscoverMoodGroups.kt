@@ -14,7 +14,7 @@ internal data class DiscoverMood(
         vibeIds.mapNotNull { clapMoodMatchScore(profile, correction, it) }.maxOrNull()
 }
 
-/** The eight main mood choices. */
+/** The nine main mood choices. */
 internal val discoverMainMoods = listOf(
     DiscoverMood("feel_good", "Feel good", listOf("feel_good")),
     DiscoverMood("energize", "Energize", listOf("energize")),
@@ -23,7 +23,8 @@ internal val discoverMainMoods = listOf(
     DiscoverMood("sleep", "Sleep", listOf("sleep")),
     DiscoverMood("peaceful", "Peaceful", listOf("peaceful")),
     DiscoverMood("sad_melancholy", "Sad", listOf("sad_melancholy")),
-    DiscoverMood("party", "Party", listOf("party"))
+    DiscoverMood("party", "Party", listOf("party")),
+    DiscoverMood("hype", "Hype", listOf("hype"))
 )
 
 /** Eight situation-based Moments, each with a distinct CLAP2 prompt. */
