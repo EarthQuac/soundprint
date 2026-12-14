@@ -12,25 +12,27 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v3"
-const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-14-curated-moods-moments-32khz-center20-v5"
+const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-16-curated-moods-moments-32khz-center20-v6"
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
 private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
 enum class SoundprintMood(val id: String, val title: String, val category: String) {
-    WORK_OUT("work_out", "Work out", "Main Mood"),
+    WORK_OUT("work_out", "Working out", "Moment"),
     FEEL_GOOD("feel_good", "Feel good", "Main Mood"),
     ENERGIZE("energize", "Energize", "Main Mood"),
     WIND_DOWN("wind_down", "Wind down", "Main Mood"),
     FOCUS("focus", "Focus", "Main Mood"),
     SLEEP("sleep", "Sleep", "Main Mood"),
     PEACEFUL("peaceful", "Peaceful", "Main Mood"),
-    SAD_MELANCHOLY("sad_melancholy", "Sad / Melancholy", "Main Mood"),
+    SAD_MELANCHOLY("sad_melancholy", "Sad", "Main Mood"),
     PARTY("party", "Party", "Main Mood"),
-    MORNING_RUN("morning_run", "Morning Run", "Moment"),
-    AFTER_WORK("after_work", "After Work", "Moment"),
-    RAINY_NIGHT_DRIVE("rainy_night_drive", "Rainy Night Drive", "Moment"),
-    NIGHT_WALKING("night_walking", "Night Walking", "Moment"),
-    ROAD_TRIP("road_trip", "Road Trip", "Moment")
+    MORNING_RUN("morning_run", "Running in the morning", "Moment"),
+    AFTER_WORK("after_work", "Unwinding after work", "Moment"),
+    RAINY_NIGHT_DRIVE("rainy_night_drive", "Driving on a rainy night", "Moment"),
+    NIGHT_WALKING("night_walking", "Walking at night", "Moment"),
+    ROAD_TRIP("road_trip", "On the road", "Moment"),
+    STUDYING("studying", "Studying", "Moment"),
+    WINDING_DOWN("winding_down", "Winding down", "Moment")
 }
 
 data class ClapMoodProfile(

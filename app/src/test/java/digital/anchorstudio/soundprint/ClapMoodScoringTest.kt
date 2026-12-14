@@ -6,12 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClapMoodScoringTest {
-    @Test fun storesEveryCredibleMatchAcrossExactlyFourteenCuratedChoices() {
+    @Test fun storesEveryCredibleMatchAcrossExactlySixteenCuratedChoices() {
         val matches = SoundprintMood.entries.mapIndexed { index, mood ->
             mood.id to (0.42f - index * 0.001f)
         }
         val stored = ClapMoodScoring.storeAboveThreshold(matches, CLAP_MOOD_CONFIDENCE_THRESHOLD)
-        assertEquals(14, SoundprintMood.entries.size)
+        assertEquals(16, SoundprintMood.entries.size)
         assertEquals(SoundprintMood.entries.size, stored.size)
         assertTrue(stored.containsKey("work_out"))
         assertTrue(stored.containsKey("road_trip"))

@@ -40,7 +40,9 @@ object SoundprintGenreInference {
         "after_work" to listOf("R&B", "Soul", "Indie", "Hip-Hop"),
         "rainy_night_drive" to listOf("Synth-pop", "R&B", "Ambient", "Trip-hop"),
         "night_walking" to listOf("Alternative", "R&B", "Trip-hop", "Electronic"),
-        "road_trip" to listOf("Rock", "Pop", "Indie", "Electronic")
+        "road_trip" to listOf("Rock", "Pop", "Indie", "Electronic"),
+        "studying" to listOf("Ambient", "Classical", "Electronic", "Jazz"),
+        "winding_down" to listOf("R&B", "Soul", "Indie", "Folk", "Ambient")
     )
 
     // Read-only aliases for older generic mood labels.

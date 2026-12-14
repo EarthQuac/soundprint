@@ -446,7 +446,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
         val raw = preferences.getString("mood_corrections", null) ?: return emptyMap()
         val json = JSONObject(raw)
         val stored = json.keys().asSequence().associateWith { json.getString(it) }
-        // Drop corrections that referenced retired catalogue entries. Only the 14 curated
+        // Drop corrections that referenced retired catalogue entries. Only the 16 curated
         // mood/moment IDs remain valid after the CLAP profile-version migration.
         val current = stored.filterValues { moodId -> SoundprintMood.entries.any { it.id == moodId } }
         if (current.size != stored.size) {
@@ -493,7 +493,7 @@ class ClapLibraryScanner(context: Context, private val library: MusicLibraryMana
 
 /**
  * Individual artwork restored from the original Discover screen and extended
- * for the 14 curated CLAP2 moods and moments. Visual mapping only.
+ * for the 16 curated CLAP2 moods and moments. Visual mapping only.
  */
 private fun moodIcon(mood: SoundprintMood): Int = when (mood.id) {
     "work_out" -> SoundprintIcons.Dumbbell
@@ -510,6 +510,8 @@ private fun moodIcon(mood: SoundprintMood): Int = when (mood.id) {
     "rainy_night_drive" -> SoundprintIcons.CarFront
     "night_walking" -> SoundprintIcons.Footprints
     "road_trip" -> SoundprintIcons.MapPin
+    "studying" -> SoundprintIcons.BookOpenText
+    "winding_down" -> SoundprintIcons.Sunset
     else -> SoundprintIcons.Music2
 }
 
@@ -528,6 +530,8 @@ private fun discoverChoiceIcon(id: String): Int = when (id) {
     "rainy_night_drive" -> SoundprintIcons.CarFront
     "night_walking" -> SoundprintIcons.Footprints
     "road_trip" -> SoundprintIcons.MapPin
+    "studying" -> SoundprintIcons.BookOpenText
+    "winding_down" -> SoundprintIcons.Sunset
     else -> SoundprintIcons.Music2
 }
 
@@ -779,10 +783,11 @@ fun ClapDiscoverScreen(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             discoverMoments.forEach { moment ->
-                SoundprintMomentChip(
+                SoundprintMomentRow(
                     title = moment.title,
+                    description = moment.description,
                     icon = discoverChoiceIcon(moment.id),
                     selected = moment.id == selectedId,
                     onClick = { selectChoice(moment.id) }
