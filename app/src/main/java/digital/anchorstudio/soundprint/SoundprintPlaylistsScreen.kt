@@ -1748,7 +1748,7 @@ internal fun smartPlaylistPlaybackMarker(
     now: Long = System.currentTimeMillis()
 ): String {
     val lastPlayedAt = stats?.lastPlayedAt ?: track.lastPlayedAt?.takeIf { it > 0L }
-    val plays = stats?.plays ?: track.playCount
+    val plays = maxOf(stats?.plays ?: 0, track.playCount)
     return when {
         lastPlayedAt != null -> "Last played · " + DateUtils.getRelativeTimeSpanString(lastPlayedAt, now, DateUtils.DAY_IN_MILLIS).toString()
         plays <= 0 -> "Never played"
