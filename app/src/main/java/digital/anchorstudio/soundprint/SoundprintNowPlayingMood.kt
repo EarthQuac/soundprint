@@ -63,7 +63,7 @@ private data class PlayerMoodChoice(
     val icon: String
 )
 
-// Keep Find by mood bound to the same 11 curated choices used by Discover and Vibe Blender.
+// Keep Find by mood bound to the same 14 curated choices used by Discover and Vibe Blender.
 private val playerMoodChoices = SoundprintMood.entries.map { mood ->
     PlayerMoodChoice(
         id = mood.id,
@@ -77,6 +77,9 @@ private val playerMoodChoices = SoundprintMood.entries.map { mood ->
             "wind_down" -> "waves"
             "focus" -> "brain"
             "sleep" -> "moon"
+            "peaceful" -> "cloud"
+            "sad_melancholy" -> "frown"
+            "party" -> "party-popper"
             "morning_run" -> "zap"
             "after_work" -> "waves"
             "rainy_night_drive" -> "cloud-rain"
