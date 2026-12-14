@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export CLAP2-S audio ONNX and all 36 categorized Soundprint vibe embeddings."""
+"""Export CLAP2-S audio ONNX and the 11 curated Soundprint mood and moment embeddings."""
 from __future__ import annotations
 import hashlib,json
 from pathlib import Path
