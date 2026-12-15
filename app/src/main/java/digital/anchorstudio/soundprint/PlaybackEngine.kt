@@ -62,6 +62,9 @@ internal fun auraReverbLevelForPreset(preset: String): Short = AuraPresets.find(
 internal fun shouldEnableAuraVirtualizer(headphonesConnected: Boolean, spatialAudioEnabled: Boolean): Boolean =
     headphonesConnected && spatialAudioEnabled
 
+internal fun shouldAppendToExistingQueue(replaceQueueOverride: Boolean?, preferenceAppend: Boolean, currentQueueCount: Int): Boolean =
+    !(replaceQueueOverride ?: !preferenceAppend) && currentQueueCount > 0
+
 internal fun shouldPauseAtEndOfMediaItems(proEntitled: Boolean, stopAfterCurrent: Boolean): Boolean =
     proEntitled && stopAfterCurrent
 
@@ -1770,8 +1773,7 @@ class SoundprintPlaybackConnection(
                 require(track.uri.isNotBlank()) { "The selected song has no playable file location: ${track.title}" }
                 track.toSoundprintMediaItem()
             }
-            val shouldAppendToExistingQueue = !(request.replaceQueue ?: pausePreferences.getBoolean("replace_queue_on_play", false))
-            if (shouldAppendToExistingQueue && player.mediaItemCount > 0) {
+            if (shouldAppendToExistingQueue(request.replaceQueue, pausePreferences.getBoolean("replace_queue_on_play", false), player.mediaItemCount)) {
                 val targetTrackId = request.tracks[request.startIndex.coerceIn(request.tracks.indices)].id
                 player.shuffleModeEnabled = false
                 if (request.shuffle) deduplicateQueueByMediaId(player)
