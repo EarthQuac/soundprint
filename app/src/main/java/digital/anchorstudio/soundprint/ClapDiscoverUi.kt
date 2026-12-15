@@ -703,15 +703,15 @@ fun ClapDiscoverScreen(
     val allChoices = remember { discoverMainMoods + discoverMoments }
     var selectedId by remember {
         mutableStateOf(
-            discoverPrefs.getString("discover_selected", null)
-                ?.takeIf { saved -> allChoices.any { it.id == saved } } ?: "feel_good"
+            discoverPrefs.getString("discover_selected", "feel_good")
+                ?.takeIf { saved -> saved.isNotBlank() && allChoices.any { it.id == saved } }
         )
     }
     var instrumentalOnly by remember { mutableStateOf(discoverPrefs.getBoolean("discover_instrumental", false)) }
     var moodTapAction by remember {
         mutableStateOf(if (discoverPrefs.getString("discover_mood_tap_action", "panel") == "play") "play" else "panel")
     }
-    val selectedChoice = allChoices.first { it.id == selectedId }
+    val selectedChoice = allChoices.firstOrNull { it.id == selectedId }
     var matchCount by remember { mutableStateOf(0) }
     var announceCount by remember { mutableStateOf(false) }
     var moodTapMenuExpanded by remember { mutableStateOf(false) }
@@ -737,6 +737,16 @@ fun ClapDiscoverScreen(
     // profile instead of loading every large audio embedding into memory per selection.
     LaunchedEffect(selectedId, instrumentalOnly, trackSnapshotKey, corrections, scan.running, scan.stage, scan.modelDownloadRequired, pendingMoodPlayId) {
         val choice = selectedChoice
+        if (choice == null) {
+            recommendations = emptyList()
+            allMatchedTracks = emptyList()
+            matchCount = 0
+            recommendationsLoading = false
+            recommendationError = null
+            pendingMoodPlayId = null
+            moodActionsOpen = false
+            return@LaunchedEffect
+        }
         val instrumental = instrumentalOnly
         run {
             val songSnapshot = tracks
@@ -800,17 +810,24 @@ fun ClapDiscoverScreen(
     }
 
     val selectChoice: (String) -> Unit = { id ->
-        selectedId = id
         announceCount = false
-        discoverPrefs.edit().putString("discover_selected", id).apply()
-        if (moodTapAction == "play") {
-            moodActionsOpen = false
-            pendingMoodPlayId = id
-        } else {
+        if (selectedId == id) {
+            selectedId = null
+            discoverPrefs.edit().putString("discover_selected", "").apply()
             pendingMoodPlayId = null
-            moodActionsOpen = true
+            moodActionsOpen = false
+        } else {
+            selectedId = id
+            discoverPrefs.edit().putString("discover_selected", id).apply()
+            if (moodTapAction == "play") {
+                moodActionsOpen = false
+                pendingMoodPlayId = id
+            } else {
+                pendingMoodPlayId = null
+                moodActionsOpen = true
+            }
+            if (!scan.running && scan.pending > 0) scanner.startScan()
         }
-        if (!scan.running && scan.pending > 0) scanner.startScan()
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
@@ -1167,7 +1184,7 @@ fun ClapDiscoverScreen(
             }
         }
 
-        run {
+        if (selectedChoice != null) run {
             val selectedMoodTitle = selectedChoice.title + if (instrumentalOnly) " · Instrumental" else ""
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1319,7 +1336,7 @@ fun ClapDiscoverScreen(
         )
     }
 
-    if (moodActionsOpen) {
+    if (moodActionsOpen && selectedChoice != null) {
         val actionSubtitle = when {
             recommendationsLoading -> "Refreshing your matches"
             else -> "$matchCount matching ${if (matchCount == 1) "song" else "songs"}"
