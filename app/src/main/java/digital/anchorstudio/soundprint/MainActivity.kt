@@ -1301,7 +1301,7 @@ private fun SoundprintApp(
         when (val sessionState = authSessionState) {
             is SessionStatus.Authenticated ->
                 ListeningStatsSync.onAuthenticatedAccount(appContext, sessionState.session.user.id)
-            SessionStatus.NotAuthenticated, SessionStatus.Initializing ->
+            SessionStatus.NotAuthenticated, is SessionStatus.Initializing ->
                 ListeningStatsSync.onSignedOut(appContext)
             else -> Unit
         }
