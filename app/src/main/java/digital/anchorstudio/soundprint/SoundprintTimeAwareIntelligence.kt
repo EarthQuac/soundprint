@@ -41,7 +41,7 @@ internal object SoundprintIntelligenceStore {
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun save(context: Context, recommendation: SoundprintPrivateRecommendation) {
+    fun save(context: Context, recommendation: SoundprintPrivateRecommendation): Boolean {
         val prefs = preferences(context)
         val existing = runCatching {
             JSONArray(prefs.getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
@@ -55,7 +55,7 @@ internal object SoundprintIntelligenceStore {
                 next.length() < 20
             ) next.put(item)
         }
-        prefs.edit().putString(KEY_RECOMMENDATIONS, next.toString()).apply()
+        return prefs.edit().putString(KEY_RECOMMENDATIONS, next.toString()).commit()
     }
 
     fun get(context: Context, id: String): SoundprintPrivateRecommendation? {
@@ -95,7 +95,7 @@ internal object SoundprintIntelligenceStore {
     }
 
     fun clearAll(context: Context) {
-        preferences(context).edit().remove(KEY_RECOMMENDATIONS).apply()
+        preferences(context).edit().remove(KEY_RECOMMENDATIONS).commit()
     }
 
     fun clearPersonalRoutineRecommendations(context: Context): Boolean {
@@ -114,8 +114,8 @@ internal object SoundprintIntelligenceStore {
                 retained.put(item)
             }
         }
-        prefs.edit().putString(KEY_RECOMMENDATIONS, retained.toString()).apply()
-        return removedCurrent
+        val saved = prefs.edit().putString(KEY_RECOMMENDATIONS, retained.toString()).commit()
+        return saved && removedCurrent
     }
 
     private fun SoundprintPrivateRecommendation.toJson() = JSONObject().apply {
@@ -277,7 +277,7 @@ class SoundprintIntelligenceWorker(
         // their final delivery so they cannot race and emit two nudges for the same local day.
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
             if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
-            SoundprintIntelligenceStore.save(app, recommendation)
+            if (!SoundprintIntelligenceStore.save(app, recommendation)) return Result.success()
             val delivered = if (isAppForeground(app)) {
                 val openIntent = Intent(app, SoundprintIntelligenceRecommendationActivity::class.java)
                     .putExtra(SoundprintIntelligenceRecommendationActivity.EXTRA_RECOMMENDATION_ID, recommendation.id)
