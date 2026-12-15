@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -144,11 +145,15 @@ internal fun isPrivateRecommendationFresh(createdAt: Long, now: Long): Boolean =
 internal fun shouldThrottleIntelligenceNudge(lastNudgeAt: Long, now: Long, lastNudgeDay: String?, today: String): Boolean =
     lastNudgeDay == today || (lastNudgeAt > 0L && now - lastNudgeAt < 20L * 60L * 60L * 1000L)
 
+internal fun shouldRunIntelligenceEvaluation(lastEvaluationAt: Long, now: Long, force: Boolean): Boolean =
+    force || lastEvaluationAt <= 0L || now - lastEvaluationAt >= 3L * 60L * 60L * 1000L
+
 /** Named intelligence layers: clock context proposes; observed listening habits personalize. */
 internal object SoundprintTimeAwareIntelligence {
     const val ENABLED_KEY = "time_aware_intelligence_enabled"
     private const val PERIODIC_WORK = "soundprint_time_aware_intelligence"
     private const val EVALUATION_WORK = "soundprint_time_aware_intelligence_once"
+    const val INPUT_FORCE_EVALUATION = "force_intelligence_evaluation"
     internal val deliveryLock = Any()
 
     fun schedule(context: Context) {
@@ -175,6 +180,7 @@ internal object SoundprintTimeAwareIntelligence {
 
     fun evaluateAfterLibraryScan(context: Context) {
         val request = OneTimeWorkRequestBuilder<SoundprintIntelligenceWorker>()
+            .setInputData(workDataOf(INPUT_FORCE_EVALUATION to true))
             .setInitialDelay(1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
@@ -208,16 +214,22 @@ class SoundprintIntelligenceWorker(
         val now = System.currentTimeMillis()
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(now))
         if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
+        val forceEvaluation = inputData.getBoolean(SoundprintTimeAwareIntelligence.INPUT_FORCE_EVALUATION, false)
+        if (!shouldRunIntelligenceEvaluation(prefs.getLong("last_evaluation_at", 0L), now, forceEvaluation)) return Result.success()
+        fun noRecommendation(): Result {
+            prefs.edit().putLong("last_evaluation_at", now).apply()
+            return Result.success()
+        }
 
         val manager = MusicLibraryManager.getInstance(app)
         val tracks = manager.allSongs().filter { it.uri.isNotBlank() }
-        if (tracks.isEmpty()) return Result.success()
+        if (tracks.isEmpty()) return noRecommendation()
         val trackById = tracks.associateBy { it.id }
         val profiles = tracks.mapNotNull { track ->
             manager.clapMoodProfile(track)?.let { track.id to it }
         }.toMap()
         val corrections = readMoodCorrections(app).filterKeys { id -> trackById.containsKey(id) }
-        if (profiles.isEmpty() && corrections.isEmpty()) return Result.success()
+        if (profiles.isEmpty() && corrections.isEmpty()) return noRecommendation()
 
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = now
@@ -233,7 +245,7 @@ class SoundprintIntelligenceWorker(
                 if (matches.size < MIN_MATCHES) null else candidate to matches
             }.maxByOrNull { (_, matches) ->
                 matches.take(12).map { it.second }.average() + (matches.size.coerceAtMost(30) * 0.002)
-            } ?: return Result.success()
+            } ?: return noRecommendation()
             Triple(timeCandidates.first, timeCandidates.second, "TIME_BASED")
         }
 
@@ -259,7 +271,7 @@ class SoundprintIntelligenceWorker(
             source = chosen.third,
             reason = reason
         )
-        if (recommendation.trackIds.size < MIN_MATCHES || recommendation.trackIds.any { it !in trackById }) return Result.success()
+        if (recommendation.trackIds.size < MIN_MATCHES || recommendation.trackIds.any { it !in trackById }) return noRecommendation()
 
         // The periodic check and post-scan check are separate WorkManager jobs. Serialize
         // their final delivery so they cannot race and emit two nudges for the same local day.
@@ -279,6 +291,7 @@ class SoundprintIntelligenceWorker(
             } else {
                 postRecommendationNotification(app, recommendation, recommendation.trackIds.size)
             }
+            prefs.edit().putLong("last_evaluation_at", now).apply()
             if (delivered) {
                 prefs.edit()
                     .putString("last_nudge_day", day)
