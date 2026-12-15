@@ -1296,6 +1296,17 @@ private fun SoundprintApp(
         }
     }
     LaunchedEffect(authSessionState) {
+        // Bind newly recorded history only after Supabase confirms the authenticated user.
+        // Never migrate unowned/offline events across accounts.
+        when (val sessionState = authSessionState) {
+            is SessionStatus.Authenticated ->
+                ListeningStatsSync.onAuthenticatedAccount(appContext, sessionState.session.user.id)
+            SessionStatus.NotAuthenticated, SessionStatus.Initializing ->
+                ListeningStatsSync.onSignedOut(appContext)
+            else -> Unit
+        }
+    }
+    LaunchedEffect(authSessionState) {
         // Never unlock features from a cached grant while auth is initializing or failed.
         // Keep the user's saved preferences intact; a successful status refresh will restore access.
         if (authSessionState is SessionStatus.Initializing) {
@@ -3894,13 +3905,7 @@ private fun SettingsScreen(
                             listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, enabled).commit()
                             if (!enabled) SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
                         }
-                        settingsContext.getSharedPreferences("soundprint_account_security", 0)
-                            .getString("listening_stats_sync_user_id", null)
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { userId ->
-                                if (enabled) ListeningStatsSync.enqueue(settingsContext, userId)
-                                else ListeningStatsSync.cancel(settingsContext, userId)
-                            }
+                        ListeningStatsSync.onHistoryPreferenceChanged(settingsContext, enabled)
                     }
                     SettingsToggleRow(
                         "Music recommendations",
