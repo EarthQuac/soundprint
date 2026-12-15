@@ -47,10 +47,8 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, true)
         library = MusicLibraryManager.getInstance(applicationContext)
-        playback = SoundprintPlaybackConnection(applicationContext, onConnected = {
-            if (finishAfterQueuedPlayback) {
-                android.os.Handler(android.os.Looper.getMainLooper()).post { if (!isFinishing) finish() }
-            }
+        playback = SoundprintPlaybackConnection(applicationContext, onPlayRequested = {
+            if (finishAfterQueuedPlayback && !isFinishing) finish()
         })
         loadRecommendation(intent)
         setContent {
@@ -112,13 +110,8 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                                 Button(
                                     onClick = {
                                         if (tracks.isNotEmpty()) {
-                                            if (playback.controller == null) {
-                                                finishAfterQueuedPlayback = true
-                                                playback.playTracks(tracks)
-                                            } else {
-                                                playback.playTracks(tracks)
-                                                finish()
-                                            }
+                                            finishAfterQueuedPlayback = true
+                                            playback.playTracks(tracks)
                                         }
                                     },
                                     enabled = tracks.isNotEmpty(),
