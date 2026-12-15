@@ -36,6 +36,13 @@ class ListeningStatsSyncTest {
         context.deleteDatabase("soundprint_library_management.db")
         context.deleteDatabase("soundprint_music_library.db")
     }
+    @Test fun cloudSyncPreferenceDefaultsOnAndCanBeDisabled() {
+        assertTrue(SoundprintListeningPreferences.cloudSyncEnabled(context))
+        assertTrue(SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, false).commit())
+        assertFalse(SoundprintListeningPreferences.cloudSyncEnabled(context))
+    }
+
     @Test fun offlineEventsStayLocalWithoutAnAccountOwner() {
         manager.recordPlay(track.id,0L,track.durationMs)
         manager.recordListeningTime(track.id,15_000L,track.durationMs)
