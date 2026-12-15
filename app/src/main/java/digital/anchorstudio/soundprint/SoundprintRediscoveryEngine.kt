@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -61,10 +60,19 @@ internal object SoundprintRediscoveryEngine {
             }
             .distinctBy { it.id }
             .sortedWith(
-                if (previewMode) compareByDescending<MusicTrack> { it.addedAt }.thenBy { it.title.lowercase() }
-                else compareBy<MusicTrack> {
-                    stats[it.id]?.lastPlayedAt ?: it.lastPlayedAt ?: Long.MIN_VALUE
-                }.thenBy { it.title.lowercase() }
+                if (previewMode) {
+                    Comparator<MusicTrack> { left, right ->
+                        val added = right.addedAt.compareTo(left.addedAt)
+                        if (added != 0) added else left.title.lowercase().compareTo(right.title.lowercase())
+                    }
+                } else {
+                    Comparator<MusicTrack> { left, right ->
+                        val leftPlayed = stats[left.id]?.lastPlayedAt ?: left.lastPlayedAt ?: Long.MIN_VALUE
+                        val rightPlayed = stats[right.id]?.lastPlayedAt ?: right.lastPlayedAt ?: Long.MIN_VALUE
+                        val played = leftPlayed.compareTo(rightPlayed)
+                        if (played != 0) played else left.title.lowercase().compareTo(right.title.lowercase())
+                    }
+                }
             )
             .toList()
     }
