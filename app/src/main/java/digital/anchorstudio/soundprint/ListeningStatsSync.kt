@@ -33,6 +33,44 @@ internal data class CloudListeningHistoryEvent(
  */
 internal object ListeningStatsSync {
     private const val WORK_NAME_PREFIX = "soundprint-listening-stats-"
+    private const val ACCOUNT_SECURITY_PREFS = "soundprint_account_security"
+    private const val ACTIVE_USER_ID_KEY = "listening_stats_sync_user_id"
+
+    /**
+     * Persist the account that owns newly recorded events. This never reassigns existing
+     * local events: their owner is immutable, preventing account-switch history leakage.
+     * Returns the previous owner so callers can cancel its queued work when appropriate.
+     */
+    internal fun persistActiveAccount(context: Context, userId: String?): String? {
+        val preferences = context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
+        val previous = preferences.getString(ACTIVE_USER_ID_KEY, null)?.takeIf { it.isNotBlank() }
+        val normalized = userId?.takeIf { it.isNotBlank() }
+        if (previous != normalized) {
+            val editor = preferences.edit()
+            if (normalized == null) editor.remove(ACTIVE_USER_ID_KEY)
+            else editor.putString(ACTIVE_USER_ID_KEY, normalized)
+            check(editor.commit()) { "Could not persist the listening-history account owner." }
+        }
+        return previous
+    }
+
+    fun onAuthenticatedAccount(context: Context, userId: String) {
+        if (userId.isBlank()) return
+        val previous = persistActiveAccount(context, userId)
+        if (previous != null && previous != userId) cancel(context, previous)
+        if (SoundprintListeningPreferences.historyEnabled(context)) enqueue(context, userId)
+    }
+
+    fun onSignedOut(context: Context) {
+        val previous = persistActiveAccount(context, null)
+        if (previous != null) cancel(context, previous)
+    }
+
+    fun onHistoryPreferenceChanged(context: Context, enabled: Boolean) {
+        val preferences = context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
+        val userId = preferences.getString(ACTIVE_USER_ID_KEY, null)?.takeIf { it.isNotBlank() } ?: return
+        if (enabled) enqueue(context, userId) else cancel(context, userId)
+    }
 
     fun enqueue(context: Context, userId: String) {
         if (userId.isBlank()) return
