@@ -319,6 +319,8 @@ class MainActivity : ComponentActivity() {
         val systemSplash = installSplashScreen()
         systemSplash.setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
+        // Restore the last server-verified account-bound Pro grant before Compose evaluates gates.
+        SoundprintProGate.restoreCached(applicationContext)
         SoundprintTimeAwareIntelligence.schedule(applicationContext)
         cleanupRetiredAudioSeparationData()
         handleAccountReturnIntent(intent)
@@ -1211,7 +1213,8 @@ private fun SoundprintApp(
             clapScanner.autoScanEnabled()
         ) {
             clapScanner.startScan()
-        } else if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) {
+        } else if (SoundprintProGate.isResolved && !SoundprintProGate.hasPro) {
+            // Loading and transient auth/network failures are not revocations.
             clapScanner.pause()
         }
     }
@@ -1262,7 +1265,7 @@ private fun SoundprintApp(
         screenScope.launch {
             withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(false) }
         }
-        clapScanner.setAutoScanEnabled(false)
+        // Preserve the user's scan preference. The entitlement effect pauses only after Free is confirmed.
     }
     fun rememberVerifiedPro(canWriteArtwork: Boolean) {
         val nativePrefs = appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
@@ -1310,19 +1313,14 @@ private fun SoundprintApp(
         }
     }
     LaunchedEffect(authSessionState) {
-        // Never unlock features from a cached grant while auth is initializing or failed.
-        // Keep the user's saved preferences intact; a successful status refresh will restore access.
+        // Keep the account-bound cached grant while Supabase restores or refreshes auth.
+        // A refresh failure is transient and must never be treated as subscription revocation.
         if (authSessionState is SessionStatus.Initializing) {
             SoundprintProGate.beginVerification()
-            proStatus = SoundprintProStatus()
             return@LaunchedEffect
         }
         if (authSessionState is SessionStatus.RefreshFailure) {
             SoundprintProGate.beginVerification()
-            proStatus = SoundprintProStatus()
-            appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
-                .edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").apply()
-            enforceFreeTierRestrictions()
             return@LaunchedEffect
         }
         val playbackPrefs = appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
@@ -1331,9 +1329,9 @@ private fun SoundprintApp(
             val verifiedUser = playbackPrefs.getString("pro_entitled_user", null)
             if (verifiedUser != null && userId != null && verifiedUser != userId) {
                 // A different account signed in: drop the previous account's grant before checking.
-                SoundprintProGate.beginVerification()
+                SoundprintProGate.clearForAccountChange()
                 proStatus = SoundprintProStatus()
-                playbackPrefs.edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").apply()
+                playbackPrefs.edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").remove("pro_entitlement_verified_at").apply()
             }
             runCatching { SoundprintProAccess.refresh() }
                 .onSuccess {
@@ -1342,11 +1340,9 @@ private fun SoundprintApp(
                     if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
                 }
                 .onFailure {
-                    // A failed first verification never grants access. A same-account,
-                    // previously verified Pro session may retain its cached Pro-only settings,
-                    // but Founder/Lifetime artwork writing is revoked until the tier is rechecked.
-                    SoundprintProGate.revokeArtworkWriteAccess()
-                    if (!SoundprintProGate.isResolved) SoundprintProGate.updateEntitlement(false)
+                    // A network/service failure does not prove expiry. Preserve the complete
+                    // same-account cached grant, including Founder/Lifetime artwork permission.
+                    SoundprintProGate.beginVerification()
                 }
         } else {
             proStatus = SoundprintProStatus()
