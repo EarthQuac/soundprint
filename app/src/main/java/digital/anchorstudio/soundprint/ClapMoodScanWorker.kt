@@ -205,6 +205,7 @@ class ClapMoodScanWorker(
             if (state.scanStartedAt > 0L && state.stage != "Paused") {
                 if (state.stage == "Error") notifications.failed(state.message, id.toString())
                 else notifications.complete(state, id.toString())
+                SoundprintTimeAwareIntelligence.evaluateAfterLibraryScan(applicationContext)
             }
             if (state.stage == "Error") {
                 Result.failure(
