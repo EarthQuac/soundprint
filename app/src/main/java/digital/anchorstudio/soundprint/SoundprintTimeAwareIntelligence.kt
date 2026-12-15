@@ -23,6 +23,8 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val MAX_PRIVATE_RECOMMENDATION_TRACKS = 40
+
 internal data class SoundprintPrivateRecommendation(
     val id: String,
     val title: String,
@@ -76,7 +78,7 @@ internal object SoundprintIntelligenceStore {
                     .map { ids.optString(it) }
                     .filter { it.isNotBlank() }
                     .distinct()
-                    .take(MAX_RECOMMENDATION_TRACKS)
+                    .take(MAX_PRIVATE_RECOMMENDATION_TRACKS)
                 require(trackIds.isNotEmpty()) { "This recommendation has no songs." }
                 val source = item.optString("source", "TIME_BASED")
                 require(source == "TIME_BASED" || source == "PERSONAL_ROUTINE") { "This recommendation has an unknown source." }
@@ -164,7 +166,7 @@ internal object SoundprintTimeAwareIntelligence {
     }
 
     fun clearPrivateRecommendations(context: Context) {
-        SoundprintIntelligenceStore.clear(context)
+        SoundprintIntelligenceStore.clearAll(context)
         val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
         prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").remove("last_evaluation_at").commit()
         SoundprintNotificationCenter.cancel(context, 4520)
