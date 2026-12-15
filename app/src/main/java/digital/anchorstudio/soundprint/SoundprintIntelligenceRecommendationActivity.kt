@@ -142,7 +142,13 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                                                 val existingId = SoundprintIntelligenceStore.savedPlaylistId(this@SoundprintIntelligenceRecommendationActivity, current.id)
                                                 if (existingId != null) existingId else {
                                                     val createdId = library.createPlaylist(current.title, tracks.map { it.id })
-                                                    check(SoundprintIntelligenceStore.markSaved(this@SoundprintIntelligenceRecommendationActivity, current.id, createdId))
+                                                    val recorded = runCatching {
+                                                        SoundprintIntelligenceStore.markSaved(this@SoundprintIntelligenceRecommendationActivity, current.id, createdId)
+                                                    }.getOrDefault(false)
+                                                    if (!recorded) {
+                                                        library.deletePlaylist(createdId)
+                                                        error("SoundPrint couldn't safely record this save. Please try again.")
+                                                    }
                                                     createdId
                                                 }
                                             }.onSuccess {
