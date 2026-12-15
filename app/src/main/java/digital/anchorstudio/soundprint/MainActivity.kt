@@ -3776,6 +3776,7 @@ private fun SettingsScreen(
                     ) { enabled ->
                         historyEnabled = enabled
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, enabled).apply()
+                        if (!enabled) SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
                         settingsContext.getSharedPreferences("soundprint_account_security", 0)
                             .getString("listening_stats_sync_user_id", null)
                             ?.takeIf { it.isNotBlank() }
@@ -3792,8 +3793,10 @@ private fun SettingsScreen(
                     ) { enabled ->
                         musicRecommendationsEnabled = enabled
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, enabled).apply()
-                        if (!enabled) scanner.pause()
-                        else if (backgroundActivityEnabled && scanner.autoScanEnabled()) scanner.startScan()
+                        if (!enabled) {
+                            scanner.pause()
+                            SoundprintTimeAwareIntelligence.clearPrivateRecommendations(settingsContext)
+                        } else if (backgroundActivityEnabled && scanner.autoScanEnabled()) scanner.startScan()
                     }
                     SettingsToggleRow(
                         "Playlist recommendations",
