@@ -127,9 +127,10 @@ data class SmartPlaylistContext(
 
 private const val RECYCLE_BIN_RETENTION_MS=30L*24L*60L*60L*1000L
 
-private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(context.applicationContext,"soundprint_library_management.db",null,2) {
+private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(context.applicationContext,"soundprint_library_management.db",null,3) {
     private val backupTables = listOf(
-        "history_events", "managed_playlists", "managed_playlist_tracks", "smart_playlists", "recycle_bin"
+        "history_events", "managed_playlists", "managed_playlist_tracks", "smart_playlists", "recycle_bin",
+        "rediscovery_sessions", "rediscovery_session_tracks", "rediscovery_daily_state", "rediscovery_meta"
     )
 
     init { setWriteAheadLoggingEnabled(true) }
@@ -146,6 +147,7 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         db.execSQL("CREATE TABLE smart_playlists(id TEXT PRIMARY KEY,name TEXT NOT NULL,definition_json TEXT NOT NULL,preset INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE recycle_bin(track_id TEXT PRIMARY KEY,removed_at INTEGER NOT NULL,reason TEXT NOT NULL)")
         db.execSQL("CREATE INDEX recycle_bin_time_idx ON recycle_bin(removed_at DESC)")
+        createRediscoverySchema(db)
     }
     override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {
         if (oldVersion < 2) {
@@ -155,6 +157,21 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
             db.execSQL("CREATE UNIQUE INDEX history_sync_id_idx ON history_events(sync_id) WHERE sync_id IS NOT NULL")
             db.execSQL("CREATE INDEX history_owner_sync_idx ON history_events(owner_user_id,synced)")
         }
+        if (oldVersion < 3) createRediscoverySchema(db)
+    }
+
+    private fun createRediscoverySchema(db:SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS rediscovery_sessions(
+            id TEXT PRIMARY KEY, track_ids_json TEXT NOT NULL, mood_labels_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL, shown_at INTEGER, started_at INTEGER,
+            completed_at INTEGER, dismissed_at INTEGER, preview_mode INTEGER NOT NULL DEFAULT 0)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS rediscovery_sessions_created_idx ON rediscovery_sessions(created_at DESC)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS rediscovery_session_tracks(
+            session_id TEXT NOT NULL, track_id TEXT NOT NULL, listened_ms INTEGER NOT NULL DEFAULT 0,
+            counted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session_id,track_id))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS rediscovery_daily_state(
+            day_key TEXT PRIMARY KEY, session_id TEXT NOT NULL, shown_at INTEGER NOT NULL, dismissed_at INTEGER)""")
+        db.execSQL("CREATE TABLE IF NOT EXISTS rediscovery_meta(meta_key TEXT PRIMARY KEY, meta_value INTEGER NOT NULL)")
     }
 
     fun addHistory(trackId:String,type:HistoryEventType,positionMs:Long,durationMs:Long,timestamp:Long=System.currentTimeMillis(),ownerUserId:String?=null):String {
@@ -208,6 +225,147 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         }
         return result
     }
+    private fun readRediscoverySession(c:android.database.Cursor):RediscoverySession {
+        val trackJson = JSONArray(c.getString(c.getColumnIndexOrThrow("track_ids_json")))
+        val moodJson = JSONArray(c.getString(c.getColumnIndexOrThrow("mood_labels_json")))
+        val tracks = (0 until trackJson.length()).map { trackJson.getString(it) }
+        val moods = (0 until moodJson.length()).map { moodJson.getString(it) }
+        fun nullableLong(column:String):Long? {
+            val index = c.getColumnIndexOrThrow(column)
+            return if (c.isNull(index)) null else c.getLong(index)
+        }
+        return RediscoverySession(
+            id = c.getString(c.getColumnIndexOrThrow("id")),
+            trackIds = tracks,
+            moodLabels = moods,
+            createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+            shownAt = nullableLong("shown_at"),
+            startedAt = nullableLong("started_at"),
+            completedAt = nullableLong("completed_at"),
+            dismissedAt = nullableLong("dismissed_at"),
+            previewMode = c.getInt(c.getColumnIndexOrThrow("preview_mode")) != 0
+        )
+    }
+
+    fun rediscoverySession(id:String):RediscoverySession? =
+        readableDatabase.rawQuery("SELECT * FROM rediscovery_sessions WHERE id=?",arrayOf(id))
+            .use { if (it.moveToFirst()) readRediscoverySession(it) else null }
+
+    fun getOrCreateRediscoverySession(trackIds:List<String>,moodLabels:List<String>,previewMode:Boolean,now:Long):RediscoverySession? {
+        val ids = trackIds.distinct()
+        if (ids.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) return null
+        val encodedIds = JSONArray(ids).toString()
+        val latest = readableDatabase.rawQuery(
+            "SELECT * FROM rediscovery_sessions ORDER BY created_at DESC LIMIT 1",null
+        ).use { if (it.moveToFirst()) readRediscoverySession(it) else null }
+        if (latest != null && latest.trackIds == ids) {
+            writableDatabase.update(
+                "rediscovery_sessions",
+                ContentValues().apply { put("mood_labels_json",JSONArray(moodLabels.distinct()).toString()) },
+                "id=?",arrayOf(latest.id)
+            )
+            return rediscoverySession(latest.id)
+        }
+        val id = UUID.randomUUID().toString()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.insertOrThrow("rediscovery_sessions",null,ContentValues().apply {
+                put("id",id);put("track_ids_json",encodedIds)
+                put("mood_labels_json",JSONArray(moodLabels.distinct()).toString())
+                put("created_at",now);put("preview_mode",if(previewMode) 1 else 0)
+            })
+            ids.forEach { trackId ->
+                db.insertOrThrow("rediscovery_session_tracks",null,ContentValues().apply {
+                    put("session_id",id);put("track_id",trackId)
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return rediscoverySession(id)
+    }
+
+    private fun rediscoveryDayKey(now:Long):String =
+        java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT)
+            .format(java.util.Date(now))
+
+    fun markRediscoveryShown(sessionId:String,now:Long):Boolean {
+        val session = rediscoverySession(sessionId) ?: return false
+        if (session.completedAt != null) return false
+        val day = rediscoveryDayKey(now)
+        val db = writableDatabase
+        val daily = db.rawQuery(
+            "SELECT session_id,dismissed_at FROM rediscovery_daily_state WHERE day_key=?",arrayOf(day)
+        ).use { c -> if (c.moveToFirst()) c.getString(0) to (if(c.isNull(1)) null else c.getLong(1)) else null }
+        if (daily != null) {
+            if (daily.second != null) return false
+            return daily.first == sessionId
+        }
+        db.insertOrThrow("rediscovery_daily_state",null,ContentValues().apply {
+            put("day_key",day);put("session_id",sessionId);put("shown_at",now)
+        })
+        db.update("rediscovery_sessions",ContentValues().apply {
+            put("shown_at",now);putNull("dismissed_at")
+        },"id=?",arrayOf(sessionId))
+        return true
+    }
+
+    fun dismissRediscovery(sessionId:String,now:Long) {
+        val day = rediscoveryDayKey(now)
+        val db = writableDatabase
+        db.insertWithOnConflict("rediscovery_daily_state",null,ContentValues().apply {
+            put("day_key",day);put("session_id",sessionId);put("shown_at",now);put("dismissed_at",now)
+        },SQLiteDatabase.CONFLICT_REPLACE)
+        db.update("rediscovery_sessions",ContentValues().apply { put("dismissed_at",now) },"id=?",arrayOf(sessionId))
+    }
+
+    fun startRediscovery(sessionId:String,now:Long) {
+        writableDatabase.update("rediscovery_sessions",ContentValues().apply {
+            put("started_at",now);putNull("dismissed_at")
+        },"id=? AND completed_at IS NULL",arrayOf(sessionId))
+    }
+
+    fun recordRediscoveryListening(trackId:String,listenedMs:Long,durationMs:Long,now:Long):Boolean {
+        if (listenedMs <= 0L) return false
+        val db = writableDatabase
+        val active = db.rawQuery(
+            "SELECT id FROM rediscovery_sessions WHERE started_at IS NOT NULL AND completed_at IS NULL AND dismissed_at IS NULL ORDER BY created_at DESC LIMIT 1",null
+        ).use { if (it.moveToFirst()) it.getString(0) else null } ?: return false
+        val progress = db.rawQuery(
+            "SELECT listened_ms,counted FROM rediscovery_session_tracks WHERE session_id=? AND track_id=?",
+            arrayOf(active,trackId)
+        ).use { if (it.moveToFirst()) it.getLong(0) to (it.getInt(1) != 0) else null } ?: return false
+        if (progress.second) return false
+        val totalListened = progress.first + listenedMs
+        val threshold = SoundprintRediscoveryEngine.meaningfulListenThreshold(durationMs)
+        val counted = totalListened >= threshold
+        db.update("rediscovery_session_tracks",ContentValues().apply {
+            put("listened_ms",totalListened);put("counted",if(counted) 1 else 0)
+        },"session_id=? AND track_id=?",arrayOf(active,trackId))
+        if (!counted) return false
+        val trackCount = db.rawQuery(
+            "SELECT COUNT(*) FROM rediscovery_session_tracks WHERE session_id=?",arrayOf(active)
+        ).use { if(it.moveToFirst()) it.getInt(0) else 0 }
+        val countedCount = db.rawQuery(
+            "SELECT COUNT(*) FROM rediscovery_session_tracks WHERE session_id=? AND counted=1",arrayOf(active)
+        ).use { if(it.moveToFirst()) it.getInt(0) else 0 }
+        if (countedCount >= SoundprintRediscoveryEngine.completionTarget(trackCount)) {
+            db.update("rediscovery_sessions",ContentValues().apply { put("completed_at",now) },"id=?",arrayOf(active))
+            return true
+        }
+        return false
+    }
+
+    fun lastLibraryImportAt():Long =
+        readableDatabase.rawQuery("SELECT meta_value FROM rediscovery_meta WHERE meta_key='last_library_import_at'",null)
+            .use { if(it.moveToFirst()) it.getLong(0) else 0L }
+
+    fun markLibraryImported(now:Long) {
+        writableDatabase.insertWithOnConflict("rediscovery_meta",null,ContentValues().apply {
+            put("meta_key","last_library_import_at");put("meta_value",now)
+        },SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     fun clearHistory() { writableDatabase.delete("history_events",null,null) }
     fun clearAllLibraryData() {
         val db=writableDatabase;db.beginTransaction()
@@ -217,6 +375,10 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
             db.delete("smart_playlists",null,null)
             db.delete("history_events",null,null)
             db.delete("recycle_bin",null,null)
+            db.delete("rediscovery_session_tracks",null,null)
+            db.delete("rediscovery_sessions",null,null)
+            db.delete("rediscovery_daily_state",null,null)
+            db.delete("rediscovery_meta",null,null)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
@@ -225,6 +387,7 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         try {
             db.delete("history_events","track_id=?",arrayOf(trackId))
             db.delete("managed_playlist_tracks","track_id=?",arrayOf(trackId))
+            db.delete("rediscovery_session_tracks","track_id=?",arrayOf(trackId))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
@@ -463,6 +626,8 @@ class MusicLibraryManager(context:Context) {
     private val state=LibraryManagementDatabase(appContext)
     private val clapPreferences=appContext.getSharedPreferences("soundprint_clap_scan",Context.MODE_PRIVATE)
     private val accountPreferences=appContext.getSharedPreferences("soundprint_account_security",Context.MODE_PRIVATE)
+    private val rediscoveryRevisionState=MutableStateFlow(0)
+    val rediscoveryRevision:StateFlow<Int> = rediscoveryRevisionState.asStateFlow()
     private fun activeStatsUserId():String?=accountPreferences.getString("listening_stats_sync_user_id",null)?.takeIf { it.isNotBlank() }
 
     fun allSongs(query:String="",sort:TrackSort=TrackSort.TITLE,ascending:Boolean=true)=repository.tracks(query,sort,ascending)
@@ -487,6 +652,29 @@ class MusicLibraryManager(context:Context) {
         return changed
     }
     fun notifyArtworkChanged() { artworkRevisionState.value=artworkRevisionState.value+1 }
+    fun notifyLibraryImported(now:Long=System.currentTimeMillis()) {
+        state.markLibraryImported(now)
+        notifyArtworkChanged()
+    }
+    fun lastLibraryImportAt():Long = state.lastLibraryImportAt()
+    fun getOrCreateRediscoverySession(trackIds:List<String>,moodLabels:List<String>,previewMode:Boolean,now:Long=System.currentTimeMillis()) =
+        state.getOrCreateRediscoverySession(trackIds,moodLabels,previewMode,now)
+    fun rediscoverySession(id:String) = state.rediscoverySession(id)
+    fun markRediscoveryShown(id:String,now:Long=System.currentTimeMillis()) = state.markRediscoveryShown(id,now)
+    fun dismissRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.dismissRediscovery(id,now)
+    fun startRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.startRediscovery(id,now)
+    fun rediscoveryMoodLabels(tracks:List<MusicTrack>):List<String> {
+        val corrections = runCatching {
+            val raw = clapPreferences.getString("mood_corrections",null) ?: return@runCatching emptyMap()
+            val json = JSONObject(raw)
+            json.keys().asSequence().associateWith { json.getString(it) }
+        }.getOrDefault(emptyMap())
+        return tracks.mapNotNull { track ->
+            val corrected = corrections[track.id]
+            val moodId = corrected ?: clapMoodProfile(track)?.primaryMood?.id
+            SoundprintMood.entries.firstOrNull { it.id == moodId }?.title
+        }.distinct().take(4)
+    }
     fun saveClapMoodProfile(track:MusicTrack,scores:Map<String,Float>,embedding:FloatArray) =
         repository.saveClapMoodProfile(track,CLAP_PROFILE_VERSION,scores,embedding)
     fun clapMoodProfile(track:MusicTrack):ClapMoodProfile? =
@@ -702,7 +890,11 @@ class MusicLibraryManager(context:Context) {
     fun recordListeningTime(id:String,listenedMs:Long,durationMs:Long) {
         if(listenedMs<=0L || !SoundprintListeningPreferences.historyEnabled(appContext)) return
         require(repository.track(id)!=null) { "Song not found." }
-        recordHistory(id,HistoryEventType.LISTEN,listenedMs.coerceAtMost(durationMs.takeIf { it>0L } ?: listenedMs),durationMs)
+        val bounded = listenedMs.coerceAtMost(durationMs.takeIf { it>0L } ?: listenedMs)
+        recordHistory(id,HistoryEventType.LISTEN,bounded,durationMs)
+        if (state.recordRediscoveryListening(id,bounded,durationMs,System.currentTimeMillis())) {
+            rediscoveryRevisionState.value = rediscoveryRevisionState.value + 1
+        }
     }
     fun pendingListeningEvents(userId:String,limit:Int=500)=state.pendingHistory(userId,limit)
     fun markListeningEventsSynced(syncIds:List<String>)=state.markHistorySynced(syncIds)
