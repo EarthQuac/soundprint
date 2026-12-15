@@ -3485,6 +3485,9 @@ private fun SettingsScreen(
     var playlistRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.playlistRecommendationsEnabled(settingsContext)) }
     var automaticPlaylistsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.automaticPlaylistsEnabled(settingsContext)) }
     var backgroundActivityEnabled by remember { mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(settingsContext)) }
+    var routineLearningEnabled by remember { mutableStateOf(SoundprintListeningPreferences.routineLearningEnabled(settingsContext)) }
+    var routineRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.routineRecommendationsEnabled(settingsContext)) }
+    var recommendationNotificationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.recommendationNotificationsEnabled(settingsContext)) }
     val scanState by scanner.state.collectAsState()
     var backgroundMoodScan by remember { mutableStateOf(scanner.autoScanEnabled()) }
     LaunchedEffect(scanner) { scanner.refreshSummary() }
@@ -3511,6 +3514,7 @@ private fun SettingsScreen(
             "folder-watch", "history-enabled", "music-recommendations", "playlist-recommendations",
             "automatic-playlists", "background-activity", "custom-artwork", "your-music", "rescan", "tag-editor",
             "history", "backup", "restore", "ignore-clips", "clear-library",
+            "routine-learning", "routine-recommendations", "recommendation-notifications",
             "replay-tutorial", "help-info", "pro", "version"
         ).associateWith { BringIntoViewRequester() }
     }
@@ -3536,6 +3540,9 @@ private fun SettingsScreen(
         Triple("Playlist recommendations", "playlist-recommendations", "smart mixes playlist suggestions disable"),
         Triple("Automatic playlists", "automatic-playlists", "smart playlist rules automatic refresh updates pause"),
         Triple("Background activity", "background-activity", "disable background scans folder watch auto add automation"),
+        Triple("Learn my listening routines", "routine-learning", "personal intelligence routine learning listening habits pro"),
+        Triple("Routine recommendations", "routine-recommendations", "personal intelligence personalised recommendations routine patterns pro"),
+        Triple("Recommendation notifications", "recommendation-notifications", "personal intelligence proactive alerts notifications pro"),
         Triple("Resume playback", "resume", "playback startup launch restore last song"),
         Triple("Remember position", "remember-position", "playback continue progress position"),
         Triple("Double-tap to seek", "double-tap", "playback skip seconds now playing"),
@@ -3587,6 +3594,7 @@ private fun SettingsScreen(
                                         "gapless", "fade", "loudness", "equalizer", "crossfade" -> "Audio"
                                         "mood-scan" -> "Music intelligence"
                                         "history-enabled", "music-recommendations", "playlist-recommendations", "automatic-playlists", "background-activity" -> "Listening & personalization"
+                                        "routine-learning", "routine-recommendations", "recommendation-notifications" -> "Personal Intelligence"
                                         "resume", "remember-position", "double-tap" -> "Playback"
                                         "replace-queue", "auto-add", "folder-watch" -> "Queue"
                                         "custom-artwork", "your-music", "rescan", "tag-editor", "history", "backup", "restore", "ignore-clips", "clear-library" -> "Library"
@@ -3833,6 +3841,58 @@ private fun SettingsScreen(
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_BACKGROUND_ACTIVITY_ENABLED, enabled).apply()
                         if (!enabled) scanner.pause()
                         else if (musicRecommendationsEnabled && scanner.autoScanEnabled()) scanner.startScan()
+                    }
+                }
+            }
+            if (matches("personal intelligence routine routines learn listening habits time aware personalised personalized recommendations notifications alerts pro")) {
+                SettingsSection("PERSONAL INTELLIGENCE") {
+                    SettingsToggleRow(
+                        "Learn my listening routines",
+                        "Let SoundPrint recognise recurring listening patterns from your listening history. This does not change your separate listening-history setting.",
+                        SoundprintProGate.hasPro && routineLearningEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-learning")),
+                        proFeature = true
+                    ) { enabled ->
+                        if (SoundprintProGate.require("Personal Intelligence")) {
+                            routineLearningEnabled = enabled
+                            listeningPreferences.edit()
+                                .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, enabled)
+                                .apply()
+                            if (!enabled) SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
+                            else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                        }
+                    }
+                    SettingsToggleRow(
+                        "Routine recommendations",
+                        "Use the routines SoundPrint has learned to recommend music that fits your usual moments, such as a morning run or evening wind-down.",
+                        SoundprintProGate.hasPro && routineRecommendationsEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-recommendations")),
+                        proFeature = true
+                    ) { enabled ->
+                        if (SoundprintProGate.require("Personal Intelligence")) {
+                            routineRecommendationsEnabled = enabled
+                            listeningPreferences.edit()
+                                .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_RECOMMENDATIONS_ENABLED, enabled)
+                                .apply()
+                            if (!enabled) SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
+                            else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                        }
+                    }
+                    SettingsToggleRow(
+                        "Recommendation notifications",
+                        "Choose whether SoundPrint proactively notifies you when a time-aware or personal routine mix is ready.",
+                        SoundprintProGate.hasPro && recommendationNotificationsEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("recommendation-notifications")),
+                        proFeature = true
+                    ) { enabled ->
+                        if (SoundprintProGate.require("Personal Intelligence")) {
+                            recommendationNotificationsEnabled = enabled
+                            listeningPreferences.edit()
+                                .putBoolean(SoundprintListeningPreferences.KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED, enabled)
+                                .apply()
+                            if (!enabled) SoundprintTimeAwareIntelligence.cancelPendingNotification(settingsContext)
+                            else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                        }
                     }
                 }
             }
