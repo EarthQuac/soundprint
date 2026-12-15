@@ -61,22 +61,34 @@ internal object SoundprintIntelligenceStore {
         val array = runCatching {
             JSONArray(preferences(context).getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
         }.getOrDefault(JSONArray())
+        val now = System.currentTimeMillis()
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
-            if (item.optString("id") == id) {
-                return runCatching {
-                    val ids = item.getJSONArray("trackIds")
-                    SoundprintPrivateRecommendation(
-                        id = item.getString("id"),
-                        title = item.getString("title"),
-                        moodId = item.getString("moodId"),
-                        trackIds = (0 until ids.length()).map { ids.getString(it) },
-                        createdAt = item.getLong("createdAt"),
-                        source = item.optString("source", "TIME_BASED"),
-                        reason = item.optString("reason")
-                    )
-                }.getOrNull()
-            }
+            if (item.optString("id") != id) continue
+            return runCatching {
+                val createdAt = item.getLong("createdAt")
+                require(isPrivateRecommendationFresh(createdAt, now)) { "This recommendation has expired." }
+                val moodId = item.getString("moodId")
+                require(SoundprintMood.entries.any { it.id == moodId }) { "This recommendation contains an unknown mood." }
+                val ids = item.getJSONArray("trackIds")
+                val trackIds = (0 until ids.length())
+                    .map { ids.optString(it) }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(MAX_RECOMMENDATION_TRACKS)
+                require(trackIds.isNotEmpty()) { "This recommendation has no songs." }
+                val source = item.optString("source", "TIME_BASED")
+                require(source == "TIME_BASED" || source == "PERSONAL_ROUTINE") { "This recommendation has an unknown source." }
+                SoundprintPrivateRecommendation(
+                    id = item.getString("id"),
+                    title = item.getString("title").take(100),
+                    moodId = moodId,
+                    trackIds = trackIds,
+                    createdAt = createdAt,
+                    source = source,
+                    reason = item.optString("reason").take(240)
+                )
+            }.getOrNull()
         }
         return null
     }
@@ -100,7 +112,10 @@ internal fun timeBasedVibeIds(hour: Int): List<String> = when (hour.coerceIn(0, 
 }
 
 internal fun hasStrongRoutineEvidence(distinctDays: Int, plays: Int, share: Float): Boolean =
-    distinctDays >= 3 && plays >= 4 && share >= 0.30f
+    distinctDays >= 3 && plays >= 4 && distinctDays <= plays && share.isFinite() && share in 0.30f..1f
+
+internal fun isPrivateRecommendationFresh(createdAt: Long, now: Long): Boolean =
+    createdAt > 0L && createdAt <= now + 5L * 60L * 1000L && now - createdAt <= 30L * 24L * 60L * 60L * 1000L
 
 /** Named intelligence layers: clock context proposes; observed listening habits personalize. */
 internal object SoundprintTimeAwareIntelligence {
