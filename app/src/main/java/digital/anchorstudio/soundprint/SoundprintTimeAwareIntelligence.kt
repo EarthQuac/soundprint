@@ -309,6 +309,23 @@ class SoundprintIntelligenceWorker(
         // The periodic check and post-scan check are separate WorkManager jobs. Serialize
         // their final delivery so they cannot race and emit two nudges for the same local day.
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            // Re-check mutable privacy and library state after ranking. Settings or the library
+            // may have changed while CLAP profiles and listening history were being evaluated.
+            if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
+                SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
+                return Result.success()
+            }
+            if (chosen.third == "PERSONAL_ROUTINE") {
+                val stillEnabled = SoundprintListeningPreferences.historyEnabled(app)
+                val stillSupported = stillEnabled &&
+                    learnedRoutineMood(manager, profiles, corrections, currentHour, now)?.id == mood.id
+                if (!stillSupported) {
+                    SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(app)
+                    return noRecommendation()
+                }
+            }
+            val currentTrackIds = manager.allSongs().map { it.id }.toSet()
+            if (recommendation.trackIds.any { it !in currentTrackIds }) return noRecommendation()
             if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
             if (!SoundprintIntelligenceStore.save(app, recommendation)) return Result.success()
             val delivered = if (isAppForeground(app)) {
