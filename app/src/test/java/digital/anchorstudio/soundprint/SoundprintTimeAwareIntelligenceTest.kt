@@ -56,3 +56,56 @@ class SoundprintTimeAwareIntelligenceTest {
         assertTrue(hasStrongRoutineEvidence(distinctDays = 4, plays = 8, share = 0.4f))
     }
 }
+
+
+@RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35])
+class SoundprintIntelligenceStoreTest {
+    private val context = org.robolectric.RuntimeEnvironment.getApplication()
+
+    @org.junit.Before fun resetStore() {
+        SoundprintIntelligenceStore.clearAll(context)
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, true)
+            .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, true)
+            .commit()
+    }
+
+    private fun recommendation(source: String) = SoundprintPrivateRecommendation(
+        id = java.util.UUID.randomUUID().toString(),
+        title = "Focus Mix",
+        moodId = "focus",
+        trackIds = listOf("track-a", "track-b", "track-c", "track-d"),
+        createdAt = System.currentTimeMillis(),
+        source = source,
+        reason = "A useful mix."
+    )
+
+    @Test fun savingARecommendationIsIdempotentAndCanBeResetAfterPlaylistDeletion() {
+        val item = recommendation("TIME_BASED")
+        assertTrue(SoundprintIntelligenceStore.save(context, item))
+        assertTrue(SoundprintIntelligenceStore.markSaved(context, item.id, "playlist-a"))
+        assertEquals("playlist-a", SoundprintIntelligenceStore.savedPlaylistId(context, item.id))
+        assertFalse(SoundprintIntelligenceStore.markSaved(context, item.id, "playlist-b"))
+        assertTrue(SoundprintIntelligenceStore.clearSaved(context, item.id))
+        assertEquals(null, SoundprintIntelligenceStore.savedPlaylistId(context, item.id))
+    }
+
+    @Test fun recommendationRetrievalHonorsBothPersonalizationOptOuts() {
+        val routine = recommendation("PERSONAL_ROUTINE")
+        assertTrue(SoundprintIntelligenceStore.save(context, routine))
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, false)
+            .commit()
+        assertEquals(null, SoundprintIntelligenceStore.get(context, routine.id))
+
+        val timeBased = recommendation("TIME_BASED")
+        assertTrue(SoundprintIntelligenceStore.save(context, timeBased))
+        assertEquals(timeBased.id, SoundprintIntelligenceStore.get(context, timeBased.id)?.id)
+
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, false)
+            .commit()
+        assertEquals(null, SoundprintIntelligenceStore.get(context, timeBased.id))
+    }
+}
