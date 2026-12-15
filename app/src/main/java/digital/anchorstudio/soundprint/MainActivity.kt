@@ -2163,7 +2163,7 @@ private fun HomeScreen(
         val lastImportAt = withContext(Dispatchers.IO) { libraryManager.lastLibraryImportAt() }
         if (lastImportAt <= 0L) return@LaunchedEffect
         val now = System.currentTimeMillis()
-        val snapshot = withContext(Dispatchers.IO) {
+        val candidateSnapshot = withContext(Dispatchers.IO) {
             val tracks = libraryManager.allSongs(sort = TrackSort.DATE_ADDED, ascending = false)
             val eligible = SoundprintRediscoveryEngine.candidates(
                 tracks = tracks,
@@ -2171,26 +2171,27 @@ private fun HomeScreen(
                 now = now,
                 previewMode = BuildConfig.DEBUG
             )
-            Triple(eligible, libraryManager.rediscoveryMoodLabels(eligible), tracks)
+            eligible to libraryManager.rediscoveryMoodLabels(eligible)
         }
-        if (snapshot.first.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) {
+        if (candidateSnapshot.first.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) {
             rediscoverySession = null
             rediscoveryTracks = emptyList()
             return@LaunchedEffect
         }
         val session = withContext(Dispatchers.IO) {
             libraryManager.getOrCreateRediscoverySession(
-                trackIds = snapshot.first.map { it.id },
-                moodLabels = snapshot.second,
+                trackIds = candidateSnapshot.first.map { it.id },
+                moodLabels = candidateSnapshot.second,
                 previewMode = BuildConfig.DEBUG,
                 now = now
             )
         }
-        val shouldShow = session != null && session.completedAt == null &&
-            withContext(Dispatchers.IO) { libraryManager.markRediscoveryShown(session.id, now) }
+        val sessionId = session?.id
+        val shouldShow = sessionId != null && session?.completedAt == null &&
+            withContext(Dispatchers.IO) { libraryManager.markRediscoveryShown(sessionId, now) }
         if (shouldShow && session != null) {
             rediscoverySession = session
-            rediscoveryTracks = snapshot.first
+            rediscoveryTracks = candidateSnapshot.first
         } else {
             rediscoverySession = null
             rediscoveryTracks = emptyList()
