@@ -736,9 +736,12 @@ class MusicLibraryManager(context:Context) {
     fun restoreBackup(input:java.io.InputStream, replaceExisting:Boolean=false):Int {
         val bytes = readLibraryBackup(input)
         val root = JSONObject(bytes.toString(Charsets.UTF_8))
-        val restoredLibrary = repository.restoreBackup(root, replaceExisting)
-        val restoredManagement = state.restoreBackupTables(root.optJSONObject("managementTables") ?: JSONObject(), replaceExisting)
-        return restoredLibrary + restoredManagement
+        return synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            if (replaceExisting) SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
+            val restoredLibrary = repository.restoreBackup(root, replaceExisting)
+            val restoredManagement = state.restoreBackupTables(root.optJSONObject("managementTables") ?: JSONObject(), replaceExisting)
+            restoredLibrary + restoredManagement
+        }
     }
 
     fun createPlaylist(name:String,trackIds:List<String> = emptyList()):String {
