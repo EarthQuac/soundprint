@@ -43,6 +43,15 @@ class PlaybackEngineTest {
         isFavorite = false, playCount = 0, lastPlayedAt = null, contentHash = "hash"
     )
 
+    @Test fun explicitQueueReplacementOverridesTheGlobalAppendPreference() {
+        assertFalse(shouldAppendToExistingQueue(true, preferenceAppend = true, currentQueueCount = 12))
+        assertFalse(shouldAppendToExistingQueue(true, preferenceAppend = false, currentQueueCount = 12))
+        assertTrue(shouldAppendToExistingQueue(false, preferenceAppend = true, currentQueueCount = 12))
+        assertFalse(shouldAppendToExistingQueue(null, preferenceAppend = false, currentQueueCount = 12))
+        assertTrue(shouldAppendToExistingQueue(null, preferenceAppend = true, currentQueueCount = 12))
+        assertFalse(shouldAppendToExistingQueue(false, preferenceAppend = true, currentQueueCount = 0))
+    }
+
     @Test fun explicitShuffleStartAvoidsRepeatingThePreviousShuffleStart() {
         val ids = listOf("track-a", "track-b", "track-c", "track-d")
         repeat(100) {
