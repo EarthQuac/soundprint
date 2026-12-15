@@ -13,6 +13,12 @@ class SoundprintTimeAwareIntelligenceTest {
         assertTrue(timeBasedVibeIds(23).contains("sleep"))
     }
 
+    @Test fun everyTimeBasedCandidateIsARealCuratedMoodOrMoment() {
+        val ids = (0..23).flatMap(::timeBasedVibeIds).distinct()
+        assertTrue(ids.isNotEmpty())
+        assertTrue(ids.all { id -> SoundprintMood.entries.any { it.id == id } })
+    }
+
     @Test fun personalRoutineRequiresRepeatedEvidenceAcrossDays() {
         assertFalse(hasStrongRoutineEvidence(distinctDays = 1, plays = 8, share = 0.8f))
         assertFalse(hasStrongRoutineEvidence(distinctDays = 3, plays = 3, share = 0.8f))
