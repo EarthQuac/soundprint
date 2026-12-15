@@ -760,6 +760,7 @@ class MusicLibraryManager(context:Context) {
     fun smartPlaylists()=nativeSmartPlaylistPresets()+state.smartPlaylists().filterNot { saved -> nativeSmartPlaylistPresets().any { it.id==saved.id } }
     fun deleteSmartPlaylist(id:String)=state.deleteSmartPlaylist(id)
     fun evaluateSmartPlaylist(id:String,profiles:Map<String,AudioRuleProfile> = emptyMap()):List<MusicTrack> {
+        if (!SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext)) return emptyList()
         val playlist=smartPlaylists().firstOrNull { it.id==id } ?: return emptyList()
         val snapshot = smartPlaylistContext()
         val context = if (profiles.isEmpty()) snapshot else snapshot.copy(audioProfiles = snapshot.audioProfiles + profiles)
