@@ -198,7 +198,7 @@ fun SoundprintPlaylistsScreen(
             val tracks = libraryManager.allSongs()
             val smart = libraryManager.smartPlaylists()
             val smartContext = libraryManager.smartPlaylistContext(tracks)
-            val results = smart.associate { it.id to evaluateNativeSmartPlaylist(it, smartContext) }
+            val results = libraryManager.evaluateSmartPlaylists(smartContext)
             val historyEnabled = SoundprintListeningPreferences.historyEnabled(context)
             val recent = if (historyEnabled) {
                 libraryManager.listeningHistory(500).mapNotNull { it.second }.distinctBy { it.id }.take(30)
