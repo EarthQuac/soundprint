@@ -1633,7 +1633,8 @@ class SoundprintPlaybackService : MediaSessionService() {
 class SoundprintPlaybackConnection(
     context: Context,
     private val onConnected: (MediaController) -> Unit = {},
-    private val onPlayRequested: () -> Unit = {}
+    private val onPlayRequested: () -> Unit = {},
+    private val onPlayFailed: (String) -> Unit = {}
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executor { command -> mainHandler.post(command) }
@@ -1776,6 +1777,9 @@ class SoundprintPlaybackConnection(
             }
         }.onFailure { error ->
             Log.e("SoundprintPlayback", "Could not start the requested music queue.", error)
+            mainHandler.post {
+                if (!closed) onPlayFailed(error.message?.takeIf { it.isNotBlank() } ?: "SoundPrint could not start this mix.")
+            }
         }
     }
 
