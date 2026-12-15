@@ -1,0 +1,308 @@
+package digital.anchorstudio.soundprint
+
+import android.app.ActivityManager
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class SoundprintPrivateRecommendation(
+    val id: String,
+    val title: String,
+    val moodId: String,
+    val trackIds: List<String>,
+    val createdAt: Long,
+    val source: String,
+    val reason: String
+)
+
+/** Private intelligence presets never enter managed_playlists unless the user explicitly saves one. */
+internal object SoundprintIntelligenceStore {
+    private const val PREFS = "soundprint_intelligence_private"
+    private const val KEY_RECOMMENDATIONS = "recommendations_v1"
+
+    private fun preferences(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun save(context: Context, recommendation: SoundprintPrivateRecommendation) {
+        val prefs = preferences(context)
+        val existing = runCatching {
+            JSONArray(prefs.getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
+        }.getOrDefault(JSONArray())
+        val next = JSONArray()
+        next.put(recommendation.toJson())
+        for (index in 0 until existing.length()) {
+            val item = existing.optJSONObject(index) ?: continue
+            if (item.optString("id") != recommendation.id &&
+                System.currentTimeMillis() - item.optLong("createdAt", 0L) < 30L * 24L * 60L * 60L * 1000L &&
+                next.length() < 20
+            ) next.put(item)
+        }
+        prefs.edit().putString(KEY_RECOMMENDATIONS, next.toString()).apply()
+    }
+
+    fun get(context: Context, id: String): SoundprintPrivateRecommendation? {
+        val array = runCatching {
+            JSONArray(preferences(context).getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
+        }.getOrDefault(JSONArray())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            if (item.optString("id") == id) {
+                return runCatching {
+                    val ids = item.getJSONArray("trackIds")
+                    SoundprintPrivateRecommendation(
+                        id = item.getString("id"),
+                        title = item.getString("title"),
+                        moodId = item.getString("moodId"),
+                        trackIds = (0 until ids.length()).map { ids.getString(it) },
+                        createdAt = item.getLong("createdAt"),
+                        source = item.optString("source", "TIME_BASED"),
+                        reason = item.optString("reason")
+                    )
+                }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    private fun SoundprintPrivateRecommendation.toJson() = JSONObject().apply {
+        put("id", id)
+        put("title", title)
+        put("moodId", moodId)
+        put("trackIds", JSONArray(trackIds))
+        put("createdAt", createdAt)
+        put("source", source)
+        put("reason", reason)
+    }
+}
+
+internal fun timeBasedVibeIds(hour: Int): List<String> = when (hour.coerceIn(0, 23)) {
+    in 5..9 -> listOf("morning_run", "work_out", "energize", "hype", "feel_good")
+    in 10..15 -> listOf("studying", "focus", "feel_good", "energize")
+    in 16..20 -> listOf("after_work", "wind_down", "winding_down", "peaceful")
+    else -> listOf("sleep", "peaceful", "night_walking", "wind_down")
+}
+
+internal fun hasStrongRoutineEvidence(distinctDays: Int, plays: Int, share: Float): Boolean =
+    distinctDays >= 3 && plays >= 4 && share >= 0.30f
+
+/** Named intelligence layers: clock context proposes; observed listening habits personalize. */
+internal object SoundprintTimeAwareIntelligence {
+    const val ENABLED_KEY = "time_aware_intelligence_enabled"
+    private const val PERIODIC_WORK = "soundprint_time_aware_intelligence"
+    private const val EVALUATION_WORK = "soundprint_time_aware_intelligence_once"
+
+    fun schedule(context: Context) {
+        val request = PeriodicWorkRequestBuilder<SoundprintIntelligenceWorker>(15, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+            PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, request
+        )
+    }
+
+    fun evaluateAfterLibraryScan(context: Context) {
+        val request = OneTimeWorkRequestBuilder<SoundprintIntelligenceWorker>()
+            .setInitialDelay(1, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            EVALUATION_WORK, ExistingWorkPolicy.REPLACE, request
+        )
+    }
+}
+
+class SoundprintIntelligenceWorker(
+    context: Context,
+    parameters: WorkerParameters
+) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext
+        val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(SoundprintTimeAwareIntelligence.ENABLED_KEY, true)) return Result.success()
+        if (!SoundprintListeningPreferences.historyEnabled(app)) return Result.success()
+        if (isAppForeground(app)) return Result.success()
+
+        val queue = PlaybackQueueStore(app).read()
+        if (queue.wasPlaying && System.currentTimeMillis() - queue.savedAtMs < 10L * 60L * 1000L) return Result.success()
+
+        val now = System.currentTimeMillis()
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(now))
+        if (prefs.getString("last_nudge_day", null) == day) return Result.success()
+
+        val manager = MusicLibraryManager.getInstance(app)
+        val tracks = manager.allSongs().filter { it.uri.isNotBlank() }
+        if (tracks.isEmpty()) return Result.success()
+        val trackById = tracks.associateBy { it.id }
+        val profiles = tracks.mapNotNull { track ->
+            manager.clapMoodProfile(track)?.let { track.id to it }
+        }.toMap()
+        if (profiles.isEmpty()) return Result.success()
+
+        val calendar = Calendar.getInstance()
+        calendar.timeInMillis = now
+        val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
+        val routine = learnedRoutineMood(manager, profiles, currentHour, now)
+        val routineMatches = routine?.let { rankedMatches(it, tracks, profiles) }.orEmpty()
+        val chosen = if (routine != null && routineMatches.size >= MIN_MATCHES) {
+            Triple(routine, routineMatches, "PERSONAL_ROUTINE")
+        } else {
+            val timeCandidates = timeBasedVibeIds(currentHour).mapNotNull { id ->
+                val candidate = SoundprintMood.entries.firstOrNull { it.id == id } ?: return@mapNotNull null
+                val matches = rankedMatches(candidate, tracks, profiles)
+                if (matches.size < MIN_MATCHES) null else candidate to matches
+            }.maxByOrNull { (_, matches) ->
+                matches.take(12).map { it.second }.average() + (matches.size.coerceAtMost(30) * 0.002)
+            } ?: return Result.success()
+            Triple(timeCandidates.first, timeCandidates.second, "TIME_BASED")
+        }
+
+        val mood = chosen.first
+        val recommendationId = UUID.randomUUID().toString()
+        val timeLabel = when (currentHour) {
+            in 5..9 -> "the morning"
+            in 10..15 -> "the day"
+            in 16..20 -> "this evening"
+            else -> "late night"
+        }
+        val reason = if (chosen.third == "PERSONAL_ROUTINE") {
+            "You often listen to " + mood.title.lowercase(Locale.ROOT) + " around this time."
+        } else {
+            "It's " + timeLabel + ", and these songs fit the moment."
+        }
+        val recommendation = SoundprintPrivateRecommendation(
+            id = recommendationId,
+            title = mood.title + " Mix",
+            moodId = mood.id,
+            trackIds = chosen.second.map { it.first.id }.distinct(),
+            createdAt = now,
+            source = chosen.third,
+            reason = reason
+        )
+        if (recommendation.trackIds.size < MIN_MATCHES || recommendation.trackIds.any { it !in trackById }) return Result.success()
+
+        SoundprintIntelligenceStore.save(app, recommendation)
+        postRecommendationNotification(app, recommendation, chosen.second.size)
+        prefs.edit().putString("last_nudge_day", day).putString("last_nudge_id", recommendationId).apply()
+        return Result.success()
+    }
+
+    private fun learnedRoutineMood(
+        manager: MusicLibraryManager,
+        profiles: Map<String, ClapMoodProfile>,
+        currentHour: Int,
+        now: Long
+    ): SoundprintMood? {
+        val since = now - 28L * 24L * 60L * 60L * 1000L
+        val samples = manager.listeningEvents(10000)
+            .asSequence()
+            .filter { it.type == HistoryEventType.PLAY && it.timestamp in since..now }
+            .filter { event ->
+                val c = Calendar.getInstance().apply { timeInMillis = event.timestamp }
+                val distance = kotlin.math.abs(c.get(Calendar.HOUR_OF_DAY) - currentHour)
+                minOf(distance, 24 - distance) <= 1
+            }
+            .mapNotNull { event ->
+                val profile = profiles[event.trackId] ?: return@mapNotNull null
+                val mood = SoundprintMood.entries
+                    .mapNotNull { candidate -> profile.similarity(candidate)?.let { candidate to it } }
+                    .filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
+                    .maxByOrNull { it.second }?.first ?: return@mapNotNull null
+                val c = Calendar.getInstance().apply { timeInMillis = event.timestamp }
+                val dayKey = c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR)
+                mood to dayKey
+            }
+            .toList()
+        if (samples.isEmpty()) return null
+        val ranked = samples.groupBy { it.first }.mapValues { (_, values) ->
+            values.size to values.map { it.second }.distinct().size
+        }.filterValues { (plays, days) ->
+            hasStrongRoutineEvidence(days, plays, plays.toFloat() / samples.size.toFloat())
+        }
+        return ranked.maxByOrNull { (_, counts) ->
+            counts.first.toFloat() / samples.size.toFloat() + counts.second * 0.01f
+        }?.key
+    }
+
+    private fun rankedMatches(
+        mood: SoundprintMood,
+        tracks: List<MusicTrack>,
+        profiles: Map<String, ClapMoodProfile>
+    ): List<Pair<MusicTrack, Float>> = tracks.mapNotNull { track ->
+        val profile = profiles[track.id] ?: return@mapNotNull null
+        val score = clapMoodMatchScore(profile, null, mood.id) ?: return@mapNotNull null
+        if (!score.isFinite() || score < CLAP_MOOD_CONFIDENCE_THRESHOLD) null else track to score
+    }.sortedByDescending { it.second }.take(MAX_RECOMMENDATION_TRACKS)
+
+    private fun postRecommendationNotification(
+        context: Context,
+        recommendation: SoundprintPrivateRecommendation,
+        count: Int
+    ) {
+        SoundprintNotificationCenter.ensureChannel(
+            context,
+            CHANNEL_ID,
+            "Music nudges",
+            "Personalized music suggestions from SoundPrint intelligence",
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
+        val intent = Intent(context, SoundprintIntelligenceRecommendationActivity::class.java)
+            .putExtra(SoundprintIntelligenceRecommendationActivity.EXTRA_RECOMMENDATION_ID, recommendation.id)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            recommendation.id.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = when (recommendation.moodId) {
+            "morning_run" -> "Going on a morning run?"
+            "studying" -> "Time to focus?"
+            "after_work" -> "Unwinding after work?"
+            "sleep" -> "Winding down for the night?"
+            "work_out" -> "Ready to get moving?"
+            "hype" -> "Need a little more energy?"
+            else -> "Music for this moment?"
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_notification)
+            .setColor(SoundprintNotificationCenter.accentColor(context))
+            .setContentTitle(title)
+            .setContentText(recommendation.reason + " " + count + " songs are ready.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                recommendation.reason + " " + count + " songs from your library are ready. Tap to explore your " + recommendation.title + "."
+            ))
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .build()
+        SoundprintNotificationCenter.post(context, NOTIFICATION_ID, notification)
+    }
+
+    private fun isAppForeground(context: Context): Boolean {
+        val state = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(state)
+        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private companion object {
+        const val MIN_MATCHES = 4
+        const val MAX_RECOMMENDATION_TRACKS = 40
+        const val CHANNEL_ID = "soundprint_time_aware_nudges"
+        const val NOTIFICATION_ID = 4520
+    }
+}
