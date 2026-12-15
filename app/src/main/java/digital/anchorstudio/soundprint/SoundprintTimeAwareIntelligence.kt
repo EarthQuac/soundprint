@@ -194,7 +194,7 @@ class SoundprintIntelligenceWorker(
 
         val queue = PlaybackQueueStore(app).read()
         val queueAge = System.currentTimeMillis() - queue.savedAtMs
-        if (queue.wasPlaying && queue.savedAtMs > 0L && queueAge in 0L until PLAYBACK_ACTIVE_GRACE_MS) return Result.success()
+        if (queue.wasPlaying && queue.savedAtMs > 0L && queueAge < PLAYBACK_ACTIVE_GRACE_MS) return Result.success()
 
         val foregroundAtStart = isAppForeground(app)
         if (!foregroundAtStart) {
@@ -268,7 +268,8 @@ class SoundprintIntelligenceWorker(
                     .putExtra(SoundprintIntelligenceRecommendationActivity.EXTRA_RECOMMENDATION_ID, recommendation.id)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 SoundprintNotificationCenter.infoWithAction(
-                    recommendation.reason,
+                    notificationTitle(recommendation.moodId),
+                    "${recommendation.trackIds.size} songs are ready. ${recommendation.reason}",
                     "Open mix"
                 ) { app.startActivity(openIntent) }
                 true
@@ -356,15 +357,7 @@ class SoundprintIntelligenceWorker(
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val title = when (recommendation.moodId) {
-            "morning_run" -> "Going on a morning run?"
-            "studying" -> "Time to focus?"
-            "after_work" -> "Unwinding after work?"
-            "sleep" -> "Winding down for the night?"
-            "work_out" -> "Ready to get moving?"
-            "hype" -> "Need a little more energy?"
-            else -> "Music for this moment?"
-        }
+        val title = notificationTitle(recommendation.moodId)
         if (!canPostSystemNotification(context)) return false
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notification)
@@ -380,6 +373,20 @@ class SoundprintIntelligenceWorker(
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .build()
         return SoundprintNotificationCenter.post(context, NOTIFICATION_ID, notification)
+    }
+
+    private fun notificationTitle(moodId: String): String = when (moodId) {
+        "morning_run" -> "Going on a morning run?"
+        "studying" -> "Time to focus?"
+        "after_work" -> "Unwinding after work?"
+        "sleep" -> "Winding down for the night?"
+        "work_out" -> "Ready to get moving?"
+        "hype" -> "Need a little more energy?"
+        "party" -> "Making plans tonight?"
+        "road_trip" -> "Hitting the road?"
+        "night_walking" -> "Going for a night walk?"
+        "rainy_night_drive" -> "A rainy-night drive?"
+        else -> "Music for this moment?"
     }
 
     private fun ensureNotificationChannel(context: Context) {
