@@ -166,7 +166,7 @@ internal object SoundprintTimeAwareIntelligence {
     fun clearPrivateRecommendations(context: Context) {
         SoundprintIntelligenceStore.clear(context)
         val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
-        prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").commit()
+        prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").remove("last_evaluation_at").commit()
         SoundprintNotificationCenter.cancel(context, 4520)
     }
 
