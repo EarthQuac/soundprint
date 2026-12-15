@@ -1698,7 +1698,12 @@ class SoundprintPlaybackConnection(
         val requestedIndex = startIndex.coerceIn(tracks.indices)
         val ignoreClips = pausePreferences.getBoolean("ignore_short_tracks", false)
         val eligible = tracks.withIndex().filter { !ignoreClips || it.value.durationMs >= 30_000L }
-        if (eligible.isEmpty()) return
+        if (eligible.isEmpty()) {
+            mainHandler.post {
+                if (!closed) onPlayFailed("Every song in this mix is shorter than your current playback limit.")
+            }
+            return
+        }
 
         // Do not mutate global playback settings until a playable queue is guaranteed.
         if (playlistPreset != null && presetEntitled) applyPlaylistPreset(playlistPreset)
