@@ -70,6 +70,34 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
                 lineHeight = 19.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Column(
+                Modifier.fillMaxWidth().padding(top = 24.dp).clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Cloud sync", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            if (cloudSyncEnabled) "Automatic cloud transfer is on."
+                            else "Cloud uploads and downloads are paused.",
+                            fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    SoundprintSwitch(checked = cloudSyncEnabled, onCheckedChange = { enabled ->
+                        val saved = SoundprintListeningPreferences.preferences(context).edit()
+                            .putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()
+                        if (saved) {
+                            cloudSyncEnabled = enabled
+                            ListeningStatsSync.onCloudSyncPreferenceChanged(context, enabled)
+                        }
+                    })
+                }
+                Text(
+                    "Cloud sync also requires Listening history to be on, a signed-in account and an internet connection.",
+                    fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             TextButton(onClick = onBack, modifier = Modifier.padding(top = 12.dp)) { Text("Back") }
         }
         return
