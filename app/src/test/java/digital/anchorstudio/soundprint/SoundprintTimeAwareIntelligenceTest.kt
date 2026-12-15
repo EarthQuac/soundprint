@@ -88,7 +88,7 @@ class SoundprintIntelligenceStoreTest {
         assertEquals("playlist-a", SoundprintIntelligenceStore.savedPlaylistId(context, item.id))
         assertFalse(SoundprintIntelligenceStore.markSaved(context, item.id, "playlist-b"))
         assertTrue(SoundprintIntelligenceStore.clearSaved(context, item.id))
-        assertEquals(null, SoundprintIntelligenceStore.savedPlaylistId(context, item.id))
+        assertTrue(SoundprintIntelligenceStore.savedPlaylistId(context, item.id) == null)
     }
 
     @Test fun recommendationRetrievalHonorsBothPersonalizationOptOuts() {
