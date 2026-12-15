@@ -198,4 +198,27 @@ class NativeSmartPlaylistMoodTest {
         assertEquals(listOf(chillTrack, focusTrack), evaluateNativeSmartPlaylist(moodPlaylist("focus"), context))
     }
 
+    @Test fun automaticPlaylistsPreferenceControlsAllScreenResultCalculations() {
+        val matching = track("content://music/smart-playlist-preference-match").copy(genre = "Electronic")
+        val notMatching = track("content://music/smart-playlist-preference-no-match").copy(genre = "Rock")
+        val playlist = NativeSmartPlaylist(
+            id = "preference-test",
+            name = "Electronic",
+            groups = listOf(SmartConditionGroup(conditions = listOf(
+                SmartCondition(field = SmartField.GENRE, operator = SmartOperator.EQ, value = "Electronic")
+            )))
+        )
+        val context = SmartPlaylistContext(
+            tracks = listOf(matching, notMatching),
+            stats = emptyMap()
+        )
+
+        val enabledResults = evaluateSmartPlaylistResults(true, listOf(playlist), context)
+        assertEquals(listOf(matching), enabledResults[playlist.id])
+
+        val pausedResults = evaluateSmartPlaylistResults(false, listOf(playlist), context)
+        assertEquals(emptyList<MusicTrack>(), pausedResults[playlist.id])
+        assertTrue(pausedResults.containsKey(playlist.id))
+    }
+
 }
