@@ -61,6 +61,7 @@ internal object SoundprintIntelligenceStore {
     }
 
     fun get(context: Context, id: String): SoundprintPrivateRecommendation? {
+        if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) return null
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(context)) return null
         val array = runCatching {
             JSONArray(preferences(context).getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
@@ -220,6 +221,10 @@ internal object SoundprintTimeAwareIntelligence {
         workManager.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
+    fun cancelPendingNotification(context: Context) {
+        SoundprintNotificationCenter.cancel(context, 4520)
+    }
+
     fun clearPrivateRecommendations(context: Context) {
         SoundprintIntelligenceStore.clearAll(context)
         val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
@@ -253,6 +258,11 @@ class SoundprintIntelligenceWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext
         val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
+        if (!SoundprintProGate.isResolved) return Result.retry()
+        if (!SoundprintProGate.hasPro) {
+            SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
+            return Result.success()
+        }
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
             SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
             return Result.success()
@@ -263,7 +273,8 @@ class SoundprintIntelligenceWorker(
         if (queue.wasPlaying && queue.savedAtMs > 0L && queueAge < PLAYBACK_ACTIVE_GRACE_MS) return Result.success()
 
         val foregroundAtStart = isAppForeground(app)
-        if (!foregroundAtStart) {
+        val notificationsEnabled = SoundprintListeningPreferences.recommendationNotificationsEnabled(app)
+        if (!foregroundAtStart && notificationsEnabled) {
             ensureNotificationChannel(app)
             if (!canPostSystemNotification(app)) return Result.success()
         }
@@ -291,7 +302,10 @@ class SoundprintIntelligenceWorker(
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = now
         val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
-        val routine = if (SoundprintListeningPreferences.historyEnabled(app)) learnedRoutineMood(manager, profiles, corrections, currentHour, now) else null
+        val routineEnabled = SoundprintListeningPreferences.historyEnabled(app) &&
+            SoundprintListeningPreferences.routineLearningEnabled(app) &&
+            SoundprintListeningPreferences.routineRecommendationsEnabled(app)
+        val routine = if (routineEnabled) learnedRoutineMood(manager, profiles, corrections, currentHour, now) else null
         val routineMatches = routine?.let { rankedMatches(it, tracks, profiles, corrections) }.orEmpty()
         val chosen = if (routine != null && routineMatches.size >= MIN_MATCHES) {
             Triple(routine, routineMatches, "PERSONAL_ROUTINE")
@@ -335,12 +349,15 @@ class SoundprintIntelligenceWorker(
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
             // Re-check mutable privacy and library state after ranking. Settings or the library
             // may have changed while CLAP profiles and listening history were being evaluated.
-            if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
+            if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro ||
+                !SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
                 SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
                 return Result.success()
             }
             if (chosen.third == "PERSONAL_ROUTINE") {
-                val stillEnabled = SoundprintListeningPreferences.historyEnabled(app)
+                val stillEnabled = SoundprintListeningPreferences.historyEnabled(app) &&
+                    SoundprintListeningPreferences.routineLearningEnabled(app) &&
+                    SoundprintListeningPreferences.routineRecommendationsEnabled(app)
                 val stillSupported = stillEnabled &&
                     learnedRoutineMood(manager, profiles, corrections, currentHour, now)?.id == mood.id
                 if (!stillSupported) {
@@ -352,7 +369,9 @@ class SoundprintIntelligenceWorker(
             if (recommendation.trackIds.any { it !in currentTrackIds }) return noRecommendation()
             if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
             if (!SoundprintIntelligenceStore.save(app, recommendation)) return Result.success()
-            val delivered = if (isAppForeground(app)) {
+            val delivered = if (!SoundprintListeningPreferences.recommendationNotificationsEnabled(app)) {
+                false
+            } else if (isAppForeground(app)) {
                 val openIntent = Intent(app, SoundprintIntelligenceRecommendationActivity::class.java)
                     .putExtra(SoundprintIntelligenceRecommendationActivity.EXTRA_RECOMMENDATION_ID, recommendation.id)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
