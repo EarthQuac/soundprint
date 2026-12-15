@@ -1172,6 +1172,7 @@ private fun SmartPlaylistDetailNative(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val proAccess = LocalSoundprintProUiAccess.current
+    val automaticUpdatesEnabled = SoundprintListeningPreferences.automaticPlaylistsEnabled(context)
     val presetStore = remember(context) { PlaylistPlaybackPresetStore(context) }
     val defaultPreset = remember(smartId) { defaultSmartPlaylistPreset(smartId) }
     var preset by remember(smartId) { mutableStateOf(presetStore.get(smartId, defaultPreset ?: PlaylistPlaybackPreset())) }
@@ -1256,7 +1257,13 @@ private fun SmartPlaylistDetailNative(
             Spacer(Modifier.height(18.dp))
             NativeArtwork(tracks.firstNotNullOfOrNull { it.artworkUri }, smartId, Modifier.size(160.dp).align(Alignment.CenterHorizontally), 24)
             Text(title, Modifier.fillMaxWidth().padding(top = 13.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text("${tracks.size} songs${if (isRule) " · Updates automatically" else ""}", Modifier.fillMaxWidth().padding(top = 3.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "${tracks.size} songs${if (isRule) if (automaticUpdatesEnabled) " · Auto-updating" else " · Updates paused in Settings" else ""}",
+                Modifier.fillMaxWidth().padding(top = 3.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Button(onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, shuffle = preset.shuffle, playlistPreset = preset, randomStart = preset.shuffle) else playback.playTracks(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape) {
                     SoundprintIcon(SoundprintIcons.Play, null); Spacer(Modifier.width(5.dp)); Text("Play")
@@ -1276,8 +1283,23 @@ private fun SmartPlaylistDetailNative(
             }
             Spacer(Modifier.height(12.dp))
             if (tracks.isEmpty()) {
-                Text("No matching songs yet", Modifier.fillMaxWidth().padding(top = 32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Text("This playlist updates automatically when songs in your library match its rules.", Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (isRule && !automaticUpdatesEnabled) "Automatic updates are paused" else "No matching songs yet",
+                    Modifier.fillMaxWidth().padding(top = 32.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    if (isRule && !automaticUpdatesEnabled) "Your smart playlist and rules are saved. Turn Automatic playlists back on in Settings to refresh its matches."
+                    else "This playlist updates automatically when songs in your library match its rules.",
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             } else tracks.forEachIndexed { index, track ->
                 NativeTrackRow(
                     track,
