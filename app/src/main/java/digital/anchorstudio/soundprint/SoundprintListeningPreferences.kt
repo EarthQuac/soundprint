@@ -18,6 +18,7 @@ internal object SoundprintListeningPreferences {
     const val KEY_ROUTINE_LEARNING_ENABLED = "routine_learning_enabled"
     const val KEY_ROUTINE_RECOMMENDATIONS_ENABLED = "routine_recommendations_enabled"
     const val KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED = "recommendation_notifications_enabled"
+    const val KEY_REDISCOVERY_ENABLED = "rediscovery_enabled"
 
     fun preferences(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -45,4 +46,7 @@ internal object SoundprintListeningPreferences {
 
     fun recommendationNotificationsEnabled(context: Context): Boolean =
         preferences(context).getBoolean(KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED, true)
+
+    fun rediscoveryEnabled(context: Context): Boolean =
+        preferences(context).getBoolean(KEY_REDISCOVERY_ENABLED, true)
 }
