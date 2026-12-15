@@ -742,6 +742,8 @@ fun ClapDiscoverScreen(
             val songSnapshot = tracks
             val correctionSnapshot = corrections
             recommendations = emptyList()
+            allMatchedTracks = emptyList()
+            matchCount = 0
             recommendationsLoading = true
             recommendationError = null
             try {
@@ -1321,13 +1323,14 @@ fun ClapDiscoverScreen(
     if (moodActionsOpen) {
         val actionSubtitle = when {
             recommendationsLoading -> "Refreshing your matches"
-            else -> "$matchCount ${if (matchCount == 1) "song" else "songs"} match${if (matchCount == 1) "es" else ""}"
+            else -> "$matchCount matching ${if (matchCount == 1) "song" else "songs"}"
         }
         SoundprintTab(
             title = selectedChoice.title,
             subtitle = actionSubtitle + if (instrumentalOnly) " · Instrumental only" else "",
             icon = discoverChoiceIcon(selectedChoice.id),
             context = SoundprintTabContext.LIBRARY,
+            presentation = SoundprintTabPresentation.BOTTOM_SHEET,
             onDismissRequest = { moodActionsOpen = false },
             actions = listOf(
                 SoundprintTabAction(
