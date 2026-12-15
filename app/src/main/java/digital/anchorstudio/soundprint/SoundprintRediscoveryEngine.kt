@@ -62,8 +62,9 @@ internal object SoundprintRediscoveryEngine {
             .distinctBy { it.id }
             .sortedWith(
                 if (previewMode) compareByDescending<MusicTrack> { it.addedAt }.thenBy { it.title.lowercase() }
-                else compareBy<MusicTrack, Long?> { stats[it.id]?.lastPlayedAt ?: it.lastPlayedAt }
-                    .thenBy { it.title.lowercase() }
+                else compareBy<MusicTrack> {
+                    stats[it.id]?.lastPlayedAt ?: it.lastPlayedAt ?: Long.MIN_VALUE
+                }.thenBy { it.title.lowercase() }
             )
             .toList()
     }
