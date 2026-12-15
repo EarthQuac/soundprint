@@ -1114,6 +1114,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             if (showSplash) SoundprintSplash(onFinished = { showSplash = false })
+            SoundprintToastHost(Modifier.align(Alignment.TopCenter))
             }
         }
     }
