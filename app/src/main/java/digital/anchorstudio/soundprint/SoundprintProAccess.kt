@@ -1,5 +1,6 @@
 package digital.anchorstudio.soundprint
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -131,36 +132,114 @@ internal object SoundprintProAccess {
     }
 }
 
+internal sealed interface SoundprintProEntitlementState {
+    data object Loading : SoundprintProEntitlementState
+    data class Pro(
+        val accountId: String,
+        val canWriteArtwork: Boolean,
+        val verifiedAtMillis: Long
+    ) : SoundprintProEntitlementState
+    data class Free(val accountId: String? = null) : SoundprintProEntitlementState
+}
+
+/**
+ * App-wide entitlement state. A previously server-verified, account-bound Pro grant is
+ * restored synchronously from local storage and survives auth refresh/network failures.
+ * Only a confirmed Free response, explicit sign-out, or account change clears that grant.
+ */
 internal object SoundprintProGate {
-    private var verifiedProState by mutableStateOf(false)
+    private const val PREFS = "soundprint_playback_options"
+    private const val KEY_PRO = "pro_entitled"
+    private const val KEY_ARTWORK = "pro_artwork_entitled"
+    private const val KEY_ACCOUNT = "pro_entitled_user"
+    private const val KEY_VERIFIED_AT = "pro_entitlement_verified_at"
+
+    private var appContext: Context? = null
+    private var entitlement by mutableStateOf<SoundprintProEntitlementState>(
+        SoundprintProEntitlementState.Loading
+    )
+
+    val state: SoundprintProEntitlementState get() = entitlement
     val hasPro: Boolean
-        get() = verifiedProState && SoundprintProAccess.hasSession()
-    var isResolved by mutableStateOf(false)
-        private set
-    private var artworkWriteState by mutableStateOf(false)
+        get() {
+            val grant = entitlement as? SoundprintProEntitlementState.Pro ?: return false
+            val activeAccount = SoundprintProAccess.currentUserId()
+            return activeAccount == null || activeAccount == grant.accountId
+        }
+    val isResolved: Boolean
+        get() = entitlement !is SoundprintProEntitlementState.Loading
     val canWriteSoundprintArtworkToFile: Boolean
-        get() = artworkWriteState && hasPro
+        get() = (entitlement as? SoundprintProEntitlementState.Pro)
+            ?.takeIf { hasPro }?.canWriteArtwork == true
     var lockedFeature by mutableStateOf<String?>(null)
 
+    /** Call before the first entitlement-gated composition. */
+    fun restoreCached(context: Context) {
+        appContext = context.applicationContext
+        val prefs = appContext!!.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val accountId = prefs.getString(KEY_ACCOUNT, null)?.takeIf { it.isNotBlank() }
+        entitlement = if (prefs.getBoolean(KEY_PRO, false) && accountId != null) {
+            SoundprintProEntitlementState.Pro(
+                accountId = accountId,
+                canWriteArtwork = prefs.getBoolean(KEY_ARTWORK, false),
+                verifiedAtMillis = prefs.getLong(KEY_VERIFIED_AT, 0L)
+            )
+        } else if (prefs.contains(KEY_PRO)) {
+            SoundprintProEntitlementState.Free(accountId)
+        } else {
+            SoundprintProEntitlementState.Loading
+        }
+    }
+
     fun beginVerification() {
-        // Revoke the previous in-memory grant before checking a possibly changed account.
-        verifiedProState = false
-        artworkWriteState = false
-        isResolved = false
+        // Keep a previously verified grant while auth refresh is in flight.
+        if (entitlement !is SoundprintProEntitlementState.Pro) {
+            entitlement = SoundprintProEntitlementState.Loading
+        }
         lockedFeature = null
     }
 
     fun updateEntitlement(entitled: Boolean, canWriteSoundprintArtwork: Boolean = false) {
-        // A cached flag or stale screen state is never enough: require a live signed-in account.
-        val verified = entitled && SoundprintProAccess.hasSession()
-        verifiedProState = verified
-        artworkWriteState = verified && canWriteSoundprintArtwork
-        isResolved = true
-        if (verified) lockedFeature = null
+        val accountId = SoundprintProAccess.currentUserId()
+        val prefs = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (entitled && !accountId.isNullOrBlank()) {
+            val verifiedAt = System.currentTimeMillis()
+            entitlement = SoundprintProEntitlementState.Pro(accountId, canWriteSoundprintArtwork, verifiedAt)
+            prefs?.edit()
+                ?.putBoolean(KEY_PRO, true)
+                ?.putBoolean(KEY_ARTWORK, canWriteSoundprintArtwork)
+                ?.putString(KEY_ACCOUNT, accountId)
+                ?.putLong(KEY_VERIFIED_AT, verifiedAt)
+                ?.commit()
+            lockedFeature = null
+        } else {
+            entitlement = SoundprintProEntitlementState.Free(accountId)
+            prefs?.edit()
+                ?.putBoolean(KEY_PRO, false)
+                ?.putBoolean(KEY_ARTWORK, false)
+                ?.remove(KEY_ACCOUNT)
+                ?.remove(KEY_VERIFIED_AT)
+                ?.commit()
+        }
+    }
+
+    /** A different authenticated account must never inherit the previous account's cached grant. */
+    fun clearForAccountChange() {
+        entitlement = SoundprintProEntitlementState.Loading
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
+            ?.putBoolean(KEY_PRO, false)
+            ?.putBoolean(KEY_ARTWORK, false)
+            ?.remove(KEY_ACCOUNT)
+            ?.remove(KEY_VERIFIED_AT)
+            ?.commit()
+        lockedFeature = null
     }
 
     fun revokeArtworkWriteAccess() {
-        artworkWriteState = false
+        val grant = entitlement as? SoundprintProEntitlementState.Pro ?: return
+        entitlement = grant.copy(canWriteArtwork = false)
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
+            ?.putBoolean(KEY_ARTWORK, false)?.commit()
     }
 
     fun hasVerifiedProAccess(): Boolean = isResolved && hasPro
