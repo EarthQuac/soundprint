@@ -175,6 +175,9 @@ internal object SoundprintProGate {
 
     /** Call before the first entitlement-gated composition. */
     fun restoreCached(context: Context) {
+        // Restore once per process; never overwrite a freshly verified in-memory grant
+        // with an older cache snapshot during Compose recomposition.
+        if (appContext != null) return
         appContext = context.applicationContext
         val prefs = appContext!!.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val accountId = prefs.getString(KEY_ACCOUNT, null)?.takeIf { it.isNotBlank() }
