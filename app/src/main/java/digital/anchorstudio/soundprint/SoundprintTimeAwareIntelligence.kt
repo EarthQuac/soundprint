@@ -132,8 +132,7 @@ class SoundprintIntelligenceWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext
         val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(SoundprintTimeAwareIntelligence.ENABLED_KEY, true)) return Result.success()
-        if (!SoundprintListeningPreferences.historyEnabled(app)) return Result.success()
+        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) return Result.success()
         if (isAppForeground(app)) return Result.success()
 
         val queue = PlaybackQueueStore(app).read()
@@ -155,7 +154,7 @@ class SoundprintIntelligenceWorker(
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = now
         val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
-        val routine = learnedRoutineMood(manager, profiles, currentHour, now)
+        val routine = if (SoundprintListeningPreferences.historyEnabled(app)) learnedRoutineMood(manager, profiles, currentHour, now) else null
         val routineMatches = routine?.let { rankedMatches(it, tracks, profiles) }.orEmpty()
         val chosen = if (routine != null && routineMatches.size >= MIN_MATCHES) {
             Triple(routine, routineMatches, "PERSONAL_ROUTINE")
@@ -288,7 +287,7 @@ class SoundprintIntelligenceWorker(
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
             .build()
         SoundprintNotificationCenter.post(context, NOTIFICATION_ID, notification)
     }
