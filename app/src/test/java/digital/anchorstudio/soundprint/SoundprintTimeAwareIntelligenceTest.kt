@@ -97,7 +97,7 @@ class SoundprintIntelligenceStoreTest {
         SoundprintListeningPreferences.preferences(context).edit()
             .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, false)
             .commit()
-        assertEquals(null, SoundprintIntelligenceStore.get(context, routine.id))
+        assertTrue(SoundprintIntelligenceStore.get(context, routine.id) == null)
 
         val timeBased = recommendation("TIME_BASED")
         assertTrue(SoundprintIntelligenceStore.save(context, timeBased))
@@ -106,6 +106,6 @@ class SoundprintIntelligenceStoreTest {
         SoundprintListeningPreferences.preferences(context).edit()
             .putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, false)
             .commit()
-        assertEquals(null, SoundprintIntelligenceStore.get(context, timeBased.id))
+        assertTrue(SoundprintIntelligenceStore.get(context, timeBased.id) == null)
     }
 }
