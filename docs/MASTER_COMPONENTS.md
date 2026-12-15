@@ -10,7 +10,7 @@ All paths below are repository-relative and were checked against the current `ma
 
 | Master | Source file | Governs | Required usage |
 |---|---|---|---|
-| Soundprint tab/modal surface | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintTab.kt` | Shared adaptive tab/modal surface, context sizing, entrance animation, scroll behavior, header and actions | Use `SoundprintTab` for standard tab/dialog surfaces, artwork selection, Help, upgrade prompts and player settings. Use its context, title, content, and action APIs; do not build a competing dialog shell. |
+| Soundprint tab/modal surface | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintTab.kt` | Shared adaptive tab/modal surface with centered-dialog and bottom-sheet presentations, context sizing, entrance animation, scroll behavior, header and actions | Use `SoundprintTab` for standard tab/dialog surfaces, artwork selection, Help, upgrade prompts and player settings. Use its context, title, content, and action APIs; do not build a competing dialog shell. |
 | Soundprint alert tab | `SoundprintTab.kt` | Alert-dialog-compatible surface | Use `SoundprintAlertTab` rather than a new custom alert shell. |
 | Dialog compatibility entry point | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintOverlays.kt` | `SoundprintDialog` forwards standard dialogs through `SoundprintTab` | Preserve this bridge and use it where its API fits. |
 | Add Music dialog | `SoundprintOverlays.kt` | Shared import-source chooser | Reuse `SoundprintAddMusicDialog` rather than creating a separate import chooser. |
