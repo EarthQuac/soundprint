@@ -208,7 +208,10 @@ class ClapMoodScanWorker(
             }
             if (state.stage == "Error") {
                 Result.failure(
-                    workDataOf("error" to state.message.ifBlank { "The offline mood scan could not finish." })
+                    Data.Builder()
+                        .putAll(ClapMoodScanWork.progressData(state))
+                        .putString("error", state.message.ifBlank { "The offline mood scan could not finish." })
+                        .build()
                 )
             } else {
                 Result.success(output)
@@ -217,7 +220,12 @@ class ClapMoodScanWorker(
             throw cancelled
         } catch (error: Exception) {
             if (scanner.state.value.scanStartedAt > 0L) notifications.failed(error.message.orEmpty(), id.toString())
-            Result.failure(workDataOf("error" to (error.message ?: "The offline mood scan could not finish.")))
+            Result.failure(
+                Data.Builder()
+                    .putAll(ClapMoodScanWork.progressData(scanner.state.value))
+                    .putString("error", error.message ?: "The offline mood scan could not finish.")
+                    .build()
+            )
         } finally {
             reporter.cancelAndJoin()
             scanner.close()
