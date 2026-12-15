@@ -206,25 +206,28 @@ class SoundprintIntelligenceWorker(
         now: Long
     ): SoundprintMood? {
         val since = now - 28L * 24L * 60L * 60L * 1000L
-        val samples = manager.listeningEvents(10000)
-            .asSequence()
-            .filter { it.type == HistoryEventType.PLAY && it.timestamp in since..now }
+        val listeningEvents = manager.listeningEvents(10000)
+            .filter { it.type == HistoryEventType.LISTEN && it.timestamp in since..now }
             .filter { event ->
                 val c = Calendar.getInstance().apply { timeInMillis = event.timestamp }
                 val distance = kotlin.math.abs(c.get(Calendar.HOUR_OF_DAY) - currentHour)
                 minOf(distance, 24 - distance) <= 1
             }
-            .mapNotNull { event ->
-                val profile = profiles[event.trackId] ?: return@mapNotNull null
-                val mood = SoundprintMood.entries
-                    .mapNotNull { candidate -> profile.similarity(candidate)?.let { candidate to it } }
-                    .filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
-                    .maxByOrNull { it.second }?.first ?: return@mapNotNull null
-                val c = Calendar.getInstance().apply { timeInMillis = event.timestamp }
-                val dayKey = c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR)
-                mood to dayKey
-            }
-            .toList()
+        // Aggregate listening-time samples into one track/day session. A quick tap or skip
+        // cannot teach a routine; a song must receive at least 30 seconds of actual listening.
+        val sessions = listeningEvents.groupBy { event ->
+            val c = Calendar.getInstance().apply { timeInMillis = event.timestamp }
+            event.trackId to (c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR))
+        }
+        val samples = sessions.mapNotNull { (session, events) ->
+            if (events.sumOf { it.positionMs.coerceAtLeast(0L) } < MIN_ROUTINE_LISTEN_MS) return@mapNotNull null
+            val profile = profiles[session.first] ?: return@mapNotNull null
+            val mood = SoundprintMood.entries
+                .mapNotNull { candidate -> profile.similarity(candidate)?.let { candidate to it } }
+                .filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
+                .maxByOrNull { it.second }?.first ?: return@mapNotNull null
+            mood to session.second
+        }
         if (samples.isEmpty()) return null
         val ranked = samples.groupBy { it.first }.mapValues { (_, values) ->
             values.size to values.map { it.second }.distinct().size
@@ -300,6 +303,7 @@ class SoundprintIntelligenceWorker(
 
     private companion object {
         const val MIN_MATCHES = 4
+        const val MIN_ROUTINE_LISTEN_MS = 30_000L
         const val MAX_RECOMMENDATION_TRACKS = 40
         const val CHANNEL_ID = "soundprint_time_aware_nudges"
         const val NOTIFICATION_ID = 4520
