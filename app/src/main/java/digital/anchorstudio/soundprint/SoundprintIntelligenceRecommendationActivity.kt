@@ -1,7 +1,6 @@
 package digital.anchorstudio.soundprint
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -42,18 +41,31 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
     private lateinit var playback: SoundprintPlaybackConnection
     private var recommendation by mutableStateOf<SoundprintPrivateRecommendation?>(null)
     private var finishAfterQueuedPlayback = false
+    private var savingPlaylist by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, true)
         library = MusicLibraryManager.getInstance(applicationContext)
-        playback = SoundprintPlaybackConnection(applicationContext, onPlayRequested = {
-            if (finishAfterQueuedPlayback && !isFinishing) finish()
-        })
+        playback = SoundprintPlaybackConnection(
+            applicationContext,
+            onPlayRequested = {
+                if (finishAfterQueuedPlayback && !isFinishing) finish()
+            },
+            onPlayFailed = { message ->
+                finishAfterQueuedPlayback = false
+                SoundprintNotificationCenter.error("Couldn't play this mix", message)
+            }
+        )
         loadRecommendation(intent)
         setContent {
             val current = recommendation
             val tracks = current?.trackIds.orEmpty().mapNotNull(library::song)
+                .filter { it.uri.isNotBlank() }
+                .distinctBy { it.id }
+            val ignoreShortTracks = getSharedPreferences("soundprint_playback_options", MODE_PRIVATE)
+                .getBoolean("ignore_short_tracks", false)
+            val playableTracks = tracks.filter { !ignoreShortTracks || it.durationMs >= 30_000L }
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFFC4B5FD),
@@ -110,12 +122,12 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(
                                     onClick = {
-                                        if (tracks.isNotEmpty()) {
+                                        if (playableTracks.isNotEmpty()) {
                                             finishAfterQueuedPlayback = true
-                                            playback.playTracks(tracks)
+                                            playback.playTracks(playableTracks)
                                         }
                                     },
-                                    enabled = tracks.isNotEmpty(),
+                                    enabled = playableTracks.isNotEmpty(),
                                     modifier = Modifier.weight(1f).height(50.dp),
                                     shape = RoundedCornerShape(16.dp)
                                 ) {
@@ -123,22 +135,24 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        if (tracks.isNotEmpty()) {
+                                        if (tracks.isNotEmpty() && !savingPlaylist) {
+                                            savingPlaylist = true
                                             runCatching { library.createPlaylist(current.title, tracks.map { it.id }) }
                                                 .onSuccess {
-                                                    Toast.makeText(this@SoundprintIntelligenceRecommendationActivity, "Saved to Playlists", Toast.LENGTH_SHORT).show()
+                                                    SoundprintNotificationCenter.success("Saved to Playlists", current.title)
                                                     finish()
                                                 }
                                                 .onFailure {
-                                                    Toast.makeText(this@SoundprintIntelligenceRecommendationActivity, it.message ?: "Couldn't save playlist", Toast.LENGTH_LONG).show()
+                                                    savingPlaylist = false
+                                                    SoundprintNotificationCenter.error("Couldn't save playlist", it.message ?: "Try again.")
                                                 }
                                         }
                                     },
-                                    enabled = tracks.isNotEmpty(),
+                                    enabled = tracks.isNotEmpty() && !savingPlaylist,
                                     modifier = Modifier.weight(1f).height(50.dp),
                                     shape = RoundedCornerShape(16.dp)
                                 ) {
-                                    Text("Save playlist", fontWeight = FontWeight.SemiBold)
+                                    Text(if (savingPlaylist) "Saving…" else "Save playlist", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Text(
