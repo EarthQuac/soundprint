@@ -2179,11 +2179,6 @@ private fun HomeScreen(
             )
             Triple(eligible, libraryManager.rediscoveryMoodLabels(eligible), tracks)
         }
-        if (candidateSnapshot.first.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) {
-            rediscoverySession = null
-            rediscoveryTracks = emptyList()
-            return@LaunchedEffect
-        }
         val session = withContext(Dispatchers.IO) {
             libraryManager.getOrCreateRediscoverySession(
                 trackIds = candidateSnapshot.first.map { it.id },
@@ -2192,10 +2187,14 @@ private fun HomeScreen(
                 now = now
             )
         }
-        val sessionId = session?.id
-        val shouldShow = sessionId != null && session?.completedAt == null &&
-            withContext(Dispatchers.IO) { libraryManager.markRediscoveryShown(sessionId, now) }
-        if (shouldShow && session != null) {
+        if (session == null) {
+            rediscoverySession = null
+            rediscoveryTracks = emptyList()
+            return@LaunchedEffect
+        }
+        val shouldShow = session.completedAt == null &&
+            withContext(Dispatchers.IO) { libraryManager.markRediscoveryShown(session.id, now) }
+        if (shouldShow) {
             rediscoverySession = session
             rediscoveryTracks = if (session.startedAt != null) {
                 session.trackIds.mapNotNull { id -> candidateSnapshot.third.firstOrNull { it.id == id } }
