@@ -22,6 +22,7 @@ class ListeningStatsSyncTest {
         context.deleteDatabase("soundprint_library_management.db")
         context.deleteDatabase("soundprint_music_library.db")
         context.getSharedPreferences("soundprint_account_security",Context.MODE_PRIVATE).edit().clear().commit()
+        SoundprintListeningPreferences.preferences(context).edit().clear().commit()
         manager=MusicLibraryManager(context)
         track=MusicTrack(
             id=UUID.randomUUID().toString(),uri="content://music/sync-test",title="Sync test",artist="Anchor",
@@ -33,6 +34,7 @@ class ListeningStatsSyncTest {
     }
     @After fun tearDown() {
         context.getSharedPreferences("soundprint_account_security",Context.MODE_PRIVATE).edit().clear().commit()
+        SoundprintListeningPreferences.preferences(context).edit().clear().commit()
         context.deleteDatabase("soundprint_library_management.db")
         context.deleteDatabase("soundprint_music_library.db")
     }
