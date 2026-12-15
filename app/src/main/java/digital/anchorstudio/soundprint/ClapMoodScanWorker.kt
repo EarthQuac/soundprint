@@ -77,8 +77,9 @@ internal class ClapMoodScanNotifications(context: Context) {
         )
     }
 
-    fun complete(state: ClapLibraryScanState) {
+    fun complete(state: ClapLibraryScanState, workId: String) {
         if (isAppForeground()) return
+        markResultNotificationDelivered(workId)
         val title = if (state.failed > 0) "Mood results ready · ${state.failed} need attention" else "Mood results ready"
         val summary = if (state.failed > 0) {
             "${state.completed} songs analysed · ${state.failed} couldn't be scanned"
@@ -88,9 +89,15 @@ internal class ClapMoodScanNotifications(context: Context) {
         postResult(title, summary)
     }
 
-    fun failed(message: String) {
+    fun failed(message: String, workId: String) {
         if (isAppForeground()) return
+        markResultNotificationDelivered(workId)
         postResult("Mood scan couldn't finish", message.ifBlank { "SoundPrint couldn't analyse your music." })
+    }
+
+    private fun markResultNotificationDelivered(workId: String) {
+        app.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
+            .edit().putString("last_scan_result_notification_work_id", workId).apply()
     }
 
     private fun postResult(title: String, summary: String) {
@@ -196,8 +203,8 @@ class ClapMoodScanWorker(
                 .putBoolean(ClapMoodScanWork.OUTPUT_MODEL_REQUIRED, state.modelDownloadRequired)
                 .build()
             if (state.scanStartedAt > 0L && state.stage != "Paused") {
-                if (state.stage == "Error") notifications.failed(state.message)
-                else notifications.complete(state)
+                if (state.stage == "Error") notifications.failed(state.message, id.toString())
+                else notifications.complete(state, id.toString())
             }
             if (state.stage == "Error") {
                 Result.failure(
@@ -209,7 +216,7 @@ class ClapMoodScanWorker(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (scanner.state.value.scanStartedAt > 0L) notifications.failed(error.message.orEmpty())
+            if (scanner.state.value.scanStartedAt > 0L) notifications.failed(error.message.orEmpty(), id.toString())
             Result.failure(workDataOf("error" to (error.message ?: "The offline mood scan could not finish.")))
         } finally {
             reporter.cancelAndJoin()
