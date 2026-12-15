@@ -1299,9 +1299,12 @@ private fun SoundprintApp(
         // Bind newly recorded history only after Supabase confirms the authenticated user.
         // Never migrate unowned/offline events across accounts.
         when (val sessionState = authSessionState) {
-            is SessionStatus.Authenticated ->
-                ListeningStatsSync.onAuthenticatedAccount(appContext, sessionState.session.user.id)
-            SessionStatus.NotAuthenticated, is SessionStatus.Initializing ->
+            is SessionStatus.Authenticated -> {
+                val userId = sessionState.session.user?.id
+                if (userId.isNullOrBlank()) ListeningStatsSync.onSignedOut(appContext)
+                else ListeningStatsSync.onAuthenticatedAccount(appContext, userId)
+            }
+            is SessionStatus.NotAuthenticated, is SessionStatus.Initializing ->
                 ListeningStatsSync.onSignedOut(appContext)
             else -> Unit
         }
