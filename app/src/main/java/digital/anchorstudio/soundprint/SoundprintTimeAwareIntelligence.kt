@@ -139,6 +139,12 @@ class SoundprintIntelligenceWorker(
         val queueAge = System.currentTimeMillis() - queue.savedAtMs
         if (queue.wasPlaying && queue.savedAtMs > 0L && queueAge in 0L until PLAYBACK_ACTIVE_GRACE_MS) return Result.success()
 
+        val foregroundAtStart = isAppForeground(app)
+        if (!foregroundAtStart) {
+            ensureNotificationChannel(app)
+            if (!canPostSystemNotification(app)) return Result.success()
+        }
+
         val now = System.currentTimeMillis()
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(now))
         if (prefs.getString("last_nudge_day", null) == day) return Result.success()
@@ -283,13 +289,7 @@ class SoundprintIntelligenceWorker(
         recommendation: SoundprintPrivateRecommendation,
         count: Int
     ): Boolean {
-        SoundprintNotificationCenter.ensureChannel(
-            context,
-            CHANNEL_ID,
-            "Music nudges",
-            "Personalized music suggestions from SoundPrint intelligence",
-            NotificationManager.IMPORTANCE_DEFAULT
-        )
+        ensureNotificationChannel(context)
         val intent = Intent(context, SoundprintIntelligenceRecommendationActivity::class.java)
             .putExtra(SoundprintIntelligenceRecommendationActivity.EXTRA_RECOMMENDATION_ID, recommendation.id)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -323,6 +323,16 @@ class SoundprintIntelligenceWorker(
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .build()
         return SoundprintNotificationCenter.post(context, NOTIFICATION_ID, notification)
+    }
+
+    private fun ensureNotificationChannel(context: Context) {
+        SoundprintNotificationCenter.ensureChannel(
+            context,
+            CHANNEL_ID,
+            "Music nudges",
+            "Personalized music suggestions from SoundPrint intelligence",
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
     }
 
     private fun canPostSystemNotification(context: Context): Boolean {
