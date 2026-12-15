@@ -1183,9 +1183,6 @@ private fun SoundprintApp(
     onProArtworkAvailable: () -> Unit
 ) {
     val appContext = LocalContext.current
-    // Restore the account-bound entitlement synchronously before gated UI is composed.
-    // Supabase verification continues in the auth effect below.
-    SoundprintProGate.restoreCached(appContext)
     var nowPlayingOpen by remember { mutableStateOf(false) }
     var miniPlayerExpanded by remember { mutableStateOf(false) }
     var playbackHasMedia by remember { mutableStateOf(false) }
