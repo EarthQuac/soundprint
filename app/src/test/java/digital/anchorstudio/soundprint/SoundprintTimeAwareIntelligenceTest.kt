@@ -92,7 +92,7 @@ class SoundprintIntelligenceStoreTest {
         assertTrue(SoundprintIntelligenceStore.savedPlaylistId(context, item.id) == null)
     }
 
-    @Test fun recommendationRetrievalHonorsBothPersonalizationOptOuts() {
+    @Test fun recommendationRetrievalRequiresResolvedProAndHonorsPersonalizationOptOuts() {
         val routine = recommendation("PERSONAL_ROUTINE")
         assertTrue(SoundprintIntelligenceStore.save(context, routine))
         SoundprintListeningPreferences.preferences(context).edit()
@@ -102,7 +102,8 @@ class SoundprintIntelligenceStoreTest {
 
         val timeBased = recommendation("TIME_BASED")
         assertTrue(SoundprintIntelligenceStore.save(context, timeBased))
-        assertEquals(timeBased.id, SoundprintIntelligenceStore.get(context, timeBased.id)?.id)
+        // No authenticated Pro session exists in this test, so retrieval must remain locked.
+        assertTrue(SoundprintIntelligenceStore.get(context, timeBased.id) == null)
 
         SoundprintListeningPreferences.preferences(context).edit()
             .putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, false)
