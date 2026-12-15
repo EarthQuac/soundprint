@@ -47,6 +47,8 @@ internal enum class SoundprintTabContext {
     GENERAL, SETTINGS, PLAYLIST, LIBRARY, AUDIO_EDITOR, NOW_PLAYING, ACCOUNT
 }
 
+internal enum class SoundprintTabPresentation { DIALOG, BOTTOM_SHEET }
+
 internal enum class SoundprintTabActionStyle { PRIMARY, SECONDARY, DESTRUCTIVE }
 
 internal data class SoundprintTabAction(
@@ -69,6 +71,7 @@ internal fun SoundprintTab(
     subtitle: String? = null,
     icon: Int? = null,
     context: SoundprintTabContext = SoundprintTabContext.GENERAL,
+    presentation: SoundprintTabPresentation = SoundprintTabPresentation.DIALOG,
     maxWidthOverride: androidx.compose.ui.unit.Dp? = null,
     onDismissRequest: () -> Unit,
     titleContent: (@Composable () -> Unit)? = null,
@@ -105,93 +108,105 @@ internal fun SoundprintTab(
         }
     }
 
+    val modalShape = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) {
+        RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    } else {
+        RoundedCornerShape(26.dp)
+    }
     Dialog(
         onDismissRequest = { if (dismissEnabled) onDismissRequest() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalInset)
-                .widthIn(max = maxWidthOverride ?: maxWidth)
-                .heightIn(max = screenHeight * maxHeightFraction)
-                .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                    this.alpha = alpha.value
-                }
-                .shadow(22.dp, RoundedCornerShape(26.dp))
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f)),
-                    RoundedCornerShape(26.dp)
-                )
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxWidth().then(
+                if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) Modifier.fillMaxSize() else Modifier
+            ),
+            contentAlignment = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) Alignment.BottomCenter else Alignment.Center
         ) {
-            if (titleContent != null) {
-                titleContent()
-            } else if (!title.isNullOrBlank()) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (icon != null) {
-                        androidx.compose.foundation.layout.Box(
-                            Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            SoundprintIcon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            title,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 18.sp,
-                            lineHeight = 22.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (!subtitle.isNullOrBlank()) {
-                            Text(
-                                subtitle,
-                                Modifier.padding(top = 3.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp
-                            )
-                        }
-                    }
-                    IconButton(onClick = onDismissRequest, enabled = dismissEnabled, modifier = Modifier.size(36.dp)) {
-                        SoundprintIcon(SoundprintIcons.X, "Close", modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .heightIn(max = screenHeight * 0.64f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = if (titleContent != null || !title.isNullOrBlank()) 14.dp else 0.dp),
-                content = content
-            )
-            if (actionsContent != null || actions.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (actionsContent != null) actionsContent()
-                    else actions.forEach { action ->
-                        SoundprintTabActionButton(
-                            action = action,
-                            modifier = if (actions.size > 1) Modifier.weight(action.weight.coerceAtLeast(0.1f)) else Modifier
-                        )
+                    .padding(horizontal = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.dp else horizontalInset)
+                    .widthIn(max = maxWidthOverride ?: maxWidth)
+                    .heightIn(max = screenHeight * if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.82f else maxHeightFraction)
+                    .graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                        this.alpha = alpha.value
+                    }
+                    .shadow(22.dp, modalShape)
+                    .clip(modalShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f)),
+                        modalShape
+                    )
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                if (titleContent != null) {
+                    titleContent()
+                } else if (!title.isNullOrBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (icon != null) {
+                            androidx.compose.foundation.layout.Box(
+                                Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SoundprintIcon(icon, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                title,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 18.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    subtitle,
+                                    Modifier.padding(top = 3.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                        }
+                        IconButton(onClick = onDismissRequest, enabled = dismissEnabled, modifier = Modifier.size(36.dp)) {
+                            SoundprintIcon(SoundprintIcons.X, "Close", modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = screenHeight * 0.64f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = if (titleContent != null || !title.isNullOrBlank()) 14.dp else 0.dp),
+                    content = content
+                )
+                if (actionsContent != null || actions.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (actionsContent != null) actionsContent()
+                        else actions.forEach { action ->
+                            SoundprintTabActionButton(
+                                action = action,
+                                modifier = if (actions.size > 1) Modifier.weight(action.weight.coerceAtLeast(0.1f)) else Modifier
+                            )
+                        }
                     }
                 }
             }
