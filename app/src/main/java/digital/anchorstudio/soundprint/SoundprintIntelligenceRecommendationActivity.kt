@@ -221,7 +221,11 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
     private fun loadRecommendation(intent: android.content.Intent?) {
         val id = intent?.getStringExtra(EXTRA_RECOMMENDATION_ID)
         recommendation = id?.let { SoundprintIntelligenceStore.get(this, it) }
-        playlistSaved = id?.let { SoundprintIntelligenceStore.savedPlaylistId(this, it) != null } ?: false
+        val savedPlaylistId = id?.let { SoundprintIntelligenceStore.savedPlaylistId(this, it) }
+        playlistSaved = savedPlaylistId != null && library.playlists().any { it.id == savedPlaylistId }
+        if (savedPlaylistId != null && !playlistSaved && id != null) {
+            SoundprintIntelligenceStore.clearSaved(this, id)
+        }
         savingPlaylist = false
     }
 
