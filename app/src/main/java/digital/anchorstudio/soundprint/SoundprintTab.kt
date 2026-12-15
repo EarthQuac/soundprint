@@ -128,7 +128,7 @@ internal fun SoundprintTab(
                     .fillMaxWidth()
                     .padding(horizontal = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.dp else horizontalInset)
                     .widthIn(max = maxWidthOverride ?: maxWidth)
-                    .heightIn(max = screenHeight * if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.82f else maxHeightFraction)
+                    .heightIn(max = screenHeight * (if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.82f else maxHeightFraction))
                     .graphicsLayer {
                         scaleX = scale.value
                         scaleY = scale.value
