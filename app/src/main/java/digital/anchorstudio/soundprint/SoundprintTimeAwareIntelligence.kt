@@ -61,6 +61,7 @@ internal object SoundprintIntelligenceStore {
     }
 
     fun get(context: Context, id: String): SoundprintPrivateRecommendation? {
+        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(context)) return null
         val array = runCatching {
             JSONArray(preferences(context).getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
         }.getOrDefault(JSONArray())
@@ -82,6 +83,9 @@ internal object SoundprintIntelligenceStore {
                 require(trackIds.isNotEmpty()) { "This recommendation has no songs." }
                 val source = item.optString("source", "TIME_BASED")
                 require(source == "TIME_BASED" || source == "PERSONAL_ROUTINE") { "This recommendation has an unknown source." }
+                require(source != "PERSONAL_ROUTINE" || SoundprintListeningPreferences.historyEnabled(context)) {
+                    "Personal routine recommendations are disabled."
+                }
                 SoundprintPrivateRecommendation(
                     id = item.getString("id"),
                     title = item.getString("title").take(100),
@@ -148,7 +152,7 @@ internal object SoundprintIntelligenceStore {
             }
         }
         val saved = prefs.edit().putString(KEY_RECOMMENDATIONS, retained.toString()).commit()
-        return saved && removedCurrent
+        return removedCurrent
     }
 
     private fun SoundprintPrivateRecommendation.toJson() = JSONObject().apply {
@@ -176,10 +180,10 @@ internal fun isPrivateRecommendationFresh(createdAt: Long, now: Long): Boolean =
     createdAt > 0L && createdAt <= now + 5L * 60L * 1000L && now - createdAt <= 30L * 24L * 60L * 60L * 1000L
 
 internal fun shouldThrottleIntelligenceNudge(lastNudgeAt: Long, now: Long, lastNudgeDay: String?, today: String): Boolean =
-    lastNudgeDay == today || (lastNudgeAt > 0L && now - lastNudgeAt < 20L * 60L * 60L * 1000L)
+    lastNudgeDay == today || (lastNudgeAt > 0L && now >= lastNudgeAt && now - lastNudgeAt < 20L * 60L * 60L * 1000L)
 
 internal fun shouldRunIntelligenceEvaluation(lastEvaluationAt: Long, now: Long, force: Boolean): Boolean =
-    force || lastEvaluationAt <= 0L || now - lastEvaluationAt >= 3L * 60L * 60L * 1000L
+    force || lastEvaluationAt <= 0L || now < lastEvaluationAt || now - lastEvaluationAt >= 3L * 60L * 60L * 1000L
 
 /** Named intelligence layers: clock context proposes; observed listening habits personalize. */
 internal object SoundprintTimeAwareIntelligence {
