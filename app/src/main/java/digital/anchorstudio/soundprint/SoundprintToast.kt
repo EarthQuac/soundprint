@@ -92,8 +92,8 @@ internal object SoundprintToast {
     fun info(title: String, description: String? = null) =
         show(SoundprintToastKind.INFO, title, description)
 
-    fun infoWithAction(title: String, actionLabel: String, action: () -> Unit) =
-        show(SoundprintToastKind.INFO, title, actionLabel = actionLabel, onAction = action)
+    fun infoWithAction(title: String, description: String?, actionLabel: String, action: () -> Unit) =
+        show(SoundprintToastKind.INFO, title, description, actionLabel = actionLabel, onAction = action)
 
     fun loading(title: String, description: String? = null) =
         show(SoundprintToastKind.LOADING, title, description, durationMs = 0L)
