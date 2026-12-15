@@ -319,6 +319,7 @@ class MainActivity : ComponentActivity() {
         val systemSplash = installSplashScreen()
         systemSplash.setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
+        SoundprintTimeAwareIntelligence.schedule(applicationContext)
         cleanupRetiredAudioSeparationData()
         handleAccountReturnIntent(intent)
         SoundprintSupabase.client.handleDeeplinks(intent)
