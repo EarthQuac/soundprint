@@ -113,6 +113,21 @@ internal object SoundprintIntelligenceStore {
         return null
     }
 
+    fun clearSaved(context: Context, recommendationId: String): Boolean {
+        val prefs = preferences(context)
+        val array = runCatching {
+            JSONArray(prefs.getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
+        }.getOrDefault(JSONArray())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            if (item.optString("id") == recommendationId) {
+                item.remove("savedPlaylistId")
+                return prefs.edit().putString(KEY_RECOMMENDATIONS, array.toString()).commit()
+            }
+        }
+        return false
+    }
+
     fun markSaved(context: Context, recommendationId: String, playlistId: String): Boolean {
         if (playlistId.isBlank()) return false
         val prefs = preferences(context)
