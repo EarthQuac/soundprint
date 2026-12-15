@@ -1318,7 +1318,6 @@ fun ClapDiscoverScreen(
             confirmButton = { TextButton(onClick = { editingTrack = null }) { Text("Close") } }
         )
     }
-}
 
     if (moodActionsOpen) {
         val actionSubtitle = when {
