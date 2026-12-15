@@ -194,6 +194,7 @@ private fun LockScreenPlayerThemedContent(
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        SoundprintToastHost()
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(time.format(Date(now)), fontSize = 28.sp, fontWeight = FontWeight.Medium, color = colors.foreground)
             Text(date.format(Date(now)), fontSize = 14.sp, color = colors.muted)
