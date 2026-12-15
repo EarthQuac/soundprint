@@ -2143,6 +2143,9 @@ private fun HomeScreen(
     val libraryTracks = loadedLibraryTracks.orEmpty()
     var recentlyPlayedTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var homeAlbums by remember { mutableStateOf<List<LibraryAlbum>>(emptyList()) }
+    var rediscoverySession by remember { mutableStateOf<RediscoverySession?>(null) }
+    var rediscoveryTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
+    val rediscoveryRevision by libraryManager.rediscoveryRevision.collectAsState()
     var selectedShortcut by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(libraryTrackCount, refreshVersion, historyPreferenceVersion) {
         val homeData = withContext(Dispatchers.IO) {
@@ -2153,6 +2156,55 @@ private fun HomeScreen(
     }
     LaunchedEffect(artworkRevision, metadataRevision) {
         if (artworkRevision > 0 || metadataRevision > 0) refreshVersion++
+    }
+    // A completed local import is the trigger. This keeps rediscovery out of the
+    // ordinary cold-launch path while allowing a pending import to surface after restart.
+    LaunchedEffect(artworkRevision, metadataRevision, libraryTrackCount) {
+        val lastImportAt = withContext(Dispatchers.IO) { libraryManager.lastLibraryImportAt() }
+        if (lastImportAt <= 0L) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val snapshot = withContext(Dispatchers.IO) {
+            val tracks = libraryManager.allSongs(sort = TrackSort.DATE_ADDED, ascending = false)
+            val eligible = SoundprintRediscoveryEngine.candidates(
+                tracks = tracks,
+                stats = libraryManager.listeningStats(),
+                now = now,
+                previewMode = BuildConfig.DEBUG
+            )
+            Triple(eligible, libraryManager.rediscoveryMoodLabels(eligible), tracks)
+        }
+        if (snapshot.first.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) {
+            rediscoverySession = null
+            rediscoveryTracks = emptyList()
+            return@LaunchedEffect
+        }
+        val session = withContext(Dispatchers.IO) {
+            libraryManager.getOrCreateRediscoverySession(
+                trackIds = snapshot.first.map { it.id },
+                moodLabels = snapshot.second,
+                previewMode = BuildConfig.DEBUG,
+                now = now
+            )
+        }
+        val shouldShow = session != null && session.completedAt == null &&
+            withContext(Dispatchers.IO) { libraryManager.markRediscoveryShown(session.id, now) }
+        if (shouldShow && session != null) {
+            rediscoverySession = session
+            rediscoveryTracks = snapshot.first
+        } else {
+            rediscoverySession = null
+            rediscoveryTracks = emptyList()
+        }
+    }
+    LaunchedEffect(rediscoveryRevision) {
+        val sessionId = rediscoverySession?.id ?: return@LaunchedEffect
+        val latest = withContext(Dispatchers.IO) { libraryManager.rediscoverySession(sessionId) }
+        if (latest?.completedAt != null) {
+            rediscoverySession = null
+            rediscoveryTracks = emptyList()
+        } else if (latest != null) {
+            rediscoverySession = latest
+        }
     }
     suspend fun refreshHomeContent() {
         val refreshed = withContext(Dispatchers.IO) {
@@ -2218,6 +2270,40 @@ private fun HomeScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (rediscoverySession != null && rediscoveryTracks.size >= SoundprintRediscoveryEngine.MINIMUM_TRACKS) item {
+                val session = rediscoverySession!!
+                SoundprintRediscoveryCard(
+                    songCount = rediscoveryTracks.size,
+                    moodLabels = session.moodLabels,
+                    started = session.startedAt != null,
+                    previewMode = session.previewMode,
+                    onPlay = {
+                        val selectedSession = rediscoverySession
+                        val tracksToPlay = rediscoveryTracks
+                        if (selectedSession != null && tracksToPlay.isNotEmpty()) {
+                            homeScope.launch {
+                                withContext(Dispatchers.IO) { libraryManager.startRediscovery(selectedSession.id) }
+                                rediscoverySession = withContext(Dispatchers.IO) {
+                                    libraryManager.rediscoverySession(selectedSession.id)
+                                }
+                                playback.playTracks(tracksToPlay, replaceQueue = true)
+                            }
+                        }
+                    },
+                    onNotNow = {
+                        val selectedSession = rediscoverySession
+                        if (selectedSession != null) {
+                            homeScope.launch {
+                                withContext(Dispatchers.IO) {
+                                    libraryManager.dismissRediscovery(selectedSession.id)
+                                }
+                                rediscoverySession = null
+                                rediscoveryTracks = emptyList()
+                            }
+                        }
+                    }
+                )
+            }
             if (loadedLibraryTracks != null && libraryTracks.isEmpty()) item {
                 val importCardShape = RoundedCornerShape(28.dp)
                 Column(
