@@ -1353,6 +1353,59 @@ private fun SoundprintApp(
             enforceFreeTierRestrictions()
         }
     }
+    // If the app stayed open through an outage, revalidate quietly when Android
+    // reports that internet connectivity has returned. A failed check never clears cache.
+    DisposableEffect(appContext) {
+        val connectivity = appContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager
+        var hadValidatedInternet = connectivity?.activeNetwork?.let { network ->
+            connectivity.getNetworkCapabilities(network)?.let { capabilities ->
+                capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+        } == true
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(
+                network: android.net.Network,
+                capabilities: android.net.NetworkCapabilities
+            ) {
+                val validated = capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val justReconnected = validated && !hadValidatedInternet
+                hadValidatedInternet = validated
+                if (justReconnected) {
+                    screenScope.launch {
+                        if (!SoundprintProAccess.hasSession()) return@launch
+                        runCatching { SoundprintProAccess.refresh() }
+                            .onSuccess { status ->
+                                proStatus = status
+                                SoundprintProGate.updateEntitlement(
+                                    status.hasPro, status.canWriteSoundprintArtworkToFile
+                                )
+                                if (status.hasPro) rememberVerifiedPro(status.canWriteSoundprintArtworkToFile)
+                                else enforceFreeTierRestrictions()
+                            }
+                            .onFailure {
+                                // Connectivity can return before Supabase is reachable.
+                                // Preserve the last verified account-bound entitlement.
+                                SoundprintProGate.beginVerification()
+                            }
+                    }
+                }
+            }
+
+            override fun onLost(network: android.net.Network) {
+                hadValidatedInternet = false
+            }
+        }
+        if (connectivity != null) {
+            runCatching { connectivity.registerDefaultNetworkCallback(callback) }
+        }
+        onDispose {
+            if (connectivity != null) runCatching { connectivity.unregisterNetworkCallback(callback) }
+        }
+    }
+
     LaunchedEffect(proOpen) {
         if (proOpen) {
             proMessage = "Checking spots left..."
