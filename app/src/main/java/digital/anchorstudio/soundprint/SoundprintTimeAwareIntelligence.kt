@@ -209,10 +209,15 @@ internal object SoundprintTimeAwareIntelligence {
     internal val deliveryLock = Any()
 
     fun schedule(context: Context) {
+        val app = context.applicationContext
+        val workManager = WorkManager.getInstance(app)
+        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
+            workManager.cancelUniqueWork(PERIODIC_WORK)
+            workManager.cancelUniqueWork(EVALUATION_WORK)
+            return
+        }
         val request = PeriodicWorkRequestBuilder<SoundprintIntelligenceWorker>(15, TimeUnit.MINUTES).build()
-        WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
-            PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, request
-        )
+        workManager.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
     fun clearPrivateRecommendations(context: Context) {
