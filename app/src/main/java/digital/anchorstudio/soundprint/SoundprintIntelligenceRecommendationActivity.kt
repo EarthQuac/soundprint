@@ -42,6 +42,7 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
     private var recommendation by mutableStateOf<SoundprintPrivateRecommendation?>(null)
     private var finishAfterQueuedPlayback = false
     private var savingPlaylist by mutableStateOf(false)
+    private var playlistSaved by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -135,24 +136,30 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        if (tracks.isNotEmpty() && !savingPlaylist) {
+                                        if (tracks.isNotEmpty() && !savingPlaylist && !playlistSaved) {
                                             savingPlaylist = true
-                                            runCatching { library.createPlaylist(current.title, tracks.map { it.id }) }
-                                                .onSuccess {
-                                                    SoundprintNotificationCenter.success("Saved to Playlists", current.title)
-                                                    finish()
+                                            runCatching {
+                                                val existingId = SoundprintIntelligenceStore.savedPlaylistId(this@SoundprintIntelligenceRecommendationActivity, current.id)
+                                                if (existingId != null) existingId else {
+                                                    val createdId = library.createPlaylist(current.title, tracks.map { it.id })
+                                                    check(SoundprintIntelligenceStore.markSaved(this@SoundprintIntelligenceRecommendationActivity, current.id, createdId))
+                                                    createdId
                                                 }
-                                                .onFailure {
-                                                    savingPlaylist = false
-                                                    SoundprintNotificationCenter.error("Couldn't save playlist", it.message ?: "Try again.")
-                                                }
+                                            }.onSuccess {
+                                                playlistSaved = true
+                                                SoundprintNotificationCenter.success("Saved to Playlists", current.title)
+                                                finish()
+                                            }.onFailure {
+                                                savingPlaylist = false
+                                                SoundprintNotificationCenter.error("Couldn't save playlist", it.message ?: "Try again.")
+                                            }
                                         }
                                     },
-                                    enabled = tracks.isNotEmpty() && !savingPlaylist,
+                                    enabled = tracks.isNotEmpty() && !savingPlaylist && !playlistSaved,
                                     modifier = Modifier.weight(1f).height(50.dp),
                                     shape = RoundedCornerShape(16.dp)
                                 ) {
-                                    Text(if (savingPlaylist) "Saving…" else "Save playlist", fontWeight = FontWeight.SemiBold)
+                                    Text(when { savingPlaylist -> "Saving…"; playlistSaved -> "Saved to Playlists"; else -> "Save playlist" }, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Text(
@@ -208,6 +215,8 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
     private fun loadRecommendation(intent: android.content.Intent?) {
         val id = intent?.getStringExtra(EXTRA_RECOMMENDATION_ID)
         recommendation = id?.let { SoundprintIntelligenceStore.get(this, it) }
+        playlistSaved = id?.let { SoundprintIntelligenceStore.savedPlaylistId(this, it) != null } ?: false
+        savingPlaylist = false
     }
 
     override fun onDestroy() {
