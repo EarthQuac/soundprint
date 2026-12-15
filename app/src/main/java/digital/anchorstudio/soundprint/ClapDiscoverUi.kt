@@ -225,6 +225,9 @@ class ClapLibraryScanner(
         val workId = workInfo.id.toString()
         if (preferences.getString("last_scan_result_notification_work_id", null) == workId) return
         preferences.edit().putString("last_scan_result_notification_work_id", workId).apply()
+        val processState = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(processState)
+        if (processState.importance != android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) return
         when {
             workInfo.state == WorkInfo.State.FAILED -> SoundprintNotificationCenter.error(
                 "Mood scan couldn't finish", result.message.ifBlank { "Soundprint couldn't analyse your music." }
