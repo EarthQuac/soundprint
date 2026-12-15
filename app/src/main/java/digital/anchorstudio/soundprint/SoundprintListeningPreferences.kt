@@ -15,6 +15,9 @@ internal object SoundprintListeningPreferences {
     const val KEY_PLAYLIST_RECOMMENDATIONS_ENABLED = "playlist_recommendations_enabled"
     const val KEY_AUTOMATIC_PLAYLISTS_ENABLED = "automatic_playlists_enabled"
     const val KEY_BACKGROUND_ACTIVITY_ENABLED = "background_activity_enabled"
+    const val KEY_ROUTINE_LEARNING_ENABLED = "routine_learning_enabled"
+    const val KEY_ROUTINE_RECOMMENDATIONS_ENABLED = "routine_recommendations_enabled"
+    const val KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED = "recommendation_notifications_enabled"
 
     fun preferences(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -33,4 +36,13 @@ internal object SoundprintListeningPreferences {
 
     fun backgroundActivityEnabled(context: Context): Boolean =
         preferences(context).getBoolean(KEY_BACKGROUND_ACTIVITY_ENABLED, true)
+
+    fun routineLearningEnabled(context: Context): Boolean =
+        preferences(context).getBoolean(KEY_ROUTINE_LEARNING_ENABLED, true)
+
+    fun routineRecommendationsEnabled(context: Context): Boolean =
+        preferences(context).getBoolean(KEY_ROUTINE_RECOMMENDATIONS_ENABLED, true)
+
+    fun recommendationNotificationsEnabled(context: Context): Boolean =
+        preferences(context).getBoolean(KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED, true)
 }
