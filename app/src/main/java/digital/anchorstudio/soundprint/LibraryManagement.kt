@@ -714,6 +714,7 @@ class MusicLibraryManager(context:Context) {
     fun allListeningEvents():List<LibraryHistoryEvent> = state.allHistory()
     fun clearListeningHistory() {
         val owner=activeStatsUserId()
+        SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(appContext)
         state.clearHistory();repository.tracks().forEach { repository.resetPlayStats(it.id) }
         if(owner!=null) {
             accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()
@@ -721,6 +722,7 @@ class MusicLibraryManager(context:Context) {
         }
     }
     fun clearAllLibraryData() {
+        SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
         repository.clearLibrary()
         state.clearAllLibraryData()
     }
