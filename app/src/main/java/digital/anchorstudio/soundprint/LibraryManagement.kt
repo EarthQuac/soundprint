@@ -669,9 +669,9 @@ class MusicLibraryManager(context:Context) {
         notifyArtworkChanged()
     }
     fun lastLibraryImportAt():Long = state.lastLibraryImportAt()
-    fun getOrCreateRediscoverySession(trackIds:List<String>,moodLabels:List<String>,previewMode:Boolean,now:Long=System.currentTimeMillis()) =
+    internal fun getOrCreateRediscoverySession(trackIds:List<String>,moodLabels:List<String>,previewMode:Boolean,now:Long=System.currentTimeMillis()) =
         state.getOrCreateRediscoverySession(trackIds,moodLabels,previewMode,now)
-    fun rediscoverySession(id:String) = state.rediscoverySession(id)
+    internal fun rediscoverySession(id:String) = state.rediscoverySession(id)
     fun markRediscoveryShown(id:String,now:Long=System.currentTimeMillis()) = state.markRediscoveryShown(id,now)
     fun dismissRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.dismissRediscovery(id,now)
     fun startRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.startRediscovery(id,now)
