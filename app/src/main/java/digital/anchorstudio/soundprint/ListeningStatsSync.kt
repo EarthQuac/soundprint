@@ -58,7 +58,7 @@ internal object ListeningStatsSync {
         if (userId.isBlank()) return
         val previous = persistActiveAccount(context, userId)
         if (previous != null && previous != userId) cancel(context, previous)
-        if (SoundprintListeningPreferences.historyEnabled(context)) enqueue(context, userId)
+        if (SoundprintListeningPreferences.historyEnabled(context) && SoundprintListeningPreferences.cloudSyncEnabled(context)) enqueue(context, userId)
     }
 
     fun onSignedOut(context: Context) {
@@ -72,8 +72,15 @@ internal object ListeningStatsSync {
         if (enabled) enqueue(context, userId) else cancel(context, userId)
     }
 
+    fun onCloudSyncPreferenceChanged(context: Context, enabled: Boolean) {
+        val preferences = context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
+        val userId = preferences.getString(ACTIVE_USER_ID_KEY, null)?.takeIf { it.isNotBlank() } ?: return
+        if (enabled && SoundprintListeningPreferences.historyEnabled(context)) enqueue(context, userId)
+        else cancel(context, userId)
+    }
+
     fun enqueue(context: Context, userId: String) {
-        if (userId.isBlank()) return
+        if (userId.isBlank() || !SoundprintListeningPreferences.historyEnabled(context) || !SoundprintListeningPreferences.cloudSyncEnabled(context)) return
         val request = OneTimeWorkRequestBuilder<ListeningStatsSyncWorker>()
             .setInputData(workDataOf(ListeningStatsSyncWorker.INPUT_USER_ID to userId))
             .setConstraints(
@@ -110,7 +117,7 @@ internal class ListeningStatsSyncWorker(
 
     override suspend fun doWork(): Result {
         val userId = inputData.getString(INPUT_USER_ID)?.takeIf { it.isNotBlank() } ?: return Result.failure()
-        if (!SoundprintListeningPreferences.historyEnabled(applicationContext)) return Result.success()
+        if (!SoundprintListeningPreferences.historyEnabled(applicationContext) || !SoundprintListeningPreferences.cloudSyncEnabled(applicationContext)) return Result.success()
 
         return try {
             syncListeningStats(userId)
