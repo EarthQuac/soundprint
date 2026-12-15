@@ -195,7 +195,7 @@ internal fun isPrivateRecommendationFresh(createdAt: Long, now: Long): Boolean =
     createdAt > 0L && createdAt <= now + 5L * 60L * 1000L && now - createdAt <= 30L * 24L * 60L * 60L * 1000L
 
 internal fun shouldThrottleIntelligenceNudge(lastNudgeAt: Long, now: Long, lastNudgeDay: String?, today: String): Boolean =
-    lastNudgeDay == today || (lastNudgeAt > 0L && now >= lastNudgeAt && now - lastNudgeAt < 20L * 60L * 60L * 1000L)
+    lastNudgeDay == today || (lastNudgeAt > 0L && (now < lastNudgeAt || now - lastNudgeAt < 20L * 60L * 60L * 1000L))
 
 internal fun shouldRunIntelligenceEvaluation(lastEvaluationAt: Long, now: Long, force: Boolean): Boolean =
     force || lastEvaluationAt <= 0L || now < lastEvaluationAt || now - lastEvaluationAt >= 3L * 60L * 60L * 1000L
