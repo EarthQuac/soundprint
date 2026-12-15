@@ -257,6 +257,8 @@ class SoundprintIntelligenceWorker(
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val app = applicationContext
+        // WorkManager can start this worker after process death without MainActivity having run.
+        SoundprintProGate.restoreCached(app)
         val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
         if (!SoundprintProGate.isResolved) {
             if (!SoundprintProAccess.hasSession()) {
