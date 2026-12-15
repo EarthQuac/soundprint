@@ -44,6 +44,9 @@ internal object SoundprintNotificationCenter {
     fun info(title: String, description: String? = null) =
         SoundprintToast.info(title, description)
 
+    fun infoWithAction(title: String, actionLabel: String, action: () -> Unit) =
+        SoundprintToast.infoWithAction(title, actionLabel, action)
+
     fun loading(title: String, description: String? = null) =
         SoundprintToast.loading(title, description)
 
@@ -99,18 +102,19 @@ internal object SoundprintNotificationCenter {
         ForegroundInfo(notificationId, notification)
     }
 
-    internal fun post(context: Context, notificationId: Int, notification: Notification) {
+    internal fun post(context: Context, notificationId: Int, notification: Notification): Boolean {
         val app = context.applicationContext
-        runCatching {
+        return runCatching {
             val manager = NotificationManagerCompat.from(app)
             if (!manager.areNotificationsEnabled()) {
                 Log.w(TAG, "Notifications are disabled by the user; notification $notificationId was not posted")
-                return
+                return false
             }
             manager.notify(notificationId, notification)
+            true
         }.onFailure { error ->
             Log.e(TAG, "Unable to post notification $notificationId", error)
-        }
+        }.getOrDefault(false)
     }
 
     internal fun cancel(context: Context, notificationId: Int) {
