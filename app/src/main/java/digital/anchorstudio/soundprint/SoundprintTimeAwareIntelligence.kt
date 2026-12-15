@@ -258,7 +258,15 @@ class SoundprintIntelligenceWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext
         val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
-        if (!SoundprintProGate.isResolved) return Result.retry()
+        if (!SoundprintProGate.isResolved) {
+            if (!SoundprintProAccess.hasSession()) {
+                SoundprintProGate.updateEntitlement(false)
+            } else {
+                val status = runCatching { SoundprintProAccess.refresh() }.getOrNull()
+                    ?: return Result.retry()
+                SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
+            }
+        }
         if (!SoundprintProGate.hasPro) {
             SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
             return Result.success()
