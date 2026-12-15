@@ -71,6 +71,7 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        SoundprintToastHost()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
