@@ -39,6 +39,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".SoundprintIntelligenceRecommendationActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Soundprint" />
+        <activity
             android:name=".LockScreenPlayerActivity"
             android:exported="false"
             android:excludeFromRecents="true"
