@@ -158,14 +158,14 @@ internal object SoundprintTimeAwareIntelligence {
     fun clearPrivateRecommendations(context: Context) {
         SoundprintIntelligenceStore.clear(context)
         val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
-        prefs.edit().remove("last_nudge_day").remove("last_nudge_id").commit()
+        prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").commit()
         SoundprintNotificationCenter.cancel(context, 4520)
     }
 
     fun clearPersonalRoutineRecommendations(context: Context) {
         if (SoundprintIntelligenceStore.clearPersonalRoutineRecommendations(context)) {
             val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
-            prefs.edit().remove("last_nudge_day").remove("last_nudge_id").commit()
+            prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").commit()
             SoundprintNotificationCenter.cancel(context, 4520)
         }
     }
@@ -205,6 +205,8 @@ class SoundprintIntelligenceWorker(
         val now = System.currentTimeMillis()
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(now))
         if (prefs.getString("last_nudge_day", null) == day) return Result.success()
+        val lastNudgeAt = prefs.getLong("last_nudge_at", 0L)
+        if (lastNudgeAt > 0L && now - lastNudgeAt < MIN_NUDGE_INTERVAL_MS) return Result.success()
 
         val manager = MusicLibraryManager.getInstance(app)
         val tracks = manager.allSongs().filter { it.uri.isNotBlank() }
@@ -243,13 +245,13 @@ class SoundprintIntelligenceWorker(
             else -> "late night"
         }
         val reason = if (chosen.third == "PERSONAL_ROUTINE") {
-            "You often listen to " + mood.title.lowercase(Locale.ROOT) + " around this time."
+            "You often play " + routineMusicLabel(mood) + " around this time."
         } else {
             "It's " + timeLabel + ", and these songs fit the moment."
         }
         val recommendation = SoundprintPrivateRecommendation(
             id = recommendationId,
-            title = mood.title + " Mix",
+            title = mixTitle(mood),
             moodId = mood.id,
             trackIds = chosen.second.map { it.first.id }.distinct(),
             createdAt = now,
@@ -262,6 +264,8 @@ class SoundprintIntelligenceWorker(
         // their final delivery so they cannot race and emit two nudges for the same local day.
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
             if (prefs.getString("last_nudge_day", null) == day) return Result.success()
+            val lastDeliveredAt = prefs.getLong("last_nudge_at", 0L)
+            if (lastDeliveredAt > 0L && now - lastDeliveredAt < MIN_NUDGE_INTERVAL_MS) return Result.success()
             SoundprintIntelligenceStore.save(app, recommendation)
             val delivered = if (isAppForeground(app)) {
                 val openIntent = Intent(app, SoundprintIntelligenceRecommendationActivity::class.java)
@@ -280,6 +284,7 @@ class SoundprintIntelligenceWorker(
                 prefs.edit()
                     .putString("last_nudge_day", day)
                     .putString("last_nudge_id", recommendationId)
+                    .putLong("last_nudge_at", now)
                     .commit()
             }
         }
@@ -375,6 +380,48 @@ class SoundprintIntelligenceWorker(
         return SoundprintNotificationCenter.post(context, NOTIFICATION_ID, notification)
     }
 
+    private fun mixTitle(mood: SoundprintMood): String = when (mood.id) {
+        "morning_run" -> "Morning Run Mix"
+        "work_out" -> "Workout Mix"
+        "feel_good" -> "Feel-Good Mix"
+        "energize" -> "Energize Mix"
+        "wind_down" -> "Wind Down Mix"
+        "focus" -> "Focus Mix"
+        "sleep" -> "Sleep Mix"
+        "peaceful" -> "Peaceful Mix"
+        "sad_melancholy" -> "Sad Mix"
+        "party" -> "Party Mix"
+        "hype" -> "Hype Mix"
+        "after_work" -> "After Work Mix"
+        "rainy_night_drive" -> "Rainy Night Drive Mix"
+        "night_walking" -> "Night Walk Mix"
+        "road_trip" -> "On the Road Mix"
+        "studying" -> "Study Mix"
+        "winding_down" -> "Winding Down Mix"
+        else -> mood.title + " Mix"
+    }
+
+    private fun routineMusicLabel(mood: SoundprintMood): String = when (mood.id) {
+        "morning_run" -> "morning-run music"
+        "work_out" -> "workout music"
+        "feel_good" -> "feel-good music"
+        "energize" -> "energizing music"
+        "wind_down" -> "wind-down music"
+        "focus" -> "focus music"
+        "sleep" -> "sleep music"
+        "peaceful" -> "peaceful music"
+        "sad_melancholy" -> "sad music"
+        "party" -> "party music"
+        "hype" -> "hype music"
+        "after_work" -> "after-work music"
+        "rainy_night_drive" -> "rainy-night drive music"
+        "night_walking" -> "night-walk music"
+        "road_trip" -> "road-trip music"
+        "studying" -> "study music"
+        "winding_down" -> "winding-down music"
+        else -> mood.title.lowercase(Locale.ROOT) + " music"
+    }
+
     private fun notificationTitle(moodId: String): String = when (moodId) {
         "morning_run" -> "Going on a morning run?"
         "studying" -> "Time to focus?"
@@ -429,6 +476,7 @@ class SoundprintIntelligenceWorker(
     private companion object {
         const val MIN_MATCHES = 4
         const val PLAYBACK_ACTIVE_GRACE_MS = 2L * 60L * 1000L
+        const val MIN_NUDGE_INTERVAL_MS = 20L * 60L * 60L * 1000L
         const val MIN_ROUTINE_LISTEN_MS = 30_000L
         const val MAX_RECOMMENDATION_TRACKS = 40
         const val CHANNEL_ID = "soundprint_time_aware_nudges"
