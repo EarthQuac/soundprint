@@ -1641,6 +1641,7 @@ class SoundprintPlaybackConnection(
     @Volatile var controller: MediaController? = null
         private set
     @Volatile private var closed = false
+    @Volatile private var connectionFailure: String? = null
     private data class PendingPlay(val tracks: List<MusicTrack>, val startIndex: Int, val shuffle: Boolean)
     private data class PendingEnqueue(val tracks: List<MusicTrack>, val next: Boolean)
     @Volatile private var pendingPlay: PendingPlay? = null
@@ -1658,7 +1659,14 @@ class SoundprintPlaybackConnection(
             val connected = try {
                 future.get()
             } catch (error: Exception) {
+                val message = error.message?.takeIf { it.isNotBlank() }
+                    ?: "SoundPrint couldn't connect to the playback service."
+                connectionFailure = message
                 Log.e("SoundprintPlayback", "Could not connect to the Android playback service.", error)
+                val hadPendingPlay = synchronized(this) {
+                    (pendingPlay != null).also { pendingPlay = null }
+                }
+                if (hadPendingPlay && !closed) mainHandler.post { onPlayFailed(message) }
                 return@addListener
             }
             if (closed) connected.release() else {
@@ -1682,6 +1690,10 @@ class SoundprintPlaybackConnection(
         randomStart: Boolean = false
     ) {
         if (tracks.isEmpty() || closed) return
+        connectionFailure?.let { message ->
+            mainHandler.post { if (!closed) onPlayFailed(message) }
+            return
+        }
         val presetEntitled = SoundprintProGate.hasPro
         val requestedIndex = startIndex.coerceIn(tracks.indices)
         val ignoreClips = pausePreferences.getBoolean("ignore_short_tracks", false)
