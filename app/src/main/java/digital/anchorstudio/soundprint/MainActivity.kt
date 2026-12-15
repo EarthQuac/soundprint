@@ -2177,7 +2177,7 @@ private fun HomeScreen(
                 now = now,
                 previewMode = BuildConfig.DEBUG
             )
-            eligible to libraryManager.rediscoveryMoodLabels(eligible)
+            Triple(eligible, libraryManager.rediscoveryMoodLabels(eligible), tracks)
         }
         if (candidateSnapshot.first.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) {
             rediscoverySession = null
@@ -2197,7 +2197,11 @@ private fun HomeScreen(
             withContext(Dispatchers.IO) { libraryManager.markRediscoveryShown(sessionId, now) }
         if (shouldShow && session != null) {
             rediscoverySession = session
-            rediscoveryTracks = candidateSnapshot.first
+            rediscoveryTracks = if (session.startedAt != null) {
+                session.trackIds.mapNotNull { id -> candidateSnapshot.third.firstOrNull { it.id == id } }
+            } else {
+                candidateSnapshot.first
+            }
         } else {
             rediscoverySession = null
             rediscoveryTracks = emptyList()
