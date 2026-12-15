@@ -299,7 +299,7 @@ fun SoundprintNowPlayingMoodSection(
                                         .clickable {
                                             selectedMood = mood
                                             moodStatus = "Finding " + mood.label.lowercase() + " songs in your library…"
-                                            if (!scan.running) scanner.startScan()
+                                            if (!scan.running && scan.pending > 0) scanner.startScan()
                                         }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -396,7 +396,7 @@ fun SoundprintNowPlayingMoodSection(
                                 when {
                                     scan.running && scan.currentTitle.isNotBlank() -> "Analysing your songs"
                                     scan.running -> "Preparing your library"
-                                    failedCount > 0 -> "Scan finished · attention needed"
+                                    failedCount > 0 -> "Needs attention"
                                     completeCount == tracks.size -> "Your library is ready"
                                     else -> "Ready to discover"
                                 },
