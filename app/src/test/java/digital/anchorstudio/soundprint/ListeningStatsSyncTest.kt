@@ -45,8 +45,7 @@ class ListeningStatsSyncTest {
         assertTrue(manager.pendingListeningEvents("account-a").isEmpty())
     }
     @Test fun signedInEventsAreDurablyQueuedForUpload() {
-        context.getSharedPreferences("soundprint_account_security",Context.MODE_PRIVATE).edit()
-            .putString("listening_stats_sync_user_id","account-a").commit()
+        ListeningStatsSync.persistActiveAccount(context, "account-a")
         manager.recordPlay(track.id,0L,track.durationMs)
         manager.recordListeningTime(track.id,15_000L,track.durationMs)
         val pending=manager.pendingListeningEvents("account-a")
@@ -54,6 +53,32 @@ class ListeningStatsSyncTest {
         assertTrue(pending.all { !it.synced && it.syncId!=null })
         assertEquals(2,pending.map { it.syncId }.distinct().size)
     }
+    @Test fun accountSwitchNeverReassignsQueuedEventsToTheNextUser() {
+        ListeningStatsSync.persistActiveAccount(context, "account-a")
+        manager.recordPlay(track.id, 0L, track.durationMs)
+        ListeningStatsSync.persistActiveAccount(context, "account-b")
+        manager.recordListeningTime(track.id, 15_000L, track.durationMs)
+
+        val accountA = manager.pendingListeningEvents("account-a")
+        val accountB = manager.pendingListeningEvents("account-b")
+        assertEquals(1, accountA.size)
+        assertEquals("account-a", accountA.single().ownerUserId)
+        assertEquals(1, accountB.size)
+        assertEquals("account-b", accountB.single().ownerUserId)
+    }
+
+    @Test fun signingOutStopsNewEventsFromBeingAssignedToThePreviousAccount() {
+        ListeningStatsSync.persistActiveAccount(context, "account-a")
+        manager.recordPlay(track.id, 0L, track.durationMs)
+        ListeningStatsSync.persistActiveAccount(context, null)
+        manager.recordListeningTime(track.id, 15_000L, track.durationMs)
+
+        assertEquals(1, manager.pendingListeningEvents("account-a").size)
+        val offlineEvent = manager.listeningEvents().first { it.type == HistoryEventType.LISTEN }
+        assertNull(offlineEvent.ownerUserId)
+        assertTrue(offlineEvent.synced)
+    }
+
     @Test fun cloudMergeIsIdempotent() {
         val event=LibraryHistoryEvent(0L,track.id,HistoryEventType.LISTEN,100L,12_000L,track.durationMs,"stable-id","account-a",true)
         manager.mergeRemoteListeningEvent(event)
