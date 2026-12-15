@@ -88,8 +88,7 @@ class ListeningStatsSyncTest {
         assertTrue(manager.pendingListeningEvents("account-a").isEmpty())
     }
     @Test fun resetQueuesRemoteDeletionForTheCurrentAccount() {
-        context.getSharedPreferences("soundprint_account_security",Context.MODE_PRIVATE).edit()
-            .putString("listening_stats_sync_user_id","account-a").commit()
+        ListeningStatsSync.persistActiveAccount(context, "account-a")
         manager.recordPlay(track.id,0L,track.durationMs)
         manager.clearListeningHistory()
         assertTrue(context.getSharedPreferences("soundprint_account_security",Context.MODE_PRIVATE)
