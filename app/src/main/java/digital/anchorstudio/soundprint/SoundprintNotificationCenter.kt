@@ -44,8 +44,8 @@ internal object SoundprintNotificationCenter {
     fun info(title: String, description: String? = null) =
         SoundprintToast.info(title, description)
 
-    fun infoWithAction(title: String, actionLabel: String, action: () -> Unit) =
-        SoundprintToast.infoWithAction(title, actionLabel, action)
+    fun infoWithAction(title: String, description: String?, actionLabel: String, action: () -> Unit) =
+        SoundprintToast.infoWithAction(title, description, actionLabel, action)
 
     fun loading(title: String, description: String? = null) =
         SoundprintToast.loading(title, description)
