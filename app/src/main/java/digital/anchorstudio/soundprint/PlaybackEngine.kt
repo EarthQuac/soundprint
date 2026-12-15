@@ -1642,7 +1642,12 @@ class SoundprintPlaybackConnection(
         private set
     @Volatile private var closed = false
     @Volatile private var connectionFailure: String? = null
-    private data class PendingPlay(val tracks: List<MusicTrack>, val startIndex: Int, val shuffle: Boolean)
+    private data class PendingPlay(
+        val tracks: List<MusicTrack>,
+        val startIndex: Int,
+        val shuffle: Boolean,
+        val replaceQueue: Boolean?
+    )
     private data class PendingEnqueue(val tracks: List<MusicTrack>, val next: Boolean)
     @Volatile private var pendingPlay: PendingPlay? = null
     private val pendingEnqueues = mutableListOf<PendingEnqueue>()
@@ -1687,7 +1692,8 @@ class SoundprintPlaybackConnection(
         startIndex: Int = 0,
         shuffle: Boolean = false,
         playlistPreset: PlaylistPlaybackPreset? = null,
-        randomStart: Boolean = false
+        randomStart: Boolean = false,
+        replaceQueue: Boolean? = null
     ) {
         if (tracks.isEmpty() || closed) return
         connectionFailure?.let { message ->
@@ -1729,7 +1735,7 @@ class SoundprintPlaybackConnection(
         } else {
             playbackTracks.indexOfFirst { it.id == selectedTrackId }.coerceAtLeast(0)
         }
-        val request = PendingPlay(playbackTracks, playbackStartIndex, effectiveShuffle)
+        val request = PendingPlay(playbackTracks, playbackStartIndex, effectiveShuffle, replaceQueue)
         val player = controller
         if (player == null) {
             synchronized(this) {
@@ -1764,7 +1770,8 @@ class SoundprintPlaybackConnection(
                 require(track.uri.isNotBlank()) { "The selected song has no playable file location: ${track.title}" }
                 track.toSoundprintMediaItem()
             }
-            if (!pausePreferences.getBoolean("replace_queue_on_play", false) && player.mediaItemCount > 0) {
+            val shouldAppendToExistingQueue = !(request.replaceQueue ?: pausePreferences.getBoolean("replace_queue_on_play", false))
+            if (shouldAppendToExistingQueue && player.mediaItemCount > 0) {
                 val targetTrackId = request.tracks[request.startIndex.coerceIn(request.tracks.indices)].id
                 player.shuffleModeEnabled = false
                 if (request.shuffle) deduplicateQueueByMediaId(player)
