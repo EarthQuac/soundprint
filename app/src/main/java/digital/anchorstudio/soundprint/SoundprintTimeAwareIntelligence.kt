@@ -166,7 +166,7 @@ internal object SoundprintIntelligenceStore {
                 retained.put(item)
             }
         }
-        val saved = prefs.edit().putString(KEY_RECOMMENDATIONS, retained.toString()).commit()
+        prefs.edit().putString(KEY_RECOMMENDATIONS, retained.toString()).commit()
         return removedCurrent
     }
 
