@@ -125,7 +125,7 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                                     onClick = {
                                         if (playableTracks.isNotEmpty()) {
                                             finishAfterQueuedPlayback = true
-                                            playback.playTracks(playableTracks)
+                                            playback.playTracks(playableTracks, replaceQueue = true)
                                         }
                                     },
                                     enabled = playableTracks.isNotEmpty(),
