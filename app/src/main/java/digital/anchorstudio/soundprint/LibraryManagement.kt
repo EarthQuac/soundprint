@@ -760,12 +760,21 @@ class MusicLibraryManager(context:Context) {
     fun smartPlaylists()=nativeSmartPlaylistPresets()+state.smartPlaylists().filterNot { saved -> nativeSmartPlaylistPresets().any { it.id==saved.id } }
     fun deleteSmartPlaylist(id:String)=state.deleteSmartPlaylist(id)
     fun evaluateSmartPlaylist(id:String,profiles:Map<String,AudioRuleProfile> = emptyMap()):List<MusicTrack> {
-        if (!SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext)) return emptyList()
         val playlist=smartPlaylists().firstOrNull { it.id==id } ?: return emptyList()
         val snapshot = smartPlaylistContext()
         val context = if (profiles.isEmpty()) snapshot else snapshot.copy(audioProfiles = snapshot.audioProfiles + profiles)
-        return evaluateNativeSmartPlaylist(playlist,context)
+        return evaluateSmartPlaylistResults(
+            SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext),
+            listOf(playlist),
+            context
+        )[id].orEmpty()
     }
+    fun evaluateSmartPlaylists(context:SmartPlaylistContext):Map<String,List<MusicTrack>> =
+        evaluateSmartPlaylistResults(
+            SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext),
+            smartPlaylists(),
+            context
+        )
 
     fun saveTwinSenseFingerprint(fingerprint:TwinSenseFingerprint)=repository.saveTwinSenseFingerprint(fingerprint)
     fun twinSenseFingerprint(trackId:String,size:Long,modifiedAt:Long)=repository.twinSenseFingerprint(trackId,size,modifiedAt)
@@ -829,6 +838,15 @@ class MusicLibraryManager(context:Context) {
         private val holder = ContextScopedSingleton { MusicLibraryManager(it) }
         fun getInstance(context: Context): MusicLibraryManager = holder.get(context)
     }
+}
+
+internal fun evaluateSmartPlaylistResults(
+    automaticPlaylistsEnabled:Boolean,
+    playlists:List<NativeSmartPlaylist>,
+    context:SmartPlaylistContext
+):Map<String,List<MusicTrack>> {
+    if (!automaticPlaylistsEnabled) return playlists.associate { it.id to emptyList() }
+    return playlists.associate { it.id to evaluateNativeSmartPlaylist(it, context) }
 }
 
 fun evaluateNativeSmartPlaylist(playlist:NativeSmartPlaylist,context:SmartPlaylistContext):List<MusicTrack> {
