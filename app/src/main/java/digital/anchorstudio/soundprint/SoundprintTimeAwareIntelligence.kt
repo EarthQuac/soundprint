@@ -50,7 +50,7 @@ internal object SoundprintIntelligenceStore {
         for (index in 0 until existing.length()) {
             val item = existing.optJSONObject(index) ?: continue
             if (item.optString("id") != recommendation.id &&
-                System.currentTimeMillis() - item.optLong("createdAt", 0L) < 30L * 24L * 60L * 60L * 1000L &&
+                isPrivateRecommendationFresh(item.optLong("createdAt", 0L), System.currentTimeMillis()) &&
                 next.length() < 20
             ) next.put(item)
         }
@@ -141,6 +141,9 @@ internal fun hasStrongRoutineEvidence(distinctDays: Int, plays: Int, share: Floa
 internal fun isPrivateRecommendationFresh(createdAt: Long, now: Long): Boolean =
     createdAt > 0L && createdAt <= now + 5L * 60L * 1000L && now - createdAt <= 30L * 24L * 60L * 60L * 1000L
 
+internal fun shouldThrottleIntelligenceNudge(lastNudgeAt: Long, now: Long, lastNudgeDay: String?, today: String): Boolean =
+    lastNudgeDay == today || (lastNudgeAt > 0L && now - lastNudgeAt < 20L * 60L * 60L * 1000L)
+
 /** Named intelligence layers: clock context proposes; observed listening habits personalize. */
 internal object SoundprintTimeAwareIntelligence {
     const val ENABLED_KEY = "time_aware_intelligence_enabled"
@@ -204,9 +207,7 @@ class SoundprintIntelligenceWorker(
 
         val now = System.currentTimeMillis()
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(now))
-        if (prefs.getString("last_nudge_day", null) == day) return Result.success()
-        val lastNudgeAt = prefs.getLong("last_nudge_at", 0L)
-        if (lastNudgeAt > 0L && now - lastNudgeAt < MIN_NUDGE_INTERVAL_MS) return Result.success()
+        if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
 
         val manager = MusicLibraryManager.getInstance(app)
         val tracks = manager.allSongs().filter { it.uri.isNotBlank() }
@@ -263,9 +264,7 @@ class SoundprintIntelligenceWorker(
         // The periodic check and post-scan check are separate WorkManager jobs. Serialize
         // their final delivery so they cannot race and emit two nudges for the same local day.
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
-            if (prefs.getString("last_nudge_day", null) == day) return Result.success()
-            val lastDeliveredAt = prefs.getLong("last_nudge_at", 0L)
-            if (lastDeliveredAt > 0L && now - lastDeliveredAt < MIN_NUDGE_INTERVAL_MS) return Result.success()
+            if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
             SoundprintIntelligenceStore.save(app, recommendation)
             val delivered = if (isAppForeground(app)) {
                 val openIntent = Intent(app, SoundprintIntelligenceRecommendationActivity::class.java)
@@ -476,7 +475,6 @@ class SoundprintIntelligenceWorker(
     private companion object {
         const val MIN_MATCHES = 4
         const val PLAYBACK_ACTIVE_GRACE_MS = 2L * 60L * 1000L
-        const val MIN_NUDGE_INTERVAL_MS = 20L * 60L * 60L * 1000L
         const val MIN_ROUTINE_LISTEN_MS = 30_000L
         const val MAX_RECOMMENDATION_TRACKS = 40
         const val CHANNEL_ID = "soundprint_time_aware_nudges"
