@@ -66,6 +66,14 @@ class SoundprintRediscoveryEngineTest {
         }
     }
 
+    @Test fun rediscoveryPreferenceDefaultsOnAndCanBeDisabledPersistently() {
+        assertTrue(SoundprintListeningPreferences.rediscoveryEnabled(context))
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_REDISCOVERY_ENABLED, false)
+            .commit()
+        assertFalse(SoundprintListeningPreferences.rediscoveryEnabled(context))
+    }
+
     @Test fun debugPreviewIncludesRecentlyPlayedTracksWithoutWaitingNinetyDays() {
         val now = 200L * 24L * 60L * 60L * 1000L
         val tracks = (1..12).map { track("Song $it", lastPlayedAt = now - 1_000L) }
