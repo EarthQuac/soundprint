@@ -41,12 +41,17 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
     private lateinit var library: MusicLibraryManager
     private lateinit var playback: SoundprintPlaybackConnection
     private var recommendation by mutableStateOf<SoundprintPrivateRecommendation?>(null)
+    private var finishAfterQueuedPlayback = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, true)
         library = MusicLibraryManager.getInstance(applicationContext)
-        playback = SoundprintPlaybackConnection(applicationContext)
+        playback = SoundprintPlaybackConnection(applicationContext, onConnected = {
+            if (finishAfterQueuedPlayback) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { if (!isFinishing) finish() }
+            }
+        })
         loadRecommendation(intent)
         setContent {
             val current = recommendation
@@ -107,8 +112,13 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                                 Button(
                                     onClick = {
                                         if (tracks.isNotEmpty()) {
-                                            playback.playTracks(tracks)
-                                            finish()
+                                            if (playback.controller == null) {
+                                                finishAfterQueuedPlayback = true
+                                                playback.playTracks(tracks)
+                                            } else {
+                                                playback.playTracks(tracks)
+                                                finish()
+                                            }
                                         }
                                     },
                                     enabled = tracks.isNotEmpty(),
