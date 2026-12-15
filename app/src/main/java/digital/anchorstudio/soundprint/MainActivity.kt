@@ -3881,7 +3881,7 @@ private fun SettingsScreen(
                     }
                 }
             }
-            if (matches("listening history recommendations music playlist automatic background activity personalize privacy smart mixes free")) {
+            if (matches("listening history recommendations music playlist automatic background activity personalize privacy smart mixes rediscovery forgotten music free")) {
                 SettingsSection("LISTENING & PERSONALIZATION") {
                     SettingsToggleRow(
                         "Listening history",
