@@ -3801,7 +3801,10 @@ private fun SettingsScreen(
                         }
                         if (!enabled) {
                             scanner.pause()
-                        } else if (backgroundActivityEnabled && scanner.autoScanEnabled()) scanner.startScan()
+                        } else {
+                            SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                            if (backgroundActivityEnabled && scanner.autoScanEnabled()) scanner.startScan()
+                        }
                     }
                     SettingsToggleRow(
                         "Playlist recommendations",
