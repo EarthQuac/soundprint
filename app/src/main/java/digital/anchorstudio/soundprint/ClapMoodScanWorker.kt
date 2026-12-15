@@ -2,10 +2,12 @@ package digital.anchorstudio.soundprint
 
 import android.app.Notification
 import android.content.Context
+import android.app.ActivityManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
+import androidx.work.WorkInfo
 import androidx.work.Data
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
@@ -34,6 +36,7 @@ internal object ClapMoodScanWork {
     const val PROGRESS_PENDING = "pending"
     const val PROGRESS_MODEL_PERCENT = "model_percent"
     const val PROGRESS_LAST_COMPLETED_TRACK_ID = "last_completed_track_id"
+    const val PROGRESS_SCAN_STARTED_AT = "scan_started_at"
 
     fun progressData(state: ClapLibraryScanState): Data = workDataOf(
         PROGRESS_STAGE to state.stage,
@@ -45,9 +48,13 @@ internal object ClapMoodScanWork {
         PROGRESS_FAILED to state.failed,
         PROGRESS_PENDING to state.pending,
         PROGRESS_MODEL_PERCENT to state.modelPercent,
-        PROGRESS_LAST_COMPLETED_TRACK_ID to state.lastCompletedTrackId
+        PROGRESS_LAST_COMPLETED_TRACK_ID to state.lastCompletedTrackId,
+        PROGRESS_SCAN_STARTED_AT to state.scanStartedAt
     )
 }
+
+internal fun shouldNotifyClapScanResult(state: WorkInfo.State, scanStartedAt: Long): Boolean =
+    scanStartedAt > 0L && (state == WorkInfo.State.SUCCEEDED || state == WorkInfo.State.FAILED)
 
 internal class ClapMoodScanNotifications(context: Context) {
     private val app = context.applicationContext
@@ -61,6 +68,49 @@ internal class ClapMoodScanNotifications(context: Context) {
             android.app.NotificationManager.IMPORTANCE_LOW,
             silent = true
         )
+        SoundprintNotificationCenter.ensureChannel(
+            app,
+            RESULT_CHANNEL_ID,
+            "Mood scan results",
+            "Results and errors when SoundPrint finishes analysing your music",
+            android.app.NotificationManager.IMPORTANCE_DEFAULT
+        )
+    }
+
+    fun complete(state: ClapLibraryScanState) {
+        if (isAppForeground()) return
+        val title = if (state.failed > 0) "Mood results ready · ${state.failed} need attention" else "Mood results ready"
+        val summary = if (state.failed > 0) {
+            "${state.completed} songs analysed · ${state.failed} couldn't be scanned"
+        } else {
+            "${state.completed} songs are ready for mood discovery"
+        }
+        postResult(title, summary)
+    }
+
+    fun failed(message: String) {
+        if (isAppForeground()) return
+        postResult("Mood scan couldn't finish", message.ifBlank { "SoundPrint couldn't analyse your music." })
+    }
+
+    private fun postResult(title: String, summary: String) {
+        val notification = NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_notification)
+            .setColor(SoundprintNotificationCenter.accentColor(app))
+            .setContentTitle(title)
+            .setContentText(summary)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        SoundprintNotificationCenter.post(app, RESULT_NOTIFICATION_ID, notification)
+    }
+
+    private fun isAppForeground(): Boolean {
+        val state = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(state)
+        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     fun foregroundInfo(state: ClapLibraryScanState): ForegroundInfo {
@@ -95,6 +145,8 @@ internal class ClapMoodScanNotifications(context: Context) {
     private companion object {
         const val CHANNEL_ID = "soundprint_clap_mood_scan"
         const val NOTIFICATION_ID = 4110
+        const val RESULT_NOTIFICATION_ID = 4111
+        const val RESULT_CHANNEL_ID = "soundprint_clap_mood_scan_results"
     }
 }
 
@@ -109,7 +161,8 @@ class ClapMoodScanWorker(
     override suspend fun doWork(): Result {
         val scanner = ClapLibraryScanner(
             applicationContext,
-            MusicLibraryManager.getInstance(applicationContext)
+            MusicLibraryManager.getInstance(applicationContext),
+            notifyOnScanResults = false
         )
         val notifications = ClapMoodScanNotifications(applicationContext)
         val reporterScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -142,6 +195,10 @@ class ClapMoodScanWorker(
                 .putAll(ClapMoodScanWork.progressData(state))
                 .putBoolean(ClapMoodScanWork.OUTPUT_MODEL_REQUIRED, state.modelDownloadRequired)
                 .build()
+            if (state.scanStartedAt > 0L && state.stage != "Paused") {
+                if (state.stage == "Error") notifications.failed(state.message)
+                else notifications.complete(state)
+            }
             if (state.stage == "Error") {
                 Result.failure(
                     workDataOf("error" to state.message.ifBlank { "The offline mood scan could not finish." })
@@ -152,6 +209,7 @@ class ClapMoodScanWorker(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            if (scanner.state.value.scanStartedAt > 0L) notifications.failed(error.message.orEmpty())
             Result.failure(workDataOf("error" to (error.message ?: "The offline mood scan could not finish.")))
         } finally {
             reporter.cancelAndJoin()
