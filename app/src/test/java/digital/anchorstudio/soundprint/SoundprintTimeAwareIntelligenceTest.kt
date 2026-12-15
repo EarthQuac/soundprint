@@ -25,6 +25,13 @@ class SoundprintTimeAwareIntelligenceTest {
         assertFalse(hasStrongRoutineEvidence(4, 8, 1.1f))
     }
 
+    @Test fun noMatchEvaluationsAreThrottledButLibraryScansForceRefresh() {
+        assertTrue(shouldRunIntelligenceEvaluation(0L, 100L, false))
+        assertFalse(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 2L * 60 * 60 * 1000, false))
+        assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 3L * 60 * 60 * 1000, false))
+        assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_001L, true))
+    }
+
     @Test fun intelligenceNudgesAreThrottledAcrossLocalDaysAndClockChanges() {
         assertTrue(shouldThrottleIntelligenceNudge(1_000L, 2_000L, "2026-12-15", "2026-12-15"))
         assertTrue(shouldThrottleIntelligenceNudge(1_000L, 1_000L + 19L * 60 * 60 * 1000, null, "2026-12-16"))
