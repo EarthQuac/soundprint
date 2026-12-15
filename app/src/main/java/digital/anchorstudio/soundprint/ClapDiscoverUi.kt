@@ -34,8 +34,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -709,13 +708,22 @@ fun ClapDiscoverScreen(
         )
     }
     var instrumentalOnly by remember { mutableStateOf(discoverPrefs.getBoolean("discover_instrumental", false)) }
+    var moodTapAction by remember {
+        mutableStateOf(if (discoverPrefs.getString("discover_mood_tap_action", "panel") == "play") "play" else "panel")
+    }
     val selectedChoice = allChoices.first { it.id == selectedId }
     var matchCount by remember { mutableStateOf(0) }
     var announceCount by remember { mutableStateOf(false) }
+    var moodTapMenuExpanded by remember { mutableStateOf(false) }
+    var moodActionsOpen by remember { mutableStateOf(false) }
+    var pendingMoodPlayId by remember { mutableStateOf<String?>(null) }
+    var moodPlaylistSaving by remember { mutableStateOf(false) }
+    val uiScope = rememberCoroutineScope()
     var vibeBlenderExpanded by remember { mutableStateOf(false) }
     var scanSongsExpanded by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
+    var allMatchedTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
     var recommendationError by remember { mutableStateOf<String?>(null) }
     var recommendationsLoading by remember { mutableStateOf(false) }
@@ -727,7 +735,7 @@ fun ClapDiscoverScreen(
 
     // Profiles retain every credible vibe score, so discovery reuses the compact saved
     // profile instead of loading every large audio embedding into memory per selection.
-    LaunchedEffect(selectedId, instrumentalOnly, trackSnapshotKey, corrections, scan.running) {
+    LaunchedEffect(selectedId, instrumentalOnly, trackSnapshotKey, corrections, scan.running, scan.pending, scan.stage, scan.modelDownloadRequired, pendingMoodPlayId) {
         val choice = selectedChoice
         val instrumental = instrumentalOnly
         run {
@@ -747,7 +755,23 @@ fun ClapDiscoverScreen(
                     }.sortedByDescending { it.second }
                 }
                 matchCount = ranked.size
+                allMatchedTracks = ranked.map { it.first }
                 recommendations = ranked.take(30)
+                val scanSettled = !scan.running && (
+                    scan.pending <= 0 || scan.modelDownloadRequired || scan.stage == "Error" || scan.stage == "Paused"
+                )
+                if (pendingMoodPlayId == choice.id && scanSettled) {
+                    if (ranked.isNotEmpty()) {
+                        if (SoundprintProGate.hasVerifiedProAccess()) playback.playTracks(ranked.map { it.first })
+                        else SoundprintProGate.require("Discover music for your mood")
+                    } else {
+                        SoundprintNotificationCenter.info(
+                            "No matches yet",
+                            "No scanned songs currently match ${choice.title}."
+                        )
+                    }
+                    pendingMoodPlayId = null
+                }
                 if (announceCount) {
                     announceCount = false
                     if (ranked.isNotEmpty()) {
@@ -761,6 +785,11 @@ fun ClapDiscoverScreen(
                 throw cancel
             } catch (error: Exception) {
                 recommendations = emptyList()
+                allMatchedTracks = emptyList()
+                if (pendingMoodPlayId == choice.id) {
+                    pendingMoodPlayId = null
+                    SoundprintNotificationCenter.error("Couldn't play this mood", error.message ?: "The selected vibe could not be matched.")
+                }
                 recommendationError = error.message ?: "The selected vibe could not be matched."
             } finally {
                 recommendationsLoading = false
@@ -770,8 +799,15 @@ fun ClapDiscoverScreen(
 
     val selectChoice: (String) -> Unit = { id ->
         selectedId = id
-        announceCount = true
+        announceCount = false
         discoverPrefs.edit().putString("discover_selected", id).apply()
+        if (moodTapAction == "play") {
+            moodActionsOpen = false
+            pendingMoodPlayId = id
+        } else {
+            pendingMoodPlayId = null
+            moodActionsOpen = true
+        }
         if (!scan.running && scan.pending > 0) scanner.startScan()
     }
 
@@ -791,7 +827,46 @@ fun ClapDiscoverScreen(
             expanded = vibeBlenderExpanded,
             onClose = { vibeBlenderExpanded = false }
         )
-        Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Mood tap", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Box {
+                TextButton(onClick = { moodTapMenuExpanded = true }) {
+                    Text(if (moodTapAction == "play") "Play immediately" else "Open mood panel", fontSize = 11.sp)
+                    SoundprintDropdownArrow(
+                        expanded = moodTapMenuExpanded,
+                        modifier = Modifier.padding(start = 6.dp),
+                        description = "Choose what tapping a mood does"
+                    )
+                }
+                SoundprintDropdownMenu(
+                    expanded = moodTapMenuExpanded,
+                    onDismissRequest = { moodTapMenuExpanded = false },
+                    width = 220.dp
+                ) {
+                    SoundprintMenuItem(
+                        "Open mood panel",
+                        icon = if (moodTapAction == "panel") SoundprintIcons.Check else null
+                    ) {
+                        moodTapAction = "panel"
+                        discoverPrefs.edit().putString("discover_mood_tap_action", "panel").apply()
+                        moodTapMenuExpanded = false
+                    }
+                    SoundprintMenuItem(
+                        "Play immediately",
+                        icon = if (moodTapAction == "play") SoundprintIcons.Check else SoundprintIcons.Play
+                    ) {
+                        moodTapAction = "play"
+                        discoverPrefs.edit().putString("discover_mood_tap_action", "play").apply()
+                        moodTapMenuExpanded = false
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             discoverMainMoods.chunked(3).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { mood ->
@@ -1161,9 +1236,21 @@ fun ClapDiscoverScreen(
                         Box {
                             Text("···", modifier = Modifier.clickable { expanded = true }.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                DropdownMenuItem(text = { Text("Song insights") }, onClick = { expanded = false; insightTrackId = if (insightTrackId == track.id) null else track.id })
-                                DropdownMenuItem(text = { Text("Change mood") }, onClick = { expanded = false; editingTrack = track })
-                                if (corrections.containsKey(track.id)) DropdownMenuItem(text = { Text("Reset correction") }, onClick = { scanner.removeMoodCorrection(track.id); corrections = scanner.moodCorrections(); expanded = false })
+                                SoundprintMenuItem("Song insights") {
+                                    expanded = false
+                                    insightTrackId = if (insightTrackId == track.id) null else track.id
+                                }
+                                SoundprintMenuItem("Change mood") {
+                                    expanded = false
+                                    editingTrack = track
+                                }
+                                if (corrections.containsKey(track.id)) {
+                                    SoundprintMenuItem("Reset correction", destructive = true) {
+                                        scanner.removeMoodCorrection(track.id)
+                                        corrections = scanner.moodCorrections()
+                                        expanded = false
+                                    }
+                                }
                             }
                         }
                     }
@@ -1227,6 +1314,112 @@ fun ClapDiscoverScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { editingTrack = null }) { Text("Close") } }
+        )
+    }
+}
+
+    if (moodActionsOpen) {
+        val actionSubtitle = when {
+            recommendationsLoading -> "Refreshing your matches"
+            else -> "$matchCount ${if (matchCount == 1) "song" else "songs"} match${if (matchCount == 1) "es" else ""}"
+        }
+        SoundprintTab(
+            title = selectedChoice.title,
+            subtitle = actionSubtitle + if (instrumentalOnly) " · Instrumental only" else "",
+            icon = discoverChoiceIcon(selectedChoice.id),
+            context = SoundprintTabContext.LIBRARY,
+            onDismissRequest = { moodActionsOpen = false },
+            actions = listOf(
+                SoundprintTabAction(
+                    label = "Play",
+                    onClick = {
+                        if (!SoundprintProGate.hasVerifiedProAccess()) {
+                            SoundprintProGate.require("Discover music for your mood")
+                        } else if (allMatchedTracks.isNotEmpty() && !recommendationsLoading) {
+                            playback.playTracks(allMatchedTracks)
+                            moodActionsOpen = false
+                        }
+                    },
+                    style = SoundprintTabActionStyle.PRIMARY,
+                    enabled = allMatchedTracks.isNotEmpty() && !recommendationsLoading,
+                    icon = SoundprintIcons.Play
+                ),
+                SoundprintTabAction(
+                    label = if (moodPlaylistSaving) "Saving…" else "Save playlist",
+                    onClick = {
+                        if (!SoundprintProGate.hasVerifiedProAccess()) {
+                            SoundprintProGate.require("Discover music for your mood")
+                        } else if (allMatchedTracks.isNotEmpty() && !recommendationsLoading && !moodPlaylistSaving) {
+                            val playlistName = "${selectedChoice.title} Mix"
+                            val trackIds = allMatchedTracks.map { it.id }
+                            moodPlaylistSaving = true
+                            uiScope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        libraryManager.createPlaylist(playlistName, trackIds)
+                                    }
+                                }
+                                result.onSuccess {
+                                    SoundprintNotificationCenter.success(
+                                        "Playlist saved",
+                                        "$playlistName is ready in Playlists."
+                                    )
+                                    moodActionsOpen = false
+                                }.onFailure { error ->
+                                    SoundprintNotificationCenter.error(
+                                        "Couldn't save playlist",
+                                        error.message ?: "Try saving this mood playlist again."
+                                    )
+                                }
+                                moodPlaylistSaving = false
+                            }
+                        }
+                    },
+                    style = SoundprintTabActionStyle.SECONDARY,
+                    enabled = allMatchedTracks.isNotEmpty() && !recommendationsLoading && !moodPlaylistSaving,
+                    icon = SoundprintIcons.ListMusic
+                )
+            ),
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (recommendationsLoading) "…" else matchCount.toString(),
+                            fontSize = 36.sp,
+                            lineHeight = 40.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(
+                                "matching songs",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                if (instrumentalOnly) "Instrumental matches only" else "From your SoundPrint library",
+                                modifier = Modifier.padding(top = 2.dp),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text(
+                        when {
+                            recommendationsLoading -> "Finding the songs that fit this vibe…"
+                            recommendationError != null -> recommendationError!!
+                            allMatchedTracks.isEmpty() && (scan.running || scan.pending > 0) ->
+                                "Your matches will appear here as the library scan finishes."
+                            allMatchedTracks.isEmpty() -> "No strong matches yet. Try another mood or let your library finish scanning."
+                            else -> "Play all matching songs or save them as a playlist to come back to later."
+                        },
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = if (recommendationError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         )
     }
 }
