@@ -143,7 +143,7 @@ internal class ListeningStatsSyncWorker(
 
         val manager = MusicLibraryManager.getInstance(applicationContext)
         uploadPendingEvents(manager, userId)
-        downloadRemoteEvents(manager, userId)
+        if (syncStillAllowed(userId)) downloadRemoteEvents(manager, userId)
         return Result.success()
     }
 
@@ -151,19 +151,28 @@ internal class ListeningStatsSyncWorker(
      * Deletes the user's cloud history when a local reset is pending, then uploads all pending
      * local events in batches and marks each batch synced after a successful upsert.
      */
+    private fun syncStillAllowed(userId: String): Boolean {
+        if (!SoundprintListeningPreferences.historyEnabled(applicationContext) ||
+            !SoundprintListeningPreferences.cloudSyncEnabled(applicationContext)
+        ) return false
+        return SoundprintSupabase.client.auth.currentUserOrNull()?.id == userId
+    }
+
     private suspend fun uploadPendingEvents(manager: MusicLibraryManager, userId: String) {
+        if (!syncStillAllowed(userId)) return
         val client = SoundprintSupabase.client
         val preferences = applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
         val clearKey = "$CLEAR_CLOUD_KEY_PREFIX$userId"
-        if (preferences.getBoolean(clearKey, false)) {
+        if (preferences.getBoolean(clearKey, false) && syncStillAllowed(userId)) {
             client.from("listening_history").delete { filter { eq("user_id", userId) } }
             preferences.edit().remove(clearKey).apply()
         }
 
-        while (true) {
+        while (syncStillAllowed(userId)) {
             val pending = manager.pendingListeningEvents(userId, UPLOAD_FETCH_LIMIT)
             if (pending.isEmpty()) break
             pending.chunked(UPLOAD_BATCH_SIZE).forEach { batch ->
+                if (!syncStillAllowed(userId)) return
                 val records = batch.mapNotNull { event ->
                     event.syncId?.let { id ->
                         CloudListeningHistoryEvent(
@@ -188,7 +197,7 @@ internal class ListeningStatsSyncWorker(
     private suspend fun downloadRemoteEvents(manager: MusicLibraryManager, userId: String) {
         val client = SoundprintSupabase.client
         var offset = 0
-        while (true) {
+        while (syncStillAllowed(userId)) {
             val rows = client.from("listening_history").select {
                 filter { eq("user_id", userId) }
                 range(offset.toLong()..(offset + PAGE_SIZE - 1).toLong())
