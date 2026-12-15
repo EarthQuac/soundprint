@@ -197,7 +197,7 @@ class ClapLibraryScanner(
                         WorkInfo.State.FAILED -> {
                             mutableState.value = mutableState.value.copy(
                                 running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
-                                scanStartedAt = latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, mutableState.value.scanStartedAt),
+                                scanStartedAt = output.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, mutableState.value.scanStartedAt)),
                                 stage = "Error",
                                 message = output.getString("error") ?: "The background mood scan could not finish."
                             )
