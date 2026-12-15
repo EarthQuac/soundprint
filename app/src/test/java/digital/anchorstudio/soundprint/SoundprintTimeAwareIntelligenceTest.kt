@@ -58,7 +58,7 @@ class SoundprintTimeAwareIntelligenceTest {
 }
 
 
-@RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35])
 class SoundprintIntelligenceStoreTest {
     private val context = org.robolectric.RuntimeEnvironment.getApplication()
