@@ -42,11 +42,15 @@ private data class StatsSnapshot(
 fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOpenRecaps:()->Unit={}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var historyEnabled by remember { mutableStateOf(SoundprintListeningPreferences.historyEnabled(context)) }
+    var cloudSyncEnabled by remember { mutableStateOf(SoundprintListeningPreferences.cloudSyncEnabled(context)) }
     DisposableEffect(context) {
         val prefs = SoundprintListeningPreferences.preferences(context)
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == SoundprintListeningPreferences.KEY_HISTORY_ENABLED) {
                 historyEnabled = SoundprintListeningPreferences.historyEnabled(context)
+            }
+            if (key == SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED) {
+                cloudSyncEnabled = SoundprintListeningPreferences.cloudSyncEnabled(context)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -163,8 +167,17 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
         }
         item {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
-                Text("Your listening stays yours",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
-                Text("Your listening history is saved on this device and syncs with your account whenever you are online.",modifier=Modifier.padding(top=5.dp),fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Cloud sync",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
+                        Text(if (cloudSyncEnabled) "Automatically sync listening stats with your signed-in account when online." else "Your stats stay on this device. Automatic cloud uploads and downloads are paused.",modifier=Modifier.padding(top=5.dp),fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    SoundprintSwitch(checked = cloudSyncEnabled,onCheckedChange = { enabled ->
+                        val saved = SoundprintListeningPreferences.preferences(context).edit().putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()
+                        if (saved) { cloudSyncEnabled = enabled; ListeningStatsSync.onCloudSyncPreferenceChanged(context, enabled) }
+                    })
+                }
+                Text("Your listening history is saved on this device. Cloud sync requires a signed-in account and an internet connection.",modifier=Modifier.padding(top=12.dp),fontSize=11.sp,lineHeight=16.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
