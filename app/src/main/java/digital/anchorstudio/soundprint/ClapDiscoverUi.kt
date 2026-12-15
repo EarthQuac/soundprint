@@ -735,7 +735,7 @@ fun ClapDiscoverScreen(
 
     // Profiles retain every credible vibe score, so discovery reuses the compact saved
     // profile instead of loading every large audio embedding into memory per selection.
-    LaunchedEffect(selectedId, instrumentalOnly, trackSnapshotKey, corrections, scan.running, scan.pending, scan.stage, scan.modelDownloadRequired, pendingMoodPlayId) {
+    LaunchedEffect(selectedId, instrumentalOnly, trackSnapshotKey, corrections, scan.running, scan.stage, scan.modelDownloadRequired, pendingMoodPlayId) {
         val choice = selectedChoice
         val instrumental = instrumentalOnly
         run {
