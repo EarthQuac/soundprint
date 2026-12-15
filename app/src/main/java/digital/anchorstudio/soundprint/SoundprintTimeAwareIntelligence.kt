@@ -93,6 +93,30 @@ internal object SoundprintIntelligenceStore {
         return null
     }
 
+    fun clearAll(context: Context) {
+        preferences(context).edit().remove(KEY_RECOMMENDATIONS).apply()
+    }
+
+    fun clearPersonalRoutineRecommendations(context: Context): Boolean {
+        val prefs = preferences(context)
+        val currentId = prefs.getString("last_nudge_id", null)
+        val existing = runCatching {
+            JSONArray(prefs.getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
+        }.getOrDefault(JSONArray())
+        val retained = JSONArray()
+        var removedCurrent = false
+        for (index in 0 until existing.length()) {
+            val item = existing.optJSONObject(index) ?: continue
+            if (item.optString("source") == "PERSONAL_ROUTINE") {
+                if (item.optString("id") == currentId) removedCurrent = true
+            } else {
+                retained.put(item)
+            }
+        }
+        prefs.edit().putString(KEY_RECOMMENDATIONS, retained.toString()).apply()
+        return removedCurrent
+    }
+
     private fun SoundprintPrivateRecommendation.toJson() = JSONObject().apply {
         put("id", id)
         put("title", title)
@@ -131,6 +155,21 @@ internal object SoundprintTimeAwareIntelligence {
         )
     }
 
+    fun clearPrivateRecommendations(context: Context) {
+        SoundprintIntelligenceStore.clear(context)
+        val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
+        prefs.edit().remove("last_nudge_day").remove("last_nudge_id").commit()
+        SoundprintNotificationCenter.cancel(context, 4520)
+    }
+
+    fun clearPersonalRoutineRecommendations(context: Context) {
+        if (SoundprintIntelligenceStore.clearPersonalRoutineRecommendations(context)) {
+            val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
+            prefs.edit().remove("last_nudge_day").remove("last_nudge_id").commit()
+            SoundprintNotificationCenter.cancel(context, 4520)
+        }
+    }
+
     fun evaluateAfterLibraryScan(context: Context) {
         val request = OneTimeWorkRequestBuilder<SoundprintIntelligenceWorker>()
             .setInitialDelay(1, TimeUnit.MINUTES)
@@ -148,7 +187,10 @@ class SoundprintIntelligenceWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext
         val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
-        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) return Result.success()
+        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
+            SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
+            return Result.success()
+        }
 
         val queue = PlaybackQueueStore(app).read()
         val queueAge = System.currentTimeMillis() - queue.savedAtMs
