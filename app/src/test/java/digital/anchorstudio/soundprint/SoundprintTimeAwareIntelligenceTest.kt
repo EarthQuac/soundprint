@@ -25,6 +25,13 @@ class SoundprintTimeAwareIntelligenceTest {
         assertFalse(hasStrongRoutineEvidence(4, 8, 1.1f))
     }
 
+    @Test fun intelligenceNudgesAreThrottledAcrossLocalDaysAndClockChanges() {
+        assertTrue(shouldThrottleIntelligenceNudge(1_000L, 2_000L, "2026-12-15", "2026-12-15"))
+        assertTrue(shouldThrottleIntelligenceNudge(1_000L, 1_000L + 19L * 60 * 60 * 1000, null, "2026-12-16"))
+        assertFalse(shouldThrottleIntelligenceNudge(1_000L, 1_000L + 21L * 60 * 60 * 1000, null, "2026-12-16"))
+        assertTrue(shouldThrottleIntelligenceNudge(10_000L, 1_000L, null, "2026-12-16"))
+    }
+
     @Test fun privateRecommendationsExpireAndRejectFutureTimestamps() {
         val now = 2_000_000_000_000L
         assertTrue(isPrivateRecommendationFresh(now, now))
