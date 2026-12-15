@@ -19,6 +19,21 @@ class SoundprintTimeAwareIntelligenceTest {
         assertTrue(ids.all { id -> SoundprintMood.entries.any { it.id == id } })
     }
 
+    @Test fun routineEvidenceRejectsImpossibleOrInvalidShares() {
+        assertFalse(hasStrongRoutineEvidence(4, 3, 0.5f))
+        assertFalse(hasStrongRoutineEvidence(4, 8, Float.NaN))
+        assertFalse(hasStrongRoutineEvidence(4, 8, 1.1f))
+    }
+
+    @Test fun privateRecommendationsExpireAndRejectFutureTimestamps() {
+        val now = 2_000_000_000_000L
+        assertTrue(isPrivateRecommendationFresh(now, now))
+        assertTrue(isPrivateRecommendationFresh(now - 29L * 24 * 60 * 60 * 1000, now))
+        assertFalse(isPrivateRecommendationFresh(now - 31L * 24 * 60 * 60 * 1000, now))
+        assertFalse(isPrivateRecommendationFresh(now + 10L * 60 * 1000, now))
+        assertFalse(isPrivateRecommendationFresh(0L, now))
+    }
+
     @Test fun personalRoutineRequiresRepeatedEvidenceAcrossDays() {
         assertFalse(hasStrongRoutineEvidence(distinctDays = 1, plays = 8, share = 0.8f))
         assertFalse(hasStrongRoutineEvidence(distinctDays = 3, plays = 3, share = 0.8f))
