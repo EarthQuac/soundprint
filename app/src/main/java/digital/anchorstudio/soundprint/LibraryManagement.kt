@@ -713,18 +713,22 @@ class MusicLibraryManager(context:Context) {
     fun listeningEvents(limit:Int=10000)=state.history(limit.coerceIn(1,10000))
     fun allListeningEvents():List<LibraryHistoryEvent> = state.allHistory()
     fun clearListeningHistory() {
-        val owner=activeStatsUserId()
-        SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(appContext)
-        state.clearHistory();repository.tracks().forEach { repository.resetPlayStats(it.id) }
-        if(owner!=null) {
-            accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()
-            runCatching { ListeningStatsSync.enqueue(appContext,owner) }
+        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            val owner=activeStatsUserId()
+            SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(appContext)
+            state.clearHistory();repository.tracks().forEach { repository.resetPlayStats(it.id) }
+            if(owner!=null) {
+                accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()
+                runCatching { ListeningStatsSync.enqueue(appContext,owner) }
+            }
         }
     }
     fun clearAllLibraryData() {
-        SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
-        repository.clearLibrary()
-        state.clearAllLibraryData()
+        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
+            repository.clearLibrary()
+            state.clearAllLibraryData()
+        }
     }
 
     fun writeBackup(output:java.io.OutputStream) = repository.writeBackup(output, state.exportBackupTables())
