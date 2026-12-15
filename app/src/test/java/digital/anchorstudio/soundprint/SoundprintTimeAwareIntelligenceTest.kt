@@ -61,9 +61,10 @@ class SoundprintTimeAwareIntelligenceTest {
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35])
 class SoundprintIntelligenceStoreTest {
-    private val context = org.robolectric.RuntimeEnvironment.getApplication()
+    private lateinit var context: android.content.Context
 
     @org.junit.Before fun resetStore() {
+        context = org.robolectric.RuntimeEnvironment.getApplication()
         SoundprintIntelligenceStore.clearAll(context)
         SoundprintListeningPreferences.preferences(context).edit()
             .putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, true)
