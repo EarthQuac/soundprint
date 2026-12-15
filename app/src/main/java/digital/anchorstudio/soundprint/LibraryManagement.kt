@@ -258,12 +258,20 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         val latest = readableDatabase.rawQuery(
             "SELECT * FROM rediscovery_sessions ORDER BY created_at DESC LIMIT 1",null
         ).use { if (it.moveToFirst()) readRediscoverySession(it) else null }
-        if (latest != null && latest.trackIds == ids) {
-            writableDatabase.update(
-                "rediscovery_sessions",
-                ContentValues().apply { put("mood_labels_json",JSONArray(moodLabels.distinct()).toString()) },
-                "id=?",arrayOf(latest.id)
+        if (latest != null && (
+                latest.trackIds == ids ||
+                    (latest.startedAt != null && latest.completedAt == null)
             )
+        ) {
+            if (latest.trackIds == ids) {
+                writableDatabase.update(
+                    "rediscovery_sessions",
+                    ContentValues().apply { put("mood_labels_json",JSONArray(moodLabels.distinct()).toString()) },
+                    "id=?",arrayOf(latest.id)
+                )
+            }
+            // Once a listener starts a mix, keep its original membership and progress even
+            // though those songs' last-played timestamps change during playback.
             return rediscoverySession(latest.id)
         }
         val id = UUID.randomUUID().toString()
