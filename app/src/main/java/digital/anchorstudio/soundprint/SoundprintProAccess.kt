@@ -184,9 +184,9 @@ internal object SoundprintProGate {
                 canWriteArtwork = prefs.getBoolean(KEY_ARTWORK, false),
                 verifiedAtMillis = prefs.getLong(KEY_VERIFIED_AT, 0L)
             )
-        } else if (prefs.contains(KEY_PRO)) {
-            SoundprintProEntitlementState.Free(accountId)
         } else {
+            // A legacy persisted false may have been written by the old refresh-failure bug.
+            // Do not treat it as authoritative Free; wait for an authenticated server result.
             SoundprintProEntitlementState.Loading
         }
     }
