@@ -253,11 +253,15 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
 
     fun getOrCreateRediscoverySession(trackIds:List<String>,moodLabels:List<String>,previewMode:Boolean,now:Long):RediscoverySession? {
         val ids = trackIds.distinct()
-        if (ids.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) return null
-        val encodedIds = JSONArray(ids).toString()
         val latest = readableDatabase.rawQuery(
             "SELECT * FROM rediscovery_sessions ORDER BY created_at DESC LIMIT 1",null
         ).use { if (it.moveToFirst()) readRediscoverySession(it) else null }
+        if (latest != null && latest.startedAt != null && latest.completedAt == null) {
+            // An in-progress mix remains eligible even after its songs acquire recent timestamps.
+            return latest
+        }
+        if (ids.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) return null
+        val encodedIds = JSONArray(ids).toString()
         if (latest != null && (
                 latest.trackIds == ids ||
                     (latest.startedAt != null && latest.completedAt == null)
