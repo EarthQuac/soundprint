@@ -2085,10 +2085,14 @@ private fun HomeScreen(
     val colors = LocalSoundprintThemeTokens.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var historyPreferenceVersion by remember { mutableIntStateOf(0) }
+    var rediscoveryEnabled by remember { mutableStateOf(SoundprintListeningPreferences.rediscoveryEnabled(context)) }
     DisposableEffect(context) {
         val prefs = SoundprintListeningPreferences.preferences(context)
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == SoundprintListeningPreferences.KEY_HISTORY_ENABLED) historyPreferenceVersion++
+            if (key == SoundprintListeningPreferences.KEY_REDISCOVERY_ENABLED) {
+                rediscoveryEnabled = SoundprintListeningPreferences.rediscoveryEnabled(context)
+            }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -2165,7 +2169,12 @@ private fun HomeScreen(
     }
     // A completed local import is the trigger. This keeps rediscovery out of the
     // ordinary cold-launch path while allowing a pending import to surface after restart.
-    LaunchedEffect(artworkRevision, metadataRevision, libraryTrackCount) {
+    LaunchedEffect(artworkRevision, metadataRevision, libraryTrackCount, rediscoveryEnabled) {
+        if (!rediscoveryEnabled) {
+            rediscoverySession = null
+            rediscoveryTracks = emptyList()
+            return@LaunchedEffect
+        }
         val lastImportAt = withContext(Dispatchers.IO) { libraryManager.lastLibraryImportAt() }
         if (lastImportAt <= 0L) return@LaunchedEffect
         val now = System.currentTimeMillis()
@@ -3584,6 +3593,7 @@ private fun SettingsScreen(
     var routineLearningEnabled by remember { mutableStateOf(SoundprintListeningPreferences.routineLearningEnabled(settingsContext)) }
     var routineRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.routineRecommendationsEnabled(settingsContext)) }
     var recommendationNotificationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.recommendationNotificationsEnabled(settingsContext)) }
+    var rediscoveryEnabled by remember { mutableStateOf(SoundprintListeningPreferences.rediscoveryEnabled(settingsContext)) }
     val scanState by scanner.state.collectAsState()
     var backgroundMoodScan by remember { mutableStateOf(scanner.autoScanEnabled()) }
     LaunchedEffect(scanner) { scanner.refreshSummary() }
@@ -3610,7 +3620,7 @@ private fun SettingsScreen(
             "folder-watch", "history-enabled", "music-recommendations", "playlist-recommendations",
             "automatic-playlists", "background-activity", "custom-artwork", "your-music", "rescan", "tag-editor",
             "history", "backup", "restore", "ignore-clips", "clear-library",
-            "routine-learning", "routine-recommendations", "recommendation-notifications",
+            "routine-learning", "routine-recommendations", "recommendation-notifications", "rediscovery",
             "replay-tutorial", "help-info", "pro", "version"
         ).associateWith { BringIntoViewRequester() }
     }
@@ -3636,6 +3646,7 @@ private fun SettingsScreen(
         Triple("Playlist recommendations", "playlist-recommendations", "smart mixes playlist suggestions disable"),
         Triple("Automatic playlists", "automatic-playlists", "smart playlist rules automatic refresh updates pause"),
         Triple("Background activity", "background-activity", "disable background scans folder watch auto add automation"),
+        Triple("Music rediscovery", "rediscovery", "rediscover forgotten songs old music not listened to in a while home banner offline"),
         Triple("Learn my listening routines", "routine-learning", "personal intelligence routine learning listening habits pro"),
         Triple("Routine recommendations", "routine-recommendations", "personal intelligence personalised recommendations routine patterns pro"),
         Triple("Recommendation notifications", "recommendation-notifications", "personal intelligence proactive alerts notifications pro"),
@@ -3689,7 +3700,7 @@ private fun SettingsScreen(
                                         "theme", "palette" -> "Appearance"
                                         "gapless", "fade", "loudness", "equalizer", "crossfade" -> "Audio"
                                         "mood-scan" -> "Music intelligence"
-                                        "history-enabled", "music-recommendations", "playlist-recommendations", "automatic-playlists", "background-activity" -> "Listening & personalization"
+                                        "history-enabled", "music-recommendations", "playlist-recommendations", "automatic-playlists", "background-activity", "rediscovery" -> "Listening & personalization"
                                         "routine-learning", "routine-recommendations", "recommendation-notifications" -> "Personal Intelligence"
                                         "resume", "remember-position", "double-tap" -> "Playback"
                                         "replace-queue", "auto-add", "folder-watch" -> "Queue"
@@ -3917,6 +3928,17 @@ private fun SettingsScreen(
                     ) { enabled ->
                         playlistRecommendationsEnabled = enabled
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_PLAYLIST_RECOMMENDATIONS_ENABLED, enabled).apply()
+                    }
+                    SettingsToggleRow(
+                        "Music rediscovery",
+                        "Show a Home banner for music you haven't listened to in a while. Works offline and never interrupts playback.",
+                        rediscoveryEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("rediscovery"))
+                    ) { enabled ->
+                        rediscoveryEnabled = enabled
+                        listeningPreferences.edit()
+                            .putBoolean(SoundprintListeningPreferences.KEY_REDISCOVERY_ENABLED, enabled)
+                            .apply()
                     }
                     SettingsToggleRow(
                         "Automatic playlists",
