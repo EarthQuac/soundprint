@@ -166,6 +166,16 @@ class ClapMoodScanWorker(
     parameters: WorkerParameters
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        if (ClapMoodScanLifecycle.isPaused(applicationContext)) {
+            return Result.success(
+                ClapMoodScanWork.progressData(
+                    ClapLibraryScanState(
+                        stage = "Paused",
+                        message = "Scan paused after device restart. Resume it from Discover when ready."
+                    )
+                )
+            )
+        }
         val scanner = ClapLibraryScanner(
             applicationContext,
             MusicLibraryManager.getInstance(applicationContext),
