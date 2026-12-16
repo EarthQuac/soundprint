@@ -66,7 +66,7 @@ object SoundprintMusicImportQueue {
         // currently verified Pro entitlement. The worker independently rechecks it.
         val authorizedCustomArtwork = useCustomArtwork &&
             SoundprintProAccess.hasSession() &&
-            SoundprintProGate.hasVerifiedArtworkWriteAccess()
+            SoundprintProGate.hasVerifiedProAccess()
         val payload = JSONObject()
             .put("type", type)
             .put("useCustomArtwork", authorizedCustomArtwork)
@@ -228,25 +228,25 @@ class SoundprintMusicImportWorker(
                 }
                 val verified = if (sessionState is SessionStatus.RefreshFailure) {
                     // Auth refresh failure is not a revocation; use the account-bound cached grant.
-                    SoundprintProGate.hasVerifiedArtworkWriteAccess()
+                    SoundprintProGate.hasVerifiedProAccess()
                 } else if (sessionState is SessionStatus.NotAuthenticated) {
                     SoundprintProGate.updateEntitlement(false)
                     false
                 } else {
                     runCatching {
                         if (!SoundprintProAccess.hasSession()) {
-                            SoundprintProGate.hasVerifiedArtworkWriteAccess()
+                            SoundprintProGate.hasVerifiedProAccess()
                         } else {
                             val verifiedStatus = SoundprintProAccess.refresh()
                             SoundprintProGate.updateEntitlement(
                                 verifiedStatus.hasPro,
                                 verifiedStatus.canWriteSoundprintArtworkToFile
                             )
-                            verifiedStatus.canWriteSoundprintArtworkToFile
+                            verifiedStatus.hasPro
                         }
                     }.getOrElse {
                         // A timeout/offline failure must not erase a previously verified permission.
-                        SoundprintProGate.hasVerifiedArtworkWriteAccess()
+                        SoundprintProGate.hasVerifiedProAccess()
                     }
                 }
                 applicationContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
