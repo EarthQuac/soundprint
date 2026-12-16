@@ -479,7 +479,7 @@ class MainActivity : ComponentActivity() {
             }
             fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false): Boolean {
                 val entitled = SoundprintProAccess.hasSession() && SoundprintProGate.isResolved && SoundprintProGate.hasPro
-                val allowed = useArtwork && SoundprintProGate.hasVerifiedArtworkWriteAccess()
+                val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
                 val result = runCatching {
                     if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
                     getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", SoundprintProGate.hasVerifiedArtworkWriteAccess()).apply()
@@ -491,7 +491,7 @@ class MainActivity : ComponentActivity() {
             }
             fun finishArtworkImportChoice(pending: PendingArtworkImport, useArtwork: Boolean) {
                 val entitled = SoundprintProAccess.hasSession() && SoundprintProGate.isResolved && SoundprintProGate.hasPro
-                val allowed = useArtwork && SoundprintProGate.hasVerifiedArtworkWriteAccess()
+                val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
                 if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
                 getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", SoundprintProGate.hasVerifiedArtworkWriteAccess()).apply()
                 pendingArtworkImport = null
@@ -527,7 +527,7 @@ class MainActivity : ComponentActivity() {
                         SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
                         getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
                             .putBoolean("pro_entitled", status.hasPro).putBoolean("pro_artwork_entitled", status.canWriteSoundprintArtworkToFile).apply()
-                        if (status.canWriteSoundprintArtworkToFile) {
+                        if (status.hasPro) {
                             SoundprintProAccess.currentUserId()?.let { userId ->
                                 preferences.edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
                             }
