@@ -82,8 +82,85 @@ internal object SoundprintArtwork {
         R.drawable.art_75,
         R.drawable.art_76,
         R.drawable.art_77,
-        R.drawable.art_78
+        R.drawable.art_78,
+        R.drawable.art_79,
+        R.drawable.art_80,
+        R.drawable.art_81,
+        R.drawable.art_82,
+        R.drawable.art_83,
+        R.drawable.art_84,
+        R.drawable.art_85,
+        R.drawable.art_86,
+        R.drawable.art_87,
+        R.drawable.art_88,
+        R.drawable.art_89,
+        R.drawable.art_90,
+        R.drawable.art_91,
+        R.drawable.art_92,
+        R.drawable.art_93,
+        R.drawable.art_94,
+        R.drawable.art_95,
+        R.drawable.art_96,
+        R.drawable.art_97,
+        R.drawable.art_98,
+        R.drawable.art_99,
+        R.drawable.art_100,
+        R.drawable.art_101,
+        R.drawable.art_102,
+        R.drawable.art_103,
+        R.drawable.art_104,
+        R.drawable.art_105,
+        R.drawable.art_106,
+        R.drawable.art_107,
+        R.drawable.art_108,
+        R.drawable.art_109,
+        R.drawable.art_110,
+        R.drawable.art_111,
+        R.drawable.art_112,
+        R.drawable.art_113,
+        R.drawable.art_114,
+        R.drawable.art_115,
+        R.drawable.art_116,
+        R.drawable.art_117,
+        R.drawable.art_118,
+        R.drawable.art_119,
+        R.drawable.art_120,
+        R.drawable.art_121,
+        R.drawable.art_122,
+        R.drawable.art_123,
+        R.drawable.art_124,
+        R.drawable.art_125,
+        R.drawable.art_126,
+        R.drawable.art_127,
+        R.drawable.art_128,
+        R.drawable.art_129,
+        R.drawable.art_130,
+        R.drawable.art_131,
+        R.drawable.art_132,
+        R.drawable.art_133,
+        R.drawable.art_134,
+        R.drawable.art_135,
+        R.drawable.art_136,
+        R.drawable.art_137,
+        R.drawable.art_138,
+        R.drawable.art_139,
+        R.drawable.art_140,
+        R.drawable.art_141,
+        R.drawable.art_142,
+        R.drawable.art_143,
+        R.drawable.art_144,
+        R.drawable.art_145,
+        R.drawable.art_146,
+        R.drawable.art_147,
+        R.drawable.art_148,
+        R.drawable.art_149,
+        R.drawable.art_150,
+        R.drawable.art_151,
+        R.drawable.art_152
     )
+
+    /** Songs without artwork keep hashing over the original 78 covers so their fallback never changes. */
+    private const val FALLBACK_COUNT = 78
 
     fun catalogueUris(context: Context): List<String> = resources.map { resource ->
         "android.resource://${context.packageName}/$resource"
@@ -92,7 +169,7 @@ internal object SoundprintArtwork {
     fun resourceFor(seed: String): Int {
         var hash = 0
         seed.forEach { character -> hash = (hash * 31 + character.code) and 0x7fffffff }
-        return resources[hash % resources.size]
+        return resources[hash % FALLBACK_COUNT]
     }
 
     fun uri(context: Context, seed: String): String =
