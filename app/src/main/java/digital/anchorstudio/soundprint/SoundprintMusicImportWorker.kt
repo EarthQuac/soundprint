@@ -249,8 +249,12 @@ class SoundprintMusicImportWorker(
                         SoundprintProGate.hasVerifiedProAccess()
                     }
                 }
+                // Keep the separate audio-file tag permission distinct from in-app display access.
                 applicationContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
-                    .edit().putBoolean("pro_artwork_entitled", verified).apply()
+                    .edit().putBoolean(
+                        "pro_artwork_entitled",
+                        SoundprintProGate.hasVerifiedArtworkWriteAccess()
+                    ).apply()
                 verified
             } else false
             val useCustomArtwork = requestedCustomArtwork && proArtworkEntitled
