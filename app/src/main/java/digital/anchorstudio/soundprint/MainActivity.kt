@@ -1212,7 +1212,7 @@ private fun SoundprintApp(
             SoundprintProGate.isResolved && SoundprintProGate.hasPro &&
             clapScanner.autoScanEnabled()
         ) {
-            clapScanner.startScan()
+            clapScanner.startScanAutomatically()
         } else if (SoundprintProGate.isResolved && !SoundprintProGate.hasPro) {
             // Loading and transient auth/network failures are not revocations.
             clapScanner.pause()
