@@ -1505,25 +1505,39 @@ class MusicLibraryRepository(context:Context) {
         val current = db.findById(trackId) ?: return@withContext null
         val existing = current.artworkUri
         if (!existing.isNullOrBlank()) {
-            val usable = if (existing.startsWith("/")) java.io.File(existing).isFile
-                else runCatching { app.contentResolver.openInputStream(Uri.parse(existing))?.use { true } ?: false }.getOrDefault(false)
+            val usable = if (existing.startsWith("/")) {
+                java.io.File(existing).let { it.isFile && it.canRead() }
+            } else {
+                runCatching {
+                    app.contentResolver.openInputStream(Uri.parse(existing))?.use { true } ?: false
+                }.getOrDefault(false)
+            }
             if (usable) return@withContext current
         }
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(app, Uri.parse(current.uri))
-            val embedded = retriever.embeddedPicture ?: return@withContext current
-            val cached = cacheArtwork(embedded, current.uri) ?: return@withContext current
-            current.copy(artworkUri = cached).also(db::updateTrack)
+
+        // A stale URI must not block recovery. Try the original audio's embedded cover first.
+        val recovered = try {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(app, Uri.parse(current.uri))
+                retriever.embeddedPicture?.let { cacheArtwork(it, current.uri) }
+            } finally {
+                runCatching { retriever.release() }
+            }
         } catch (_: Exception) {
-            current
-        } finally {
-            runCatching { retriever.release() }
+            null
         }
+
+        // If embedded art is absent (or unreadable), use the deterministic in-app fallback
+        // only when the Pro display setting is enabled. Never write to the audio file.
+        val replacement = recovered
+            ?: if (isCustomArtworkEnabled()) SoundprintArtwork.uri(app, current.id) else null
+        if (replacement == existing) current
+        else current.copy(artworkUri = replacement).also(db::updateTrack)
     }
 
     private fun isProArtworkEntitled(): Boolean =
-        SoundprintProGate.hasVerifiedArtworkWriteAccess()
+        SoundprintProGate.hasVerifiedProAccess()
 
     private fun isCustomArtworkEnabled():Boolean =
         isProArtworkEntitled() &&
@@ -1547,11 +1561,13 @@ class MusicLibraryRepository(context:Context) {
                 }
                 return@forEach
             }
-            val withEmbedded=ensureArtwork(track.id) ?: track
-            if (withEmbedded.artworkUri.isNullOrBlank()) {
-                db.updateTrack(withEmbedded.copy(artworkUri=SoundprintArtwork.uri(app,track.id)))
-                changed++
+            val before = track.artworkUri
+            val recovered = ensureArtwork(track.id) ?: track
+            if (recovered.artworkUri.isNullOrBlank()) {
+                db.updateTrack(recovered.copy(artworkUri=SoundprintArtwork.uri(app,track.id)))
             }
+            val after = db.findById(track.id)?.artworkUri
+            if (after != before) changed++
         }
         changed
     }
