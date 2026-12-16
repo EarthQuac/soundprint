@@ -857,7 +857,7 @@ fun ClapDiscoverScreen(
                 pendingMoodPlayId = null
                 moodActionsOpen = true
             }
-            if (!scan.running && scan.pending > 0) scanner.startScan()
+            if (!scan.running && scan.pending > 0) scanner.startScanAutomatically()
         }
     }
 
