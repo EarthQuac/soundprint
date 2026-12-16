@@ -1506,10 +1506,10 @@ class MusicLibraryRepository(context:Context) {
         val existing = current.artworkUri
         if (!existing.isNullOrBlank()) {
             val usable = if (existing.startsWith("/")) {
-                java.io.File(existing).let { it.isFile && it.canRead() }
+                java.io.File(existing).let { it.isFile && it.canRead() && it.length() > 0L }
             } else {
                 runCatching {
-                    app.contentResolver.openInputStream(Uri.parse(existing))?.use { true } ?: false
+                    app.contentResolver.openInputStream(Uri.parse(existing))?.use { it.read() >= 0 } ?: false
                 }.getOrDefault(false)
             }
             if (usable) return@withContext current
