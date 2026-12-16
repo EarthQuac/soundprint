@@ -148,7 +148,14 @@ class ClapLibraryScanner(
         scope.launch {
             WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(ClapMoodScanWork.WORK_NAME).collect { workInfos ->
                 val active = workInfos.lastOrNull { !it.state.isFinished }
-                if (active != null) {
+                if (active != null && isPausedByUser()) {
+                    WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME)
+                    mutableState.value = mutableState.value.copy(
+                        running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
+                        stage = "Paused",
+                        message = "Scan paused. Completed profiles are saved and will be reused when you resume."
+                    )
+                } else if (active != null) {
                     val data = active.progress
                     val stage = data.getString(ClapMoodScanWork.PROGRESS_STAGE)
                         ?: if (active.state == WorkInfo.State.ENQUEUED) "Queued" else "Preparing"
@@ -250,6 +257,8 @@ class ClapLibraryScanner(
 
     fun autoScanEnabled(): Boolean = preferences.getBoolean("background_scan_enabled", false)
 
+    fun isPausedByUser(): Boolean = ClapMoodScanLifecycle.isPaused(app)
+
     fun setAutoScanEnabled(enabled: Boolean) {
         preferences.edit().putBoolean("background_scan_enabled", enabled).apply()
         if (
@@ -261,6 +270,23 @@ class ClapLibraryScanner(
 
     @Synchronized
     fun startScan(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false) {
+        val wasPaused = isPausedByUser()
+        ClapMoodScanLifecycle.resume(app)
+        enqueueScan(retryFailedOnly, allowModelDownload, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
+    }
+
+    /** Automatic triggers must never override a user's explicit pause. */
+    @Synchronized
+    fun startScanAutomatically() {
+        if (isPausedByUser()) return
+        enqueueScan(retryFailedOnly = false, allowModelDownload = false, policy = ExistingWorkPolicy.KEEP)
+    }
+
+    private fun enqueueScan(
+        retryFailedOnly: Boolean,
+        allowModelDownload: Boolean,
+        policy: ExistingWorkPolicy
+    ) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
             mutableState.value = mutableState.value.copy(message = "Music recommendations are disabled in Settings.")
             return
@@ -272,11 +298,7 @@ class ClapLibraryScanner(
             ))
             .addTag(ClapMoodScanWork.WORK_NAME)
             .build()
-        WorkManager.getInstance(app).enqueueUniqueWork(
-            ClapMoodScanWork.WORK_NAME,
-            ExistingWorkPolicy.KEEP,
-            request
-        )
+        WorkManager.getInstance(app).enqueueUniqueWork(ClapMoodScanWork.WORK_NAME, policy, request)
         mutableState.value = mutableState.value.copy(
             running = true,
             modelDownloadRequired = false,
@@ -465,8 +487,17 @@ class ClapLibraryScanner(
     @Synchronized
     fun pause() {
         pendingScanMode = null
+        ClapMoodScanLifecycle.pause(app)
         scanJob?.cancel()
         WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME)
+        mutableState.value = mutableState.value.copy(
+            running = false,
+            downloadingModel = false,
+            currentTitle = "",
+            currentTrackId = null,
+            stage = "Paused",
+            message = "Scan paused. Completed profiles are saved and will be reused when you resume."
+        )
     }
 
     suspend fun clearLibraryState() {
@@ -672,10 +703,10 @@ fun ClapDiscoverScreen(
                 profiles = profiles.filterKeys { it in currentIds } + newProfiles
                 // Newly imported songs join the same sequential scan only while background
                 // activity is allowed; manual scans remain available from Discover.
-                if (currentIds != knownTrackIds && backgroundActivityEnabled) scanner.startScan()
+                if (currentIds != knownTrackIds && backgroundActivityEnabled) scanner.startScanAutomatically()
             } else {
                 profiles = profiles.filterKeys { it in currentIds }
-                if (currentIds != knownTrackIds && SoundprintListeningPreferences.backgroundActivityEnabled(context)) scanner.startScan()
+                if (currentIds != knownTrackIds && SoundprintListeningPreferences.backgroundActivityEnabled(context)) scanner.startScanAutomatically()
             }
             tracks = refreshedTracks
             knownTrackIds = currentIds
@@ -692,10 +723,10 @@ fun ClapDiscoverScreen(
     androidx.compose.runtime.LaunchedEffect(libraryLoaded, tracks.size, scan.running, scan.pending, scan.stage, backgroundActivityEnabled) {
         // Resume only genuinely pending work. Failed tracks stay available for manual
         // correction or an explicit retry instead of causing an automatic retry loop.
-        if (libraryLoaded && tracks.isNotEmpty() && scan.pending > 0 && !scan.running && scan.stage != "Error" && !scan.modelDownloadRequired &&
-            backgroundActivityEnabled
+        if (libraryLoaded && tracks.isNotEmpty() && scan.pending > 0 && !scan.running && scan.stage != "Error" && scan.stage != "Paused" && !scan.modelDownloadRequired &&
+            backgroundActivityEnabled && !scanner.isPausedByUser()
         ) {
-            scanner.startScan()
+            scanner.startScanAutomatically()
         }
     }
     var corrections by remember { mutableStateOf(scanner.moodCorrections()) }
@@ -942,6 +973,7 @@ fun ClapDiscoverScreen(
             }
             val statusText = when {
                 scan.running -> "Scanning · ${(scan.completed + scan.failed).coerceAtMost(scan.total)} of ${scan.total} songs"
+                scan.stage == "Paused" -> "Scan paused · ${scan.pending} songs waiting"
                 scan.failed > 0 -> "${scan.failed} ${if (scan.failed == 1) "song" else "songs"} couldn't be scanned"
                 scan.pending > 0 -> "${scan.pending} ${if (scan.pending == 1) "song" else "songs"} waiting to be scanned"
                 scan.lastScanAt > 0L -> {
@@ -968,10 +1000,16 @@ fun ClapDiscoverScreen(
                 TextButton(onClick = {
                     when {
                         scan.running -> scanner.pause()
-                        scan.failed > 0 -> scanner.retryFailed()
+                        scan.failed > 0 && scan.stage != "Paused" -> scanner.retryFailed()
                         else -> scanner.startScan()
                     }
-                }) { Text(if (scan.running) "Pause" else "Rescan") }
+                }) {
+                    Text(when {
+                        scan.running -> "Pause"
+                        scan.stage == "Paused" -> "Resume"
+                        else -> "Rescan"
+                    })
+                }
             }
         }
         if (tracks.isNotEmpty() && (scan.running || scan.pending > 0 || scan.failed > 0)) {
