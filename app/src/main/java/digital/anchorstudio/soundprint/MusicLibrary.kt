@@ -1382,10 +1382,22 @@ class MusicLibraryRepository(context:Context) {
                 currentTitle = currentTitle
             ))
             try {
-                val track=readMetadata(child,sourceUri,useCustomArtwork)
-                currentTitle=track.title
-                val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                if(db.upsert(track.copy(duplicateOf=canonical),scanId)) imported++ else updated++
+                val existing=db.findByUri(child.uri.toString())
+                val currentSize=child.length().coerceAtLeast(0L)
+                val currentModified=child.lastModified().coerceAtLeast(0L)
+                if(existing!=null && currentSize>0L &&
+                    existing.sizeBytes==currentSize && existing.modifiedAt==currentModified) {
+                    // Re-selecting an unchanged folder is a no-op for the track itself.
+                    // Still record that this source saw the song so overlapping folders
+                    // and source-removal accounting remain correct.
+                    db.recordTrackSource(existing.id,sourceUri,existing.uri,scanId,true)
+                    skipped++
+                } else {
+                    val track=readMetadata(child,sourceUri,useCustomArtwork)
+                    currentTitle=track.title
+                    val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
+                    if(db.upsert(track.copy(duplicateOf=canonical),scanId)) imported++ else updated++
+                }
             } catch(cancel:CancellationException) { throw cancel }
             catch(error:Exception) {
                 skipped++
@@ -1470,9 +1482,10 @@ class MusicLibraryRepository(context:Context) {
             ?: "application/octet-stream"
         val hash=if(old!=null && old.sizeBytes==file.length().coerceAtLeast(0) && old.modifiedAt==file.lastModified().coerceAtLeast(0)) old.contentHash else hashContent(uri)
         val trackId=old?.id ?: UUID.nameUUIDFromBytes(uri.toString().toByteArray()).toString()
-        val previousNonCustomArtwork=old?.artworkUri?.takeUnless { SoundprintArtwork.isBundledUri(app,it) }
-        val artwork=embeddedArt?.let { cacheArtwork(it,uri.toString()) }
-            ?: previousNonCustomArtwork
+        // Existing artwork may be a user-selected SoundPrint catalogue cover.
+        // Re-importing the source must never replace a user's explicit artwork choice.
+        val artwork=old?.artworkUri?.takeIf { it.isNotBlank() }
+            ?: embeddedArt?.let { cacheArtwork(it,uri.toString()) }
             ?: if(useCustomArtwork && isProArtworkEntitled()) SoundprintArtwork.uri(app,trackId) else null
         return MusicTrack(
             id=trackId,
