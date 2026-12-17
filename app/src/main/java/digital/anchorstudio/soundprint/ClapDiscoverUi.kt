@@ -831,7 +831,7 @@ fun ClapDiscoverScreen(
             } catch (error: Exception) {
                 recommendations = emptyList()
                 allMatchedTracks = emptyList()
-                if (pendingMoodPlayId == choice.id) {
+                if (choice != null && pendingMoodPlayId == choice.id) {
                     pendingMoodPlayId = null
                     SoundprintNotificationCenter.error("Couldn't play this mood", error.message ?: "The selected vibe could not be matched.")
                 }
