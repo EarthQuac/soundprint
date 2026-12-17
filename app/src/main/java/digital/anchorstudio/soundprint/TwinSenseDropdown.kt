@@ -312,63 +312,60 @@ internal fun TwinSenseDropdown(
     }
 
     pendingRemoval?.let { track ->
-        SoundprintAlertTab(
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.MOVE_TRACK_TO_RECYCLE_BIN,
+            itemName = track.title,
             context = SoundprintTabContext.LIBRARY,
-            onDismissRequest = { pendingRemoval = null },
-            title = { Text("Move this track to Recycle Bin?") },
-            text = { Text("${track.title} will leave your library but can be restored for 30 days. The original file will remain untouched.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingRemoval = null
-                    scope.launch {
-                        val moved = runCatching { withContext(Dispatchers.IO) {
-                            library.moveToRecycleBin(track.id, "TwinSense duplicate review")
-                        } }
-                        if (moved.isSuccess) result?.let {
-                            val updated = scanner.withoutTracks(it, setOf(track.id))
-                            controller.updateResult(updated)
-                            scanner.saveResult(updated)
-                        } else error = moved.exceptionOrNull()?.message ?: "The track could not be moved."
-                        refresh()
-                    }
-                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Cancel") } }
+            onDismiss = { pendingRemoval = null },
+            onConfirm = {
+                pendingRemoval = null
+                scope.launch {
+                    val moved = runCatching { withContext(Dispatchers.IO) {
+                        library.moveToRecycleBin(track.id, "TwinSense duplicate review")
+                    } }
+                    if (moved.isSuccess) result?.let {
+                        val updated = scanner.withoutTracks(it, setOf(track.id))
+                        controller.updateResult(updated)
+                        scanner.saveResult(updated)
+                    } else error = moved.exceptionOrNull()?.message ?: "The track could not be moved."
+                    refresh()
+                }
+            }
         )
     }
 
     if (confirmCleanup) {
-        SoundprintAlertTab(
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.TWIN_SENSE_CLEANUP,
+            itemCount = cleanupTracks.size,
             context = SoundprintTabContext.LIBRARY,
-            onDismissRequest = { confirmCleanup = false },
-            title = { Text("Run Smart Cleanup?") },
-            text = { Text("Move ${cleanupTracks.size} likely duplicate tracks to Recycle Bin? TwinSense keeps the best-quality original. Possible alternatives and duration-mismatched versions are never auto-removed. Original audio files are never deleted.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmCleanup = false
-                    if (cleaning) return@TextButton
-                    cleaning = true
-                    scope.launch {
-                        val moved = mutableSetOf<String>()
-                        val failed = mutableSetOf<String>()
-                        withContext(Dispatchers.IO) {
-                            cleanupTracks.forEach { track ->
-                                runCatching { library.moveToRecycleBin(track.id, "TwinSense Smart Cleanup") }
-                                    .onSuccess { moved += track.id }.onFailure { failed += track.id }
-                            }
+            onDismiss = { confirmCleanup = false },
+            confirmEnabled = !cleaning,
+            busy = cleaning,
+            busyLabel = "Cleaning…",
+            onConfirm = {
+                confirmCleanup = false
+                if (cleaning) return@SoundprintConfirmationDialog
+                cleaning = true
+                scope.launch {
+                    val moved = mutableSetOf<String>()
+                    val failed = mutableSetOf<String>()
+                    withContext(Dispatchers.IO) {
+                        cleanupTracks.forEach { track ->
+                            runCatching { library.moveToRecycleBin(track.id, "TwinSense Smart Cleanup") }
+                                .onSuccess { moved += track.id }.onFailure { failed += track.id }
                         }
-                        result?.let {
-                            val updated = scanner.withoutTracks(it, moved)
-                            controller.updateResult(updated)
-                            scanner.saveResult(updated)
-                        }
-                        if (failed.isNotEmpty()) error = "${failed.size} duplicate tracks could not be moved and remain in your library."
-                        cleaning = false
-                        refresh()
                     }
-                }) { Text("Clean up duplicates", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmCleanup = false }) { Text("Cancel") } }
+                    result?.let {
+                        val updated = scanner.withoutTracks(it, moved)
+                        controller.updateResult(updated)
+                        scanner.saveResult(updated)
+                    }
+                    if (failed.isNotEmpty()) error = "${failed.size} duplicate tracks could not be moved and remain in your library."
+                    cleaning = false
+                    refresh()
+                }
+            }
         )
     }
 }
