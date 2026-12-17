@@ -733,20 +733,13 @@ fun SoundprintPlaylistsScreen(
             onDraftChange = { draft = it },
             editing = editingId != null,
             onDismiss = { editorOpen = false },
-            onSave = {
-                if (editingId != null) confirmSaveSmartPlaylist = true
-                else {
-                    libraryManager.saveSmartPlaylist(draft.copy(name = draft.name.trim(), preset = false))
-                    editorOpen = false
-                    refreshVersion++
-                }
-            }
+            onSave = { confirmSaveSmartPlaylist = true }
         )
     }
     if (confirmSaveSmartPlaylist) {
         val previous = editingId?.let { id -> current?.smartPlaylists?.firstOrNull { it.id == id } }
         SoundprintConfirmationDialog(
-            action = SoundprintConfirmationAction.SAVE_SMART_PLAYLIST_CHANGES,
+            action = if (editingId != null) SoundprintConfirmationAction.SAVE_SMART_PLAYLIST_CHANGES else SoundprintConfirmationAction.SAVE_SMART_PLAYLIST,
             itemName = draft.name,
             context = SoundprintTabContext.PLAYLIST,
             onDismiss = { confirmSaveSmartPlaylist = false },
@@ -756,10 +749,18 @@ fun SoundprintPlaylistsScreen(
                 confirmSaveSmartPlaylist = false
                 editorOpen = false
                 refreshVersion++
-                if (previous != null) SoundprintNotificationCenter.successWithAction("Smart playlist updated", "Undo") {
-                    runCatching { libraryManager.saveSmartPlaylist(previous) }
-                        .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Previous smart playlist restored") }
-                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous rules.") }
+                if (previous != null) {
+                    SoundprintNotificationCenter.successWithAction("Smart playlist updated", "Undo") {
+                        runCatching { libraryManager.saveSmartPlaylist(previous) }
+                            .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Previous smart playlist restored") }
+                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous rules.") }
+                    }
+                } else {
+                    SoundprintNotificationCenter.successWithAction("Smart playlist saved", "Undo") {
+                        runCatching { libraryManager.deleteSmartPlaylist(updated.id) }
+                            .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Smart playlist save undone") }
+                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the saved playlist.") }
+                    }
                 }
             }
         )
