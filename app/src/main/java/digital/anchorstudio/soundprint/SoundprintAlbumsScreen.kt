@@ -423,7 +423,18 @@ private fun AlbumDetailNative(
                 scope.launch {
                     busy = true
                     runCatching { withContext(Dispatchers.IO) { libraryManager.moveToRecycleBin(track.id, "Removed from album") } }
-                        .onSuccess { playback.removeTrackFromQueue(track.id); recycleTrack = null; reloadAlbum() }
+                        .onSuccess {
+                            playback.removeTrackFromQueue(track.id)
+                            recycleTrack = null
+                            reloadAlbum()
+                            SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.restoreFromRecycleBin(track.id) } }
+                                        .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Song restored") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                                }
+                            }
+                        }
                         .onFailure { actionError = it.message ?: "Could not move song to Recycle Bin." }
                     busy = false
                 }
