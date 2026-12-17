@@ -145,7 +145,7 @@ private fun decodeToWav(context: Context, source: Uri, destination: File) {
 
 private fun pcm16Bytes(source: ByteBuffer, encoding: Int): ByteArray {
     return when (encoding) {
-        AudioFormat.ENCODING_PCM_16BIT -> ByteArray(source.remaining()).also(source::get)
+        AudioFormat.ENCODING_PCM_16BIT -> ByteArray(source.remaining()).also { source.get(it) }
         AudioFormat.ENCODING_PCM_FLOAT -> {
             val output = ByteBuffer.allocate(source.remaining() / 4 * 2).order(ByteOrder.LITTLE_ENDIAN)
             while (source.remaining() >= 4) {
