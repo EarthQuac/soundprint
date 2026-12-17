@@ -34,7 +34,7 @@ internal val discoverMoments = listOf(
     DiscoverMood("rainy_night_drive", "Driving on a rainy night", listOf("rainy_night_drive"), "Atmospheric music for a rainy drive."),
     DiscoverMood("night_walking", "Walking at night", listOf("night_walking"), "A calm soundtrack for night walks."),
     DiscoverMood("road_trip", "On the road", listOf("road_trip"), "Music for the open road."),
-    DiscoverMood("work_out", "Working out", listOf("work_out"), "High-energy workout music."),
+    DiscoverMood("work_out", "Working out", listOf("work_out"), "Motivating beats for your workout."),
     DiscoverMood("studying", "Studying", listOf("studying"), "Steady sounds for focused study."),
     DiscoverMood("winding_down", "Winding down", listOf("winding_down"), "Gentle sounds to end the day.")
 )
