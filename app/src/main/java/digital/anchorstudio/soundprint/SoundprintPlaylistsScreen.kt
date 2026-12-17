@@ -164,6 +164,7 @@ fun SoundprintPlaylistsScreen(
     var data by remember { mutableStateOf<PlaylistPageData?>(null) }
     var query by remember { mutableStateOf("") }
     var createPlaylistOpen by remember { mutableStateOf(false) }
+    var confirmCreatePlaylist by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("") }
     var newPlaylistStyle by remember { mutableStateOf("custom") }
     var deletePlaylistId by remember { mutableStateOf<String?>(null) }
@@ -668,17 +669,35 @@ fun SoundprintPlaylistsScreen(
             },
             confirmButton = {
                 TextButton(enabled = playlistName.isNotBlank(), onClick = {
-                    val createdId = libraryManager.createPlaylist(playlistName.trim())
-                    if (newPlaylistStyle != "custom" && proAccess.entitled) playlistPresetStore.set(createdId, playlistPresetForStyle(newPlaylistStyle))
-                    playlistName = ""
-                    newPlaylistStyle = "custom"
                     createPlaylistOpen = false
-                    refreshVersion++
+                    confirmCreatePlaylist = true
                 }) { Text("Create playlist") }
             },
             dismissButton = { TextButton(onClick = { createPlaylistOpen = false }) { Text("Cancel") } }
         )
     }
+    if (confirmCreatePlaylist) SoundprintConfirmationDialog(
+        action = SoundprintConfirmationAction.CREATE_PLAYLIST,
+        itemName = playlistName.trim(),
+        context = SoundprintTabContext.PLAYLIST,
+        onDismiss = { confirmCreatePlaylist = false },
+        onConfirm = {
+            val createdId = libraryManager.createPlaylist(playlistName.trim())
+            if (newPlaylistStyle != "custom" && proAccess.entitled) playlistPresetStore.set(createdId, playlistPresetForStyle(newPlaylistStyle))
+            val createdName = playlistName.trim()
+            playlistName = ""
+            newPlaylistStyle = "custom"
+            confirmCreatePlaylist = false
+            refreshVersion++
+            SoundprintNotificationCenter.successWithAction("Playlist created", "Undo") {
+                runCatching {
+                    playlistPresetStore.delete(createdId)
+                    libraryManager.deletePlaylist(createdId)
+                }.onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Playlist creation undone") }
+                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the playlist.") }
+            }
+        }
+    )
     deletePlaylistId?.let { id ->
         val target = playlists.firstOrNull { it.id == id }
         SoundprintConfirmationDialog(
