@@ -14,7 +14,12 @@ internal enum class SoundprintConfirmationAction {
     MOVE_TRACKS_TO_RECYCLE_BIN,
     REMOVE_FROM_PLAYLIST,
     REMOVE_FROM_ALBUM,
+    ADD_TRACK_TO_PLAYLIST,
+    ADD_TRACK_TO_ALBUM,
     MOVE_TRACK_TO_ALBUM,
+    RENAME_PLAYLIST,
+    SAVE_AUDIO_COPY,
+    OVERWRITE_AUDIO_METADATA_BATCH,
     SAVE_SONG_METADATA,
     SAVE_EQ_PRESET,
     SAVE_SMART_PLAYLIST,
@@ -67,6 +72,31 @@ private fun confirmationCopy(
             "Remove song from album?",
             "Remove “$name” from this album by clearing its album tags? The audio file and song remain in your library.",
             "Remove from album", SoundprintIcons.Disc3
+        )
+        SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST -> ConfirmationCopy(
+            "Add song to playlist?",
+            "Add “$name” to this playlist? The song will stay in your library and can be removed again at any time.",
+            "Add to playlist", SoundprintIcons.ListMusic
+        )
+        SoundprintConfirmationAction.ADD_TRACK_TO_ALBUM -> ConfirmationCopy(
+            "Add song to album?",
+            "Update the album tags for “$name” so it appears in this album? The audio file itself will not be changed.",
+            "Add to album", SoundprintIcons.Disc3
+        )
+        SoundprintConfirmationAction.RENAME_PLAYLIST -> ConfirmationCopy(
+            "Save playlist name?",
+            "Change this playlist's name to “$name”? You can undo the rename from the notification.",
+            "Save name", SoundprintIcons.Pencil
+        )
+        SoundprintConfirmationAction.SAVE_AUDIO_COPY -> ConfirmationCopy(
+            "Save a separate audio copy?",
+            "Create a new file named “$name” with the edited metadata. The original audio file will remain unchanged.",
+            "Continue to save copy", SoundprintIcons.Copy
+        )
+        SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA_BATCH -> ConfirmationCopy(
+            "Replace metadata in selected original files?",
+            "Write the edited metadata into ${count ?: 0} original audio files on your device. Soundprint will keep protected recovery backups for the writes; the audio itself is not re-encoded.",
+            "Replace metadata", SoundprintIcons.Save
         )
         SoundprintConfirmationAction.MOVE_TRACK_TO_ALBUM -> ConfirmationCopy(
             "Move song to this album?",
