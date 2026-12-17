@@ -16,6 +16,7 @@ internal enum class SoundprintConfirmationAction {
     CLEAR_LIBRARY,
     CLEAR_HISTORY,
     REMOVE_MUSIC_LOCATION,
+    FORGET_WATCHED_FOLDER,
     DELETE_EQ_PRESET,
     CLEAR_PLAYBACK_QUEUE,
     TWIN_SENSE_CLEANUP
@@ -74,7 +75,12 @@ private fun confirmationCopy(
         SoundprintConfirmationAction.REMOVE_MUSIC_LOCATION -> ConfirmationCopy(
             "Remove music location?",
             "Remove “$name” from Soundprint's saved locations? Soundprint will stop using this location during rescans. The original files will not be deleted.",
-            "Remove location", SoundprintIcons.Folder
+            "Remove location", SoundprintIcons.FolderOpen
+        )
+        SoundprintConfirmationAction.FORGET_WATCHED_FOLDER -> ConfirmationCopy(
+            "Forget watched folder?",
+            "Stop monitoring “$name” for new music and remove its saved watch settings. Songs already imported from it will stay in your library, and the original files will not be deleted.",
+            "Forget folder", SoundprintIcons.FolderOpen
         )
         SoundprintConfirmationAction.DELETE_EQ_PRESET -> ConfirmationCopy(
             "Delete EQ preset?",
