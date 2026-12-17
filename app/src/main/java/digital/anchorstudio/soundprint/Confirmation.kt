@@ -16,6 +16,7 @@ internal enum class SoundprintConfirmationAction {
     REMOVE_FROM_ALBUM,
     ADD_TRACK_TO_PLAYLIST,
     ADD_TRACKS_TO_PLAYLIST,
+    MOVE_TRACK_TO_PLAYLIST,
     CREATE_PLAYLIST,
     CREATE_PLAYLIST_WITH_TRACK,
     CREATE_PLAYLIST_WITH_TRACKS,
@@ -93,6 +94,11 @@ private fun confirmationCopy(
             "Add songs to playlist?",
             "Add ${count ?: 0} songs from “$name” to this playlist? They will remain in your library.",
             "Add songs", SoundprintIcons.ListMusic
+        )
+        SoundprintConfirmationAction.MOVE_TRACK_TO_PLAYLIST -> ConfirmationCopy(
+            "Move song to this playlist?",
+            "Move “$name” into this playlist and remove it from any other playlists? The song will remain in your library.",
+            "Move to playlist", SoundprintIcons.ListMusic
         )
         SoundprintConfirmationAction.CREATE_PLAYLIST -> ConfirmationCopy(
             "Create playlist?",
@@ -231,6 +237,7 @@ private fun isDestructiveConfirmation(action: SoundprintConfirmationAction): Boo
     SoundprintConfirmationAction.MOVE_TRACK_TO_RECYCLE_BIN,
     SoundprintConfirmationAction.MOVE_TRACKS_TO_RECYCLE_BIN,
     SoundprintConfirmationAction.REMOVE_FROM_PLAYLIST,
+    SoundprintConfirmationAction.MOVE_TRACK_TO_PLAYLIST,
     SoundprintConfirmationAction.REMOVE_FROM_ALBUM,
     SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA_BATCH,
     SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA,
