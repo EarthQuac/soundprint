@@ -104,6 +104,8 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.1.0")
     // Android-compatible jaudiotagger fork: writes metadata without decoding or re-encoding audio.
     implementation("com.github.AdrienPoupa:jaudiotagger:2.2.3")
+    // Pure-Kotlin audio encoders for real MP3 and FLAC conversion (Apache-2.0).
+    implementation("io.github.yuroyami:kiteaudio-codec:0.4.0")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
