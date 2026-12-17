@@ -1850,6 +1850,7 @@ private fun SoundprintApp(
                                 playbackConnection.clearQueue()
                                 onClearLibrary()
                             },
+                            onLibraryRestored = { refreshLibraryState() },
                             onClearHistory = {
                                 withContext(Dispatchers.IO) { libraryManager.clearListeningHistory() }
                             },
@@ -3823,6 +3824,7 @@ private fun SettingsScreen(
     onBackup: () -> Unit,
     onRestore: () -> Unit,
     onClearLibrary: suspend () -> Unit,
+    onLibraryRestored: suspend () -> Unit,
     onClearHistory: suspend () -> Unit,
     watchedFolderName: String?,
     folderWatchEnabled: Boolean,
@@ -4443,7 +4445,7 @@ private fun SettingsScreen(
                                     // The snapshot is the exact library state from immediately before
                                     // Clear Library. Never rescan device storage here: that would import
                                     // every audio file Android can see, not just the user's old library.
-                                    withContext(Dispatchers.Main) { refreshLibraryState() }
+                                    onLibraryRestored()
                                     SoundprintNotificationCenter.success("Library restored")
                                 }.onFailure {
                                     SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the library.")
