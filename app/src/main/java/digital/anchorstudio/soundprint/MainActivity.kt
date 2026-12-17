@@ -4412,7 +4412,7 @@ private fun SettingsScreen(
             }
             onClearHistory()
             SoundprintNotificationCenter.successWithAction("Playback history cleared", "Undo") {
-                runCatching { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
+                runCatching { restoreSoundprintHistoryUndoSnapshot(libraryManager, snapshot) }
                     .onSuccess {
                         onRescan()
                         SoundprintNotificationCenter.success("Playback history restored")
