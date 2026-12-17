@@ -433,6 +433,37 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         require(name.isNotBlank()) { "Playlist name cannot be empty." }
         check(writableDatabase.update("managed_playlists",ContentValues().apply { put("name",name.trim());put("updated_at",System.currentTimeMillis()) },"id=?",arrayOf(id))==1) { "Playlist not found." }
     }
+    fun restorePlaylist(playlist:ManagedPlaylist) {
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            db.insertWithOnConflict("managed_playlists",null,ContentValues().apply {
+                put("id",playlist.id);put("name",playlist.name);put("created_at",playlist.createdAt);put("updated_at",playlist.updatedAt)
+            },SQLiteDatabase.CONFLICT_REPLACE)
+            db.delete("managed_playlist_tracks","playlist_id=?",arrayOf(playlist.id))
+            insertPlaylistTracks(db,playlist.id,playlist.trackIds)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    fun playlistMemberships(trackId:String):Map<String,Int> =
+        readableDatabase.rawQuery("SELECT playlist_id,position FROM managed_playlist_tracks WHERE track_id=?",arrayOf(trackId)).use { c ->
+            buildMap { while(c.moveToNext()) put(c.getString(0),c.getInt(1)) }
+        }
+    fun restorePlaylistMemberships(trackId:String,memberships:Map<String,Int>) {
+        val db=writableDatabase;db.beginTransaction()
+        try {
+            db.delete("managed_playlist_tracks","track_id=?",arrayOf(trackId))
+            memberships.forEach { (playlistId,position) ->
+                val exists=db.rawQuery("SELECT 1 FROM managed_playlists WHERE id=?",arrayOf(playlistId)).use { it.moveToFirst() }
+                if(exists) {
+                    db.execSQL("UPDATE managed_playlist_tracks SET position=position+1 WHERE playlist_id=? AND position>=?",arrayOf(playlistId,position.coerceAtLeast(0)))
+                    db.insertOrThrow("managed_playlist_tracks",null,ContentValues().apply {
+                        put("playlist_id",playlistId);put("track_id",trackId);put("position",position.coerceAtLeast(0))
+                    })
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     fun deletePlaylist(id:String) { val db=writableDatabase;db.beginTransaction();try { db.delete("managed_playlist_tracks","playlist_id=?",arrayOf(id));db.delete("managed_playlists","id=?",arrayOf(id));db.setTransactionSuccessful() } finally { db.endTransaction() } }
     fun addToPlaylist(id:String,trackIds:List<String>) {
         val db=writableDatabase;db.beginTransaction()
@@ -992,6 +1023,9 @@ class MusicLibraryManager(context:Context) {
         return state.createPlaylist(name,trackIds)
     }
     fun playlists()=state.playlists()
+    fun restorePlaylist(playlist:ManagedPlaylist)=state.restorePlaylist(playlist)
+    fun playlistMemberships(trackId:String)=state.playlistMemberships(trackId)
+    fun restorePlaylistMemberships(trackId:String,memberships:Map<String,Int>)=state.restorePlaylistMemberships(trackId,memberships)
     fun renamePlaylist(id:String,name:String)=state.renamePlaylist(id,name)
     fun deletePlaylist(id:String)=state.deletePlaylist(id)
     fun addToPlaylist(id:String,trackIds:List<String>) {
