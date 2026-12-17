@@ -56,6 +56,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var chooseSave by remember { mutableStateOf(false) }
     var confirmOverwrite by remember { mutableStateOf(false) }
     var pendingCopy by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
+    var pendingFormatExport by remember { mutableStateOf<MusicTrack?>(null) }
     var savedCopyForLibrary by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingWrite by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
     var recoveryBackups by remember { mutableStateOf(emptyList<SoundprintAudioTagRecoveryBackup>()) }
@@ -209,6 +210,30 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             catch (e: Exception) { notifyResult(e.message ?: "The tagged copy could not be saved.", isError = true) }
             finally { saving = false }
         } else if (request != null) notifyResult("Copy export cancelled. The original was not changed.")
+    }
+
+    val wavExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { destination ->
+        val track = pendingFormatExport
+        pendingFormatExport = null
+        if (destination != null && track != null) scope.launch {
+            saving = true
+            SoundprintNotificationCenter.loading("Converting audio to WAV")
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    convertAudioToWav(context.applicationContext, Uri.parse(track.uri), destination)
+                }
+                SoundprintNotificationCenter.success(
+                    "WAV copy exported (" + String.format(java.util.Locale.ROOT, "%.1f", bytes / (1024.0 * 1024.0)) + " MB). The original audio was left untouched."
+                )
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                notifyResult(failure.message ?: "The audio could not be converted to WAV.", isError = true)
+            } finally {
+                saving = false
+            }
+        } else if (track != null) {
+            notifyResult("WAV export cancelled. The original audio was left untouched.")
+        }
     }
 
     val recoverySaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destination ->
@@ -442,6 +467,27 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                             fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    OutlinedButton(
+                        onClick = {
+                            val original = selected.fileName.ifBlank { selected.title.ifBlank { "Audio" } }
+                            val base = original.substringBeforeLast('.', original)
+                            pendingFormatExport = selected
+                            wavExporter.launch("$" + "base.wav")
+                        },
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        SoundprintIcon(SoundprintIcons.FileMusic, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Export a WAV copy")
+                    }
+                    Text(
+                        "Format conversion currently exports 16-bit PCM WAV. The original file is never modified; WAV preserves the decoded samples but cannot restore quality already lost in a lossy source.",
+                        fontSize = 10.sp,
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Button(
                         onClick = { chooseSave = true },
                         enabled = !saving && title.isNotBlank() && hasTagChanges,
