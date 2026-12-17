@@ -8,6 +8,11 @@ import android.media.MediaFormat
 import android.media.MediaCodecList
 import android.media.MediaMuxer
 import android.media.MediaCodecInfo
+import io.github.yuroyami.kiteaudio.codec.AudioKodec
+import io.github.yuroyami.kiteaudio.codec.AudioSink
+import io.github.yuroyami.kiteaudio.codec.EncodeTarget
+import io.github.yuroyami.kiteaudio.core.AudioFormat as KiteAudioFormat
+import io.github.yuroyami.kiteaudio.core.PcmSource
 import android.os.Build
 import android.net.Uri
 import java.io.File
@@ -22,32 +27,25 @@ import kotlinx.coroutines.withContext
 internal enum class SoundprintAudioExportFormat(
     val label: String,
     val extension: String,
-    val mimeType: String,
-    val encoderMime: String
+    val mimeType: String
 ) {
-    WAV("WAV · Lossless", "wav", "audio/wav", "audio/raw"),
-    FLAC("FLAC · Lossless", "flac", "audio/flac", "audio/flac"),
-    M4A("AAC · M4A", "m4a", "audio/mp4", "audio/mp4a-latm")
+    WAV("WAV · Lossless", "wav", "audio/wav"),
+    FLAC("FLAC · Lossless", "flac", "audio/flac"),
+    MP3("MP3 · Lossy", "mp3", "audio/mpeg"),
+    M4A("AAC · M4A", "m4a", "audio/mp4")
 }
 
 internal fun availableSoundprintAudioExportFormats(context: Context): List<SoundprintAudioExportFormat> {
-    val formats = mutableListOf(SoundprintAudioExportFormat.WAV)
+    val formats = mutableListOf(SoundprintAudioExportFormat.WAV, SoundprintAudioExportFormat.FLAC, SoundprintAudioExportFormat.MP3)
     val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-    for (format in listOf(SoundprintAudioExportFormat.FLAC, SoundprintAudioExportFormat.M4A)) {
-        val supported = runCatching {
-            codecs.codecInfos.any { info ->
-                info.isEncoder && info.supportedTypes.any { it.equals(format.encoderMime, ignoreCase = true) }
-            }
-        }.getOrDefault(false)
-        if (supported) formats += format
-    }
+    val hasAacEncoder = runCatching { codecs.codecInfos.any { info -> info.isEncoder && info.supportedTypes.any { it.equals("audio/mp4a-latm", ignoreCase = true) } } }.getOrDefault(false)
+    if (hasAacEncoder) formats += SoundprintAudioExportFormat.M4A
     return formats
 }
 
 /**
  * Converts a track to a real encoded format. WAV is PCM; FLAC and AAC use the
- * Android platform encoders. MP3 is intentionally not advertised: Android
- * guarantees MP3 decoding, not MP3 encoding.
+ * KiteAudio's pure-Kotlin MP3/FLAC encoders and Android's AAC-LC encoder.
  */
 internal suspend fun convertAudio(
     context: Context,
@@ -67,6 +65,7 @@ internal suspend fun convertAudio(
         when (format) {
             SoundprintAudioExportFormat.WAV -> decoded.copyTo(encoded, overwrite = true)
             SoundprintAudioExportFormat.FLAC,
+            SoundprintAudioExportFormat.MP3 -> encodeWavWithKite(decoded, encoded, format)
             SoundprintAudioExportFormat.M4A -> encodeWav(context, decoded, encoded, format)
         }
         val output = context.contentResolver.openOutputStream(destination, "wt")
