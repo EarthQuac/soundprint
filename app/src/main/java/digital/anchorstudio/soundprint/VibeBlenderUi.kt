@@ -303,7 +303,7 @@ internal fun VibeBlenderPanel(
             action = SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS,
             itemName = playlistName.trim(),
             itemCount = matches.size,
-            context = SoundprintTabContext.DISCOVER,
+            context = SoundprintTabContext.LIBRARY,
             onDismiss = { confirmSavePlaylist = false },
             onConfirm = {
                 confirmSavePlaylist = false
