@@ -308,7 +308,7 @@ internal fun captureSoundprintUndoSnapshot(library: MusicLibraryManager): ByteAr
 
 /** Restores a snapshot captured immediately before a reversible library operation. */
 internal fun restoreSoundprintUndoSnapshot(library: MusicLibraryManager, snapshot: ByteArray) {
-    ByteArrayInputStream(snapshot).use { input -> library.restoreBackup(input, replaceExisting = true) }
+    ByteArrayInputStream(snapshot).use { input -> library.restoreUndoBackup(input) }
 }
 
 internal fun restoreSoundprintHistoryUndoSnapshot(library: MusicLibraryManager, snapshot: ByteArray) {
