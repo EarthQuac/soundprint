@@ -985,7 +985,13 @@ class MusicLibraryManager(context:Context) {
         }
     }
     fun restoreListeningHistoryUndoBackup(input:java.io.InputStream) {
-        restoreUndoBackup(input)
+        val root = JSONObject(readLibraryBackup(input).toString(Charsets.UTF_8))
+        val tables = root.optJSONObject("tables") ?: JSONObject()
+        val management = root.optJSONObject("managementTables") ?: JSONObject()
+        // Restore only the event rows and play counters cleared by Clear History.
+        // Song metadata, playlists, sources, favourites and unrelated library records are untouched.
+        repository.restoreListeningStatsUndoRows(tables.optJSONArray("tracks") ?: JSONArray())
+        state.restoreBackupTables(management, replaceExisting = false)
         val owner = activeStatsUserId() ?: return
         state.markHistoryPending(owner)
         accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()
