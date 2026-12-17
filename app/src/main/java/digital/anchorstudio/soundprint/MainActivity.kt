@@ -1019,6 +1019,7 @@ class MainActivity : ComponentActivity() {
                         refreshLibraryState()
                         libraryStatus = "Library cleared."
                     },
+                    onLibraryRestored = { refreshLibraryState() },
                     onProArtworkAvailable = { customArtworkOfferOpen = true }
                 )
                 // Toast and import progress share one column so they stack instead of overlapping.
@@ -1263,6 +1264,7 @@ private fun SoundprintApp(
     onBackup: () -> Unit,
     onRestore: () -> Unit,
     onClearLibrary: suspend () -> Unit,
+    onLibraryRestored: suspend () -> Unit,
     onProArtworkAvailable: () -> Unit
 ) {
     val appContext = LocalContext.current
@@ -1850,7 +1852,7 @@ private fun SoundprintApp(
                                 playbackConnection.clearQueue()
                                 onClearLibrary()
                             },
-                            onLibraryRestored = { refreshLibraryState() },
+                            onLibraryRestored = onLibraryRestored,
                             onClearHistory = {
                                 withContext(Dispatchers.IO) { libraryManager.clearListeningHistory() }
                             },
