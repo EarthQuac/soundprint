@@ -613,21 +613,9 @@ class MainActivity : ComponentActivity() {
                     libraryStatus = result.fold({ "Library backup saved." }, { "Backup failed: ${it.message ?: "Unknown error"}" })
                 }
             }
+            var pendingBackupRestoreUri by remember { mutableStateOf<Uri?>(null) }
             val backupOpener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                if (uri != null) scope.launch {
-                    val result = runCatchingSuspend {
-                        withContext(Dispatchers.IO) {
-                            contentResolver.openInputStream(uri)?.use { libraryManager.restoreBackup(it, false) }
-                                ?: error("Android could not open this backup.")
-                        }
-                    }
-                    if (result.isSuccess) {
-                        val scan = runScanWithoutSwallowingCancellation { withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() } }
-                        refreshLibraryState()
-                        libraryStatus = "Backup restored (${result.getOrNull()} records). " +
-                            scan.fold({ "Recovery scan found ${it.unavailable} unavailable locations." }, { "Recovery scan failed: ${it.message}" })
-                    } else libraryStatus = "Restore failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
-                }
+                if (uri != null) pendingBackupRestoreUri = uri
             }
             LaunchedEffect(Unit) {
                 WorkManager.getInstance(applicationContext)
@@ -1037,6 +1025,55 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SoundprintNotificationHost()
+                    pendingBackupRestoreUri?.let { backupUri ->
+                        SoundprintConfirmationDialog(
+                            action = SoundprintConfirmationAction.RESTORE_LIBRARY_BACKUP,
+                            itemName = backupUri.lastPathSegment?.substringAfterLast('/') ?: "selected backup",
+                            context = SoundprintTabContext.SETTINGS,
+                            onDismiss = { pendingBackupRestoreUri = null },
+                            onConfirm = {
+                                pendingBackupRestoreUri = null
+                                scope.launch {
+                                    val snapshot = runCatching {
+                                        withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) }
+                                    }.getOrElse {
+                                        SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Backup was not restored.")
+                                        return@launch
+                                    }
+                                    val result = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            contentResolver.openInputStream(backupUri)?.use { libraryManager.restoreBackup(it, false) }
+                                                ?: error("Android could not open this backup.")
+                                        }
+                                    }
+                                    if (result.isSuccess) {
+                                        val scan = runScanWithoutSwallowingCancellation {
+                                            withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() }
+                                        }
+                                        refreshLibraryState()
+                                        libraryStatus = "Backup restored (${result.getOrNull()} records). " +
+                                            scan.fold({ "Recovery scan found ${it.unavailable} unavailable locations." }, { "Recovery scan failed: ${it.message}" })
+                                        SoundprintNotificationCenter.successWithAction("Library backup restored", "Undo") {
+                                            scope.launch {
+                                                runCatching {
+                                                    withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
+                                                }.onSuccess {
+                                                    runCatching { withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() } }
+                                                    refreshLibraryState()
+                                                    SoundprintNotificationCenter.success("Previous library restored")
+                                                }.onFailure {
+                                                    SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous library.")
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        libraryStatus = "Restore failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
+                                        SoundprintNotificationCenter.error("Backup restore failed", result.exceptionOrNull()?.message ?: "Unknown error")
+                                    }
+                                }
+                            }
+                        )
+                    }
                     importUiProgress?.let { progress ->
                         SoundprintImportProgressBanner(
                             progress = progress,
