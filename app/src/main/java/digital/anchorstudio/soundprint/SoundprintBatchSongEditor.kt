@@ -101,6 +101,8 @@ internal fun SoundprintSongsLibraryScreen(
     var playlistBatchIds by remember { mutableStateOf<List<String>>(emptyList()) }
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     var newPlaylistName by remember { mutableStateOf("") }
+    var pendingPlaylistAddition by remember { mutableStateOf<Pair<List<String>, ManagedPlaylist>?>(null) }
+    var pendingPlaylistCreation by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var editTitle by remember { mutableStateOf("") }
@@ -496,12 +498,8 @@ internal fun SoundprintSongsLibraryScreen(
                         playlistChoices.forEach { playlist ->
                             TextButton(
                                 onClick = {
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, playlistBatchIds.ifEmpty { listOf(track.id) }) }
-                                        playlistTrack = null
-                                        selectedIds = emptySet()
-                                        status = "Added to ${playlist.name}"
-                                    }
+                                    pendingPlaylistAddition = (playlistBatchIds.ifEmpty { listOf(track.id) }) to playlist
+                                    playlistTrack = null
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -524,16 +522,70 @@ internal fun SoundprintSongsLibraryScreen(
                 TextButton(
                     enabled = newPlaylistName.isNotBlank(),
                     onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { library.createPlaylist(newPlaylistName.trim(), playlistBatchIds.ifEmpty { listOf(track.id) }) }
-                            playlistTrack = null
-                            selectedIds = emptySet()
-                            status = "Playlist created"
-                        }
+                        pendingPlaylistCreation = (playlistBatchIds.ifEmpty { listOf(track.id) }) to newPlaylistName.trim()
+                        playlistTrack = null
                     }
                 ) { Text("Create and add") }
             },
             dismissButton = { TextButton(onClick = { playlistTrack = null }) { Text("Cancel") } }
+        )
+    }
+
+    pendingPlaylistAddition?.let { (ids, playlist) ->
+        SoundprintConfirmationDialog(
+            action = if (ids.size == 1) SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST else SoundprintConfirmationAction.ADD_TRACKS_TO_PLAYLIST,
+            itemName = playlist.name,
+            itemCount = ids.size,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingPlaylistAddition = null },
+            onConfirm = {
+                pendingPlaylistAddition = null
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, ids) } }
+                        .onSuccess {
+                            selectedIds = emptySet()
+                            refreshLibrary()
+                            SoundprintNotificationCenter.successWithAction(
+                                if (ids.size == 1) "Song added to playlist" else "${ids.size} songs added to playlist",
+                                "Undo"
+                            ) {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { ids.forEach { id -> library.removeFromPlaylist(playlist.id, id) } } }
+                                        .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Playlist additions undone") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo playlist additions.") }
+                                }
+                            }
+                        }
+                        .onFailure { status = it.message ?: "Could not add songs to playlist." }
+                }
+            }
+        )
+    }
+    pendingPlaylistCreation?.let { (ids, name) ->
+        SoundprintConfirmationDialog(
+            action = if (ids.size == 1) SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACK else SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS,
+            itemName = name,
+            itemCount = ids.size,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingPlaylistCreation = null },
+            onConfirm = {
+                pendingPlaylistCreation = null
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { library.createPlaylist(name, ids) } }
+                        .onSuccess { createdId ->
+                            selectedIds = emptySet()
+                            refreshLibrary()
+                            SoundprintNotificationCenter.successWithAction("Playlist created", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { library.deletePlaylist(createdId) } }
+                                        .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Playlist creation undone") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the created playlist.") }
+                                }
+                            }
+                        }
+                        .onFailure { status = it.message ?: "Could not create playlist." }
+                }
+            }
         )
     }
 
