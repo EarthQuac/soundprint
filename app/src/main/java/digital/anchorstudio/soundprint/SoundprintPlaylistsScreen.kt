@@ -1298,18 +1298,27 @@ private fun PlaylistDetailNative(
             onDismiss = { removeFromPlaylistTrack = null },
             onConfirm = {
                 removeFromPlaylistTrack = null
-                runCatching { libraryManager.removeFromPlaylist(selected.id, target.id) }
-                    .onSuccess {
-                        playback.removeTrackFromQueue(target.id)
-                        refresh++
-                        onChanged()
-                        SoundprintNotificationCenter.successWithAction("Removed from playlist", "Undo") {
-                            runCatching { libraryManager.addToPlaylist(selected.id, listOf(target.id)) }
-                                .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Song restored to playlist") }
-                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                scope.launch {
+                    val snapshot = runCatching { withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) } }
+                        .getOrElse {
+                            SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Song was not removed.")
+                            return@launch
                         }
-                    }
-                    .onFailure { actionError = it.message ?: "Could not remove song from playlist." }
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.removeFromPlaylist(selected.id, target.id) } }
+                        .onSuccess {
+                            playback.removeTrackFromQueue(target.id)
+                            refresh++
+                            onChanged()
+                            SoundprintNotificationCenter.successWithAction("Removed from playlist", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) } }
+                                        .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Song restored to playlist") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                                }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not remove song from playlist." }
+                }
             }
         )
     }
