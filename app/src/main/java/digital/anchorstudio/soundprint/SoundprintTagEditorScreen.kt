@@ -84,7 +84,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         context.contentResolver.delete(Uri.parse(copyTrack.uri), null, null)
                     }
                     check(deleted > 0) { "Android could not delete the saved copy." }
-                    if (addedToLibrary) withContext(Dispatchers.IO) { library.removeTrackRecord(copyTrack.id) }
+                    if (addedToLibrary) withContext(Dispatchers.IO) { library.removeTaggedCopyFromLibrary(copyTrack.id) }
                 }.onSuccess {
                     refresh++
                     SoundprintNotificationCenter.success("Tagged copy deleted")
