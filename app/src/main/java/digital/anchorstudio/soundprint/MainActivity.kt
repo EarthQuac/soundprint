@@ -1058,7 +1058,8 @@ class MainActivity : ComponentActivity() {
                                                 runCatching {
                                                     withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
                                                 }.onSuccess {
-                                                    runCatching { withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() } }
+                                                    // The captured snapshot is the complete undo for this restore.
+                                                    // Rescanning here could import unrelated device audio and change the library.
                                                     refreshLibraryState()
                                                     SoundprintNotificationCenter.success("Previous library restored")
                                                 }.onFailure {
