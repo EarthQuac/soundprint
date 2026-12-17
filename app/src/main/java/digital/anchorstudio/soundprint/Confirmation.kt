@@ -16,6 +16,7 @@ internal enum class SoundprintConfirmationAction {
     REMOVE_FROM_ALBUM,
     MOVE_TRACK_TO_ALBUM,
     SAVE_SONG_METADATA,
+    SAVE_EQ_PRESET,
     OVERWRITE_AUDIO_METADATA,
     OVERWRITE_EQ_PRESET,
     SAVE_SMART_PLAYLIST_CHANGES,
@@ -80,6 +81,11 @@ private fun confirmationCopy(
             "Replace metadata in the original file?",
             "This writes the edited tags into “$name” on your device. The song audio is not re-encoded, but the file's existing metadata will be replaced. Soundprint creates a protected backup before writing.",
             "Replace metadata", SoundprintIcons.Save
+        )
+        SoundprintConfirmationAction.SAVE_EQ_PRESET -> ConfirmationCopy(
+            "Save EQ preset?",
+            "Save the current equalizer settings as “$name” so you can apply them again later?",
+            "Save preset", SoundprintIcons.Save
         )
         SoundprintConfirmationAction.OVERWRITE_EQ_PRESET -> ConfirmationCopy(
             "Overwrite saved EQ preset?",
