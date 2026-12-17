@@ -39,6 +39,7 @@ internal enum class SoundprintConfirmationAction {
     FORGET_WATCHED_FOLDER,
     DELETE_EQ_PRESET,
     CLEAR_PLAYBACK_QUEUE,
+    RESTORE_LIBRARY_BACKUP,
     TWIN_SENSE_CLEANUP
 }
 
@@ -202,6 +203,11 @@ private fun confirmationCopy(
             "Remove all ${count ?: 0} queued songs from the current playback queue? Your library and playlists will not be changed.",
             "Clear queue", SoundprintIcons.ListMusic
         )
+        SoundprintConfirmationAction.RESTORE_LIBRARY_BACKUP -> ConfirmationCopy(
+            "Restore library backup?",
+            "Import the library records, playlists, favourites and listening history from this backup. Existing records are kept where possible; matching items may be skipped. You can undo the restore immediately afterward.",
+            "Restore backup", SoundprintIcons.RefreshCw
+        )
         SoundprintConfirmationAction.TWIN_SENSE_CLEANUP -> ConfirmationCopy(
             "Run TwinSense Smart Cleanup?",
             "Move ${count ?: 0} likely duplicate tracks to Recycle Bin? TwinSense keeps the best-quality original. Possible alternatives are not auto-removed, and original audio files are never deleted.",
@@ -215,6 +221,26 @@ private fun confirmationCopy(
  * rendered by SoundprintTab/SoundprintButton so sizing, borders and destructive
  * treatment remain consistent throughout the app.
  */
+private fun isDestructiveConfirmation(action: SoundprintConfirmationAction): Boolean = action in setOf(
+    SoundprintConfirmationAction.MOVE_TRACK_TO_RECYCLE_BIN,
+    SoundprintConfirmationAction.MOVE_TRACKS_TO_RECYCLE_BIN,
+    SoundprintConfirmationAction.REMOVE_FROM_PLAYLIST,
+    SoundprintConfirmationAction.REMOVE_FROM_ALBUM,
+    SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA_BATCH,
+    SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA,
+    SoundprintConfirmationAction.OVERWRITE_EQ_PRESET,
+    SoundprintConfirmationAction.DELETE_PLAYLIST,
+    SoundprintConfirmationAction.DELETE_SMART_PLAYLIST,
+    SoundprintConfirmationAction.EMPTY_RECYCLE_BIN,
+    SoundprintConfirmationAction.CLEAR_LIBRARY,
+    SoundprintConfirmationAction.CLEAR_HISTORY,
+    SoundprintConfirmationAction.REMOVE_MUSIC_LOCATION,
+    SoundprintConfirmationAction.FORGET_WATCHED_FOLDER,
+    SoundprintConfirmationAction.DELETE_EQ_PRESET,
+    SoundprintConfirmationAction.CLEAR_PLAYBACK_QUEUE,
+    SoundprintConfirmationAction.TWIN_SENSE_CLEANUP
+)
+
 @Composable
 internal fun SoundprintConfirmationDialog(
     action: SoundprintConfirmationAction,
@@ -252,7 +278,7 @@ internal fun SoundprintConfirmationDialog(
             SoundprintTabAction(
                 label = if (busy) (busyLabel ?: "Working…") else copy.confirmLabel,
                 onClick = onConfirm,
-                style = SoundprintTabActionStyle.DESTRUCTIVE,
+                style = if (isDestructiveConfirmation(action)) SoundprintTabActionStyle.DESTRUCTIVE else SoundprintTabActionStyle.PRIMARY,
                 enabled = confirmEnabled && !busy,
                 icon = copy.icon
             )
