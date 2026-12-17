@@ -10,6 +10,12 @@ import androidx.compose.ui.unit.sp
 internal enum class SoundprintConfirmationAction {
     MOVE_TRACK_TO_RECYCLE_BIN,
     MOVE_TRACKS_TO_RECYCLE_BIN,
+    REMOVE_FROM_PLAYLIST,
+    REMOVE_FROM_ALBUM,
+    MOVE_TRACK_TO_ALBUM,
+    OVERWRITE_AUDIO_METADATA,
+    OVERWRITE_EQ_PRESET,
+    SAVE_SMART_PLAYLIST_CHANGES,
     DELETE_PLAYLIST,
     DELETE_SMART_PLAYLIST,
     EMPTY_RECYCLE_BIN,
@@ -46,6 +52,36 @@ private fun confirmationCopy(
             "Move selected songs to Recycle Bin?",
             "Move ${count ?: 0} selected songs out of your library? You can restore them for 30 days. Original audio files will remain untouched.",
             "Move selected songs", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.REMOVE_FROM_PLAYLIST -> ConfirmationCopy(
+            "Remove song from playlist?",
+            "Remove “$name” from this playlist? The song stays in your library and can be added back at any time.",
+            "Remove from playlist", SoundprintIcons.ListMusic
+        )
+        SoundprintConfirmationAction.REMOVE_FROM_ALBUM -> ConfirmationCopy(
+            "Remove song from album?",
+            "Remove “$name” from this album by clearing its album tags? The audio file and song remain in your library.",
+            "Remove from album", SoundprintIcons.Disc3
+        )
+        SoundprintConfirmationAction.MOVE_TRACK_TO_ALBUM -> ConfirmationCopy(
+            "Move song to this album?",
+            "Change the album tags for “$name” to this album? The original audio file's metadata in Soundprint will be updated.",
+            "Move to album", SoundprintIcons.Disc3
+        )
+        SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA -> ConfirmationCopy(
+            "Replace metadata in the original file?",
+            "This writes the edited tags into “$name” on your device. The song audio is not re-encoded, but the file's existing metadata will be replaced. Soundprint creates a protected backup before writing.",
+            "Replace metadata", SoundprintIcons.Save
+        )
+        SoundprintConfirmationAction.OVERWRITE_EQ_PRESET -> ConfirmationCopy(
+            "Overwrite saved EQ preset?",
+            "A preset named “$name” already exists. Replace its saved equalizer settings with the current settings?",
+            "Overwrite preset", SoundprintIcons.Save
+        )
+        SoundprintConfirmationAction.SAVE_SMART_PLAYLIST_CHANGES -> ConfirmationCopy(
+            "Save changes to smart playlist?",
+            "This replaces the saved rules and matching settings for “$name”.",
+            "Save changes", SoundprintIcons.Save
         )
         SoundprintConfirmationAction.DELETE_PLAYLIST -> ConfirmationCopy(
             "Delete playlist?",
