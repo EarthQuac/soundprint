@@ -571,13 +571,9 @@ class MainActivity : ComponentActivity() {
                         .putBoolean("folder_watch_enabled", true)
                         .putLong("folder_watch_last_scan", 0L)
                         .apply()
-                    enqueueMusicImport("Folder watch setup") {
-                        SoundprintMusicImportQueue.enqueueFolder(
-                            applicationContext,
-                            uri,
-                            proEntitlementLoaded && proEntitled && preferences.getBoolean("custom_artwork_enabled", false)
-                        )
-                    }
+                    // Selecting a watched folder must register the source only.
+                    // The watcher performs discovery and queues only genuinely new songs.
+                    libraryStatus = "Folder watch enabled. Checking for songs that are not already in your library.";
                 }
             }
             val singleFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
