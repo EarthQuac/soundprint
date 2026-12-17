@@ -29,14 +29,14 @@ internal val discoverMainMoods = listOf(
 
 /** Eight situation-based Moments, each with a distinct CLAP2 prompt. */
 internal val discoverMoments = listOf(
-    DiscoverMood("morning_run", "Running in the morning", listOf("morning_run"), "A steady, upbeat soundtrack for your morning run."),
-    DiscoverMood("after_work", "Unwinding after work", listOf("after_work"), "Smooth, easy-going music for switching off after work."),
-    DiscoverMood("rainy_night_drive", "Driving on a rainy night", listOf("rainy_night_drive"), "Atmospheric music for a late drive in the rain."),
-    DiscoverMood("night_walking", "Walking at night", listOf("night_walking"), "A grounded rhythm for walking through the city after dark."),
-    DiscoverMood("road_trip", "On the road", listOf("road_trip"), "Open-road songs for long drives and the miles ahead."),
-    DiscoverMood("work_out", "Working out", listOf("work_out"), "High-impact music for training, lifting and pushing yourself."),
-    DiscoverMood("studying", "Studying", listOf("studying"), "Steady, unobtrusive music for reading and concentrating."),
-    DiscoverMood("winding_down", "Winding down", listOf("winding_down"), "Gentle, relaxed songs for slowing down at the end of the day.")
+    DiscoverMood("morning_run", "Running in the morning", listOf("morning_run"), "Steady beats for your morning run."),
+    DiscoverMood("after_work", "Unwinding after work", listOf("after_work"), "Easy-going music to unwind after work."),
+    DiscoverMood("rainy_night_drive", "Driving on a rainy night", listOf("rainy_night_drive"), "Atmospheric sounds for rainy night drives."),
+    DiscoverMood("night_walking", "Walking at night", listOf("night_walking"), "A calm rhythm for late-night walks."),
+    DiscoverMood("road_trip", "On the road", listOf("road_trip"), "Open-road music for the long miles ahead."),
+    DiscoverMood("work_out", "Working out", listOf("work_out"), "High-energy music for every workout."),
+    DiscoverMood("studying", "Studying", listOf("studying"), "Steady sounds for focus and study."),
+    DiscoverMood("winding_down", "Winding down", listOf("winding_down"), "Gentle music to end your day.")
 )
 
 internal val discoverInstrumentalVibeIds = listOf("focus", "sleep")
