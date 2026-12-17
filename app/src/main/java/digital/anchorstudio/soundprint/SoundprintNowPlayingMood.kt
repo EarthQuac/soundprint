@@ -422,7 +422,7 @@ fun SoundprintNowPlayingMoodSection(
                         progress = { animatedProgress },
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(5.dp).clip(CircleShape),
                         color = Color(0xFF32A56A),
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {}
                     )
                     if (scan.currentTrackId != null) {
                         Row(

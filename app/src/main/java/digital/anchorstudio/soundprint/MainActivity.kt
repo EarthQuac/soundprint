@@ -823,7 +823,8 @@ class MainActivity : ComponentActivity() {
                     status.startsWith("Music import is continuing") ||
                     status.startsWith("Music import is running") ||
                     // The import progress banner already shows "Import queued" at the same spot.
-                    status.contains("will keep working if you rotate the phone")
+                    status.contains("will keep working if you rotate the phone") ||
+                    status.startsWith("Import complete")
                 ) return@LaunchedEffect
 
                 val normalized = status.lowercase()
@@ -999,18 +1000,19 @@ class MainActivity : ComponentActivity() {
                     },
                     onProArtworkAvailable = { customArtworkOfferOpen = true }
                 )
-                SoundprintNotificationHost(
-                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp)
-                )
-                importUiProgress?.let { progress ->
-                    SoundprintImportProgressBanner(
-                        progress = progress,
-                        onDismiss = { importUiProgress = null },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .statusBarsPadding()
-                            .padding(top = 68.dp, start = 16.dp, end = 16.dp)
-                    )
+                // Toast and import progress share one column so they stack instead of overlapping.
+                Column(
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SoundprintNotificationHost()
+                    importUiProgress?.let { progress ->
+                        SoundprintImportProgressBanner(
+                            progress = progress,
+                            onDismiss = { importUiProgress = null },
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
                 }
                 if (linkImportDialogOpen) {
                     SoundprintDialog(
@@ -4308,7 +4310,7 @@ private fun ClapScanSettingsStatus(
             progress = { progress },
             modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
             color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant
+            trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {}
         )
         Text(
             when {

@@ -1945,7 +1945,7 @@ fun SoundprintMiniPlayer(
                                 progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
                                 color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {}
                             )
                         }
                     }

@@ -1058,7 +1058,7 @@ fun ClapDiscoverScreen(
                     progress = { animatedProgress },
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(7.dp).clip(CircleShape),
                     color = if (scan.running) MaterialTheme.colorScheme.primary else soundprintSuccessColor(),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {}
                 )
                 Row(
                     Modifier.fillMaxWidth().padding(top = 11.dp),

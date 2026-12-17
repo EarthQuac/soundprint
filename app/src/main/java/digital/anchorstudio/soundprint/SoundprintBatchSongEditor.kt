@@ -421,7 +421,7 @@ internal fun SoundprintSongsLibraryScreen(
         }
     }
     if (batchBusy) SoundprintTab(title = "Updating songs", subtitle = "Please keep Soundprint open while files are being written.", context = SoundprintTabContext.LIBRARY, onDismissRequest = {}, dismissEnabled = false, content = {
-        LinearProgressIndicator(progress = { batchProgress }, modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(progress = { batchProgress }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
         Text((batchProgress * 100).toInt().toString() + "%", color = MaterialTheme.colorScheme.onSurfaceVariant)
     })
     if (batchFailures.isNotEmpty()) SoundprintTab(title = "Some songs could not be updated", subtitle = batchFailures.size.toString() + " file(s) failed", context = SoundprintTabContext.LIBRARY, onDismissRequest = { batchFailures = emptyList() }, content = {
