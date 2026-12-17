@@ -57,6 +57,9 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var confirmOverwrite by remember { mutableStateOf(false) }
     var pendingCopy by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
     var pendingFormatExport by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingExportFormat by remember { mutableStateOf(SoundprintAudioExportFormat.WAV) }
+    var availableExportFormats by remember { mutableStateOf(listOf(SoundprintAudioExportFormat.WAV)) }
+    var exportFormatMenuExpanded by remember { mutableStateOf(false) }
     var savedCopyForLibrary by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingWrite by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
     var recoveryBackups by remember { mutableStateOf(emptyList<SoundprintAudioTagRecoveryBackup>()) }
@@ -77,6 +80,9 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     LaunchedEffect(Unit) {
         recoveryBackups = withContext(Dispatchers.IO) {
             listSoundprintAudioTagRecoveryBackups(context.applicationContext)
+        }
+        availableExportFormats = withContext(Dispatchers.IO) {
+            availableSoundprintAudioExportFormats(context.applicationContext)
         }
     }
     LaunchedEffect(status) {
@@ -212,27 +218,28 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         } else if (request != null) notifyResult("Copy export cancelled. The original was not changed.")
     }
 
-    val wavExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { destination ->
+    val audioExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destination ->
         val track = pendingFormatExport
+        val format = pendingExportFormat
         pendingFormatExport = null
         if (destination != null && track != null) scope.launch {
             saving = true
-            SoundprintNotificationCenter.loading("Converting audio to WAV")
+            SoundprintNotificationCenter.loading("Converting audio to " + format.label)
             try {
                 val bytes = withContext(Dispatchers.IO) {
-                    convertAudioToWav(context.applicationContext, Uri.parse(track.uri), destination)
+                    convertAudio(context.applicationContext, Uri.parse(track.uri), destination, format)
                 }
                 SoundprintNotificationCenter.success(
-                    "WAV copy exported (" + String.format(java.util.Locale.ROOT, "%.1f", bytes / (1024.0 * 1024.0)) + " MB). The original audio was left untouched."
+                    format.label + " copy exported (" + String.format(java.util.Locale.ROOT, "%.1f", bytes / (1024.0 * 1024.0)) + " MB). The original audio was left untouched."
                 )
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
-                notifyResult(failure.message ?: "The audio could not be converted to WAV.", isError = true)
+                notifyResult(failure.message ?: ("The audio could not be converted to " + format.label + "."), isError = true)
             } finally {
                 saving = false
             }
         } else if (track != null) {
-            notifyResult("WAV export cancelled. The original audio was left untouched.")
+            notifyResult(format.label + " export cancelled. The original audio was left untouched.")
         }
     }
 
@@ -468,11 +475,53 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         )
                     }
                     OutlinedButton(
+                        onClick = { exportFormatMenuExpanded = true },
+                        enabled = !saving,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        SoundprintIcon(SoundprintIcons.FileMusic, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Format: " + pendingExportFormat.label, modifier = Modifier.weight(1f))
+                        SoundprintDropdownArrow(exportFormatMenuExpanded)
+                    }
+                    SoundprintDropdownMenu(
+                        expanded = exportFormatMenuExpanded,
+                        onDismissRequest = { exportFormatMenuExpanded = false },
+                        width = 300.dp
+                    ) {
+                        availableExportFormats.forEach { format ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(format.label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            when (format) {
+                                                SoundprintAudioExportFormat.WAV -> "Uncompressed PCM · largest files"
+                                                SoundprintAudioExportFormat.FLAC -> "Lossless compression · smaller than WAV"
+                                                SoundprintAudioExportFormat.M4A -> "AAC-LC · compact, lossy"
+                                            },
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                trailingIcon = if (pendingExportFormat == format) {
+                                    { SoundprintIcon(SoundprintIcons.Check, null, Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = {
+                                    pendingExportFormat = format
+                                    exportFormatMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                    Button(
                         onClick = {
                             val original = selected.fileName.ifBlank { selected.title.ifBlank { "Audio" } }
                             val base = original.substringBeforeLast('.', original)
                             pendingFormatExport = selected
-                            wavExporter.launch(base + ".wav")
+                            audioExporter.launch(base + "." + pendingExportFormat.extension)
                         },
                         enabled = !saving,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
@@ -480,10 +529,10 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     ) {
                         SoundprintIcon(SoundprintIcons.FileMusic, null, Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Export a WAV copy")
+                        Text("Export " + pendingExportFormat.extension.uppercase() + " copy")
                     }
                     Text(
-                        "Format conversion currently exports uncompressed 16-bit PCM WAV. The original file is never modified; converting a lossy source does not restore lost audio quality.",
+                        "The original is never modified. Converting a lossy source to WAV or FLAC cannot restore audio information that was already removed.",
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
