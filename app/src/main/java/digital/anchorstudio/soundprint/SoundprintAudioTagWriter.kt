@@ -32,13 +32,15 @@ data class SoundprintTagWriteRequest(
 
 internal data class SoundprintTagWriteResult(
     val bytesWritten: Long,
-    val embeddedArtwork: Boolean
+    val embeddedArtwork: Boolean,
+    val recoveryBackup: SoundprintAudioTagRecoveryBackup? = null
 )
 
 internal data class SoundprintAudioTagRecoveryBackup(
     val backupFile: File,
     val originalFileName: String,
-    val createdAtMs: Long
+    val createdAtMs: Long,
+    val originalUri: String
 )
 
 internal fun listSoundprintAudioTagRecoveryBackups(context: Context): List<SoundprintAudioTagRecoveryBackup> {
@@ -53,12 +55,28 @@ internal fun listSoundprintAudioTagRecoveryBackups(context: Context): List<Sound
                 SoundprintAudioTagRecoveryBackup(
                     backupFile = backup,
                     originalFileName = data.optString("original_file_name"),
-                    createdAtMs = data.optLong("created_at_ms", 0L)
+                    createdAtMs = data.optLong("created_at_ms", 0L),
+                    originalUri = data.getString("original_uri")
                 )
             }.getOrNull()
         }
         ?.sortedByDescending { it.createdAtMs }
         .orEmpty()
+}
+
+/** Restores the exact original file bytes from a retained pre-write backup. */
+internal fun restoreSoundprintAudioTagRecoveryBackup(
+    context: Context,
+    recovery: SoundprintAudioTagRecoveryBackup
+): Long {
+    require(recovery.backupFile.isFile && recovery.backupFile.length() > 0L) {
+        "The audio recovery backup is no longer available."
+    }
+    val restoredBytes = recovery.backupFile.length()
+    copyFileToUri(context, recovery.backupFile, Uri.parse(recovery.originalUri))
+    File(recovery.backupFile.parentFile, recovery.backupFile.name + ".recovery.json").delete()
+    recovery.backupFile.delete()
+    return restoredBytes
 }
 
 internal fun exportSoundprintAudioTagRecoveryBackup(
@@ -382,7 +400,8 @@ internal suspend fun saveTaggedAudioCopy(
 internal suspend fun overwriteOriginalAudioTags(
     context: Context,
     request: SoundprintTagWriteRequest,
-    canEmbedArtwork: Boolean
+    canEmbedArtwork: Boolean,
+    retainRecoveryBackupOnSuccess: Boolean = false
 ): SoundprintTagWriteResult {
     val extension = request.extension()
     val source = Uri.parse(request.track.uri)
@@ -396,12 +415,13 @@ internal suspend fun overwriteOriginalAudioTags(
     try {
         copyOriginalToFile(context, source, backup)
         // This manifest makes the backup discoverable after a process death mid-write.
+        val createdAtMs = System.currentTimeMillis()
         recoveryManifest.writeText(
             JSONObject()
                 .put("backup_file", backup.name)
                 .put("original_file_name", request.track.fileName)
                 .put("original_uri", source.toString())
-                .put("created_at_ms", System.currentTimeMillis())
+                .put("created_at_ms", createdAtMs)
                 .toString(),
             Charsets.UTF_8
         )
@@ -419,7 +439,16 @@ internal suspend fun overwriteOriginalAudioTags(
             preservedArtwork = if (embedded) null else originalArtwork
         )
 
-        return SoundprintTagWriteResult(staged.length(), embedded)
+        val recovery = if (retainRecoveryBackupOnSuccess) {
+            retainRecoveryBackup = true
+            SoundprintAudioTagRecoveryBackup(
+                backupFile = backup,
+                originalFileName = request.track.fileName,
+                createdAtMs = createdAtMs,
+                originalUri = source.toString()
+            )
+        } else null
+        return SoundprintTagWriteResult(staged.length(), embedded, recovery)
     } catch (error: Exception) {
         if (destinationMayHaveChanged && backup.exists()) {
             try {
