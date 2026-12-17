@@ -50,7 +50,7 @@ Pro entitlement and feature enforcement remain part of Soundprint. **The only pe
 
 | Component | Path | Responsibility | Rules |
 |---|---|---|---|
-| Dropdown menu and arrow | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintDropdown.kt` | `SoundprintDropdownMenu` and `SoundprintDropdownArrow` | Every dropdown must use `SoundprintDropdownMenu`; never call Material `DropdownMenu` directly. Every dropdown or expand/collapse indicator must use `SoundprintDropdownArrow`; no local chevron icons or text arrows. Directional action buttons (reorder, previous/next line, minimize) are not dropdowns. |
+| Dropdown menu and arrow | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintDropdown.kt` | `SoundprintDropdownMenu` and `SoundprintDropdownArrow`, including the shared “SoundPrint master” menu chip | Every dropdown must use `SoundprintDropdownMenu`; the shared master chip is rendered automatically. Never call Material `DropdownMenu` directly. Every dropdown or expand/collapse indicator must use `SoundprintDropdownArrow`; no local chevron icons or text arrows. Searchable choice lists should use an icon that expands `SoundprintSearchField`, not a permanently visible search bar. Directional action buttons (reorder, previous/next line, minimize) are not dropdowns. |
 
 ## 5. Artwork and metadata editing
 
