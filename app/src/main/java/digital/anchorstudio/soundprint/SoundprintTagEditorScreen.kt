@@ -483,7 +483,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         Text("Export a WAV copy")
                     }
                     Text(
-                        "Format conversion currently exports 16-bit PCM WAV. The original file is never modified; WAV preserves the decoded samples but cannot restore quality already lost in a lossy source.",
+                        "Format conversion currently exports uncompressed 16-bit PCM WAV. The original file is never modified; converting a lossy source does not restore lost audio quality.",
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
