@@ -719,7 +719,7 @@ fun SoundprintPlaylistsScreen(
                 refreshVersion++
                 SoundprintNotificationCenter.successWithAction("Playlist deleted", "Undo") {
                     runCatching {
-                        restoreSoundprintUndoSnapshot(libraryManager, snapshot)
+                        libraryManager.restorePlaylistMemberships(target.id, previousMemberships)
                         if (previousPreset != null) playlistPresetStore.set(id, previousPreset)
                     }.onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Playlist restored") }
                         .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playlist.") }
@@ -746,7 +746,7 @@ fun SoundprintPlaylistsScreen(
                 refreshVersion++
                 SoundprintNotificationCenter.successWithAction("Smart playlist deleted", "Undo") {
                     runCatching {
-                        restoreSoundprintUndoSnapshot(libraryManager, snapshot)
+                        libraryManager.restorePlaylistMemberships(target.id, previousMemberships)
                         if (previousPreset != null) playlistPresetStore.set(id, previousPreset)
                     }.onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Smart playlist restored") }
                         .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the smart playlist.") }
@@ -1103,7 +1103,8 @@ private fun PlaylistDetailNative(
             onChanged()
             SoundprintNotificationCenter.successWithAction("Playlist deleted", "Undo") {
                 runCatching {
-                    restoreSoundprintUndoSnapshot(libraryManager, snapshot)
+                    libraryManager.restoreFromRecycleBin(target.id)
+                                        libraryManager.restorePlaylistMemberships(target.id, previousMemberships)
                     if (previousPreset != null) presetStore.set(selected.id, previousPreset)
                 }.onSuccess { onChanged(); SoundprintNotificationCenter.success("Playlist restored") }
                     .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playlist.") }
@@ -1271,11 +1272,7 @@ private fun PlaylistDetailNative(
             onConfirm = {
                 pendingMoveTrackToPlaylist = null
                 scope.launch {
-                    val snapshot = runCatching { withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) } }
-                        .getOrElse {
-                            SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Song was not moved.")
-                            return@launch
-                        }
+                    val previousMemberships = withContext(Dispatchers.IO) { libraryManager.playlistMemberships(target.id) }
                     runCatching { withContext(Dispatchers.IO) { libraryManager.moveTrackToPlaylist(selected.id, target.id) } }
                         .onSuccess {
                             refresh++
@@ -1302,11 +1299,7 @@ private fun PlaylistDetailNative(
             onConfirm = {
                 removeFromPlaylistTrack = null
                 scope.launch {
-                    val snapshot = runCatching { withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) } }
-                        .getOrElse {
-                            SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Song was not removed.")
-                            return@launch
-                        }
+                    val previousMemberships = withContext(Dispatchers.IO) { libraryManager.playlistMemberships(target.id) }
                     runCatching { withContext(Dispatchers.IO) { libraryManager.removeFromPlaylist(selected.id, target.id) } }
                         .onSuccess {
                             playback.removeTrackFromQueue(target.id)
@@ -1336,12 +1329,7 @@ private fun PlaylistDetailNative(
             onConfirm = {
                 busy = true
                 scope.launch {
-                    val snapshot = runCatching { withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) } }
-                        .getOrElse {
-                            actionError = it.message ?: "Could not prepare undo."
-                            busy = false
-                            return@launch
-                        }
+                    val previousMemberships = withContext(Dispatchers.IO) { libraryManager.playlistMemberships(target.id) }
                     runCatching {
                         withContext(Dispatchers.IO) {
                             libraryManager.removeFromPlaylist(selected.id, target.id)
