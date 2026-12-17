@@ -109,6 +109,7 @@ internal fun SoundprintSongsLibraryScreen(
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var recycleTrackToConfirm by remember { mutableStateOf<MusicTrack?>(null) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchEditOpen by remember { mutableStateOf(false) }
     var batchBusy by remember { mutableStateOf(false) }
@@ -395,7 +396,7 @@ internal fun SoundprintSongsLibraryScreen(
             Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(24.dp)).clickable { batchEditOpen = true }, shape = RoundedCornerShape(24.dp), color = Color.Transparent) { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF36D9E8), Color(0xFFE77BCB)))), contentAlignment = Alignment.Center) { Text("Edit", color = Color(0xFF1B1230), fontWeight = FontWeight.SemiBold) } }
                 OutlinedButton(onClick = { scope.launch { playlistChoices = withContext(Dispatchers.IO) { library.playlists() }; newPlaylistName = ""; playlistBatchIds = selectedTracks.map { it.id }; playlistTrack = selectedTracks.firstOrNull() } }, modifier = Modifier.weight(1f)) { Text("Add to playlist") }
-                OutlinedButton(onClick = { scope.launch { selectedTracks.forEach { library.moveToRecycleBin(it.id, "Batch delete") }; selectedIds = emptySet(); refreshLibrary() } }, modifier = Modifier.weight(1f)) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                OutlinedButton(onClick = { confirmBatchDelete = true }, modifier = Modifier.weight(1f)) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             }
         }
     }
@@ -522,39 +523,39 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
     recycleTrackToConfirm?.let { track ->
-        SoundprintTab(
-            title = "Move song to Recycle Bin?",
-            subtitle = track.title,
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.MOVE_TRACK_TO_RECYCLE_BIN,
+            itemName = track.title,
             context = SoundprintTabContext.LIBRARY,
-            onDismissRequest = { recycleTrackToConfirm = null },
-            content = {
-                Text(
-                    "${track.title} will be removed from your library and playback queue. You can restore it for 30 days. The original audio file will remain untouched.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-            },
-            actions = listOf(
-                SoundprintTabAction(
-                    label = "Cancel",
-                    onClick = { recycleTrackToConfirm = null },
-                    style = SoundprintTabActionStyle.SECONDARY
-                ),
-                SoundprintTabAction(
-                    label = "Move to Recycle Bin",
-                    onClick = {
-                        recycleTrackToConfirm = null
-                        playback.removeTrackFromQueue(track.id)
-                        scope.launch {
-                            withContext(Dispatchers.IO) { library.moveToRecycleBin(track.id, "Removed from song menu") }
-                            refreshLibrary()
-                        }
-                    },
-                    style = SoundprintTabActionStyle.DESTRUCTIVE,
-                    icon = SoundprintIcons.Trash
-                )
-            )
+            onDismiss = { recycleTrackToConfirm = null },
+            onConfirm = {
+                recycleTrackToConfirm = null
+                playback.removeTrackFromQueue(track.id)
+                scope.launch {
+                    withContext(Dispatchers.IO) { library.moveToRecycleBin(track.id, "Removed from song menu") }
+                    refreshLibrary()
+                }
+            }
+        )
+    }
+    if (confirmBatchDelete) {
+        val selectedCount = selectedTracks.size
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.MOVE_TRACKS_TO_RECYCLE_BIN,
+            itemCount = selectedCount,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { confirmBatchDelete = false },
+            onConfirm = {
+                confirmBatchDelete = false
+                val ids = selectedTracks.map { it.id }
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        ids.forEach { library.moveToRecycleBin(it, "Batch delete") }
+                    }
+                    selectedIds = emptySet()
+                    refreshLibrary()
+                }
+            }
         )
     }
 
@@ -667,43 +668,29 @@ internal fun SoundprintSongsLibraryScreen(
 
     if (confirmEmptyBin) {
         val deleteCount = recycleItems.size
-        SoundprintTab(
-            title = "Delete all from Recycle Bin?",
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.EMPTY_RECYCLE_BIN,
+            itemCount = deleteCount,
             context = SoundprintTabContext.LIBRARY,
-            onDismissRequest = { if (!recycleActionBusy) confirmEmptyBin = false },
-            dismissEnabled = !recycleActionBusy,
-            content = {
-                Text(
-                    "This permanently removes all $deleteCount songs from Soundprint's library and listening history. You cannot restore them in Soundprint after deletion. The original audio files on your device will not be deleted.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-            },
-            actions = listOf(
-                SoundprintTabAction("Cancel", { confirmEmptyBin = false }, SoundprintTabActionStyle.SECONDARY, enabled = !recycleActionBusy),
-                SoundprintTabAction(
-                    label = if (recycleActionBusy) "Deleting…" else "Delete all",
-                    onClick = {
-                        confirmEmptyBin = false
-                        recycleActionBusy = true
-                        scope.launch {
-                            runCatching {
-                                withContext(Dispatchers.IO) { library.emptyRecycleBin() }
-                                refreshLibrary()
-                            }.onSuccess {
-                                SoundprintNotificationCenter.success("Recycle Bin deleted", "$deleteCount songs were permanently removed from Soundprint's library. They cannot be restored.")
-                            }.onFailure { error ->
-                                SoundprintNotificationCenter.error("Could not delete Recycle Bin", error.message ?: "Please try again.")
-                            }
-                            recycleActionBusy = false
-                        }
-                    },
-                    style = SoundprintTabActionStyle.DESTRUCTIVE,
-                    enabled = !recycleActionBusy,
-                    icon = SoundprintIcons.Trash
-                )
-            )
+            onDismiss = { if (!recycleActionBusy) confirmEmptyBin = false },
+            confirmEnabled = !recycleActionBusy,
+            busy = recycleActionBusy,
+            busyLabel = "Deleting…",
+            onConfirm = {
+                confirmEmptyBin = false
+                recycleActionBusy = true
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) { library.emptyRecycleBin() }
+                        refreshLibrary()
+                    }.onSuccess {
+                        SoundprintNotificationCenter.success("Recycle Bin deleted", "$deleteCount songs were permanently removed from Soundprint's library. They cannot be restored.")
+                    }.onFailure { error ->
+                        SoundprintNotificationCenter.error("Could not delete Recycle Bin", error.message ?: "Please try again.")
+                    }
+                    recycleActionBusy = false
+                }
+            }
         )
     }
 }
