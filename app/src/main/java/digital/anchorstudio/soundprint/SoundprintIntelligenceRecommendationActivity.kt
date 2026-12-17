@@ -43,6 +43,7 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
     private var finishAfterQueuedPlayback = false
     private var savingPlaylist by mutableStateOf(false)
     private var playlistSaved by mutableStateOf(false)
+    private var confirmSavePlaylist by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,30 +137,7 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        if (tracks.isNotEmpty() && !savingPlaylist && !playlistSaved) {
-                                            savingPlaylist = true
-                                            runCatching {
-                                                val existingId = SoundprintIntelligenceStore.savedPlaylistId(this@SoundprintIntelligenceRecommendationActivity, current.id)
-                                                if (existingId != null) existingId else {
-                                                    val createdId = library.createPlaylist(current.title, tracks.map { it.id })
-                                                    val recorded = runCatching {
-                                                        SoundprintIntelligenceStore.markSaved(this@SoundprintIntelligenceRecommendationActivity, current.id, createdId)
-                                                    }.getOrDefault(false)
-                                                    if (!recorded) {
-                                                        library.deletePlaylist(createdId)
-                                                        error("SoundPrint couldn't safely record this save. Please try again.")
-                                                    }
-                                                    createdId
-                                                }
-                                            }.onSuccess {
-                                                playlistSaved = true
-                                                SoundprintNotificationCenter.success("Saved to Playlists", current.title)
-                                                finish()
-                                            }.onFailure {
-                                                savingPlaylist = false
-                                                SoundprintNotificationCenter.error("Couldn't save playlist", it.message ?: "Try again.")
-                                            }
-                                        }
+                                        if (tracks.isNotEmpty() && !savingPlaylist && !playlistSaved) confirmSavePlaylist = true
                                     },
                                     enabled = tracks.isNotEmpty() && !savingPlaylist && !playlistSaved,
                                     modifier = Modifier.weight(1f).height(50.dp),
@@ -175,6 +153,51 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                                 lineHeight = 17.sp
                             )
                             Text("YOUR SONGS", fontSize = 11.sp, color = Color(0xFFAAA8B4), fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                            if (confirmSavePlaylist) {
+                                SoundprintConfirmationDialog(
+                                    action = SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS,
+                                    itemName = current.title,
+                                    itemCount = tracks.size,
+                                    context = SoundprintTabContext.PLAYLIST,
+                                    onDismiss = { confirmSavePlaylist = false },
+                                    onConfirm = {
+                                        confirmSavePlaylist = false
+                                        if (savingPlaylist || playlistSaved) return@SoundprintConfirmationDialog
+                                        savingPlaylist = true
+                                        runCatching {
+                                            val existingId = SoundprintIntelligenceStore.savedPlaylistId(this@SoundprintIntelligenceRecommendationActivity, current.id)
+                                            if (existingId != null) existingId else {
+                                                val createdId = library.createPlaylist(current.title, tracks.map { it.id })
+                                                val recorded = runCatching {
+                                                    SoundprintIntelligenceStore.markSaved(this@SoundprintIntelligenceRecommendationActivity, current.id, createdId)
+                                                }.getOrDefault(false)
+                                                if (!recorded) {
+                                                    library.deletePlaylist(createdId)
+                                                    error("SoundPrint couldn't safely record this save. Please try again.")
+                                                }
+                                                createdId
+                                            }
+                                        }.onSuccess { createdId ->
+                                            playlistSaved = true
+                                            SoundprintNotificationCenter.successWithAction("Saved to Playlists", "Undo") {
+                                                runCatching {
+                                                    library.deletePlaylist(createdId)
+                                                    SoundprintIntelligenceStore.clearSaved(this@SoundprintIntelligenceRecommendationActivity, current.id)
+                                                }.onSuccess {
+                                                    playlistSaved = false
+                                                    SoundprintNotificationCenter.success("Playlist save undone")
+                                                }.onFailure {
+                                                    SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the saved playlist.")
+                                                }
+                                            }
+                                        }.onFailure {
+                                            savingPlaylist = false
+                                            SoundprintNotificationCenter.error("Couldn't save playlist", it.message ?: "Try again.")
+                                        }
+                                        savingPlaylist = false
+                                    }
+                                )
+                            }
                             LazyColumn(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
