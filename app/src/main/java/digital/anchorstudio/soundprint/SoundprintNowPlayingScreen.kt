@@ -1707,32 +1707,6 @@ fun SoundprintNowPlayingScreen(
         }
         }
     )
-}
-
-@Composable
-private fun ApplyCadenceDialogWindow(blurRadiusDp: androidx.compose.ui.unit.Dp = 3.dp) {
-    val darkTheme = LocalSoundprintDarkTheme.current
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val blurRadius = with(density) { blurRadiusDp.roundToPx() }
-    val window = (view.parent as? DialogWindowProvider)?.window
-    SideEffect {
-        window?.let { dialogWindow ->
-            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            val attributes = dialogWindow.attributes
-            attributes.dimAmount = if (darkTheme) .10f else .12f
-            dialogWindow.attributes = attributes
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (darkTheme) {
-                    dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    dialogWindow.setBackgroundBlurRadius(blurRadius)
-                } else {
-                    dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    dialogWindow.setBackgroundBlurRadius(0)
-                }
-            }
-        }
-    }
     pendingDeleteEqPreset?.let { presetName ->
         SoundprintConfirmationDialog(
             action = SoundprintConfirmationAction.DELETE_EQ_PRESET,
@@ -1791,6 +1765,33 @@ private fun ApplyCadenceDialogWindow(blurRadiusDp: androidx.compose.ui.unit.Dp =
             }
         )
     }
+}
+
+@Composable
+private fun ApplyCadenceDialogWindow(blurRadiusDp: androidx.compose.ui.unit.Dp = 3.dp) {
+    val darkTheme = LocalSoundprintDarkTheme.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val blurRadius = with(density) { blurRadiusDp.roundToPx() }
+    val window = (view.parent as? DialogWindowProvider)?.window
+    SideEffect {
+        window?.let { dialogWindow ->
+            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            val attributes = dialogWindow.attributes
+            attributes.dimAmount = if (darkTheme) .10f else .12f
+            dialogWindow.attributes = attributes
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (darkTheme) {
+                    dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    dialogWindow.setBackgroundBlurRadius(blurRadius)
+                } else {
+                    dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    dialogWindow.setBackgroundBlurRadius(0)
+                }
+            }
+        }
+    }
+
 }
 
 @Composable
