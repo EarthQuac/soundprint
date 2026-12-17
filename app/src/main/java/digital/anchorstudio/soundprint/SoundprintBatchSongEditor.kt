@@ -534,7 +534,7 @@ internal fun SoundprintSongsLibraryScreen(
     pendingPlaylistAddition?.let { (ids, playlist) ->
         SoundprintConfirmationDialog(
             action = if (ids.size == 1) SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST else SoundprintConfirmationAction.ADD_TRACKS_TO_PLAYLIST,
-            itemName = playlist.name,
+            itemName = if (ids.size == 1) selectedTracks.firstOrNull { it.id == ids.first() }?.title ?: "selected song" else "your selection",
             itemCount = ids.size,
             context = SoundprintTabContext.LIBRARY,
             onDismiss = { pendingPlaylistAddition = null },
@@ -563,7 +563,7 @@ internal fun SoundprintSongsLibraryScreen(
     }
     pendingPlaylistCreation?.let { (ids, name) ->
         SoundprintConfirmationDialog(
-            action = if (ids.size == 1) SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACK else SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS,
+            action = SoundprintConfirmationAction.CREATE_NAMED_PLAYLIST_WITH_TRACKS,
             itemName = name,
             itemCount = ids.size,
             context = SoundprintTabContext.LIBRARY,
