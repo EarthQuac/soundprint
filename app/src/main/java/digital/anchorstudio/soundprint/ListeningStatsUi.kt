@@ -209,13 +209,16 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
             }
         }
     }
-    if(resetDialog) SoundprintAlertTab(
-            context = SoundprintTabContext.SETTINGS,
-        onDismissRequest={resetDialog=false},
-        title={Text("Reset listening statistics?")},
-        text={Text("This clears listening time, play counts, activity and streaks on this device. Your music files, library, playlists and favourites will remain untouched.")},
-        confirmButton={TextButton(onClick={ runCatching { libraryManager.clearListeningHistory() }.onSuccess { refresh++ }; resetDialog=false }) { Text("Reset statistics",color=MaterialTheme.colorScheme.error) }},
-        dismissButton={TextButton(onClick={resetDialog=false}) { Text("Cancel") }}
+    if (resetDialog) SoundprintConfirmationDialog(
+        action = SoundprintConfirmationAction.CLEAR_HISTORY,
+        context = SoundprintTabContext.SETTINGS,
+        onDismiss = { resetDialog = false },
+        onConfirm = {
+            runCatching { libraryManager.clearListeningHistory() }
+                .onSuccess { refresh++ }
+                .onFailure { SoundprintNotificationCenter.error("Could not reset listening statistics", it.message ?: "Please try again.") }
+            resetDialog = false
+        }
     )
 }
 
