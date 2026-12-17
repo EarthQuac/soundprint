@@ -4440,17 +4440,8 @@ private fun SettingsScreen(
             context = SoundprintTabContext.SETTINGS,
             onDismiss = { pendingRemoveSource = null },
             onConfirm = {
-                val snapshot = runCatching { captureSoundprintUndoSnapshot(libraryManager) }.getOrElse {
-                    SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Music location was not removed.")
-                    return@SoundprintConfirmationDialog
-                }
                 pendingRemoveSource = null
                 onRemoveSource(source.uri)
-                SoundprintNotificationCenter.successWithAction("Music location removed", "Undo") {
-                    runCatching { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
-                        .onSuccess { onRescan(); SoundprintNotificationCenter.success("Music location restored") }
-                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the music location.") }
-                }
             }
         )
     }
