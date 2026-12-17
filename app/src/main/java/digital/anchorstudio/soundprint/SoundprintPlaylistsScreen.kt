@@ -779,6 +779,7 @@ private fun PlaylistDetailNative(
     var albumPickerTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var removeFromPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistSongs by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var actionError by remember { mutableStateOf<String?>(null) }
@@ -917,13 +918,7 @@ private fun PlaylistDetailNative(
                                             "Play next" -> playback.enqueue(listOf(track), next = true)
                                             "Add to queue" -> playback.enqueue(listOf(track))
                                             "Favorite" -> { libraryManager.toggleFavorite(track.id); refresh++ }
-                                            "Remove from playlist" -> {
-                                                libraryManager.removeFromPlaylist(selected.id, track.id)
-                                                playback.removeTrackFromQueue(track.id)
-                                                refresh++
-                                                onChanged()
-                                                SoundprintNotificationCenter.success("Removed from playlist")
-                                            }
+                                            "Remove from playlist" -> removeFromPlaylistTrack = track
                                             "Move to this playlist" -> {
                                                 libraryManager.moveTrackToPlaylist(selected.id, track.id)
                                                 refresh++
@@ -1105,6 +1100,29 @@ private fun PlaylistDetailNative(
                     .onSuccess { editTrack = null; refresh++; onChanged() }
                     .onFailure { actionError = it.message ?: "Could not save song information." }
                 busy = false
+            }
+        )
+    }
+    removeFromPlaylistTrack?.let { target ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.REMOVE_FROM_PLAYLIST,
+            itemName = target.title,
+            context = SoundprintTabContext.PLAYLIST,
+            onDismiss = { removeFromPlaylistTrack = null },
+            onConfirm = {
+                removeFromPlaylistTrack = null
+                runCatching { libraryManager.removeFromPlaylist(selected.id, target.id) }
+                    .onSuccess {
+                        playback.removeTrackFromQueue(target.id)
+                        refresh++
+                        onChanged()
+                        SoundprintNotificationCenter.successWithAction("Removed from playlist", "Undo") {
+                            runCatching { libraryManager.addToPlaylist(selected.id, listOf(target.id)) }
+                                .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Song restored to playlist") }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                        }
+                    }
+                    .onFailure { actionError = it.message ?: "Could not remove song from playlist." }
             }
         )
     }
