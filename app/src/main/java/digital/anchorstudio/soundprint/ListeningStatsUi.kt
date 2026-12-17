@@ -219,7 +219,7 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
             resetDialog = false
             scope.launch {
                 val backup = runCatching {
-                    withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) }
+                    withContext(Dispatchers.IO) { captureSoundprintHistoryUndoSnapshot(libraryManager) }
                 }.getOrElse {
                     SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Listening history was not cleared.")
                     return@launch
