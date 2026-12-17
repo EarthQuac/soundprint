@@ -350,7 +350,17 @@ private fun AlbumDetailNative(
                 scope.launch {
                     busy = true
                     runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) } }
-                        .onSuccess { editTrack = null; reloadAlbum() }
+                        .onSuccess {
+                            editTrack = null
+                            reloadAlbum()
+                            SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track) } }
+                                        .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Previous song information restored") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                                }
+                            }
+                        }
                         .onFailure { actionError = it.message ?: "Could not save song information." }
                     busy = false
                 }
