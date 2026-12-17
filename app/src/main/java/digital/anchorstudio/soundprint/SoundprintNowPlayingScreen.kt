@@ -2246,6 +2246,7 @@ internal fun SoundprintGenreMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var genreQuery by remember { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
     val allGenres = remember {
         (SoundprintGenreInference.genres + SoundprintGenreInference.commonGenres + listOf(
             "Afrobeats", "Afrobeat", "Amapiano", "Alternative R&B", "Art Pop", "Baroque", "Bluegrass",
@@ -2314,20 +2315,61 @@ internal fun SoundprintGenreMenu(
         )
         SoundprintDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { expanded = false; searchExpanded = false; genreQuery = "" },
             width = 280.dp,
             modifier = Modifier.heightIn(max = 370.dp)
         ) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                SoundprintSearchField(
-                    value = genreQuery,
-                    onValueChange = { genreQuery = it },
-                    placeholder = "Search genres…",
-                    compact = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            Row(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                ) {
+                    Text(
+                        "SoundPrint master",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = {
+                        searchExpanded = !searchExpanded
+                        if (!searchExpanded) genreQuery = ""
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    SoundprintIcon(
+                        if (searchExpanded) SoundprintIcons.X else SoundprintIcons.Search,
+                        if (searchExpanded) "Close genre search" else "Search genres",
+                        Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Column(Modifier.heightIn(max = 285.dp).verticalScroll(rememberScrollState())) {
+            AnimatedVisibility(
+                visible = searchExpanded,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    SoundprintSearchField(
+                        value = genreQuery,
+                        onValueChange = { genreQuery = it },
+                        placeholder = "Search genres…",
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            Column(Modifier.heightIn(max = if (searchExpanded) 250.dp else 300.dp).verticalScroll(rememberScrollState())) {
                 if (genreQuery.isBlank() && suggestions.isNotEmpty()) {
                     DropdownMenuItem(
                         text = { Text("SUGGESTED · SOUND + LYRICS", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
@@ -2342,7 +2384,7 @@ internal fun SoundprintGenreMenu(
                                     Text(suggestion.evidence, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             },
-                            onClick = { onSelect(suggestion.genre); expanded = false }
+                            onClick = { onSelect(suggestion.genre); expanded = false; searchExpanded = false; genreQuery = "" }
                         )
                     }
                     DropdownMenuItem(
@@ -2354,13 +2396,13 @@ internal fun SoundprintGenreMenu(
                 matchingGenres.forEach { option ->
                     DropdownMenuItem(
                         text = { Text(option, fontSize = 13.sp) },
-                        onClick = { onSelect(option); expanded = false }
+                        onClick = { onSelect(option); expanded = false; searchExpanded = false; genreQuery = "" }
                     )
                 }
                 if (genreQuery.isNotBlank() && matchingGenres.none { it.equals(genreQuery.trim(), true) }) {
                     DropdownMenuItem(
                         text = { Text("Use “${genreQuery.trim()}”", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
-                        onClick = { onSelect(genreQuery.trim()); expanded = false }
+                        onClick = { onSelect(genreQuery.trim()); expanded = false; searchExpanded = false; genreQuery = "" }
                     )
                 }
                 if (matchingGenres.isEmpty() && genreQuery.isBlank()) {
