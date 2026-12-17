@@ -4217,13 +4217,43 @@ private fun SettingsScreen(
         action = SoundprintConfirmationAction.CLEAR_LIBRARY,
         context = SoundprintTabContext.SETTINGS,
         onDismiss = { clearDialog = false },
-        onConfirm = { clearDialog = false; onClearLibrary() }
+        onConfirm = {
+            clearDialog = false
+            val snapshot = runCatching { captureSoundprintUndoSnapshot(libraryManager) }.getOrElse {
+                SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Library was not cleared.")
+                return@SoundprintConfirmationDialog
+            }
+            onClearLibrary()
+            SoundprintNotificationCenter.successWithAction("Library cleared", "Undo") {
+                runCatching { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
+                    .onSuccess {
+                        onRescan()
+                        SoundprintNotificationCenter.success("Library restored")
+                    }
+                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the library.") }
+            }
+        }
     )
     if (historyDialog) SoundprintConfirmationDialog(
         action = SoundprintConfirmationAction.CLEAR_HISTORY,
         context = SoundprintTabContext.SETTINGS,
         onDismiss = { historyDialog = false },
-        onConfirm = { historyDialog = false; onClearHistory() }
+        onConfirm = {
+            historyDialog = false
+            val snapshot = runCatching { captureSoundprintUndoSnapshot(libraryManager) }.getOrElse {
+                SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "History was not cleared.")
+                return@SoundprintConfirmationDialog
+            }
+            onClearHistory()
+            SoundprintNotificationCenter.successWithAction("Playback history cleared", "Undo") {
+                runCatching { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
+                    .onSuccess {
+                        onRescan()
+                        SoundprintNotificationCenter.success("Playback history restored")
+                    }
+                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore playback history.") }
+            }
+        }
     )
     if (confirmForgetWatchedFolder) {
         SoundprintConfirmationDialog(
