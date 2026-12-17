@@ -166,6 +166,8 @@ private fun AlbumDetailNative(
     var editAlbum by remember { mutableStateOf("") }
     var editGenre by remember { mutableStateOf("") }
     var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var removeFromAlbumTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var moveToAlbumTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -276,20 +278,8 @@ private fun AlbumDetailNative(
                             "Add to queue" -> playback.enqueue(listOf(track))
                             "Favorite" -> scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) } }.onSuccess { reloadAlbum() }.onFailure { actionError = it.message ?: "Could not update favorite." } }
                             "Playlist" -> openPlaylistPicker(listOf(track))
-                            "Remove from album" -> scope.launch {
-                                busy = true
-                                runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.copy(album = "", albumArtist = "")) } }
-                                    .onSuccess { SoundprintNotificationCenter.success("Removed from album"); reloadAlbum() }
-                                    .onFailure { actionError = it.message ?: "Could not remove song from album." }
-                                busy = false
-                            }
-                            "Move to this album" -> scope.launch {
-                                busy = true
-                                runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.copy(album = selected.name, albumArtist = selected.artist)) } }
-                                    .onSuccess { SoundprintNotificationCenter.success("Moved to " + selected.name); reloadAlbum() }
-                                    .onFailure { actionError = it.message ?: "Could not move song to this album." }
-                                busy = false
-                            }
+                            "Remove from album" -> removeFromAlbumTrack = track
+                            "Move to this album" -> moveToAlbumTrack = track
                             "Edit" -> { editTitle = track.title; editArtist = track.artist; editAlbum = track.album; editGenre = track.genre; editTrack = track }
                             "Artist" -> artistTrack = track
                             "Recycle" -> recycleTrack = track
@@ -362,6 +352,60 @@ private fun AlbumDetailNative(
                     runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) } }
                         .onSuccess { editTrack = null; reloadAlbum() }
                         .onFailure { actionError = it.message ?: "Could not save song information." }
+                    busy = false
+                }
+            }
+        )
+    }
+    removeFromAlbumTrack?.let { track ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.REMOVE_FROM_ALBUM,
+            itemName = track.title,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { removeFromAlbumTrack = null },
+            onConfirm = {
+                removeFromAlbumTrack = null
+                scope.launch {
+                    busy = true
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.copy(album = "", albumArtist = "")) } }
+                        .onSuccess {
+                            reloadAlbum()
+                            SoundprintNotificationCenter.successWithAction("Removed from album", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track) } }
+                                        .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Song restored to album") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the album tags.") }
+                                }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not remove song from album." }
+                    busy = false
+                }
+            }
+        )
+    }
+    moveToAlbumTrack?.let { track ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.MOVE_TRACK_TO_ALBUM,
+            itemName = track.title,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { moveToAlbumTrack = null },
+            onConfirm = {
+                moveToAlbumTrack = null
+                scope.launch {
+                    busy = true
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track.copy(album = selected.name, albumArtist = selected.artist)) } }
+                        .onSuccess {
+                            reloadAlbum()
+                            SoundprintNotificationCenter.successWithAction("Moved to " + selected.name, "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track) } }
+                                        .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Album change undone") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous album.") }
+                                }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not move song to this album." }
                     busy = false
                 }
             }
