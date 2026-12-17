@@ -749,6 +749,7 @@ fun ClapDiscoverScreen(
     var moodActionsOpen by remember { mutableStateOf(false) }
     var pendingMoodPlayId by remember { mutableStateOf<String?>(null) }
     var moodPlaylistSaving by remember { mutableStateOf(false) }
+    var pendingMoodPlaylistSave by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     val uiScope = rememberCoroutineScope()
     var vibeBlenderExpanded by remember { mutableStateOf(false) }
     var scanSongsExpanded by remember { mutableStateOf(false) }
@@ -1409,6 +1410,37 @@ fun ClapDiscoverScreen(
         )
     }
 
+    pendingMoodPlaylistSave?.let { (playlistName, trackIds) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS,
+            itemName = playlistName,
+            itemCount = trackIds.size,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingMoodPlaylistSave = null },
+            onConfirm = {
+                pendingMoodPlaylistSave = null
+                moodPlaylistSaving = true
+                uiScope.launch {
+                    val result = runCatching {
+                        withContext(Dispatchers.IO) { libraryManager.createPlaylist(playlistName, trackIds) }
+                    }
+                    result.onSuccess { createdId ->
+                        SoundprintNotificationCenter.successWithAction("Playlist saved", "Undo") {
+                            uiScope.launch {
+                                runCatching { withContext(Dispatchers.IO) { libraryManager.deletePlaylist(createdId) } }
+                                    .onSuccess { SoundprintNotificationCenter.success("Playlist save undone") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the saved playlist.") }
+                            }
+                        }
+                    }.onFailure { error ->
+                        SoundprintNotificationCenter.error("Couldn't save playlist", error.message ?: "Try saving this mood playlist again.")
+                    }
+                    moodPlaylistSaving = false
+                }
+            }
+        )
+    }
+
     if (moodActionsOpen && selectedChoice != null) {
         val actionSubtitle = when {
             recommendationsLoading -> "Refreshing your matches"
@@ -1443,28 +1475,8 @@ fun ClapDiscoverScreen(
                             SoundprintProGate.require("Discover music for your mood")
                         } else if (allMatchedTracks.isNotEmpty() && !recommendationsLoading && !moodPlaylistSaving) {
                             val playlistName = "${selectedChoice.title} Mix"
-                            val trackIds = allMatchedTracks.map { it.id }
-                            moodPlaylistSaving = true
-                            uiScope.launch {
-                                val result = runCatching {
-                                    withContext(Dispatchers.IO) {
-                                        libraryManager.createPlaylist(playlistName, trackIds)
-                                    }
-                                }
-                                result.onSuccess {
-                                    SoundprintNotificationCenter.success(
-                                        "Playlist saved",
-                                        "$playlistName is ready in Playlists."
-                                    )
-                                    moodActionsOpen = false
-                                }.onFailure { error ->
-                                    SoundprintNotificationCenter.error(
-                                        "Couldn't save playlist",
-                                        error.message ?: "Try saving this mood playlist again."
-                                    )
-                                }
-                                moodPlaylistSaving = false
-                            }
+                            pendingMoodPlaylistSave = playlistName to allMatchedTracks.map { it.id }
+                            moodActionsOpen = false
                         }
                     },
                     style = SoundprintTabActionStyle.SECONDARY,
