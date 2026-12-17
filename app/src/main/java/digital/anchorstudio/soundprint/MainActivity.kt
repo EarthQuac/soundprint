@@ -1765,7 +1765,7 @@ private fun SoundprintApp(
                             onAutoAddNewSongsChange = { enabled -> if (!enabled || SoundprintProGate.require("Auto-add newly discovered songs")) onAutoAddNewSongsChange(enabled) },
                             onChooseWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onChooseWatchedFolder() },
                             onToggleFolderWatch = { enabled -> if (!enabled || SoundprintProGate.require("Folder auto-watch")) onToggleFolderWatch(enabled) },
-                            onForgetWatchedFolder = onForgetWatchedFolder,
+                            onForgetWatchedFolder = { confirmForgetWatchedFolder = true },
                             onScanWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onScanWatchedFolder() },
                             onOpenTagEditor = { tagEditorTrack = null; tagEditorReturnToSettings = true; tagEditorReturnToNowPlaying = false; settingsOpen = false; tagEditorOpen = true },
                             onImportMusic = onImportMusic,
@@ -3677,6 +3677,7 @@ private fun SettingsScreen(
     var clearDialog by remember { mutableStateOf(false) }
     var historyDialog by remember { mutableStateOf(false) }
     var pendingRemoveSource by remember { mutableStateOf<MusicLibrarySource?>(null) }
+    var confirmForgetWatchedFolder by remember { mutableStateOf(false) }
     var helpDialog by remember { mutableStateOf(false) }
     val needle = query.trim().lowercase()
     fun matches(vararg words: String): Boolean =
@@ -4219,6 +4220,18 @@ private fun SettingsScreen(
         onDismiss = { historyDialog = false },
         onConfirm = { historyDialog = false; onClearHistory() }
     )
+    if (confirmForgetWatchedFolder) {
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.FORGET_WATCHED_FOLDER,
+            itemName = watchedFolderName,
+            context = SoundprintTabContext.SETTINGS,
+            onDismiss = { confirmForgetWatchedFolder = false },
+            onConfirm = {
+                confirmForgetWatchedFolder = false
+                onForgetWatchedFolder()
+            }
+        )
+    }
     pendingRemoveSource?.let { source ->
         SoundprintConfirmationDialog(
             action = SoundprintConfirmationAction.REMOVE_MUSIC_LOCATION,
