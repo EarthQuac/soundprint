@@ -55,6 +55,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var status by remember { mutableStateOf<String?>(null) }
     var chooseSave by remember { mutableStateOf(false) }
     var confirmOverwrite by remember { mutableStateOf(false) }
+    var confirmSaveCopy by remember { mutableStateOf(false) }
     var pendingCopy by remember { mutableStateOf<SoundprintTagWriteRequest?>(null) }
     var pendingFormatExport by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingExportFormat by remember { mutableStateOf(SoundprintAudioExportFormat.WAV) }
@@ -660,7 +661,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         onClick = {
                             chooseSave = false
                             pendingCopy = request(selected)
-                            copySaver.launch(copyName(selected))
+                            confirmSaveCopy = true
                         }
                     ),
                     Modifier.fillMaxWidth()
@@ -677,6 +678,19 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         onConfirm = {
             confirmOverwrite = false
             launchOverwrite(request(selected))
+        }
+    )
+    if (confirmSaveCopy && selected != null) SoundprintConfirmationDialog(
+        action = SoundprintConfirmationAction.SAVE_AUDIO_COPY,
+        itemName = copyName(selected),
+        context = SoundprintTabContext.AUDIO_EDITOR,
+        onDismiss = {
+            confirmSaveCopy = false
+            pendingCopy = null
+        },
+        onConfirm = {
+            confirmSaveCopy = false
+            copySaver.launch(copyName(selected))
         }
     )
 }
