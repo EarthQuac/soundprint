@@ -499,6 +499,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                                             when (format) {
                                                 SoundprintAudioExportFormat.WAV -> "Uncompressed PCM · largest files"
                                                 SoundprintAudioExportFormat.FLAC -> "Lossless compression · smaller than WAV"
+                                                SoundprintAudioExportFormat.MP3 -> "MP3 · 192 kbps · compact, lossy"
                                                 SoundprintAudioExportFormat.M4A -> "AAC-LC · compact, lossy"
                                             },
                                             fontSize = 10.sp,
