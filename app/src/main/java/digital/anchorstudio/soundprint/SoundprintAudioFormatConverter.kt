@@ -103,7 +103,7 @@ private fun encodeWav(context: Context, wav: File, destination: File, format: So
     }
     val mime = if (format == SoundprintAudioExportFormat.FLAC) "audio/flac" else "audio/mp4a-latm"
     val codecFormat = MediaFormat.createAudioFormat(mime, sampleRate, channels).apply {
-        setInteger(MediaFormat.KEY_BIT_RATE, if (format == SoundprintAudioExportFormat.FLAC) 0 else 192_000)
+        if (format == SoundprintAudioExportFormat.M4A) setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
         setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
         setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         if (format == SoundprintAudioExportFormat.M4A) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
