@@ -1320,9 +1320,35 @@ fun SoundprintNowPlayingScreen(
             context = SoundprintTabContext.NOW_PLAYING,
             onDismiss = { confirmClearQueue = false },
             onConfirm = {
+                val queuedIds = queueIds
+                val currentId = controller?.currentMediaItem?.mediaId
+                val savedPosition = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+                val wasPlaying = controller?.isPlaying == true
+                val wasShuffled = controller?.shuffleModeEnabled == true
                 controller?.clearMediaItems()
                 confirmClearQueue = false
                 queueOpen = false
+                SoundprintNotificationCenter.successWithAction("Playback queue cleared", "Undo") {
+                    scope.launch {
+                        runCatching {
+                            val restoredTracks = withContext(Dispatchers.IO) {
+                                queuedIds.mapNotNull { library.song(it) }
+                            }
+                            val player = controller ?: error("Playback is no longer connected.")
+                            if (restoredTracks.isNotEmpty()) {
+                                val restoredIndex = queuedIds.indexOf(currentId).takeIf { it >= 0 }?.coerceAtMost(restoredTracks.lastIndex) ?: 0
+                                player.setMediaItems(restoredTracks.map { it.toSoundprintMediaItem() }, restoredIndex, savedPosition)
+                                player.shuffleModeEnabled = wasShuffled
+                                player.prepare()
+                                if (wasPlaying) player.play()
+                            }
+                        }.onSuccess {
+                            SoundprintNotificationCenter.success("Playback queue restored")
+                        }.onFailure {
+                            SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playback queue.")
+                        }
+                    }
+                }
             }
         )
     }
