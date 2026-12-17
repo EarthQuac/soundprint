@@ -89,10 +89,10 @@ private fun encodeWavWithKite(wav: File, destination: File, format: SoundprintAu
         SoundprintAudioExportFormat.MP3 -> EncodeTarget.mp3(bitrate = 192_000)
         else -> error("Unsupported pure-Kotlin encoder target: $format")
     }
-    FileAudioSink(destination).use { sink -> AudioKodec.encode(pcm, target, sink) }
+    pcm.use { source -> FileAudioSink(destination).use { sink -> AudioKodec.encode(source, target, sink) } }
 }
 
-private class WavPcmSource(private val file: File) : PcmSource {
+private class WavPcmSource(private val file: File) : PcmSource, AutoCloseable {
     private val input = RandomAccessFile(file, "r")
     override val format: KiteAudioFormat
     override val frameCount: Long
@@ -132,6 +132,7 @@ private class WavPcmSource(private val file: File) : PcmSource {
         bytesRead += samples * 2L
         return count
     }
+    override fun close() { input.close() }
 }
 
 private class FileAudioSink(file: File) : AudioSink {
