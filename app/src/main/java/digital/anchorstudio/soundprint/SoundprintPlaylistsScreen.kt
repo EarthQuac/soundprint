@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -820,6 +821,7 @@ private fun PlaylistDetailNative(
     onChanged: () -> Unit
 ) {
     var refresh by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val proAccess = LocalSoundprintProUiAccess.current
     val presetStore = remember(context) { PlaylistPlaybackPresetStore(context) }
