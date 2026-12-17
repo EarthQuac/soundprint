@@ -956,6 +956,11 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onForgetWatchedFolder = {
+                        val previousUri = watchedFolderUri
+                        val previousName = watchedFolderName
+                        val previousEnabled = folderWatchEnabled
+                        val previousLastScan = folderWatchLastScan
+                        val previousPending = watchedFolderPendingUris
                         watchedFolderUri = null
                         watchedFolderName = null
                         folderWatchEnabled = false
@@ -964,6 +969,21 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().remove("watched_folder_uri").remove("watched_folder_name")
                             .remove("watched_folder_pending_uris")
                             .putBoolean("folder_watch_enabled", false).putLong("folder_watch_last_scan", 0L).apply()
+                        SoundprintNotificationCenter.successWithAction("Watched folder forgotten", "Undo") {
+                            watchedFolderUri = previousUri
+                            watchedFolderName = previousName
+                            folderWatchEnabled = previousEnabled
+                            folderWatchLastScan = previousLastScan
+                            watchedFolderPendingUris = previousPending
+                            preferences.edit().apply {
+                                if (previousUri == null) remove("watched_folder_uri") else putString("watched_folder_uri", previousUri)
+                                if (previousName == null) remove("watched_folder_name") else putString("watched_folder_name", previousName)
+                                putBoolean("folder_watch_enabled", previousEnabled)
+                                putLong("folder_watch_last_scan", previousLastScan)
+                                putString("watched_folder_pending_uris", org.json.JSONArray(previousPending).toString())
+                            }.apply()
+                            SoundprintNotificationCenter.success("Watched folder restored")
+                        }
                     },
                     onScanWatchedFolder = { scope.launch { scanWatchedFolderNow() } },
                     onImportMusic = { folderPicker.launch(null) },
@@ -980,9 +1000,23 @@ class MainActivity : ComponentActivity() {
                     },
                     onRemoveSource = { sourceUri ->
                         scope.launch {
-                            withContext(Dispatchers.IO) { libraryRepository.removeSource(sourceUri) }
+                            val snapshot = runCatching { captureSoundprintUndoSnapshot(libraryManager) }.getOrElse {
+                                SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Music location was not removed.")
+                                return@launch
+                            }
+                            withContext(Dispatchers.IO) { libraryRepository.removeSource(sourceUri, releasePermission = false) }
                             refreshLibraryState()
                             libraryStatus = "Music location removed. Original audio files were not deleted."
+                            SoundprintNotificationCenter.successWithAction("Music location removed", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) } }
+                                        .onSuccess {
+                                            scope.launch { refreshLibraryState() }
+                                            SoundprintNotificationCenter.success("Music location restored")
+                                        }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the music location.") }
+                                }
+                            }
                         }
                     },
                     onBackup = { backupSaver.launch("soundprint-library-backup.json") },
