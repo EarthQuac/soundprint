@@ -81,7 +81,13 @@ internal object SoundprintToast {
         show(SoundprintToastKind.SUCCESS, title, description)
 
     fun successWithAction(title: String, actionLabel: String, action: () -> Unit) =
-        show(SoundprintToastKind.SUCCESS, title, actionLabel = actionLabel, onAction = action)
+        show(
+            SoundprintToastKind.SUCCESS,
+            title,
+            durationMs = ACTION_DURATION_MS,
+            actionLabel = actionLabel,
+            onAction = action
+        )
 
     fun error(title: String, description: String? = null) =
         show(SoundprintToastKind.ERROR, title, description)
@@ -93,7 +99,14 @@ internal object SoundprintToast {
         show(SoundprintToastKind.INFO, title, description)
 
     fun infoWithAction(title: String, description: String?, actionLabel: String, action: () -> Unit) =
-        show(SoundprintToastKind.INFO, title, description, actionLabel = actionLabel, onAction = action)
+        show(
+            SoundprintToastKind.INFO,
+            title,
+            description,
+            durationMs = ACTION_DURATION_MS,
+            actionLabel = actionLabel,
+            onAction = action
+        )
 
     fun loading(title: String, description: String? = null) =
         show(SoundprintToastKind.LOADING, title, description, durationMs = 0L)
@@ -116,10 +129,13 @@ internal object SoundprintToast {
     ) {
         val readableTitle = title.trim().ifBlank { "Something happened" }
         val readableDescription = description?.trim()?.takeIf { it.isNotBlank() }
-        val key = "${kind.name}:$readableTitle:${readableDescription.orEmpty()}"
+        val hasAction = actionLabel != null && onAction != null
+        val key = "${kind.name}:$readableTitle:${readableDescription.orEmpty()}:$actionLabel"
         val now = android.os.SystemClock.elapsedRealtime()
         handler.post {
-            if (key == lastKey && now - lastShownAt < 2200L) return@post
+            // Never suppress an actionable result: doing so could discard the only live
+            // Undo callback for a completed operation.
+            if (!hasAction && key == lastKey && now - lastShownAt < 2200L) return@post
             lastKey = key
             lastShownAt = now
             val message = SoundprintToastMessage(++nextId, kind, readableTitle, readableDescription, actionLabel, onAction)
@@ -162,6 +178,7 @@ internal object SoundprintToast {
         if (duration > 0L) handler.postDelayed(dismissRunnable, duration)
     }
 
+    private const val ACTION_DURATION_MS = 8_000L
     private const val MAX_PENDING = 3
 }
 
