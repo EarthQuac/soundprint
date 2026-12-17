@@ -1713,13 +1713,13 @@ class MusicLibraryRepository(context:Context) {
     fun sources()=db.sources()
     fun fileSources()=db.fileSources()
     fun allSources():List<MusicLibrarySource> = sources() + fileSources().map { MusicLibrarySource(it.first,it.second,0L) }
-    fun removeSource(sourceUri:String):Boolean {
+    fun removeSource(sourceUri:String, releasePermission:Boolean = true):Boolean {
         val uri=Uri.parse(sourceUri)
-        val released=runCatching {
+        val released=if (releasePermission) runCatching {
             val permission=app.contentResolver.persistedUriPermissions.firstOrNull { it.uri==uri && it.isReadPermission }
             if(permission!=null) app.contentResolver.releasePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             true
-        }.getOrDefault(false)
+        }.getOrDefault(false) else false
         db.removeSource(sourceUri)
         return released
     }
