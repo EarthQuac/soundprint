@@ -1,31 +1,47 @@
 package digital.anchorstudio.soundprint
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 import kotlin.math.ceil
 import kotlin.math.max
@@ -101,78 +117,119 @@ internal data class RediscoverySession(
     val previewMode: Boolean
 )
 
+/**
+ * Picks the decorative cover behind a rediscovery mix from the bundled catalogue.
+ * Each mix gets its own random cover (remembered for that mix), and a cover is not used again
+ * until every other cover has been used once.
+ */
+internal object SoundprintRediscoveryArt {
+    private const val PREFS = "soundprint_rediscovery_art"
+    private const val USED = "used_covers"
+    private const val LAST = "last_cover"
+
+    fun uriFor(context: Context, sessionId: String): String? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = "session_$sessionId"
+        prefs.getString(key, null)?.takeIf { SoundprintArtwork.isBundledUri(context, it) }?.let { return it }
+        val all = SoundprintArtwork.catalogueUris(context)
+        if (all.isEmpty()) return null
+        val used = HashSet(prefs.getStringSet(USED, emptySet()).orEmpty())
+        val unused = all.filter { it !in used }
+        val last = prefs.getString(LAST, null)
+        val pick = if (unused.isNotEmpty()) unused.random() else all.filter { it != last }.ifEmpty { all }.random()
+        val nextUsed = if (unused.isNotEmpty()) used + pick else setOf(pick)
+        prefs.edit().putString(key, pick).putString(LAST, pick).putStringSet(USED, nextUsed).apply()
+        return pick
+    }
+}
+
+@Composable
+internal fun RediscoveryBackdrop(artworkUri: String?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(null, artworkUri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                if (artworkUri.isNullOrBlank()) null
+                else context.contentResolver.openInputStream(Uri.parse(artworkUri))
+                    ?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            }.getOrNull()
+        }
+    }
+    Box(
+        modifier.background(
+            Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), MaterialTheme.colorScheme.surface))
+        )
+    ) {
+        bitmap?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
 @Composable
 internal fun SoundprintRediscoveryCard(
     songCount: Int,
     moodLabels: List<String>,
     started: Boolean,
-    previewMode: Boolean,
+    artworkUri: String?,
     onPlay: () -> Unit,
-    onNotNow: () -> Unit
+    onNotNow: () -> Unit,
+    onOpen: () -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f))
+    val shape = RoundedCornerShape(24.dp)
+    val onArt = Color.White
+    Box(
+        modifier = Modifier.fillMaxWidth().clip(shape)
+            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)), shape)
     ) {
+        RediscoveryBackdrop(artworkUri, Modifier.matchParentSize())
+        // Dark scrim keeps the text readable on any cover, in light and dark themes.
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.84f), Color.Black.copy(alpha = 0.50f)))
+            )
+        )
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 16.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(13.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SoundprintIcon(SoundprintIcons.History, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // No maxLines / ellipsis anywhere: every line wraps instead of being cut off.
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("REDISCOVER", fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold, color = onArt.copy(alpha = 0.72f))
                     Text(
                         if (started) "Your rediscovery mix" else "Haven't heard these in a while?",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        fontSize = 21.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = onArt
                     )
                     Text(
-                        when {
-                            moodLabels.isNotEmpty() -> moodLabels.take(3).joinToString(" · ")
-                            else -> "A mix from across your music library"
-                        },
+                        if (moodLabels.isNotEmpty()) moodLabels.take(3).joinToString(" · ") else "A mix from across your music library",
+                        fontSize = 13.sp,
+                        color = onArt.copy(alpha = 0.86f)
+                    )
+                    Text(
+                        "$songCount songs · here until tonight",
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontWeight = FontWeight.Medium,
+                        color = onArt.copy(alpha = 0.72f)
                     )
                 }
-                Text(
-                    "$songCount songs",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Box(
+                    modifier = Modifier.padding(start = 8.dp).size(44.dp).clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .clickable(onClickLabel = "Open rediscovery mix", onClick = onOpen),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SoundprintIcon(SoundprintIcons.ChevronRight, "Open rediscovery mix", Modifier.size(24.dp), tint = onArt)
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
-                if (previewMode) {
-                    Text(
-                        "TEST PREVIEW",
-                        modifier = Modifier.weight(1f),
-                        fontSize = 9.sp,
-                        letterSpacing = 1.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
                 TextButton(onClick = onNotNow) {
-                    Text("Not now", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Not now", color = onArt.copy(alpha = 0.86f))
                 }
                 Button(
                     onClick = onPlay,

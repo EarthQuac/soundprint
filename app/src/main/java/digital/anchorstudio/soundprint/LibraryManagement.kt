@@ -305,10 +305,29 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT)
             .format(java.util.Date(now))
 
+    private fun rediscoveryLuckyDay(day:String):Boolean =
+        java.util.Random(day.hashCode().toLong() * 31L + 7L).nextInt(100) < 35
+
+    /** The mix already on Home today (not dismissed or finished), so it stays all day even if the library changes. */
+    fun rediscoverySessionShownToday(now:Long):RediscoverySession? {
+        val sessionId = readableDatabase.rawQuery(
+            "SELECT session_id FROM rediscovery_daily_state WHERE day_key=? AND dismissed_at IS NULL",
+            arrayOf(rediscoveryDayKey(now))
+        ).use { if (it.moveToFirst()) it.getString(0) else null } ?: return null
+        return rediscoverySession(sessionId)?.takeIf { it.completedAt == null }
+    }
+
     fun markRediscoveryShown(sessionId:String,now:Long):Boolean {
         val session = rediscoverySession(sessionId) ?: return false
         if (session.completedAt != null) return false
         val day = rediscoveryDayKey(now)
+        // A mix lives for the calendar day it first appeared; the next day it is gone for good.
+        // Debug preview builds skip this so the card can be tested repeatedly.
+        val firstShown = session.shownAt
+        if (firstShown != null && !session.previewMode && rediscoveryDayKey(firstShown) != day) return false
+        // A mix that has never been shown only appears on some days, picked pseudo-randomly per
+        // calendar day (about one day in three) so it surfaces now and then, not on every launch.
+        if (firstShown == null && !session.previewMode && !rediscoveryLuckyDay(day)) return false
         val db = writableDatabase
         val daily = db.rawQuery(
             "SELECT session_id,dismissed_at FROM rediscovery_daily_state WHERE day_key=?",arrayOf(day)
@@ -725,6 +744,7 @@ class MusicLibraryManager(context:Context) {
         state.getOrCreateRediscoverySession(trackIds,moodLabels,previewMode,now)
     internal fun rediscoverySession(id:String) = state.rediscoverySession(id)
     fun markRediscoveryShown(id:String,now:Long=System.currentTimeMillis()) = state.markRediscoveryShown(id,now)
+    internal fun rediscoverySessionShownToday(now:Long=System.currentTimeMillis()) = state.rediscoverySessionShownToday(now)
     fun dismissRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.dismissRediscovery(id,now)
     fun startRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.startRediscovery(id,now)
     fun rediscoveryMoodLabels(tracks:List<MusicTrack>):List<String> {

@@ -2303,6 +2303,10 @@ private fun HomeScreen(
     var homeAlbums by remember { mutableStateOf<List<LibraryAlbum>>(emptyList()) }
     var rediscoverySession by remember { mutableStateOf<RediscoverySession?>(null) }
     var rediscoveryTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
+    var rediscoveryMixOpen by remember { mutableStateOf(false) }
+    val rediscoveryArtUri = remember(rediscoverySession?.id) {
+        rediscoverySession?.let { SoundprintRediscoveryArt.uriFor(context, it.id) }
+    }
     val rediscoveryRevision by libraryManager.rediscoveryRevision.collectAsState()
     var selectedShortcut by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(libraryTrackCount, refreshVersion, historyPreferenceVersion) {
@@ -2326,6 +2330,14 @@ private fun HomeScreen(
         val lastImportAt = withContext(Dispatchers.IO) { libraryManager.lastLibraryImportAt() }
         if (lastImportAt <= 0L) return@LaunchedEffect
         val now = System.currentTimeMillis()
+        // Today's mix stays on Home for the rest of the day, even if the library changes meanwhile.
+        val shownToday = withContext(Dispatchers.IO) { libraryManager.rediscoverySessionShownToday(now) }
+        if (shownToday != null) {
+            val byId = withContext(Dispatchers.IO) { libraryManager.allSongs().associateBy { it.id } }
+            rediscoverySession = shownToday
+            rediscoveryTracks = shownToday.trackIds.mapNotNull { byId[it] }.filter { it.isAvailable }
+            return@LaunchedEffect
+        }
         val candidateSnapshot = withContext(Dispatchers.IO) {
             val tracks = libraryManager.allSongs(sort = TrackSort.DATE_ADDED, ascending = false)
             val eligible = SoundprintRediscoveryEngine.candidates(
@@ -2394,6 +2406,26 @@ private fun HomeScreen(
         )
         return
     }
+    val openMixSession = rediscoverySession
+    if (rediscoveryMixOpen && openMixSession != null && rediscoveryTracks.isNotEmpty()) {
+        SoundprintRediscoveryMixScreen(
+            tracks = rediscoveryTracks,
+            artworkUri = rediscoveryArtUri,
+            libraryManager = libraryManager,
+            playback = playback,
+            onBack = { rediscoveryMixOpen = false },
+            onPlay = { shuffle ->
+                val tracksToPlay = rediscoveryTracks
+                homeScope.launch {
+                    withContext(Dispatchers.IO) { libraryManager.startRediscovery(openMixSession.id) }
+                    rediscoverySession = withContext(Dispatchers.IO) { libraryManager.rediscoverySession(openMixSession.id) }
+                    if (shuffle) playback.playTracks(tracksToPlay, shuffle = true, randomStart = true, replaceQueue = true)
+                    else playback.playTracks(tracksToPlay, replaceQueue = true)
+                }
+            }
+        )
+        return
+    }
     val recentAddedTracks = libraryTracks.take(6)
     val shortcutTiles = listOf(
         Triple("Songs", SoundprintIcons.EighthNotes, 1),
@@ -2443,7 +2475,8 @@ private fun HomeScreen(
                     songCount = rediscoveryTracks.size,
                     moodLabels = session.moodLabels,
                     started = session.startedAt != null,
-                    previewMode = session.previewMode,
+                    artworkUri = rediscoveryArtUri,
+                    onOpen = { rediscoveryMixOpen = true },
                     onPlay = {
                         val selectedSession = rediscoverySession
                         val tracksToPlay = rediscoveryTracks
