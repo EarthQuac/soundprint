@@ -472,7 +472,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                             val original = selected.fileName.ifBlank { selected.title.ifBlank { "Audio" } }
                             val base = original.substringBeforeLast('.', original)
                             pendingFormatExport = selected
-                            wavExporter.launch("$" + "base.wav")
+                            wavExporter.launch(base + ".wav")
                         },
                         enabled = !saving,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
