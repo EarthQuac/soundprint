@@ -954,7 +954,7 @@ class MusicLibraryManager(context:Context) {
         }
     }
     fun restoreListeningHistoryUndoBackup(input:java.io.InputStream) {
-        restoreBackup(input, replaceExisting = true)
+        restoreUndoBackup(input)
         val owner = activeStatsUserId() ?: return
         state.markHistoryPending(owner)
         accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()
@@ -970,16 +970,22 @@ class MusicLibraryManager(context:Context) {
 
     fun writeBackup(output:java.io.OutputStream) = repository.writeBackup(output, state.exportBackupTables())
 
-    fun restoreBackup(input:java.io.InputStream, replaceExisting:Boolean=false):Int {
+    private fun restoreBackupInternal(input:java.io.InputStream, replaceExisting:Boolean, preserveAvailability:Boolean):Int {
         val bytes = readLibraryBackup(input)
         val root = JSONObject(bytes.toString(Charsets.UTF_8))
         return synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
             if (replaceExisting) SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
-            val restoredLibrary = repository.restoreBackup(root, replaceExisting)
+            val restoredLibrary = repository.restoreBackup(root, replaceExisting, preserveAvailability)
             val restoredManagement = state.restoreBackupTables(root.optJSONObject("managementTables") ?: JSONObject(), replaceExisting)
             restoredLibrary + restoredManagement
         }
     }
+    fun restoreBackup(input:java.io.InputStream, replaceExisting:Boolean=false):Int =
+        restoreBackupInternal(input, replaceExisting, preserveAvailability = false)
+
+    /** Restore a just-captured in-app snapshot without marking previously available tracks missing. */
+    fun restoreUndoBackup(input:java.io.InputStream):Int =
+        restoreBackupInternal(input, replaceExisting = true, preserveAvailability = true)
 
     fun createPlaylist(name:String,trackIds:List<String> = emptyList()):String {
         require(trackIds.distinct().all { repository.track(it)!=null }) { "A selected song no longer exists in the library." }
