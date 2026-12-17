@@ -680,31 +680,32 @@ fun SoundprintPlaylistsScreen(
     }
     deletePlaylistId?.let { id ->
         val target = playlists.firstOrNull { it.id == id }
-        SoundprintAlertTab(
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.DELETE_PLAYLIST,
+            itemName = target?.name,
             context = SoundprintTabContext.PLAYLIST,
-            onDismissRequest = { deletePlaylistId = null },
-            title = { Text("Delete playlist?") },
-            text = { Text("Delete ${target?.name ?: "this playlist"}? Its songs stay in your library.") },
-            confirmButton = { TextButton(onClick = { playlistPresetStore.delete(id); libraryManager.deletePlaylist(id); deletePlaylistId = null; refreshVersion++ }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deletePlaylistId = null }) { Text("Cancel") } }
+            onDismiss = { deletePlaylistId = null },
+            onConfirm = {
+                playlistPresetStore.delete(id)
+                libraryManager.deletePlaylist(id)
+                deletePlaylistId = null
+                refreshVersion++
+            }
         )
     }
     deleteSmartPlaylistId?.let { id ->
         val target = current?.smartPlaylists?.firstOrNull { it.id == id }
-        SoundprintAlertTab(
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.DELETE_SMART_PLAYLIST,
+            itemName = target?.name,
             context = SoundprintTabContext.PLAYLIST,
-            onDismissRequest = { deleteSmartPlaylistId = null },
-            title = { Text("Delete smart playlist?") },
-            text = { Text("Delete ${target?.name ?: "this smart playlist"}? This only removes the saved rule and its Playlist Intelligence profile.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    playlistPresetStore.delete(id)
-                    libraryManager.deleteSmartPlaylist(id)
-                    deleteSmartPlaylistId = null
-                    refreshVersion++
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { deleteSmartPlaylistId = null }) { Text("Cancel") } }
+            onDismiss = { deleteSmartPlaylistId = null },
+            onConfirm = {
+                playlistPresetStore.delete(id)
+                libraryManager.deleteSmartPlaylist(id)
+                deleteSmartPlaylistId = null
+                refreshVersion++
+            }
         )
     }
     if (editorOpen) {
@@ -1017,13 +1018,18 @@ private fun PlaylistDetailNative(
             )
         }
     }
-    if (deleteConfirmOpen) SoundprintAlertTab(
-            context = SoundprintTabContext.PLAYLIST,
-        onDismissRequest = { deleteConfirmOpen = false },
-        title = { Text("Delete playlist?") },
-        text = { Text("Delete ${selected.name}? Its songs will remain in your library.") },
-        confirmButton = { TextButton(onClick = { presetStore.delete(selected.id); libraryManager.deletePlaylist(selected.id); deleteConfirmOpen = false; onBack(); onChanged() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { deleteConfirmOpen = false }) { Text("Cancel") } }
+    if (deleteConfirmOpen) SoundprintConfirmationDialog(
+        action = SoundprintConfirmationAction.DELETE_PLAYLIST,
+        itemName = selected.name,
+        context = SoundprintTabContext.PLAYLIST,
+        onDismiss = { deleteConfirmOpen = false },
+        onConfirm = {
+            presetStore.delete(selected.id)
+            libraryManager.deletePlaylist(selected.id)
+            deleteConfirmOpen = false
+            onBack()
+            onChanged()
+        }
     )
     if (renameOpen) SoundprintAlertTab(
             context = SoundprintTabContext.PLAYLIST,
@@ -1103,30 +1109,27 @@ private fun PlaylistDetailNative(
         )
     }
     recycleTrack?.let { target ->
-        SoundprintDialog(
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.MOVE_TRACK_TO_RECYCLE_BIN,
+            itemName = target.title,
             context = SoundprintTabContext.PLAYLIST,
-            title = "Move to Recycle Bin?",
-            icon = SoundprintIcons.Trash2,
-            onDismissRequest = { if (!busy) recycleTrack = null },
-            subtitle = "“" + target.title + "” will leave your library. Its original audio file will not be deleted.",
-            content = { Spacer(Modifier.height(1.dp)) },
-            actions = {
-                TextButton(enabled = !busy, onClick = { recycleTrack = null }) { Text("Cancel") }
-                TextButton(enabled = !busy, onClick = {
-                    busy = true
-                    runCatching {
-                        libraryManager.removeFromPlaylist(selected.id, target.id)
-                        libraryManager.moveToRecycleBin(target.id, "Removed from playlist")
-                        playback.removeTrackFromQueue(target.id)
-                    }.onSuccess {
-                        recycleTrack = null
-                        refresh++
-                        onChanged()
-                    }.onFailure {
-                        actionError = it.message ?: "Could not move song to Recycle Bin."
-                    }
-                    busy = false
-                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            onDismiss = { if (!busy) recycleTrack = null },
+            confirmEnabled = !busy,
+            busy = busy,
+            onConfirm = {
+                busy = true
+                runCatching {
+                    libraryManager.removeFromPlaylist(selected.id, target.id)
+                    libraryManager.moveToRecycleBin(target.id, "Removed from playlist")
+                    playback.removeTrackFromQueue(target.id)
+                }.onSuccess {
+                    recycleTrack = null
+                    refresh++
+                    onChanged()
+                }.onFailure {
+                    actionError = it.message ?: "Could not move song to Recycle Bin."
+                }
+                busy = false
             }
         )
     }
