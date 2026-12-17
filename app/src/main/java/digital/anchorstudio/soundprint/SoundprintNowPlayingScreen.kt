@@ -1336,7 +1336,7 @@ fun SoundprintNowPlayingScreen(
                             }
                             val player = controller ?: error("Playback is no longer connected.")
                             if (restoredTracks.isNotEmpty()) {
-                                val restoredIndex = queuedIds.indexOf(currentId).takeIf { it >= 0 }?.coerceAtMost(restoredTracks.lastIndex) ?: 0
+                                val restoredIndex = restoredTracks.indexOfFirst { it.id == currentId }.takeIf { it >= 0 } ?: 0
                                 player.setMediaItems(restoredTracks.map { it.toSoundprintMediaItem() }, restoredIndex, savedPosition)
                                 player.shuffleModeEnabled = wasShuffled
                                 player.prepare()
