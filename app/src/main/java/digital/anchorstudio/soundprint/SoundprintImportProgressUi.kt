@@ -129,7 +129,8 @@ internal fun SoundprintImportProgressBanner(
             }
             if (!progress.finished) {
                 val bar = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape)
-                if (total > 0) LinearProgressIndicator(progress = { animatedFraction }, modifier = bar, color = accent, trackColor = scheme.surfaceVariant)
+                // drawStopIndicator = {} removes Material 3's end-of-track dot.
+                if (total > 0) LinearProgressIndicator(progress = { animatedFraction }, modifier = bar, color = accent, trackColor = scheme.surfaceVariant, drawStopIndicator = {})
                 else LinearProgressIndicator(modifier = bar, color = accent, trackColor = scheme.surfaceVariant)
             }
         }

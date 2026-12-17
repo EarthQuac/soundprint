@@ -821,7 +821,9 @@ class MainActivity : ComponentActivity() {
                     status.startsWith("Checking your saved music") ||
                     status.startsWith("Library ready") ||
                     status.startsWith("Music import is continuing") ||
-                    status.startsWith("Music import is running")
+                    status.startsWith("Music import is running") ||
+                    // The import progress banner already shows "Import queued" at the same spot.
+                    status.contains("will keep working if you rotate the phone")
                 ) return@LaunchedEffect
 
                 val normalized = status.lowercase()
