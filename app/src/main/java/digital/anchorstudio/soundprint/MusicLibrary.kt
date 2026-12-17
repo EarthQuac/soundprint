@@ -271,6 +271,22 @@ class MusicLibraryDatabase(context: Context) :
         readableDatabase.rawQuery("SELECT * FROM tracks WHERE uri=?",arrayOf(uri)).use { if(it.moveToFirst()) it.toMusicTrack() else null }
     fun findById(id:String):MusicTrack? =
         readableDatabase.rawQuery("SELECT * FROM tracks WHERE id=?",arrayOf(id)).use { if(it.moveToFirst()) it.toMusicTrack() else null }
+    fun restoreListeningStatsUndoRows(rows:JSONArray) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            for(index in 0 until rows.length()) {
+                val row=rows.getJSONObject(index)
+                val values=ContentValues().apply {
+                    put("play_count",row.optInt("play_count"))
+                    if(row.isNull("last_played_at")) putNull("last_played_at") else put("last_played_at",row.optLong("last_played_at"))
+                }
+                // Do not overwrite activity recorded after Clear History was undone.
+                db.update("tracks",values,"id=? AND play_count=0 AND last_played_at IS NULL",arrayOf(row.getString("id")))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     fun findCanonicalByHash(hash:String, excludingUri:String):String? =
         readableDatabase.rawQuery("SELECT id FROM tracks WHERE content_hash=? AND uri<>? AND is_available=1 ORDER BY added_at LIMIT 1",arrayOf(hash,excludingUri))
             .use { if(it.moveToFirst()) it.getString(0) else null }
@@ -1783,6 +1799,7 @@ class MusicLibraryRepository(context:Context) {
     fun allSources():List<MusicLibrarySource> = sources() + fileSources().map { MusicLibrarySource(it.first,it.second,0L) }
     fun captureSourceUndoSnapshot(sourceUri:String):ByteArray = db.captureSourceUndoSnapshot(sourceUri)
     fun restoreSourceUndoSnapshot(snapshot:ByteArray) = db.restoreSourceUndoSnapshot(snapshot)
+    fun restoreListeningStatsUndoRows(rows:JSONArray) = db.restoreListeningStatsUndoRows(rows)
     fun removeSource(sourceUri:String, releasePermission:Boolean = true):Boolean {
         val uri=Uri.parse(sourceUri)
         val released=if (releasePermission) runCatching {
