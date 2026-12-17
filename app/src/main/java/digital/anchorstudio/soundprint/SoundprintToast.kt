@@ -119,6 +119,16 @@ internal object SoundprintToast {
         }
     }
 
+    /** Consume an Undo/action toast and discard stale queued results from the operation. */
+    fun consumeAction(messageId: Long) {
+        handler.post {
+            if (mutableMessage.value?.id != messageId) return@post
+            handler.removeCallbacks(dismissRunnable)
+            pendingMessages.clear()
+            activate(null)
+        }
+    }
+
     fun show(
         kind: SoundprintToastKind,
         title: String,
@@ -281,8 +291,8 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable(role = Role.Button) {
+                                        SoundprintToast.consumeAction(toast.id)
                                         toast.onAction.invoke()
-                                        SoundprintNotificationCenter.dismiss()
                                     }
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 color = accent,
