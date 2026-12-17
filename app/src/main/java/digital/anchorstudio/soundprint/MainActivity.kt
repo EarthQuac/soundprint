@@ -1765,7 +1765,7 @@ private fun SoundprintApp(
                             onAutoAddNewSongsChange = { enabled -> if (!enabled || SoundprintProGate.require("Auto-add newly discovered songs")) onAutoAddNewSongsChange(enabled) },
                             onChooseWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onChooseWatchedFolder() },
                             onToggleFolderWatch = { enabled -> if (!enabled || SoundprintProGate.require("Folder auto-watch")) onToggleFolderWatch(enabled) },
-                            onForgetWatchedFolder = { confirmForgetWatchedFolder = true },
+                            onForgetWatchedFolder = onForgetWatchedFolder,
                             onScanWatchedFolder = { if (SoundprintProGate.require("Folder auto-watch")) onScanWatchedFolder() },
                             onOpenTagEditor = { tagEditorTrack = null; tagEditorReturnToSettings = true; tagEditorReturnToNowPlaying = false; settingsOpen = false; tagEditorOpen = true },
                             onImportMusic = onImportMusic,
