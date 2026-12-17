@@ -307,9 +307,6 @@ internal object SoundprintArtwork {
         R.drawable.art_300
     )
 
-    /** Songs without artwork keep hashing over the original 78 covers so their fallback never changes. */
-    private const val FALLBACK_COUNT = 78
-
     fun catalogueUris(context: Context): List<String> = resources.map { resource ->
         "android.resource://${context.packageName}/$resource"
     }
@@ -317,7 +314,7 @@ internal object SoundprintArtwork {
     fun resourceFor(seed: String): Int {
         var hash = 0
         seed.forEach { character -> hash = (hash * 31 + character.code) and 0x7fffffff }
-        return resources[hash % FALLBACK_COUNT]
+        return resources[hash % resources.size]
     }
 
     fun uri(context: Context, seed: String): String =
