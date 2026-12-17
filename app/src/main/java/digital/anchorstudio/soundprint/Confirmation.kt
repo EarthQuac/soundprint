@@ -15,6 +15,7 @@ internal enum class SoundprintConfirmationAction {
     REMOVE_FROM_PLAYLIST,
     REMOVE_FROM_ALBUM,
     ADD_TRACK_TO_PLAYLIST,
+    CREATE_PLAYLIST_WITH_TRACK,
     ADD_TRACK_TO_ALBUM,
     MOVE_TRACK_TO_ALBUM,
     RENAME_PLAYLIST,
@@ -77,6 +78,11 @@ private fun confirmationCopy(
             "Add song to playlist?",
             "Add “$name” to this playlist? The song will stay in your library and can be removed again at any time.",
             "Add to playlist", SoundprintIcons.ListMusic
+        )
+        SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACK -> ConfirmationCopy(
+            "Create playlist with this song?",
+            "Create a new playlist and add “$name” to it? You can rename or delete the playlist later.",
+            "Create playlist", SoundprintIcons.ListMusic
         )
         SoundprintConfirmationAction.ADD_TRACK_TO_ALBUM -> ConfirmationCopy(
             "Add song to album?",
