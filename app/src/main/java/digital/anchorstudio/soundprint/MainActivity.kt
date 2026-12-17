@@ -2700,6 +2700,10 @@ private fun HomeScreen(
             onConfirm = {
                 pendingPlaylistAddition = null
                 homeScope.launch {
+                    if (track.id in playlist.trackIds) {
+                        SoundprintNotificationCenter.info("This song is already in that playlist")
+                        return@launch
+                    }
                     runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, listOf(track.id)) } }
                         .onSuccess {
                             refreshVersion++
@@ -3101,6 +3105,10 @@ private fun ArtistHomeScreen(
             onConfirm = {
                 pendingPlaylistAddition = null
                 scope.launch {
+                    if (track.id in playlist.trackIds) {
+                        SoundprintNotificationCenter.info("This song is already in that playlist")
+                        return@launch
+                    }
                     runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, listOf(track.id)) } }
                         .onSuccess {
                             refreshVersion++
