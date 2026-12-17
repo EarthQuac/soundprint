@@ -837,6 +837,11 @@ class MusicLibraryManager(context:Context) {
         repository.upsert(track)
         notifyMetadataChanged()
     }
+    fun removeTaggedCopyFromLibrary(id: String) {
+        state.removeTrackReferences(id)
+        repository.removeTrackRecord(id)
+        notifyMetadataChanged()
+    }
     fun updateAudioTagFileStats(id:String, sizeBytes:Long) {
         val current = repository.track(id) ?: return
         repository.updateTrack(current.copy(
