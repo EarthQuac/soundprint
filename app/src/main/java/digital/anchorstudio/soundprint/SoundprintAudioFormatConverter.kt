@@ -82,6 +82,72 @@ internal suspend fun convertAudio(
     }
 }
 
+private fun encodeWavWithKite(wav: File, destination: File, format: SoundprintAudioExportFormat) {
+    val pcm = WavPcmSource(wav)
+    val target = when (format) {
+        SoundprintAudioExportFormat.FLAC -> EncodeTarget.flac(bitDepth = 16, effort = 5)
+        SoundprintAudioExportFormat.MP3 -> EncodeTarget.mp3(bitrate = 192_000)
+        else -> error("Unsupported pure-Kotlin encoder target: $format")
+    }
+    FileAudioSink(destination).use { sink -> AudioKodec.encode(pcm, target, sink) }
+}
+
+private class WavPcmSource(private val file: File) : PcmSource {
+    private val input = RandomAccessFile(file, "r")
+    override val format: KiteAudioFormat
+    override val frameCount: Long
+    private val channels: Int
+    private val dataBytes: Long
+    private var bytesRead = 0L
+
+    init {
+        input.seek(22L)
+        channels = input.readUnsignedShort()
+        val sampleRate = Integer.reverseBytes(input.readInt())
+        input.seek(34L)
+        val bitDepth = java.lang.Short.reverseBytes(input.readShort()).toInt() and 0xffff
+        require(bitDepth == 16) { "The intermediate PCM must be 16-bit." }
+        input.seek(40L)
+        dataBytes = Integer.toUnsignedLong(Integer.reverseBytes(input.readInt()))
+        require(channels in 1..2 && dataBytes % (channels * 2L) == 0L) {
+            "The WAV stream has an unsupported channel layout or sample count."
+        }
+        format = KiteAudioFormat(sampleRate, channels)
+        frameCount = dataBytes / (channels * 2L)
+        input.seek(44L)
+    }
+
+    override fun read(into: FloatArray, offset: Int, frames: Int): Int {
+        require(offset >= 0 && frames >= 0 && offset <= into.size - frames * channels)
+        val remainingFrames = (dataBytes - bytesRead) / (channels * 2L)
+        val count = minOf(frames.toLong(), remainingFrames).toInt()
+        val samples = count * channels
+        for (i in 0 until samples) {
+            val low = input.read()
+            val high = input.read()
+            if (low < 0 || high < 0) error("The intermediate WAV ended unexpectedly.")
+            val value = ((high shl 8) or low).toShort().toInt()
+            into[offset + i] = value / 32768f
+        }
+        bytesRead += samples * 2L
+        return count
+    }
+}
+
+private class FileAudioSink(file: File) : AudioSink {
+    private val output = RandomAccessFile(file, "rw")
+    override val canPatch: Boolean = true
+    override val position: Long get() = output.filePointer
+    init { output.setLength(0L) }
+    override fun write(bytes: ByteArray, offset: Int, count: Int) { output.write(bytes, offset, count) }
+    override fun patchAt(position: Long, bytes: ByteArray, offset: Int, count: Int) {
+        val previous = output.filePointer
+        output.seek(position)
+        output.write(bytes, offset, count)
+        output.seek(previous)
+    }
+    override fun close() { output.close() }
+}
 private fun encodeWav(context: Context, wav: File, destination: File, format: SoundprintAudioExportFormat) {
     val input = RandomAccessFile(wav, "r")
     val sampleRate: Int
