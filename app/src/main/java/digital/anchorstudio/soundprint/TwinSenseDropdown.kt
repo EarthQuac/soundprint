@@ -320,13 +320,27 @@ internal fun TwinSenseDropdown(
             onConfirm = {
                 pendingRemoval = null
                 scope.launch {
+                    val previousResult = result
                     val moved = runCatching { withContext(Dispatchers.IO) {
                         library.moveToRecycleBin(track.id, "TwinSense duplicate review")
                     } }
-                    if (moved.isSuccess) result?.let {
-                        val updated = scanner.withoutTracks(it, setOf(track.id))
-                        controller.updateResult(updated)
-                        scanner.saveResult(updated)
+                    if (moved.isSuccess) {
+                        previousResult?.let {
+                            val updated = scanner.withoutTracks(it, setOf(track.id))
+                            controller.updateResult(updated)
+                            scanner.saveResult(updated)
+                        }
+                        SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { library.restoreFromRecycleBin(track.id) } }
+                                    .onSuccess {
+                                        previousResult?.let { controller.updateResult(it); scanner.saveResult(it) }
+                                        refresh()
+                                        SoundprintNotificationCenter.success("Song restored")
+                                    }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                            }
+                        }
                     } else error = moved.exceptionOrNull()?.message ?: "The track could not be moved."
                     refresh()
                 }
@@ -348,6 +362,7 @@ internal fun TwinSenseDropdown(
                 if (cleaning) return@SoundprintConfirmationDialog
                 cleaning = true
                 scope.launch {
+                    val previousResult = result
                     val moved = mutableSetOf<String>()
                     val failed = mutableSetOf<String>()
                     withContext(Dispatchers.IO) {
@@ -356,10 +371,34 @@ internal fun TwinSenseDropdown(
                                 .onSuccess { moved += track.id }.onFailure { failed += track.id }
                         }
                     }
-                    result?.let {
+                    previousResult?.let {
                         val updated = scanner.withoutTracks(it, moved)
                         controller.updateResult(updated)
                         scanner.saveResult(updated)
+                    }
+                    if (moved.isNotEmpty()) {
+                        val restoredIds = moved.toSet()
+                        SoundprintNotificationCenter.successWithAction(
+                            "${moved.size} songs moved to Recycle Bin" + if (failed.isNotEmpty()) " · ${failed.size} skipped" else "",
+                            "Undo"
+                        ) {
+                            scope.launch {
+                                val restored = mutableSetOf<String>()
+                                val restoreFailed = mutableSetOf<String>()
+                                restoredIds.forEach { id ->
+                                    runCatching { withContext(Dispatchers.IO) { library.restoreFromRecycleBin(id) } }
+                                        .onSuccess { restored += id }.onFailure { restoreFailed += id }
+                                }
+                                if (restoreFailed.isEmpty()) {
+                                    previousResult?.let { controller.updateResult(it); scanner.saveResult(it) }
+                                    refresh()
+                                    SoundprintNotificationCenter.success("${restored.size} songs restored")
+                                } else {
+                                    refresh()
+                                    SoundprintNotificationCenter.error("Undo incomplete", "${restored.size} restored · ${restoreFailed.size} could not be restored")
+                                }
+                            }
+                        }
                     }
                     if (failed.isNotEmpty()) error = "${failed.size} duplicate tracks could not be moved and remain in your library."
                     cleaning = false
