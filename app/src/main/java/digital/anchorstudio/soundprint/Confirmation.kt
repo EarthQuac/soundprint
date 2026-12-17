@@ -1,0 +1,145 @@
+package digital.anchorstudio.soundprint
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
+
+/** Destructive or otherwise consequential actions that require an explicit user decision. */
+internal enum class SoundprintConfirmationAction {
+    MOVE_TRACK_TO_RECYCLE_BIN,
+    MOVE_TRACKS_TO_RECYCLE_BIN,
+    DELETE_PLAYLIST,
+    DELETE_SMART_PLAYLIST,
+    EMPTY_RECYCLE_BIN,
+    CLEAR_LIBRARY,
+    CLEAR_HISTORY,
+    REMOVE_MUSIC_LOCATION,
+    DELETE_EQ_PRESET,
+    CLEAR_PLAYBACK_QUEUE,
+    TWIN_SENSE_CLEANUP
+}
+
+private data class ConfirmationCopy(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val icon: Int = SoundprintIcons.AlertTriangle
+)
+
+private fun confirmationCopy(
+    action: SoundprintConfirmationAction,
+    itemName: String?,
+    itemCount: Int?
+): ConfirmationCopy {
+    val name = itemName?.takeIf { it.isNotBlank() } ?: "this item"
+    val count = itemCount?.coerceAtLeast(0)
+    return when (action) {
+        SoundprintConfirmationAction.MOVE_TRACK_TO_RECYCLE_BIN -> ConfirmationCopy(
+            "Move song to Recycle Bin?",
+            "“$name” will leave your Soundprint library and playback queue. You can restore it for 30 days. The original audio file will remain untouched.",
+            "Move to Recycle Bin", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.MOVE_TRACKS_TO_RECYCLE_BIN -> ConfirmationCopy(
+            "Move selected songs to Recycle Bin?",
+            "Move ${count ?: 0} selected songs out of your library? You can restore them for 30 days. Original audio files will remain untouched.",
+            "Move selected songs", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.DELETE_PLAYLIST -> ConfirmationCopy(
+            "Delete playlist?",
+            "Delete “$name”? Its songs will remain in your Soundprint library.",
+            "Delete playlist", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.DELETE_SMART_PLAYLIST -> ConfirmationCopy(
+            "Delete smart playlist?",
+            "Delete “$name”? This removes its saved rules and Playlist Intelligence profile. Your songs remain in the library.",
+            "Delete smart playlist", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.EMPTY_RECYCLE_BIN -> ConfirmationCopy(
+            "Permanently delete all recycled songs?",
+            "This permanently removes ${count ?: 0} songs from Soundprint. They cannot be restored in the app afterward. Original audio files on your device will not be deleted.",
+            "Delete permanently", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.CLEAR_LIBRARY -> ConfirmationCopy(
+            "Clear your library?",
+            "This removes imported song entries, playlists, favourites, listening history and library analysis data. Saved music locations and Android access grants are kept so you can rescan. Original audio files are never deleted or moved. Folder auto-watch is paused.",
+            "Clear everything", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.CLEAR_HISTORY -> ConfirmationCopy(
+            "Clear playback history?",
+            "This clears recently played songs, play counts, listening time and streaks on this device. Your audio files, library, playlists and favourites will remain.",
+            "Clear history", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.REMOVE_MUSIC_LOCATION -> ConfirmationCopy(
+            "Remove music location?",
+            "Remove “$name” from Soundprint's saved locations? Soundprint will stop using this location during rescans. The original files will not be deleted.",
+            "Remove location", SoundprintIcons.Folder
+        )
+        SoundprintConfirmationAction.DELETE_EQ_PRESET -> ConfirmationCopy(
+            "Delete EQ preset?",
+            "Delete the saved preset “$name”? This cannot be undone.",
+            "Delete preset", SoundprintIcons.Trash
+        )
+        SoundprintConfirmationAction.CLEAR_PLAYBACK_QUEUE -> ConfirmationCopy(
+            "Clear playback queue?",
+            "Remove all ${count ?: 0} queued songs from the current playback queue? Your library and playlists will not be changed.",
+            "Clear queue", SoundprintIcons.ListMusic
+        )
+        SoundprintConfirmationAction.TWIN_SENSE_CLEANUP -> ConfirmationCopy(
+            "Run TwinSense Smart Cleanup?",
+            "Move ${count ?: 0} likely duplicate tracks to Recycle Bin? TwinSense keeps the best-quality original. Possible alternatives are not auto-removed, and original audio files are never deleted.",
+            "Clean up duplicates", SoundprintIcons.Trash
+        )
+    }
+}
+
+/**
+ * Shared confirmation surface. Copy is selected by action; all dialog actions are
+ * rendered by SoundprintTab/SoundprintButton so sizing, borders and destructive
+ * treatment remain consistent throughout the app.
+ */
+@Composable
+internal fun SoundprintConfirmationDialog(
+    action: SoundprintConfirmationAction,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    itemName: String? = null,
+    itemCount: Int? = null,
+    context: SoundprintTabContext = SoundprintTabContext.GENERAL,
+    confirmEnabled: Boolean = true,
+    busy: Boolean = false,
+    busyLabel: String? = null
+) {
+    val copy = confirmationCopy(action, itemName, itemCount)
+    SoundprintTab(
+        title = copy.title,
+        context = context,
+        icon = copy.icon,
+        onDismissRequest = onDismiss,
+        dismissEnabled = !busy,
+        content = {
+            Text(
+                copy.message,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        },
+        actions = listOf(
+            SoundprintTabAction(
+                label = "Cancel",
+                onClick = onDismiss,
+                style = SoundprintTabActionStyle.SECONDARY,
+                enabled = !busy
+            ),
+            SoundprintTabAction(
+                label = if (busy) (busyLabel ?: "Working…") else copy.confirmLabel,
+                onClick = onConfirm,
+                style = SoundprintTabActionStyle.DESTRUCTIVE,
+                enabled = confirmEnabled && !busy,
+                icon = copy.icon
+            )
+        )
+    )
+}
