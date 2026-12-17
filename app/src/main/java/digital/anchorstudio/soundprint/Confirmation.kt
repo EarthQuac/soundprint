@@ -242,6 +242,7 @@ private fun isDestructiveConfirmation(action: SoundprintConfirmationAction): Boo
     SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA_BATCH,
     SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA,
     SoundprintConfirmationAction.OVERWRITE_EQ_PRESET,
+    SoundprintConfirmationAction.SAVE_SMART_PLAYLIST_CHANGES,
     SoundprintConfirmationAction.DELETE_PLAYLIST,
     SoundprintConfirmationAction.DELETE_SMART_PLAYLIST,
     SoundprintConfirmationAction.EMPTY_RECYCLE_BIN,
