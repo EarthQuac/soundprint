@@ -296,6 +296,7 @@ fun SoundprintNowPlayingScreen(
     var customizerOpen by remember { mutableStateOf(false) }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var editSaving by remember { mutableStateOf(false) }
+    var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var lyricsForGenre by remember(trackId) { mutableStateOf("") }
     var clapGenreProfile by remember(trackId) { mutableStateOf<ClapMoodProfile?>(null) }
     LaunchedEffect(trackId) {
@@ -1382,7 +1383,17 @@ fun SoundprintNowPlayingScreen(
             busy = editSaving,
             suggestions = genreSuggestions,
             onDismiss = { if (!editSaving) editTrack = null },
-            onSave = { updated ->
+            onSave = { updated -> pendingSongInfoSave = editing to updated }
+        )
+    }
+    pendingSongInfoSave?.let { (previous, updated) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.SAVE_SONG_METADATA,
+            itemName = previous.title,
+            context = SoundprintTabContext.NOW_PLAYING,
+            onDismiss = { pendingSongInfoSave = null },
+            onConfirm = {
+                pendingSongInfoSave = null
                 scope.launch {
                     editSaving = true
                     try {
@@ -1394,6 +1405,21 @@ fun SoundprintNowPlayingScreen(
                         year = updated.year
                         artwork = updated.artworkUri
                         editTrack = null
+                        SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { library.updateSongMetadata(previous) } }
+                                    .onSuccess {
+                                        title = previous.title
+                                        artist = previous.artist
+                                        album = previous.album
+                                        genre = previous.genre
+                                        year = previous.year
+                                        artwork = previous.artworkUri
+                                        SoundprintNotificationCenter.success("Previous song information restored")
+                                    }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                            }
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
