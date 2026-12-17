@@ -2859,11 +2859,15 @@ private fun ArtistHomeScreen(
     var refreshVersion by remember(artist) { mutableIntStateOf(0) }
     var currentTracks by remember(artist) { mutableStateOf(tracks) }
     var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingPlaylistAddition by remember { mutableStateOf<Pair<MusicTrack, ManagedPlaylist>?>(null) }
+    var pendingCreatePlaylist by remember { mutableStateOf<Pair<MusicTrack, String>?>(null) }
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     var newPlaylistName by remember { mutableStateOf("") }
     var albumTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingAlbumAddition by remember { mutableStateOf<Pair<MusicTrack, LibraryAlbum>?>(null) }
     var albumChoices by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -2958,16 +2962,8 @@ private fun ArtistHomeScreen(
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .clickable(enabled = !busy) {
-                                    scope.launch {
-                                        busy = true
-                                        runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, listOf(target.id)) } }
-                                            .onSuccess {
-                                                playlistTrack = null
-                                                SoundprintNotificationCenter.success("Added to " + playlist.name)
-                                            }
-                                            .onFailure { actionError = it.message ?: "Could not add song to playlist." }
-                                        busy = false
-                                    }
+                                    pendingPlaylistAddition = target to playlist
+                                    playlistTrack = null
                                 }.padding(horizontal = 10.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -2989,16 +2985,8 @@ private fun ArtistHomeScreen(
             actions = {
                 androidx.compose.material3.TextButton(enabled = !busy, onClick = { playlistTrack = null }) { Text("Cancel") }
                 androidx.compose.material3.TextButton(enabled = !busy && newPlaylistName.isNotBlank(), onClick = {
-                    scope.launch {
-                        busy = true
-                        runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(newPlaylistName.trim(), listOf(target.id)) } }
-                            .onSuccess {
-                                playlistTrack = null
-                                SoundprintNotificationCenter.success("Playlist created")
-                            }
-                            .onFailure { actionError = it.message ?: "Could not create playlist." }
-                        busy = false
-                    }
+                    pendingCreatePlaylist = target to newPlaylistName.trim()
+                    playlistTrack = null
                 }) { Text(if (busy) "Working…" else "Create", fontWeight = FontWeight.SemiBold) }
             }
         )
@@ -3020,19 +3008,8 @@ private fun ArtistHomeScreen(
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
                                 .clickable(enabled = !busy) {
-                                    scope.launch {
-                                        busy = true
-                                        runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                libraryManager.updateSongMetadata(target.copy(album = album.name, albumArtist = album.artist))
-                                            }
-                                        }.onSuccess {
-                                            albumTrack = null
-                                            refreshVersion++
-                                            SoundprintNotificationCenter.success("Added to " + album.name)
-                                        }.onFailure { actionError = it.message ?: "Could not add song to album." }
-                                        busy = false
-                                    }
+                                    pendingAlbumAddition = target to album
+                                    albumTrack = null
                                 }.padding(horizontal = 9.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -3051,24 +3028,112 @@ private fun ArtistHomeScreen(
         )
     }
 
-    editTrack?.let { target ->
-        SoundprintEditSongInfoPanel(
-            track = target,
-            busy = busy,
-            onDismiss = { if (!busy) editTrack = null },
-            onSave = { updated ->
+    pendingPlaylistAddition?.let { (track, playlist) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST,
+            itemName = track.title,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingPlaylistAddition = null },
+            onConfirm = {
+                pendingPlaylistAddition = null
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, listOf(track.id)) } }
+                        .onSuccess {
+                            refreshVersion++
+                            SoundprintNotificationCenter.successWithAction("Added to " + playlist.name, "Undo") {
+                                runCatching { libraryManager.removeFromPlaylist(playlist.id, track.id) }
+                                    .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Song removed from playlist") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the addition.") }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not add song to playlist." }
+                }
+            }
+        )
+    }
+    pendingCreatePlaylist?.let { (track, name) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACK,
+            itemName = track.title,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingCreatePlaylist = null },
+            onConfirm = {
+                pendingCreatePlaylist = null
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(name, listOf(track.id)) } }
+                        .onSuccess { id ->
+                            refreshVersion++
+                            SoundprintNotificationCenter.successWithAction("Playlist created", "Undo") {
+                                runCatching { libraryManager.deletePlaylist(id) }
+                                    .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Playlist creation undone") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the playlist.") }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not create playlist." }
+                }
+            }
+        )
+    }
+    pendingAlbumAddition?.let { (track, album) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.ADD_TRACK_TO_ALBUM,
+            itemName = track.title,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingAlbumAddition = null },
+            onConfirm = {
+                pendingAlbumAddition = null
+                val updated = track.copy(album = album.name, albumArtist = album.artist)
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) } }
+                        .onSuccess {
+                            refreshVersion++
+                            SoundprintNotificationCenter.successWithAction("Added to " + album.name, "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track) } }
+                                        .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Previous album restored") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous album.") }
+                                }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not add song to album." }
+                }
+            }
+        )
+    }
+    pendingSongInfoSave?.let { (previous, updated) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.SAVE_SONG_METADATA,
+            itemName = previous.title,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingSongInfoSave = null },
+            onConfirm = {
+                pendingSongInfoSave = null
                 scope.launch {
                     busy = true
                     runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) } }
                         .onSuccess {
                             editTrack = null
                             refreshVersion++
-                            SoundprintNotificationCenter.success("Song information updated")
+                            SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(previous) } }
+                                        .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Previous song information restored") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                                }
+                            }
                         }
                         .onFailure { actionError = it.message ?: "Could not save song information." }
                     busy = false
                 }
             }
+        )
+    }
+    editTrack?.let { target ->
+        SoundprintEditSongInfoPanel(
+            track = target,
+            busy = busy,
+            onDismiss = { if (!busy) editTrack = null },
+            onSave = { updated -> pendingSongInfoSave = target to updated }
         )
     }
 
@@ -3088,7 +3153,13 @@ private fun ArtistHomeScreen(
                             playback.removeTrackFromQueue(target.id)
                             recycleTrack = null
                             refreshVersion++
-                            SoundprintNotificationCenter.success("Moved to Recycle Bin")
+                            SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.restoreFromRecycleBin(target.id) } }
+                                        .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Song restored") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                                }
+                            }
                         }
                         .onFailure { actionError = it.message ?: "Could not move song to Recycle Bin." }
                     busy = false
