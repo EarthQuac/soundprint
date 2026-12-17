@@ -19,6 +19,7 @@ internal enum class SoundprintConfirmationAction {
     CREATE_PLAYLIST,
     CREATE_PLAYLIST_WITH_TRACK,
     CREATE_PLAYLIST_WITH_TRACKS,
+    CREATE_NAMED_PLAYLIST_WITH_TRACKS,
     ADD_TRACK_TO_ALBUM,
     MOVE_TRACK_TO_ALBUM,
     RENAME_PLAYLIST,
@@ -101,6 +102,11 @@ private fun confirmationCopy(
         SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS -> ConfirmationCopy(
             "Create playlist with these songs?",
             "Create a new playlist and add ${count ?: 0} songs from “$name” to it? The songs will remain in your library.",
+            "Create playlist", SoundprintIcons.ListMusic
+        )
+        SoundprintConfirmationAction.CREATE_NAMED_PLAYLIST_WITH_TRACKS -> ConfirmationCopy(
+            "Create playlist “$name”?",
+            "Create a playlist with this name and add ${count ?: 0} selected songs to it? The songs will remain in your library.",
             "Create playlist", SoundprintIcons.ListMusic
         )
         SoundprintConfirmationAction.ADD_TRACK_TO_ALBUM -> ConfirmationCopy(
