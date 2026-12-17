@@ -119,7 +119,6 @@ internal fun SoundprintSongsLibraryScreen(
     var batchBusy by remember { mutableStateOf(false) }
     var batchProgress by remember { mutableStateOf(0f) }
     var batchFailures by remember { mutableStateOf(emptyList<Pair<MusicTrack, String>>()) }
-    var batchUndoTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     val context = LocalContext.current
     val artworkRevision by library.artworkRevision.collectAsState()
     val metadataRevision by library.metadataRevision.collectAsState()
@@ -422,15 +421,14 @@ internal fun SoundprintSongsLibraryScreen(
                 scope.launch {
                     val result = applySoundprintBatchMetadata(context, library, selectedTracks, changes) { done, total -> batchProgress = done.toFloat() / total.coerceAtLeast(1) }
                     batchFailures = result.second
-                    batchUndoTracks = result.first
+                    val undoTracks = result.first
                     batchBusy = false
                     selectedIds = emptySet()
                     refreshLibrary()
                     if (result.first.isNotEmpty()) SoundprintNotificationCenter.successWithAction(result.first.size.toString() + " songs updated", "Undo") {
                         scope.launch {
                             SoundprintNotificationCenter.loading("Undoing batch edit")
-                            val undoFailures = restoreSoundprintBatchMetadata(context, library, batchUndoTracks)
-                            batchUndoTracks = emptyList()
+                            val undoFailures = restoreSoundprintBatchMetadata(context, library, undoTracks)
                             refreshLibrary()
                             if (undoFailures.isEmpty()) SoundprintNotificationCenter.success("Batch edit undone")
                             else SoundprintNotificationCenter.error("Undo incomplete", undoFailures.joinToString { it.first.title + ": " + it.second })
