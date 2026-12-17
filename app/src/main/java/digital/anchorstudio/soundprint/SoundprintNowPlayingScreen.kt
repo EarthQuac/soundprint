@@ -312,6 +312,7 @@ fun SoundprintNowPlayingScreen(
     }
     var playlistOpen by remember { mutableStateOf(false) }
     var playlistBusy by remember { mutableStateOf(false) }
+    var pendingPlaylistAddition by remember { mutableStateOf<Pair<String, ManagedPlaylist>?>(null) }
     var playlists by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     var infoOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
@@ -1090,23 +1091,8 @@ fun SoundprintNowPlayingScreen(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
                             .clickable(enabled = !alreadyAdded && !playlistBusy) {
-                                val selectedTrackId = trackId
-                                playlistBusy = true
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            library.addToPlaylist(list.id, list.trackIds + selectedTrackId)
-                                        }
-                                        SoundprintNotificationCenter.success("Added to ${list.name}")
-                                        playlistOpen = false
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (failure: Exception) {
-                                        SoundprintNotificationCenter.error(failure.message ?: "Could not add this song to the playlist.")
-                                    } finally {
-                                        playlistBusy = false
-                                    }
-                                }
+                                pendingPlaylistAddition = trackId to list
+                                playlistOpen = false
                             }
                             .padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1312,6 +1298,34 @@ fun SoundprintNowPlayingScreen(
                 }
             }
         }
+    }
+    pendingPlaylistAddition?.let { (selectedTrackId, playlist) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST,
+            itemName = title,
+            context = SoundprintTabContext.NOW_PLAYING,
+            onDismiss = { pendingPlaylistAddition = null },
+            onConfirm = {
+                pendingPlaylistAddition = null
+                playlistBusy = true
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, playlist.trackIds + selectedTrackId) }
+                    }.onSuccess {
+                        SoundprintNotificationCenter.successWithAction("Added to ${playlist.name}", "Undo") {
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { library.removeFromPlaylist(playlist.id, selectedTrackId) } }
+                                    .onSuccess { SoundprintNotificationCenter.success("Song removed from playlist") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the playlist addition.") }
+                            }
+                        }
+                    }.onFailure {
+                        SoundprintNotificationCenter.error(it.message ?: "Could not add this song to the playlist.")
+                    }
+                    playlistBusy = false
+                }
+            }
+        )
     }
     if (confirmClearQueue) {
         SoundprintConfirmationDialog(
