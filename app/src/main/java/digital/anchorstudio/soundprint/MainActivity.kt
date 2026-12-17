@@ -2179,10 +2179,13 @@ private fun HomeScreen(
     val metadataRevision by libraryManager.metadataRevision.collectAsState()
     LaunchedEffect(favoriteRefreshSignal) { refreshVersion++ }
     var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingPlaylistAddition by remember { mutableStateOf<Pair<MusicTrack, ManagedPlaylist>?>(null) }
+    var pendingCreatePlaylist by remember { mutableStateOf<Pair<MusicTrack, String>?>(null) }
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     val homeScope = rememberCoroutineScope()
     var newPlaylistName by remember { mutableStateOf("") }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var editSaving by remember { mutableStateOf(false) }
     var editTitle by remember { mutableStateOf("") }
     var editArtist by remember { mutableStateOf("") }
@@ -2589,9 +2592,8 @@ private fun HomeScreen(
                         playlistChoices.forEach { playlist ->
                             TextButton(
                                 onClick = {
-                                    libraryManager.addToPlaylist(playlist.id, listOf(track.id))
+                                    pendingPlaylistAddition = track to playlist
                                     playlistTrack = null
-                                    refreshVersion++
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -2617,36 +2619,95 @@ private fun HomeScreen(
                 TextButton(
                     enabled = newPlaylistName.isNotBlank(),
                     onClick = {
-                        libraryManager.createPlaylist(newPlaylistName.trim(), listOf(track.id))
-                        newPlaylistName = ""
+                        pendingCreatePlaylist = track to newPlaylistName.trim()
                         playlistTrack = null
-                        refreshVersion++
                     }
                 ) { Text("Create and add", fontWeight = FontWeight.SemiBold) }
             }
         )
     }
 
+    pendingPlaylistAddition?.let { (track, playlist) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST,
+            itemName = track.title,
+            context = SoundprintTabContext.SETTINGS,
+            onDismiss = { pendingPlaylistAddition = null },
+            onConfirm = {
+                pendingPlaylistAddition = null
+                homeScope.launch {
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, listOf(track.id)) } }
+                        .onSuccess {
+                            refreshVersion++
+                            SoundprintNotificationCenter.successWithAction("Added to " + playlist.name, "Undo") {
+                                runCatching { libraryManager.removeFromPlaylist(playlist.id, track.id) }
+                                    .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Song removed from playlist") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the addition.") }
+                            }
+                        }
+                        .onFailure { SoundprintNotificationCenter.error("Could not add song to playlist", it.message ?: "Please try again.") }
+                }
+            }
+        )
+    }
+    pendingCreatePlaylist?.let { (track, name) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACK,
+            itemName = track.title,
+            context = SoundprintTabContext.SETTINGS,
+            onDismiss = { pendingCreatePlaylist = null },
+            onConfirm = {
+                pendingCreatePlaylist = null
+                homeScope.launch {
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(name, listOf(track.id)) } }
+                        .onSuccess { id ->
+                            refreshVersion++
+                            SoundprintNotificationCenter.successWithAction("Playlist created", "Undo") {
+                                runCatching { libraryManager.deletePlaylist(id) }
+                                    .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Playlist creation undone") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the playlist.") }
+                            }
+                        }
+                        .onFailure { SoundprintNotificationCenter.error("Could not create playlist", it.message ?: "Please try again.") }
+                }
+            }
+        )
+    }
+    pendingSongInfoSave?.let { (previous, updated) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.SAVE_SONG_METADATA,
+            itemName = previous.title,
+            context = SoundprintTabContext.SETTINGS,
+            onDismiss = { pendingSongInfoSave = null },
+            onConfirm = {
+                pendingSongInfoSave = null
+                homeScope.launch {
+                    editSaving = true
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) } }
+                        .onSuccess {
+                            editTrack = null
+                            refreshVersion++
+                            SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
+                                homeScope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(previous) } }
+                                        .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Previous song information restored") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                                }
+                            }
+                        }
+                        .onFailure { SoundprintNotificationCenter.error(it.message ?: "Could not save song information.") }
+                    editSaving = false
+                }
+            }
+        )
+    }
     editTrack?.let { track ->
         SoundprintEditSongInfoPanel(
             track = track,
             busy = editSaving,
             suggestions = editGenreSuggestions,
             onDismiss = { if (!editSaving) editTrack = null },
-            onSave = { updated ->
-                homeScope.launch {
-                    editSaving = true
-                    runCatching {
-                        withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) }
-                    }.onSuccess {
-                        editTrack = null
-                        refreshVersion++
-                    }.onFailure {
-                        SoundprintNotificationCenter.error(it.message ?: "Could not save song information.")
-                    }
-                    editSaving = false
-                }
-            }
+            onSave = { updated -> pendingSongInfoSave = track to updated }
         )
     }
 
