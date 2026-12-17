@@ -768,7 +768,8 @@ fun ClapDiscoverScreen(
     // profile instead of loading every large audio embedding into memory per selection.
     LaunchedEffect(selectedId, instrumentalOnly, trackSnapshotKey, corrections, scan.running, scan.stage, scan.modelDownloadRequired, pendingMoodPlayId) {
         val choice = selectedChoice
-        if (choice == null) {
+        val instrumental = instrumentalOnly
+        if (choice == null && !instrumental) {
             recommendations = emptyList()
             allMatchedTracks = emptyList()
             matchCount = 0
@@ -778,7 +779,6 @@ fun ClapDiscoverScreen(
             moodActionsOpen = false
             return@LaunchedEffect
         }
-        val instrumental = instrumentalOnly
         run {
             val songSnapshot = tracks
             val correctionSnapshot = corrections
@@ -794,7 +794,9 @@ fun ClapDiscoverScreen(
                         val profile = profileSnapshot[track.id]
                         val correction = correctionSnapshot[track.id]
                         if (instrumental && !clapSoundsInstrumental(profile, correction)) return@mapNotNull null
-                        choice.score(profile, correction)?.let { track to it }
+                        val score = choice?.score(profile, correction)
+                            ?: if (choice == null) clapInstrumentalScore(profile, correction) else null
+                        score?.let { track to it }
                     }.sortedByDescending { it.second }
                 }
                 matchCount = ranked.size
@@ -803,7 +805,7 @@ fun ClapDiscoverScreen(
                 val scanSettled = !scan.running && (
                     scan.pending <= 0 || scan.modelDownloadRequired || scan.stage == "Error" || scan.stage == "Paused"
                 )
-                if (pendingMoodPlayId == choice.id && scanSettled) {
+                if (choice != null && pendingMoodPlayId == choice.id && scanSettled) {
                     if (ranked.isNotEmpty()) {
                         if (SoundprintProGate.hasVerifiedProAccess()) playback.playTracks(ranked.map { it.first })
                         else SoundprintProGate.require("Discover music for your mood")
@@ -819,8 +821,8 @@ fun ClapDiscoverScreen(
                     announceCount = false
                     if (ranked.isNotEmpty()) {
                         SoundprintNotificationCenter.info(
-                            "${ranked.size} ${if (ranked.size == 1) "song matches" else "songs match"} ${choice.title}",
-                            if (instrumental) "Instrumental only" else null
+                            "${ranked.size} ${if (ranked.size == 1) "song matches" else "songs match"} ${choice?.title ?: "Instrumental only"}",
+                            if (instrumental && choice != null) "Instrumental only" else null
                         )
                     }
                 }
@@ -949,11 +951,38 @@ fun ClapDiscoverScreen(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            SoundprintIcon(SoundprintIcons.MicOff, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text("Instrumental only", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                Text("Songs that sound like they have no vocals", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(top = 14.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (instrumentalOnly) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                )
+                .border(
+                    width = if (instrumentalOnly) 1.5.dp else 1.dp,
+                    color = if (instrumentalOnly) MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                    else MaterialTheme.colorScheme.outlineVariant,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SoundprintIcon(
+                SoundprintIcons.MicOff,
+                null,
+                Modifier.size(22.dp),
+                tint = if (instrumentalOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                Text("Instrumental only", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    if (instrumentalOnly) "Showing instrumental music across your whole library"
+                    else "Filter out songs with vocals",
+                    modifier = Modifier.padding(top = 2.dp),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             SoundprintSwitch(
                 checked = instrumentalOnly,
@@ -1222,15 +1251,16 @@ fun ClapDiscoverScreen(
             }
         }
 
-        if (selectedChoice != null) run {
-            val selectedMoodTitle = selectedChoice.title + if (instrumentalOnly) " · Instrumental" else ""
+        if (selectedChoice != null || instrumentalOnly) run {
+            val selectedMoodTitle = selectedChoice?.title?.let { it + if (instrumentalOnly) " · Instrumental" else "" }
+                ?: "Instrumental only"
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(selectedMoodTitle, modifier = Modifier.padding(top = 3.dp), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     if (!recommendationsLoading) {
                         Text(
-                            if (matchCount > recommendations.size) "$matchCount songs match · showing the top ${recommendations.size}"
+                            if (selectedChoice != null && matchCount > recommendations.size) "$matchCount songs match · showing the top ${recommendations.size}"
                             else "$matchCount ${if (matchCount == 1) "song matches" else "songs match"}",
                             modifier = Modifier.padding(top = 2.dp),
                             fontSize = 12.sp,
@@ -1239,8 +1269,8 @@ fun ClapDiscoverScreen(
                     }
                 }
                 if (recommendations.isNotEmpty()) {
-                    TextButton(onClick = { playback.playTracks(recommendations.map { it.first }) }) { SoundprintIcon(SoundprintIcons.Play, null); Text("Play all") }
-                    TextButton(onClick = { playback.playTracks(recommendations.map { it.first }, shuffle = true, randomStart = true) }) { SoundprintIcon(SoundprintIcons.Shuffle, null) }
+                    TextButton(onClick = { playback.playTracks(allMatchedTracks) }) { SoundprintIcon(SoundprintIcons.Play, null); Text("Play all") }
+                    TextButton(onClick = { playback.playTracks(allMatchedTracks, shuffle = true, randomStart = true) }) { SoundprintIcon(SoundprintIcons.Shuffle, null) }
                 }
             }
             if (recommendations.isEmpty()) {
@@ -1273,7 +1303,12 @@ fun ClapDiscoverScreen(
                             TextButton(onClick = { scanner.startScan(allowModelDownload = true) }) { Text("Try again") }
                         }
                         tracks.isEmpty() -> Text("Add music to your library to discover songs by mood.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        else -> Text("No strong matches for this mood yet. Try another mood.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else -> Text(
+                            if (selectedChoice == null) "No instrumental tracks found yet. Songs appear here as your library analysis finishes."
+                            else "No strong matches for this mood yet. Try another mood.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             } else {
