@@ -422,8 +422,9 @@ fun SoundprintPlaylistsScreen(
                                                     preset = false,
                                                     groups = rule.groups.map { group -> group.copy(id = UUID.randomUUID().toString(), conditions = group.conditions.map { it.copy(id = UUID.randomUUID().toString()) }) }
                                                 )
-                                                libraryManager.saveSmartPlaylist(copy)
-                                                refreshVersion++
+                                                draft = copy
+                                                editingId = null
+                                                confirmSaveSmartPlaylist = true
                                             }
                                         }
                                         SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal) {
