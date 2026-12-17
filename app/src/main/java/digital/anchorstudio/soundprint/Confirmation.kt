@@ -15,6 +15,7 @@ internal enum class SoundprintConfirmationAction {
     REMOVE_FROM_PLAYLIST,
     REMOVE_FROM_ALBUM,
     MOVE_TRACK_TO_ALBUM,
+    SAVE_SONG_METADATA,
     OVERWRITE_AUDIO_METADATA,
     OVERWRITE_EQ_PRESET,
     SAVE_SMART_PLAYLIST_CHANGES,
@@ -69,6 +70,11 @@ private fun confirmationCopy(
             "Move song to this album?",
             "Change the album tags for “$name” to this album? The original audio file's metadata in Soundprint will be updated.",
             "Move to album", SoundprintIcons.Disc3
+        )
+        SoundprintConfirmationAction.SAVE_SONG_METADATA -> ConfirmationCopy(
+            "Save song information?",
+            "Apply the edited title, artist, album and other details for “$name” to Soundprint's library? The original audio file will not be changed.",
+            "Save changes", SoundprintIcons.Save
         )
         SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA -> ConfirmationCopy(
             "Replace metadata in the original file?",
