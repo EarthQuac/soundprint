@@ -29,12 +29,12 @@ internal val discoverMainMoods = listOf(
 
 /** Eight situation-based Moments, each with a distinct CLAP2 prompt. */
 internal val discoverMoments = listOf(
-    DiscoverMood("morning_run", "Running in the morning", listOf("morning_run"), "Upbeat beats for a morning run."),
+    DiscoverMood("morning_run", "Running in the morning", listOf("morning_run"), "Music to carry you through your morning run."),
     DiscoverMood("after_work", "Unwinding after work", listOf("after_work"), "Easy sounds to switch off after work."),
     DiscoverMood("rainy_night_drive", "Driving on a rainy night", listOf("rainy_night_drive"), "Atmospheric music for a rainy drive."),
     DiscoverMood("night_walking", "Walking at night", listOf("night_walking"), "A calm soundtrack for night walks."),
     DiscoverMood("road_trip", "On the road", listOf("road_trip"), "Music for the open road."),
-    DiscoverMood("work_out", "Working out", listOf("work_out"), "Motivating beats for your workout."),
+    DiscoverMood("work_out", "Working out", listOf("work_out"), "Music to fuel your workout."),
     DiscoverMood("studying", "Studying", listOf("studying"), "Steady sounds for focused study."),
     DiscoverMood("winding_down", "Winding down", listOf("winding_down"), "Gentle sounds to end the day.")
 )
