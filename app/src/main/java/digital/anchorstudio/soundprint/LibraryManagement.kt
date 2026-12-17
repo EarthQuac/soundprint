@@ -199,6 +199,9 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         try { syncIds.chunked(400).forEach { batch -> db.execSQL("UPDATE history_events SET synced=1 WHERE sync_id IN (${batch.joinToString(",") { "?" }})",batch.toTypedArray()) };db.setTransactionSuccessful() }
         finally { db.endTransaction() }
     }
+    fun markHistoryPending(userId:String) {
+        writableDatabase.execSQL("UPDATE history_events SET synced=0 WHERE owner_user_id=?",arrayOf(userId))
+    }
     fun mergeRemoteHistory(event:LibraryHistoryEvent) {
         val syncId=event.syncId ?: return
         writableDatabase.insertWithOnConflict("history_events",null,ContentValues().apply {
@@ -944,6 +947,13 @@ class MusicLibraryManager(context:Context) {
                 runCatching { ListeningStatsSync.enqueue(appContext,owner) }
             }
         }
+    }
+    fun restoreListeningHistoryUndoBackup(input:java.io.InputStream) {
+        restoreBackup(input, replaceExisting = true)
+        val owner = activeStatsUserId() ?: return
+        state.markHistoryPending(owner)
+        accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()
+        runCatching { ListeningStatsSync.enqueue(appContext, owner) }
     }
     fun clearAllLibraryData() {
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
