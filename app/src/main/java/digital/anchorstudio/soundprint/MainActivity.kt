@@ -4198,21 +4198,47 @@ private fun SettingsScreen(
             }
         }
     }
-    if (clearDialog) SoundprintAlertTab(
-            context = SoundprintTabContext.SETTINGS,
+    if (clearDialog) SoundprintTab(
+        title = "Clear your library?",
+        context = SoundprintTabContext.SETTINGS,
         onDismissRequest = { clearDialog = false },
-        title = { Text("Clear your library?") },
-        text = { Text("This removes imported song entries, playlists, favourites, listening history, and library analysis data. Your saved folder and file locations and their Android access grants are kept, so you can use Rescan folders to rebuild the library. Your original audio files are never deleted or moved. Folder auto-watch is paused.") },
-        confirmButton = { TextButton(onClick = { clearDialog = false; onClearLibrary() }) { Text("Clear everything", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { clearDialog = false }) { Text("Cancel") } }
+        content = {
+            Text(
+                "This removes imported song entries, playlists, favourites, listening history, and library analysis data. Your saved folder and file locations and their Android access grants are kept, so you can use Rescan folders to rebuild the library. Your original audio files are never deleted or moved. Folder auto-watch is paused.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        },
+        actions = listOf(
+            SoundprintTabAction("Cancel", onClick = { clearDialog = false }),
+            SoundprintTabAction(
+                "Clear everything",
+                style = SoundprintTabActionStyle.DESTRUCTIVE,
+                onClick = { clearDialog = false; onClearLibrary() }
+            )
+        )
     )
-    if (historyDialog) SoundprintAlertTab(
-            context = SoundprintTabContext.SETTINGS,
+    if (historyDialog) SoundprintTab(
+        title = "Clear playback history?",
+        context = SoundprintTabContext.SETTINGS,
         onDismissRequest = { historyDialog = false },
-        title = { Text("Clear playback history?") },
-        text = { Text("This clears recently played songs, play counts, listening time and streaks on this device. Your audio files, library, playlists and favourites will remain.") },
-        confirmButton = { TextButton(onClick = { historyDialog = false; onClearHistory() }) { Text("Clear history", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { historyDialog = false }) { Text("Cancel") } }
+        content = {
+            Text(
+                "This clears recently played songs, play counts, listening time and streaks on this device. Your audio files, library, playlists and favourites will remain.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        },
+        actions = listOf(
+            SoundprintTabAction("Cancel", onClick = { historyDialog = false }),
+            SoundprintTabAction(
+                "Clear history",
+                style = SoundprintTabActionStyle.DESTRUCTIVE,
+                onClick = { historyDialog = false; onClearHistory() }
+            )
+        )
     )
     if (helpDialog) SoundprintTab(
         title = "Help & Info",
