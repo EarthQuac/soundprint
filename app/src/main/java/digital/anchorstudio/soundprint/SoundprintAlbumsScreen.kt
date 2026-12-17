@@ -161,6 +161,7 @@ private fun AlbumDetailNative(
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     var newPlaylistName by remember { mutableStateOf("") }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var editTitle by remember { mutableStateOf("") }
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
@@ -341,12 +342,14 @@ private fun AlbumDetailNative(
             }
         )
     }
-    editTrack?.let { track ->
-        SoundprintEditSongInfoPanel(
-            track = track,
-            busy = busy,
-            onDismiss = { if (!busy) editTrack = null },
-            onSave = { updated ->
+    pendingSongInfoSave?.let { (previous, updated) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.SAVE_SONG_METADATA,
+            itemName = previous.title,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingSongInfoSave = null },
+            onConfirm = {
+                pendingSongInfoSave = null
                 scope.launch {
                     busy = true
                     runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(updated) } }
@@ -355,7 +358,7 @@ private fun AlbumDetailNative(
                             reloadAlbum()
                             SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
                                 scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track) } }
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(previous) } }
                                         .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Previous song information restored") }
                                         .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
                                 }
@@ -365,6 +368,14 @@ private fun AlbumDetailNative(
                     busy = false
                 }
             }
+        )
+    }
+    editTrack?.let { track ->
+        SoundprintEditSongInfoPanel(
+            track = track,
+            busy = busy,
+            onDismiss = { if (!busy) editTrack = null },
+            onSave = { updated -> pendingSongInfoSave = track to updated }
         )
     }
     removeFromAlbumTrack?.let { track ->
