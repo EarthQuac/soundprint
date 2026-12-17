@@ -8,14 +8,8 @@ import android.media.MediaFormat
 import android.media.MediaCodecList
 import android.media.MediaMuxer
 import android.media.MediaCodecInfo
-import io.github.yuroyami.kiteaudio.codec.AudioKodec
-import io.github.yuroyami.kiteaudio.codec.AudioSink
-import io.github.yuroyami.kiteaudio.codec.EncodeTarget
-import io.github.yuroyami.kiteaudio.core.AudioFormat as KiteAudioFormat
-import io.github.yuroyami.kiteaudio.core.PcmSource
 import android.net.Uri
 import java.io.File
-import java.io.RandomAccessFile
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -34,16 +28,23 @@ internal enum class SoundprintAudioExportFormat(
 }
 
 internal fun availableSoundprintAudioExportFormats(context: Context): List<SoundprintAudioExportFormat> {
-    val formats = mutableListOf(SoundprintAudioExportFormat.WAV, SoundprintAudioExportFormat.FLAC, SoundprintAudioExportFormat.MP3)
+    val formats = mutableListOf(SoundprintAudioExportFormat.WAV)
     val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-    val hasAacEncoder = runCatching { codecs.codecInfos.any { info -> info.isEncoder && info.supportedTypes.any { it.equals("audio/mp4a-latm", ignoreCase = true) } } }.getOrDefault(false)
-    if (hasAacEncoder) formats += SoundprintAudioExportFormat.M4A
+    fun hasEncoder(mime: String): Boolean = runCatching {
+        codecs.codecInfos.any { info ->
+            info.isEncoder && info.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+        }
+    }.getOrDefault(false)
+    if (hasEncoder("audio/flac")) formats += SoundprintAudioExportFormat.FLAC
+    if (hasEncoder("audio/mpeg")) formats += SoundprintAudioExportFormat.MP3
+    if (hasEncoder("audio/mp4a-latm")) formats += SoundprintAudioExportFormat.M4A
     return formats
 }
 
 /**
  * Converts a track to a real encoded format. WAV is PCM; FLAC and MP3 use
- * KiteAudio's pure-Kotlin encoders; AAC-LC is encoded by Android MediaCodec.
+ * Android MediaCodec encoders. Formats are offered only when the device exposes
+ * a compatible encoder, so the picker never promises an unavailable codec.
  */
 internal suspend fun convertAudio(
     context: Context,
@@ -63,7 +64,7 @@ internal suspend fun convertAudio(
         when (format) {
             SoundprintAudioExportFormat.WAV -> decoded.copyTo(encoded, overwrite = true)
             SoundprintAudioExportFormat.FLAC,
-            SoundprintAudioExportFormat.MP3 -> encodeWavWithKite(decoded, encoded, format)
+            SoundprintAudioExportFormat.MP3,
             SoundprintAudioExportFormat.M4A -> encodeWav(context, decoded, encoded, format)
         }
         val output = context.contentResolver.openOutputStream(destination, "wt")
@@ -80,73 +81,6 @@ internal suspend fun convertAudio(
     }
 }
 
-private fun encodeWavWithKite(wav: File, destination: File, format: SoundprintAudioExportFormat) {
-    val pcm = WavPcmSource(wav)
-    val target = when (format) {
-        SoundprintAudioExportFormat.FLAC -> EncodeTarget.flac(bitDepth = 16, effort = 5)
-        SoundprintAudioExportFormat.MP3 -> EncodeTarget.mp3(bitrate = 192_000)
-        else -> error("Unsupported pure-Kotlin encoder target: $format")
-    }
-    pcm.use { source -> FileAudioSink(destination).use { sink -> AudioKodec.encode(source, target, sink) } }
-}
-
-private class WavPcmSource(private val file: File) : PcmSource, AutoCloseable {
-    private val input = RandomAccessFile(file, "r")
-    override val format: KiteAudioFormat
-    override val frameCount: Long
-    private val channels: Int
-    private val dataBytes: Long
-    private var bytesRead = 0L
-
-    init {
-        input.seek(22L)
-        channels = java.lang.Short.reverseBytes(input.readShort()).toInt() and 0xffff
-        val sampleRate = Integer.reverseBytes(input.readInt())
-        input.seek(34L)
-        val bitDepth = java.lang.Short.reverseBytes(input.readShort()).toInt() and 0xffff
-        require(bitDepth == 16) { "The intermediate PCM must be 16-bit." }
-        input.seek(40L)
-        dataBytes = Integer.toUnsignedLong(Integer.reverseBytes(input.readInt()))
-        require(channels in 1..2 && dataBytes % (channels * 2L) == 0L) {
-            "The WAV stream has an unsupported channel layout or sample count."
-        }
-        format = KiteAudioFormat(sampleRate, channels)
-        frameCount = dataBytes / (channels * 2L)
-        input.seek(44L)
-    }
-
-    override fun read(into: FloatArray, offset: Int, frames: Int): Int {
-        require(offset >= 0 && frames >= 0 && offset <= into.size - frames * channels)
-        val remainingFrames = (dataBytes - bytesRead) / (channels * 2L)
-        val count = minOf(frames.toLong(), remainingFrames).toInt()
-        val samples = count * channels
-        for (i in 0 until samples) {
-            val low = input.read()
-            val high = input.read()
-            if (low < 0 || high < 0) error("The intermediate WAV ended unexpectedly.")
-            val value = ((high shl 8) or low).toShort().toInt()
-            into[offset + i] = value / 32768f
-        }
-        bytesRead += samples * 2L
-        return count
-    }
-    override fun close() { input.close() }
-}
-
-private class FileAudioSink(file: File) : AudioSink {
-    private val output = RandomAccessFile(file, "rw")
-    override val canPatch: Boolean = true
-    override val position: Long get() = output.filePointer
-    init { output.setLength(0L) }
-    override fun write(bytes: ByteArray, offset: Int, count: Int) { output.write(bytes, offset, count) }
-    override fun patchAt(position: Long, bytes: ByteArray, offset: Int, count: Int) {
-        val previous = output.filePointer
-        output.seek(position)
-        output.write(bytes, offset, count)
-        output.seek(previous)
-    }
-    override fun close() { output.close() }
-}
 private fun encodeWav(context: Context, wav: File, destination: File, format: SoundprintAudioExportFormat) {
     val input = RandomAccessFile(wav, "r")
     val sampleRate: Int
@@ -165,9 +99,16 @@ private fun encodeWav(context: Context, wav: File, destination: File, format: So
     require(sampleRate in 8_000..48_000 || format == SoundprintAudioExportFormat.WAV) {
         "FLAC and AAC export currently support sample rates up to 48 kHz."
     }
-    val mime = if (format == SoundprintAudioExportFormat.FLAC) "audio/flac" else "audio/mp4a-latm"
+    val mime = when (format) {
+        SoundprintAudioExportFormat.FLAC -> "audio/flac"
+        SoundprintAudioExportFormat.MP3 -> "audio/mpeg"
+        SoundprintAudioExportFormat.M4A -> "audio/mp4a-latm"
+        else -> error("Unsupported MediaCodec export format: $format")
+    }
     val codecFormat = MediaFormat.createAudioFormat(mime, sampleRate, channels).apply {
-        if (format == SoundprintAudioExportFormat.M4A) setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+        if (format == SoundprintAudioExportFormat.M4A || format == SoundprintAudioExportFormat.MP3) {
+            setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+        }
         setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
         setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         if (format == SoundprintAudioExportFormat.M4A) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
@@ -228,7 +169,7 @@ private fun encodeWav(context: Context, wav: File, destination: File, format: So
                             trackIndex = muxer!!.addTrack(outputFormat)
                             muxer.start()
                             muxerStarted = true
-                        } else {
+                        } else if (format == SoundprintAudioExportFormat.FLAC) {
                             val csd = outputFormat.getByteBuffer("csd-0")
                                 ?: error("The FLAC encoder did not provide its required STREAMINFO header.")
                             val header = ByteArray(csd.remaining())
@@ -249,7 +190,9 @@ private fun encodeWav(context: Context, wav: File, destination: File, format: So
                                 require(muxerStarted && trackIndex >= 0) { "AAC encoder did not initialize its MP4 track." }
                                 muxer!!.writeSampleData(trackIndex, buffer, info)
                             } else {
-                                require(flacHeaderWritten) { "FLAC stream header was not produced." }
+                                if (format == SoundprintAudioExportFormat.FLAC) {
+                                    require(flacHeaderWritten) { "FLAC stream header was not produced." }
+                                }
                                 destination.appendBytes(ByteArray(info.size).also { buffer.get(it) })
                             }
                         }
@@ -261,6 +204,9 @@ private fun encodeWav(context: Context, wav: File, destination: File, format: So
         }
         if (format == SoundprintAudioExportFormat.FLAC) require(flacHeaderWritten && destination.length() > 42L) {
             "The FLAC encoder did not produce a complete audio stream."
+        }
+        if (format == SoundprintAudioExportFormat.MP3) require(destination.length() > 0L) {
+            "The MP3 encoder did not produce an audio stream."
         }
         if (format == SoundprintAudioExportFormat.M4A) require(muxerStarted && destination.length() > 0L) {
             "The AAC encoder did not produce an M4A file."
