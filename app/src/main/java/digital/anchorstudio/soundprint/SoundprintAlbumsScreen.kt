@@ -348,14 +348,17 @@ private fun AlbumDetailNative(
                     runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, target.map { it.id }) } }
                         .onSuccess {
                             reloadAlbum()
-                            SoundprintNotificationCenter.successWithAction("Added songs to playlist", "Undo") {
-                                scope.launch {
-                                    runCatching {
-                                        withContext(Dispatchers.IO) { target.forEach { libraryManager.removeFromPlaylist(playlist.id, it.id) } }
-                                    }.onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Playlist additions undone") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the added songs.") }
+                            val newlyAddedIds = target.map { it.id }.filterNot { it in playlist.trackIds }
+                            if (newlyAddedIds.isNotEmpty()) {
+                                SoundprintNotificationCenter.successWithAction("Added songs to playlist", "Undo") {
+                                    scope.launch {
+                                        runCatching {
+                                            withContext(Dispatchers.IO) { newlyAddedIds.forEach { libraryManager.removeFromPlaylist(playlist.id, it) } }
+                                        }.onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Playlist additions undone") }
+                                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the added songs.") }
+                                    }
                                 }
-                            }
+                            } else SoundprintNotificationCenter.info("Those songs are already in this playlist")
                         }
                         .onFailure { actionError = it.message ?: "Could not add songs to playlist." }
                     busy = false
