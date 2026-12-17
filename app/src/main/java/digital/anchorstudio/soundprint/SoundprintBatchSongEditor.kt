@@ -541,20 +541,23 @@ internal fun SoundprintSongsLibraryScreen(
             onConfirm = {
                 pendingPlaylistAddition = null
                 scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, ids) } }
+                    val newlyAddedIds = ids.filterNot { it in playlist.trackIds }
+                    runCatching { withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, newlyAddedIds) } }
                         .onSuccess {
                             selectedIds = emptySet()
                             refreshLibrary()
-                            SoundprintNotificationCenter.successWithAction(
-                                if (ids.size == 1) "Song added to playlist" else "${ids.size} songs added to playlist",
-                                "Undo"
-                            ) {
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { ids.forEach { id -> library.removeFromPlaylist(playlist.id, id) } } }
-                                        .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Playlist additions undone") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo playlist additions.") }
+                            if (newlyAddedIds.isNotEmpty()) {
+                                SoundprintNotificationCenter.successWithAction(
+                                    if (newlyAddedIds.size == 1) "Song added to playlist" else "${newlyAddedIds.size} songs added to playlist",
+                                    "Undo"
+                                ) {
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { newlyAddedIds.forEach { id -> library.removeFromPlaylist(playlist.id, id) } } }
+                                            .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Playlist additions undone") }
+                                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo playlist additions.") }
+                                    }
                                 }
-                            }
+                            } else SoundprintNotificationCenter.info("Those songs are already in this playlist")
                         }
                         .onFailure { status = it.message ?: "Could not add songs to playlist." }
                 }
