@@ -460,6 +460,74 @@ class MusicLibraryDatabase(context: Context) :
         } finally { db.endTransaction() }
         return affected
     }
+    fun captureSourceUndoSnapshot(sourceUri:String):ByteArray {
+        val root=JSONObject()
+        val ids=mutableListOf<String>()
+        fun rows(table:String,where:String):JSONArray {
+            val result=JSONArray()
+            readableDatabase.rawQuery("SELECT * FROM $table WHERE $where",arrayOf(sourceUri)).use { cursor ->
+                while(cursor.moveToNext()) {
+                    val row=JSONObject()
+                    cursor.columnNames.forEachIndexed { index,name ->
+                        val value:Any?=when(cursor.getType(index)) {
+                            android.database.Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
+                            android.database.Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(index)
+                            android.database.Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(index)
+                            else -> cursor.getString(index)
+                        }
+                        row.put(name,value ?: JSONObject.NULL)
+                    }
+                    if(table=="track_sources") ids += row.optString("track_id")
+                    result.put(row)
+                }
+            }
+            return result
+        }
+        root.put("track_sources",rows("track_sources","source_uri=?"))
+        root.put("library_sources",rows("library_sources","uri=?"))
+        root.put("library_file_sources",rows("library_file_sources","uri=?"))
+        val availability=JSONArray()
+        ids.distinct().forEach { id ->
+            readableDatabase.rawQuery("SELECT id,is_available FROM tracks WHERE id=?",arrayOf(id)).use { c ->
+                if(c.moveToFirst()) availability.put(JSONObject().put("id",c.getString(0)).put("is_available",c.getInt(1)))
+            }
+        }
+        root.put("track_availability",availability)
+        return root.toString().toByteArray(Charsets.UTF_8)
+    }
+    fun restoreSourceUndoSnapshot(snapshot:ByteArray) {
+        val root=JSONObject(snapshot.toString(Charsets.UTF_8))
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            fun restoreRows(table:String) {
+                val rows=root.optJSONArray(table) ?: JSONArray()
+                for(index in 0 until rows.length()) {
+                    val row=rows.getJSONObject(index);val values=ContentValues()
+                    row.keys().forEach { key ->
+                        when(val value=row.opt(key)) {
+                            null,JSONObject.NULL -> values.putNull(key)
+                            is Boolean -> values.put(key,if(value) 1 else 0)
+                            is Int -> values.put(key,value)
+                            is Long -> values.put(key,value)
+                            is Double -> values.put(key,value)
+                            else -> values.put(key,value.toString())
+                        }
+                    }
+                    db.insertWithOnConflict(table,null,values,SQLiteDatabase.CONFLICT_REPLACE)
+                }
+            }
+            restoreRows("library_sources")
+            restoreRows("library_file_sources")
+            restoreRows("track_sources")
+            val availability=root.optJSONArray("track_availability") ?: JSONArray()
+            for(index in 0 until availability.length()) {
+                val row=availability.getJSONObject(index)
+                db.update("tracks",ContentValues().apply { put("is_available",row.optInt("is_available")) },"id=?",arrayOf(row.getString("id")))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     fun saveFileSource(uri:String,name:String) {
         writableDatabase.insertWithOnConflict("library_file_sources",null,ContentValues().apply {
             put("uri",uri);put("display_name",name);put("last_scanned_at",System.currentTimeMillis())
@@ -1713,6 +1781,8 @@ class MusicLibraryRepository(context:Context) {
     fun sources()=db.sources()
     fun fileSources()=db.fileSources()
     fun allSources():List<MusicLibrarySource> = sources() + fileSources().map { MusicLibrarySource(it.first,it.second,0L) }
+    fun captureSourceUndoSnapshot(sourceUri:String):ByteArray = db.captureSourceUndoSnapshot(sourceUri)
+    fun restoreSourceUndoSnapshot(snapshot:ByteArray) = db.restoreSourceUndoSnapshot(snapshot)
     fun removeSource(sourceUri:String, releasePermission:Boolean = true):Boolean {
         val uri=Uri.parse(sourceUri)
         val released=if (releasePermission) runCatching {
