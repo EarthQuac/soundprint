@@ -739,13 +739,22 @@ internal fun SoundprintSongsLibraryScreen(
                 confirmEmptyBin = false
                 recycleActionBusy = true
                 scope.launch {
+                    val snapshot = runCatching { withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(library) } }
                     runCatching {
+                        val backup = snapshot.getOrThrow()
                         withContext(Dispatchers.IO) { library.emptyRecycleBin() }
                         refreshLibrary()
-                    }.onSuccess {
-                        SoundprintNotificationCenter.success("Recycle Bin deleted", "$deleteCount songs were permanently removed from Soundprint's library. They cannot be restored.")
+                        backup
+                    }.onSuccess { backup ->
+                        SoundprintNotificationCenter.successWithAction("Recycle Bin emptied", "Undo") {
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(library, backup) } }
+                                    .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Recycle Bin restored") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the Recycle Bin.") }
+                            }
+                        }
                     }.onFailure { error ->
-                        SoundprintNotificationCenter.error("Could not delete Recycle Bin", error.message ?: "Please try again.")
+                        SoundprintNotificationCenter.error("Could not empty Recycle Bin", error.message ?: "Please try again.")
                     }
                     recycleActionBusy = false
                 }
