@@ -2651,21 +2651,16 @@ private fun HomeScreen(
     }
 
     recycleConfirmationTrack?.let { track ->
-        SoundprintDialog(
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.MOVE_TRACK_TO_RECYCLE_BIN,
+            itemName = track.title,
             context = SoundprintTabContext.SETTINGS,
-            title = "Move song to Recycle Bin?",
-            icon = SoundprintIcons.Trash2,
-            onDismissRequest = { recycleConfirmationTrack = null },
-            subtitle = "\"" + track.title + "\" will be removed from your library and playback queue. You can restore it from the Recycle Bin for 30 days. The original audio file on your device will not be deleted.",
-            content = { Spacer(Modifier.height(1.dp)) },
-            actions = {
-                TextButton(onClick = { recycleConfirmationTrack = null }) { Text("Cancel") }
-                TextButton(onClick = {
-                    libraryManager.moveToRecycleBin(track.id)
-                    playback.removeTrackFromQueue(track.id)
-                    recycleConfirmationTrack = null
-                    refreshVersion++
-                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            onDismiss = { recycleConfirmationTrack = null },
+            onConfirm = {
+                libraryManager.moveToRecycleBin(track.id)
+                playback.removeTrackFromQueue(track.id)
+                recycleConfirmationTrack = null
+                refreshVersion++
             }
         )
     }
@@ -3012,29 +3007,26 @@ private fun ArtistHomeScreen(
     }
 
     recycleTrack?.let { target ->
-        SoundprintDialog(
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.MOVE_TRACK_TO_RECYCLE_BIN,
+            itemName = target.title,
             context = SoundprintTabContext.LIBRARY,
-            title = "Move to Recycle Bin?",
-            icon = SoundprintIcons.Trash2,
-            onDismissRequest = { if (!busy) recycleTrack = null },
-            subtitle = "“${target.title}” will leave your library. Its original audio file will not be deleted.",
-            content = { Spacer(Modifier.height(1.dp)) },
-            actions = {
-                androidx.compose.material3.TextButton(enabled = !busy, onClick = { recycleTrack = null }) { Text("Cancel") }
-                androidx.compose.material3.TextButton(enabled = !busy, onClick = {
-                    scope.launch {
-                        busy = true
-                        runCatching { withContext(Dispatchers.IO) { libraryManager.moveToRecycleBin(target.id, "Removed from artist view") } }
-                            .onSuccess {
-                                playback.removeTrackFromQueue(target.id)
-                                recycleTrack = null
-                                refreshVersion++
-                                SoundprintNotificationCenter.success("Moved to Recycle Bin")
-                            }
-                            .onFailure { actionError = it.message ?: "Could not move song to Recycle Bin." }
-                        busy = false
-                    }
-                }) { Text("Move to Recycle Bin", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
+            onDismiss = { if (!busy) recycleTrack = null },
+            confirmEnabled = !busy,
+            busy = busy,
+            onConfirm = {
+                scope.launch {
+                    busy = true
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.moveToRecycleBin(target.id, "Removed from artist view") } }
+                        .onSuccess {
+                            playback.removeTrackFromQueue(target.id)
+                            recycleTrack = null
+                            refreshVersion++
+                            SoundprintNotificationCenter.success("Moved to Recycle Bin")
+                        }
+                        .onFailure { actionError = it.message ?: "Could not move song to Recycle Bin." }
+                    busy = false
+                }
             }
         )
     }
