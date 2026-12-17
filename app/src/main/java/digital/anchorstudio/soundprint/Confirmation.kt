@@ -271,3 +271,7 @@ internal fun captureSoundprintUndoSnapshot(library: MusicLibraryManager): ByteAr
 internal fun restoreSoundprintUndoSnapshot(library: MusicLibraryManager, snapshot: ByteArray) {
     ByteArrayInputStream(snapshot).use { input -> library.restoreBackup(input, replaceExisting = true) }
 }
+
+internal fun restoreSoundprintHistoryUndoSnapshot(library: MusicLibraryManager, snapshot: ByteArray) {
+    ByteArrayInputStream(snapshot).use { input -> library.restoreListeningHistoryUndoBackup(input) }
+}
