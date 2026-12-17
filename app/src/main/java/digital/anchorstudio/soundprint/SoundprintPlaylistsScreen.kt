@@ -1332,30 +1332,40 @@ private fun PlaylistDetailNative(
             busy = busy,
             onConfirm = {
                 busy = true
-                runCatching {
-                    libraryManager.removeFromPlaylist(selected.id, target.id)
-                    libraryManager.moveToRecycleBin(target.id, "Removed from playlist")
-                    playback.removeTrackFromQueue(target.id)
-                }.onSuccess {
-                    recycleTrack = null
-                    refresh++
-                    onChanged()
-                    SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
-                        runCatching {
-                            libraryManager.restoreFromRecycleBin(target.id)
-                            libraryManager.addToPlaylist(selected.id, listOf(target.id))
-                        }.onSuccess {
-                            refresh++
-                            onChanged()
-                            SoundprintNotificationCenter.success("Song restored to playlist")
-                        }.onFailure {
-                            SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.")
+                scope.launch {
+                    val snapshot = runCatching { withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) } }
+                        .getOrElse {
+                            actionError = it.message ?: "Could not prepare undo."
+                            busy = false
+                            return@launch
                         }
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            libraryManager.removeFromPlaylist(selected.id, target.id)
+                            libraryManager.moveToRecycleBin(target.id, "Removed from playlist")
+                        }
+                        playback.removeTrackFromQueue(target.id)
+                    }.onSuccess {
+                        recycleTrack = null
+                        refresh++
+                        onChanged()
+                        SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) } }
+                                    .onSuccess {
+                                        refresh++
+                                        onChanged()
+                                        SoundprintNotificationCenter.success("Song restored to playlist")
+                                    }.onFailure {
+                                        SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.")
+                                    }
+                            }
+                        }
+                    }.onFailure {
+                        actionError = it.message ?: "Could not move song to Recycle Bin."
                     }
-                }.onFailure {
-                    actionError = it.message ?: "Could not move song to Recycle Bin."
+                    busy = false
                 }
-                busy = false
             }
         )
     }
