@@ -687,10 +687,18 @@ fun SoundprintPlaylistsScreen(
             context = SoundprintTabContext.PLAYLIST,
             onDismiss = { deletePlaylistId = null },
             onConfirm = {
+                val previousPreset = playlistPresetStore.get(id)
                 playlistPresetStore.delete(id)
                 libraryManager.deletePlaylist(id)
                 deletePlaylistId = null
                 refreshVersion++
+                if (target != null) SoundprintNotificationCenter.successWithAction("Playlist deleted", "Undo") {
+                    runCatching {
+                        val restoredId = libraryManager.createPlaylist(target.name, target.trackIds)
+                        if (previousPreset != null) playlistPresetStore.set(restoredId, previousPreset)
+                    }.onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Playlist restored") }
+                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playlist.") }
+                }
             }
         )
     }
@@ -702,10 +710,18 @@ fun SoundprintPlaylistsScreen(
             context = SoundprintTabContext.PLAYLIST,
             onDismiss = { deleteSmartPlaylistId = null },
             onConfirm = {
+                val previousPreset = playlistPresetStore.get(id)
                 playlistPresetStore.delete(id)
                 libraryManager.deleteSmartPlaylist(id)
                 deleteSmartPlaylistId = null
                 refreshVersion++
+                if (target != null) SoundprintNotificationCenter.successWithAction("Smart playlist deleted", "Undo") {
+                    runCatching {
+                        libraryManager.saveSmartPlaylist(target)
+                        if (previousPreset != null) playlistPresetStore.set(target.id, previousPreset)
+                    }.onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Smart playlist restored") }
+                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the smart playlist.") }
+                }
             }
         )
     }
