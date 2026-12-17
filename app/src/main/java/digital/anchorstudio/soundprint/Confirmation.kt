@@ -311,6 +311,34 @@ internal fun captureSoundprintUndoSnapshot(library: MusicLibraryManager): ByteAr
  * Captures only records that Empty Recycle Bin will delete. Undo merges these rows back
  * instead of replacing the user's entire library with a stale full-library snapshot.
  */
+/**
+ * Captures only listening-history events and the per-track counters that Clear History resets.
+ * The restore path updates those fields only, leaving song metadata and all other library rows alone.
+ */
+internal fun captureSoundprintHistoryUndoSnapshot(library: MusicLibraryManager): ByteArray {
+    val output = ByteArrayOutputStream()
+    library.writeBackup(output)
+    val root = org.json.JSONObject(output.toByteArray().toString(Charsets.UTF_8))
+    val tables = root.getJSONObject("tables")
+    val tracks = tables.optJSONArray("tracks") ?: org.json.JSONArray()
+    val stats = org.json.JSONArray()
+    for (index in 0 until tracks.length()) {
+        val row = tracks.getJSONObject(index)
+        val plays = row.optInt("play_count")
+        val lastPlayed = if (row.isNull("last_played_at")) org.json.JSONObject.NULL else row.opt("last_played_at")
+        if (plays > 0 || lastPlayed != org.json.JSONObject.NULL) {
+            stats.put(org.json.JSONObject().put("id",row.getString("id")).put("play_count",plays).put("last_played_at",lastPlayed))
+        }
+    }
+    tables.put("tracks",stats)
+    val management = root.optJSONObject("managementTables") ?: org.json.JSONObject()
+    val history = management.optJSONArray("history_events") ?: org.json.JSONArray()
+    val onlyHistory = org.json.JSONObject().put("history_events",history)
+    management.keys().asSequence().toList().forEach { key -> if(key!="history_events") onlyHistory.put(key,org.json.JSONArray()) }
+    root.put("managementTables",onlyHistory)
+    return root.toString().toByteArray(Charsets.UTF_8)
+}
+
 internal fun captureRecycleBinUndoSnapshot(library: MusicLibraryManager, entries: List<RecycleBinEntry>): ByteArray {
     val output = ByteArrayOutputStream()
     library.writeBackup(output)
