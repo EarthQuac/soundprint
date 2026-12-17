@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +103,7 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
         }
         return
     }
+    val scope = rememberCoroutineScope()
     var range by remember { mutableStateOf(StatsRange.WEEK) }
     var refresh by remember { mutableIntStateOf(0) }
     var resetDialog by remember { mutableStateOf(false) }
@@ -214,10 +216,33 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
         context = SoundprintTabContext.SETTINGS,
         onDismiss = { resetDialog = false },
         onConfirm = {
-            runCatching { libraryManager.clearListeningHistory() }
-                .onSuccess { refresh++ }
-                .onFailure { SoundprintNotificationCenter.error("Could not reset listening statistics", it.message ?: "Please try again.") }
             resetDialog = false
+            scope.launch {
+                val backup = runCatching {
+                    withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) }
+                }.getOrElse {
+                    SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Listening history was not cleared.")
+                    return@launch
+                }
+                SoundprintNotificationCenter.loading("Clearing listening history")
+                runCatching { withContext(Dispatchers.IO) { libraryManager.clearListeningHistory() } }
+                    .onSuccess {
+                        refresh++
+                        SoundprintNotificationCenter.successWithAction("Listening history cleared", "Undo") {
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { restoreSoundprintHistoryUndoSnapshot(libraryManager, backup) }
+                                }.onSuccess {
+                                    refresh++
+                                    SoundprintNotificationCenter.success("Listening history restored")
+                                }.onFailure {
+                                    SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore listening history.")
+                                }
+                            }
+                        }
+                    }
+                    .onFailure { SoundprintNotificationCenter.error("Could not reset listening statistics", it.message ?: "Please try again.") }
+            }
         }
     )
 }
