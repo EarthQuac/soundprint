@@ -138,7 +138,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         SoundprintNotificationCenter.loading("Preparing audio tag update")
         try {
             val result = withContext(Dispatchers.IO) {
-                overwriteOriginalAudioTags(context.applicationContext, request, access.canWriteSoundprintArtworkToFile)
+                overwriteOriginalAudioTags(context.applicationContext, request, access.canWriteSoundprintArtworkToFile, retainRecoveryBackupOnSuccess = true)
             }
             val metadataSync = try {
                 withContext(Dispatchers.IO) {
@@ -174,7 +174,29 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 "Audio metadata on your phone has been updated."
             }) + " The song audio was not changed." +
                 if (metadataSync.isFailure || fileStatsSync.isFailure) " The library may need a rescan." else ""
-            showSuccessAndClose(successCopy)
+            val recovery = result.recoveryBackup
+            if (recovery != null) {
+                status = null
+                SoundprintNotificationCenter.successWithAction(successCopy, "Undo") {
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                val restoredBytes = restoreSoundprintAudioTagRecoveryBackup(context.applicationContext, recovery)
+                                library.updateSongMetadata(libraryTrack)
+                                library.updateAudioTagFileStats(libraryTrack.id, restoredBytes)
+                            }
+                        }.onSuccess {
+                            refresh++
+                            SoundprintNotificationCenter.success("Original audio metadata restored")
+                        }.onFailure {
+                            SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the original audio metadata.")
+                        }
+                    }
+                }
+                onBack()
+            } else {
+                showSuccessAndClose(successCopy)
+            }
         } finally { saving = false }
     }
 
