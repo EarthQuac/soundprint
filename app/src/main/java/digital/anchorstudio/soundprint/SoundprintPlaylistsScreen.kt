@@ -684,7 +684,6 @@ fun SoundprintPlaylistsScreen(
         onConfirm = {
             val createdId = libraryManager.createPlaylist(playlistName.trim())
             if (newPlaylistStyle != "custom" && proAccess.entitled) playlistPresetStore.set(createdId, playlistPresetForStyle(newPlaylistStyle))
-            val createdName = playlistName.trim()
             playlistName = ""
             newPlaylistStyle = "custom"
             confirmCreatePlaylist = false
