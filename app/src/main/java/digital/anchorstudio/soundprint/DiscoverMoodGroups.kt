@@ -41,5 +41,8 @@ internal val discoverMoments = listOf(
 
 internal val discoverInstrumentalVibeIds = listOf("focus", "sleep")
 
+internal fun clapInstrumentalScore(profile: ClapMoodProfile?, correction: String?): Float? =
+    discoverInstrumentalVibeIds.mapNotNull { clapMoodMatchScore(profile, correction, it) }.maxOrNull()
+
 internal fun clapSoundsInstrumental(profile: ClapMoodProfile?, correction: String?): Boolean =
-    discoverInstrumentalVibeIds.any { clapMoodMatchScore(profile, correction, it) != null }
+    clapInstrumentalScore(profile, correction) != null
