@@ -5,13 +5,209 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaCodecList
+import android.media.MediaMuxer
+import android.media.MediaCodecInfo
+import android.os.Build
 import android.net.Uri
 import java.io.File
 import java.io.RandomAccessFile
+import java.io.FileInputStream
+import java.nio.channels.FileChannel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal enum class SoundprintAudioExportFormat(
+    val label: String,
+    val extension: String,
+    val mimeType: String,
+    val encoderMime: String
+) {
+    WAV("WAV · Lossless", "wav", "audio/wav", "audio/raw"),
+    FLAC("FLAC · Lossless", "flac", "audio/flac", "audio/flac"),
+    M4A("AAC · M4A", "m4a", "audio/mp4", "audio/mp4a-latm")
+}
+
+internal fun availableSoundprintAudioExportFormats(context: Context): List<SoundprintAudioExportFormat> {
+    val formats = mutableListOf(SoundprintAudioExportFormat.WAV)
+    val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+    for (format in listOf(SoundprintAudioExportFormat.FLAC, SoundprintAudioExportFormat.M4A)) {
+        val supported = runCatching {
+            codecs.codecInfos.any { info ->
+                info.isEncoder && info.supportedTypes.any { it.equals(format.encoderMime, ignoreCase = true) }
+            }
+        }.getOrDefault(false)
+        if (supported) formats += format
+    }
+    return formats
+}
+
+/**
+ * Converts a track to a real encoded format. WAV is PCM; FLAC and AAC use the
+ * Android platform encoders. MP3 is intentionally not advertised: Android
+ * guarantees MP3 decoding, not MP3 encoding.
+ */
+internal suspend fun convertAudio(
+    context: Context,
+    source: Uri,
+    destination: Uri,
+    format: SoundprintAudioExportFormat
+): Long = withContext(Dispatchers.IO) {
+    require(!isSameAudioFile(context, source, destination)) {
+        "Choose a new destination. The original audio file cannot be overwritten."
+    }
+    require(source != destination) { "Choose a new destination. The original audio cannot be overwritten." }
+    val decoded = File.createTempFile("soundprint-decode-", ".wav", context.cacheDir)
+    val encoded = File.createTempFile("soundprint-encode-", ".${format.extension}", context.cacheDir)
+    var destinationOpened = false
+    try {
+        decodeToWav(context, source, decoded)
+        when (format) {
+            SoundprintAudioExportFormat.WAV -> decoded.copyTo(encoded, overwrite = true)
+            SoundprintAudioExportFormat.FLAC,
+            SoundprintAudioExportFormat.M4A -> encodeWav(context, decoded, encoded, format)
+        }
+        val output = context.contentResolver.openOutputStream(destination, "wt")
+            ?: error("Android could not create the converted audio file.")
+        destinationOpened = true
+        output.use { target -> encoded.inputStream().buffered().use { it.copyTo(target, 128 * 1024) }; target.flush() }
+        encoded.length()
+    } catch (failure: Exception) {
+        if (destinationOpened) runCatching { context.contentResolver.delete(destination, null, null) }
+        throw failure
+    } finally {
+        decoded.delete()
+        encoded.delete()
+    }
+}
+
+private fun encodeWav(context: Context, wav: File, destination: File, format: SoundprintAudioExportFormat) {
+    val input = RandomAccessFile(wav, "r")
+    val sampleRate: Int
+    val channels: Int
+    val dataBytes: Long
+    input.use {
+        require(String(ByteArray(4).also { b -> it.readFully(b) }, Charsets.US_ASCII) == "RIFF") { "Invalid intermediate WAV." }
+        it.seek(22L)
+        channels = it.readUnsignedShort()
+        sampleRate = Integer.reverseBytes(it.readInt())
+        it.seek(40L)
+        dataBytes = Integer.toUnsignedLong(Integer.reverseBytes(it.readInt()))
+        it.seek(44L)
+    }
+    require(channels in 1..2) { "Audio export supports mono and stereo tracks." }
+    require(sampleRate in 8_000..48_000 || format == SoundprintAudioExportFormat.WAV) {
+        "FLAC and AAC export currently support sample rates up to 48 kHz."
+    }
+    val mime = if (format == SoundprintAudioExportFormat.FLAC) "audio/flac" else "audio/mp4a-latm"
+    val codecFormat = MediaFormat.createAudioFormat(mime, sampleRate, channels).apply {
+        setInteger(MediaFormat.KEY_BIT_RATE, if (format == SoundprintAudioExportFormat.FLAC) 0 else 192_000)
+        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+        setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+        if (format == SoundprintAudioExportFormat.M4A) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+    }
+    val codecName = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(codecFormat)
+        ?: error("This device does not provide a compatible ${format.label} encoder.")
+    val encoder = MediaCodec.createByCodecName(codecName)
+    var muxer: MediaMuxer? = null
+    var muxerStarted = false
+    var trackIndex = -1
+    var flacHeaderWritten = false
+    var inputEnded = false
+    var outputEnded = false
+    var queuedBytes = 0L
+    val frameBytes = channels * 2
+    try {
+        if (format == SoundprintAudioExportFormat.M4A) {
+            muxer = MediaMuxer(destination.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        }
+        encoder.configure(codecFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        encoder.start()
+        FileInputStream(wav).channel.use { channel ->
+            channel.position(44L)
+            while (!outputEnded) {
+                if (!inputEnded) {
+                    val index = encoder.dequeueInputBuffer(10_000)
+                    if (index >= 0) {
+                        val buffer = encoder.getInputBuffer(index) ?: error("Encoder input buffer unavailable.")
+                        buffer.clear()
+                        val remaining = dataBytes - queuedBytes
+                        if (remaining <= 0L) {
+                            encoder.queueInputBuffer(index, 0, 0, queuedBytes * 1_000_000L / (sampleRate * frameBytes), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEnded = true
+                        } else {
+                            val count = minOf(buffer.remaining().toLong(), remaining).toInt()
+                            val aligned = count - count % frameBytes
+                            require(aligned > 0) { "The encoder returned an input buffer that is too small." }
+                            buffer.limit(aligned)
+                            var read = 0
+                            while (read < aligned) {
+                                val n = channel.read(buffer)
+                                if (n < 0) break
+                                read += n
+                            }
+                            require(read == aligned) { "The decoded audio ended unexpectedly." }
+                            val pts = queuedBytes * 1_000_000L / (sampleRate * frameBytes)
+                            encoder.queueInputBuffer(index, 0, aligned, pts, 0)
+                            queuedBytes += aligned
+                        }
+                    }
+                }
+                val info = MediaCodec.BufferInfo()
+                when (val index = encoder.dequeueOutputBuffer(info, 10_000)) {
+                    MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
+                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val outputFormat = encoder.outputFormat
+                        if (format == SoundprintAudioExportFormat.M4A) {
+                            trackIndex = muxer!!.addTrack(outputFormat)
+                            muxer.start()
+                            muxerStarted = true
+                        } else {
+                            val csd = outputFormat.getByteBuffer("csd-0")
+                                ?: error("The FLAC encoder did not provide its required STREAMINFO header.")
+                            val header = ByteArray(csd.remaining())
+                            csd.get(header)
+                            require(header.size >= 42 && header.copyOfRange(0, 4).contentEquals("fLaC".toByteArray(Charsets.US_ASCII))) {
+                                "The device FLAC encoder returned an invalid stream header."
+                            }
+                            destination.outputStream().use { it.write(header) }
+                            flacHeaderWritten = true
+                        }
+                    }
+                    else -> if (index >= 0) {
+                        val buffer = encoder.getOutputBuffer(index)
+                        if (buffer != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            buffer.position(info.offset)
+                            buffer.limit(info.offset + info.size)
+                            if (format == SoundprintAudioExportFormat.M4A) {
+                                require(muxerStarted && trackIndex >= 0) { "AAC encoder did not initialize its MP4 track." }
+                                muxer!!.writeSampleData(trackIndex, buffer, info)
+                            } else {
+                                require(flacHeaderWritten) { "FLAC stream header was not produced." }
+                                destination.appendBytes(ByteArray(info.size).also { buffer.get(it) })
+                            }
+                        }
+                        outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                        encoder.releaseOutputBuffer(index, false)
+                    }
+                }
+            }
+        }
+        if (format == SoundprintAudioExportFormat.FLAC) require(flacHeaderWritten && destination.length() > 42L) {
+            "The FLAC encoder did not produce a complete audio stream."
+        }
+        if (format == SoundprintAudioExportFormat.M4A) require(muxerStarted && destination.length() > 0L) {
+            "The AAC encoder did not produce an M4A file."
+        }
+    } finally {
+        runCatching { encoder.stop() }
+        runCatching { encoder.release() }
+        if (muxerStarted) runCatching { muxer?.stop() }
+        runCatching { muxer?.release() }
+    }
+}
 
 /**
  * Decodes a supported source audio stream and writes standard 16-bit PCM WAV.
