@@ -2661,6 +2661,11 @@ private fun HomeScreen(
                 playback.removeTrackFromQueue(track.id)
                 recycleConfirmationTrack = null
                 refreshVersion++
+                SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
+                    runCatching { libraryManager.restoreFromRecycleBin(track.id) }
+                        .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Song restored") }
+                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                }
             }
         )
     }
