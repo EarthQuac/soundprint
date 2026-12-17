@@ -1015,7 +1015,7 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().putBoolean("folder_watch_enabled", false).apply()
                         withContext(Dispatchers.IO) { libraryManager.clearAllLibraryData() }
                         refreshLibraryState()
-                        libraryStatus = "Library cleared. Your saved music locations are kept, so use Rescan folders to rebuild your library. Original audio files are untouched."
+                        libraryStatus = "Library cleared."
                     },
                     onProArtworkAvailable = { customArtworkOfferOpen = true }
                 )
@@ -4437,7 +4437,10 @@ private fun SettingsScreen(
                                 runCatching {
                                     withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
                                 }.onSuccess {
-                                    onRescan()
+                                    // The snapshot is the exact library state from immediately before
+                                    // Clear Library. Never rescan device storage here: that would import
+                                    // every audio file Android can see, not just the user's old library.
+                                    withContext(Dispatchers.Main) { refreshLibraryState() }
                                     SoundprintNotificationCenter.success("Library restored")
                                 }.onFailure {
                                     SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the library.")
