@@ -99,6 +99,7 @@ internal fun VibeBlenderPanel(
     var saving by remember { mutableStateOf(false) }
     var playlistName by remember { mutableStateOf("Work out × Feel good × Energize") }
     var savedName by remember { mutableStateOf<String?>(null) }
+    var confirmSavePlaylist by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
@@ -297,6 +298,35 @@ internal fun VibeBlenderPanel(
         }
     }
 
+    if (confirmSavePlaylist) {
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS,
+            itemName = playlistName.trim(),
+            itemCount = matches.size,
+            context = SoundprintTabContext.DISCOVER,
+            onDismiss = { confirmSavePlaylist = false },
+            onConfirm = {
+                confirmSavePlaylist = false
+                val safeName = playlistName.trim()
+                val trackIds = matches.map { it.track.id }
+                runCatching { libraryManager.createPlaylist(safeName, trackIds) }
+                    .onSuccess { createdId ->
+                        savedName = safeName
+                        saveError = null
+                        SoundprintNotificationCenter.successWithAction("Playlist saved", "Undo") {
+                            runCatching { libraryManager.deletePlaylist(createdId) }
+                                .onSuccess {
+                                    savedName = null
+                                    SoundprintNotificationCenter.success("Playlist save undone")
+                                }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the saved playlist.") }
+                        }
+                    }
+                    .onFailure { saveError = it.message ?: "Playlist could not be saved. Try again." }
+            }
+        )
+    }
+
     if (saving) {
         AlertDialog(
             onDismissRequest = { saving = false },
@@ -317,9 +347,8 @@ internal fun VibeBlenderPanel(
                     }
                     val safeName = playlistName.trim()
                     if (safeName.isBlank() || matches.isEmpty()) return@TextButton
-                    runCatching { libraryManager.createPlaylist(safeName, matches.map { it.track.id }) }
-                        .onSuccess { savedName = safeName; saving = false; saveError = null }
-                        .onFailure { saveError = it.message ?: "Playlist could not be saved. Try again." }
+                    confirmSavePlaylist = true
+                    saving = false
                 }, enabled = playlistName.isNotBlank() && matches.isNotEmpty() && !loading) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { saving = false }) { Text("Cancel") } }
