@@ -72,6 +72,30 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         onBack()
     }
 
+    fun finishTaggedCopy(copyTrack: MusicTrack, addedToLibrary: Boolean) {
+        status = null
+        SoundprintNotificationCenter.successWithAction(
+            if (addedToLibrary) "Tagged copy saved and added to your library" else "Tagged copy saved",
+            "Undo"
+        ) {
+            scope.launch {
+                runCatching {
+                    val deleted = withContext(Dispatchers.IO) {
+                        context.contentResolver.delete(Uri.parse(copyTrack.uri), null, null)
+                    }
+                    check(deleted > 0) { "Android could not delete the saved copy." }
+                    if (addedToLibrary) withContext(Dispatchers.IO) { library.removeTrackRecord(copyTrack.id) }
+                }.onSuccess {
+                    refresh++
+                    SoundprintNotificationCenter.success("Tagged copy deleted")
+                }.onFailure {
+                    SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not delete the saved copy.")
+                }
+            }
+        }
+        onBack()
+    }
+
     fun notifyResult(message: String, isError: Boolean = false) {
         status = message // Also refreshes recovery-backup state when a recovery warning is reported.
         if (isError) SoundprintNotificationCenter.error(message)
@@ -600,7 +624,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             context = SoundprintTabContext.AUDIO_EDITOR,
             onDismissRequest = {
                 savedCopyForLibrary = null
-                scope.launch { showSuccessAndClose("Tagged copy saved. The original was left untouched.") }
+                finishTaggedCopy(copyTrack, addedToLibrary = false)
             },
             content = {
                 Text(
@@ -615,7 +639,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                     "Not now",
                     onClick = {
                         savedCopyForLibrary = null
-                        scope.launch { showSuccessAndClose("Tagged copy saved. The original was left untouched.") }
+                        finishTaggedCopy(copyTrack, addedToLibrary = false)
                     }
                 ),
                 SoundprintTabAction(
@@ -627,7 +651,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         savedCopyForLibrary = null
                         if (addResult.isSuccess) {
                             refresh++
-                            scope.launch { showSuccessAndClose("Tagged copy saved and added to your Soundprint library.") }
+                            finishTaggedCopy(copyTrack, addedToLibrary = true)
                         } else {
                             notifyResult(addResult.exceptionOrNull()?.message ?: "The copy was saved, but could not be added to the library.", isError = true)
                         }
