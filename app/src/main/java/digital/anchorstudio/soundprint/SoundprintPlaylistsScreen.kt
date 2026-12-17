@@ -822,6 +822,8 @@ private fun PlaylistDetailNative(
     var playlist by remember { mutableStateOf<ManagedPlaylist?>(null) }
     var albumChoices by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
     var albumPickerTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingAddTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingAlbumAddition by remember { mutableStateOf<Pair<MusicTrack, LibraryAlbum>?>(null) }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -1113,7 +1115,10 @@ private fun PlaylistDetailNative(
         existingIds = selected?.trackIds.orEmpty(),
         query = candidateQuery,
         onQuery = { candidateQuery = it },
-        onAdd = { id -> libraryManager.addToPlaylist(playlistId, listOf(id)); refresh++; onChanged() },
+        onAdd = { id ->
+            pendingAddTrack = libraryTracks.firstOrNull { it.id == id }
+            addOpen = false
+        },
         onDismiss = { addOpen = false }
     )
     albumPickerTrack?.let { target ->
@@ -1132,18 +1137,8 @@ private fun PlaylistDetailNative(
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
                                 .clickable(enabled = !busy) {
-                                    busy = true
-                                    runCatching {
-                                        libraryManager.updateSongMetadata(target.copy(album = albumChoice.name, albumArtist = albumChoice.artist))
-                                    }.onSuccess {
-                                        albumPickerTrack = null
-                                        refresh++
-                                        onChanged()
-                                        SoundprintNotificationCenter.success("Added to " + albumChoice.name)
-                                    }.onFailure {
-                                        actionError = it.message ?: "Could not add song to album."
-                                    }
-                                    busy = false
+                                    pendingAlbumAddition = target to albumChoice
+                                    albumPickerTrack = null
                                 }.padding(horizontal = 9.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1159,6 +1154,51 @@ private fun PlaylistDetailNative(
             },
             actions = {
                 TextButton(enabled = !busy, onClick = { albumPickerTrack = null }) { Text("Cancel") }
+            }
+        )
+    }
+    pendingAddTrack?.let { target ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST,
+            itemName = target.title,
+            context = SoundprintTabContext.PLAYLIST,
+            onDismiss = { pendingAddTrack = null },
+            onConfirm = {
+                pendingAddTrack = null
+                runCatching { libraryManager.addToPlaylist(playlistId, listOf(target.id)) }
+                    .onSuccess {
+                        refresh++
+                        onChanged()
+                        SoundprintNotificationCenter.successWithAction("Added to playlist", "Undo") {
+                            runCatching { libraryManager.removeFromPlaylist(playlistId, target.id) }
+                                .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Song removed from playlist") }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the addition.") }
+                        }
+                    }
+                    .onFailure { actionError = it.message ?: "Could not add song to playlist." }
+            }
+        )
+    }
+    pendingAlbumAddition?.let { (target, albumChoice) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.ADD_TRACK_TO_ALBUM,
+            itemName = target.title,
+            context = SoundprintTabContext.PLAYLIST,
+            onDismiss = { pendingAlbumAddition = null },
+            onConfirm = {
+                pendingAlbumAddition = null
+                val updated = target.copy(album = albumChoice.name, albumArtist = albumChoice.artist)
+                runCatching { libraryManager.updateSongMetadata(updated) }
+                    .onSuccess {
+                        refresh++
+                        onChanged()
+                        SoundprintNotificationCenter.successWithAction("Added to " + albumChoice.name, "Undo") {
+                            runCatching { libraryManager.updateSongMetadata(target) }
+                                .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous album restored") }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous album.") }
+                        }
+                    }
+                    .onFailure { actionError = it.message ?: "Could not add song to album." }
             }
         )
     }
