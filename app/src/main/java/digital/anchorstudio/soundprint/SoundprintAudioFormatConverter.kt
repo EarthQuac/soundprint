@@ -100,7 +100,7 @@ private class WavPcmSource(private val file: File) : PcmSource, AutoCloseable {
 
     init {
         input.seek(22L)
-        channels = input.readUnsignedShort()
+        channels = java.lang.Short.reverseBytes(input.readShort()).toInt() and 0xffff
         val sampleRate = Integer.reverseBytes(input.readInt())
         input.seek(34L)
         val bitDepth = java.lang.Short.reverseBytes(input.readShort()).toInt() and 0xffff
@@ -155,7 +155,7 @@ private fun encodeWav(context: Context, wav: File, destination: File, format: So
     input.use {
         require(String(ByteArray(4).also { b -> it.readFully(b) }, Charsets.US_ASCII) == "RIFF") { "Invalid intermediate WAV." }
         it.seek(22L)
-        channels = it.readUnsignedShort()
+        channels = java.lang.Short.reverseBytes(it.readShort()).toInt() and 0xffff
         sampleRate = Integer.reverseBytes(it.readInt())
         it.seek(40L)
         dataBytes = Integer.toUnsignedLong(Integer.reverseBytes(it.readInt()))
