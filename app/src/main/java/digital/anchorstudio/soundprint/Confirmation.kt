@@ -17,6 +17,7 @@ internal enum class SoundprintConfirmationAction {
     MOVE_TRACK_TO_ALBUM,
     SAVE_SONG_METADATA,
     SAVE_EQ_PRESET,
+    SAVE_SMART_PLAYLIST,
     OVERWRITE_AUDIO_METADATA,
     OVERWRITE_EQ_PRESET,
     SAVE_SMART_PLAYLIST_CHANGES,
@@ -91,6 +92,11 @@ private fun confirmationCopy(
             "Overwrite saved EQ preset?",
             "A preset named “$name” already exists. Replace its saved equalizer settings with the current settings?",
             "Overwrite preset", SoundprintIcons.Save
+        )
+        SoundprintConfirmationAction.SAVE_SMART_PLAYLIST -> ConfirmationCopy(
+            "Save smart playlist?",
+            "Create “$name” with these rules and matching settings? You can edit or delete it later.",
+            "Save playlist", SoundprintIcons.Save
         )
         SoundprintConfirmationAction.SAVE_SMART_PLAYLIST_CHANGES -> ConfirmationCopy(
             "Save changes to smart playlist?",
