@@ -908,9 +908,25 @@ class MusicLibraryRepository(context:Context) {
         audioFiles.forEach { file ->
             coroutineContext.ensureActive()
             visited++
-            val existing = db.findByUri(file.uri.toString())
+            val fileUri = file.uri.toString()
+            val existing = db.findByUri(fileUri)
             val currentTitle = file.name ?: "Audio file $visited"
-            if (existing == null) discoveredUris += file.uri.toString() else skipped++
+            if (existing != null) {
+                db.recordTrackSource(existing.id, treeUri.toString(), fileUri, null, true)
+                skipped++
+            } else {
+                // Folder access can expose a different SAF URI for audio already imported
+                // through MediaStore or another picker. Compare the actual file hash so
+                // choosing a watched folder never queues an already-known song again.
+                val contentHash = hashContent(file.uri)
+                val canonicalId = contentHash?.let { db.findCanonicalByHash(it, fileUri) }
+                if (canonicalId != null) {
+                    db.recordTrackSource(canonicalId, treeUri.toString(), fileUri, null, true)
+                    skipped++
+                } else {
+                    discoveredUris += fileUri
+                }
+            }
             onProgress(LibraryScanProgress(
                 sourceName = root.name ?: "Watched folder",
                 visited = visited,
@@ -960,7 +976,13 @@ class MusicLibraryRepository(context:Context) {
                     val track = readMetadata(file, treeUri.toString(), isCustomArtworkEnabled())
                     currentTitle = track.title
                     val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
-                    if (db.upsert(track.copy(duplicateOf = canonical))) imported++ else updated++
+                    if (canonical != null) {
+                        // A matching audio file may already be in the library under a
+                        // different provider URI. Associate this folder source with the
+                        // existing track instead of creating a second library entry.
+                        db.recordTrackSource(canonical, treeUri.toString(), track.uri, null, true)
+                        skipped++
+                    } else if (db.upsert(track)) imported++ else updated++
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
