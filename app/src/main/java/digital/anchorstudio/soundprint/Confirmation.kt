@@ -25,7 +25,7 @@ private data class ConfirmationCopy(
     val title: String,
     val message: String,
     val confirmLabel: String,
-    val icon: Int = SoundprintIcons.AlertTriangle
+    val icon: Int = SoundprintIcons.CircleAlert
 )
 
 private fun confirmationCopy(
