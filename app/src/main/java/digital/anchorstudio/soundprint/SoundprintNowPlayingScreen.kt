@@ -285,6 +285,8 @@ fun SoundprintNowPlayingScreen(
     var tonearm by remember { mutableStateOf(playerPrefs.getBoolean("disc-tonearm", true)) }
     var ambientGlow by remember { mutableStateOf(playerPrefs.getBoolean("disc-glow", true)) }
     var queueOpen by remember { mutableStateOf(false) }
+    var confirmClearQueue by remember { mutableStateOf(false) }
+    var pendingDeleteEqPreset by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(discStyle, discFinish, spin, spinSpeed, tonearm, ambientGlow) {
         playerPrefs.edit().putString("disc-style", discStyle.name).putString("disc-finish", discFinish.name)
             .putBoolean("disc-spin", spin).putInt("disc-speed", spinSpeed)
@@ -1269,7 +1271,7 @@ fun SoundprintNowPlayingScreen(
         title = "Queue · ${queueIds.size}",
         maxWidth = 440.dp,
         actions = {
-            TextButton(onClick = { controller?.clearMediaItems(); queueOpen = false }) { Text("Clear queue", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = { confirmClearQueue = true }) { Text("Clear queue", color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { queueOpen = false }) { Text("Done") }
         }
@@ -1307,6 +1309,19 @@ fun SoundprintNowPlayingScreen(
                 }
             }
         }
+    }
+    if (confirmClearQueue) {
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.CLEAR_PLAYBACK_QUEUE,
+            itemCount = queueIds.size,
+            context = SoundprintTabContext.NOW_PLAYING,
+            onDismiss = { confirmClearQueue = false },
+            onConfirm = {
+                controller?.clearMediaItems()
+                confirmClearQueue = false
+                queueOpen = false
+            }
+        )
     }
     if (aura) AuraModeScreen(
         title = title,
@@ -1654,11 +1669,7 @@ fun SoundprintNowPlayingScreen(
                 ) { Text("Save preset") }
                 val selectedCustomPreset = customEqPresets.firstOrNull { it.name.equals(selectedEqPreset, ignoreCase = true) }
                 if (selectedCustomPreset != null) {
-                    TextButton(onClick = {
-                        customEqPresets = customEqPresets.filterNot { it.name.equals(selectedCustomPreset.name, ignoreCase = true) }
-                        selectedEqPreset = "Custom"
-                        SoundprintNotificationCenter.success("EQ preset deleted", selectedCustomPreset.name)
-                    }) { Text("Delete selected") }
+                    TextButton(onClick = { pendingDeleteEqPreset = selectedCustomPreset.name }) { Text("Delete selected") }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1700,6 +1711,20 @@ private fun ApplyCadenceDialogWindow(blurRadiusDp: androidx.compose.ui.unit.Dp =
                 }
             }
         }
+    }
+    pendingDeleteEqPreset?.let { presetName ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.DELETE_EQ_PRESET,
+            itemName = presetName,
+            context = SoundprintTabContext.NOW_PLAYING,
+            onDismiss = { pendingDeleteEqPreset = null },
+            onConfirm = {
+                customEqPresets = customEqPresets.filterNot { it.name.equals(presetName, ignoreCase = true) }
+                selectedEqPreset = "Custom"
+                pendingDeleteEqPreset = null
+                SoundprintNotificationCenter.success("EQ preset deleted", presetName)
+            }
+        )
     }
 }
 
