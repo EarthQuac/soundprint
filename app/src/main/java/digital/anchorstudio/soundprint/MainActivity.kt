@@ -1022,15 +1022,12 @@ class MainActivity : ComponentActivity() {
                     onBackup = { backupSaver.launch("soundprint-library-backup.json") },
                     onRestore = { backupOpener.launch(arrayOf("application/json")) },
                     onClearLibrary = {
-                        scope.launch {
-                            // Keep the saved folder/file locations and Android read grants so
-                            // Rescan folders can rebuild the library after a clear.
-                            folderWatchEnabled = false
-                            preferences.edit().putBoolean("folder_watch_enabled", false).apply()
-                            withContext(Dispatchers.IO) { libraryManager.clearAllLibraryData() }
-                            refreshLibraryState()
-                            libraryStatus = "Library cleared. Your saved music locations are kept, so use Rescan folders to rebuild your library. Original audio files are untouched."
-                        }
+                        // Keep saved folder/file locations and Android read grants so Rescan can rebuild the library.
+                        folderWatchEnabled = false
+                        preferences.edit().putBoolean("folder_watch_enabled", false).apply()
+                        withContext(Dispatchers.IO) { libraryManager.clearAllLibraryData() }
+                        refreshLibraryState()
+                        libraryStatus = "Library cleared. Your saved music locations are kept, so use Rescan folders to rebuild your library. Original audio files are untouched."
                     },
                     onProArtworkAvailable = { customArtworkOfferOpen = true }
                 )
@@ -1225,7 +1222,7 @@ private fun SoundprintApp(
     onRemoveSource: (String) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
-    onClearLibrary: () -> Unit,
+    onClearLibrary: suspend () -> Unit,
     onProArtworkAvailable: () -> Unit
 ) {
     val appContext = LocalContext.current
@@ -1809,16 +1806,12 @@ private fun SoundprintApp(
                             onBackup = onBackup,
                             onRestore = onRestore,
                             onClearLibrary = {
-                                screenScope.launch {
-                                    clapScanner.clearLibraryState()
-                                    playbackConnection.clearQueue()
-                                    onClearLibrary()
-                                }
+                                clapScanner.clearLibraryState()
+                                playbackConnection.clearQueue()
+                                onClearLibrary()
                             },
                             onClearHistory = {
-                                screenScope.launch {
-                                    withContext(Dispatchers.IO) { libraryManager.clearListeningHistory() }
-                                }
+                                withContext(Dispatchers.IO) { libraryManager.clearListeningHistory() }
                             },
                         )
                         else -> when (screen.removePrefix("tab-").toIntOrNull() ?: 0) {
@@ -3781,8 +3774,8 @@ private fun SettingsScreen(
     onRemoveSource: (String) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
-    onClearLibrary: () -> Unit,
-    onClearHistory: () -> Unit,
+    onClearLibrary: suspend () -> Unit,
+    onClearHistory: suspend () -> Unit,
     watchedFolderName: String?,
     folderWatchEnabled: Boolean,
     folderWatchLastScan: Long,
@@ -4385,18 +4378,29 @@ private fun SettingsScreen(
         onDismiss = { clearDialog = false },
         onConfirm = {
             clearDialog = false
-            val snapshot = runCatching { captureSoundprintUndoSnapshot(libraryManager) }.getOrElse {
-                SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Library was not cleared.")
-                return@SoundprintConfirmationDialog
-            }
-            onClearLibrary()
-            SoundprintNotificationCenter.successWithAction("Library cleared", "Undo") {
-                runCatching { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
+            settingsScope.launch {
+                val snapshot = runCatching {
+                    withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) }
+                }.getOrElse {
+                    SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Library was not cleared.")
+                    return@launch
+                }
+                runCatching { onClearLibrary() }
                     .onSuccess {
-                        onRescan()
-                        SoundprintNotificationCenter.success("Library restored")
+                        SoundprintNotificationCenter.successWithAction("Library cleared", "Undo") {
+                            settingsScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
+                                }.onSuccess {
+                                    onRescan()
+                                    SoundprintNotificationCenter.success("Library restored")
+                                }.onFailure {
+                                    SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the library.")
+                                }
+                            }
+                        }
                     }
-                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the library.") }
+                    .onFailure { SoundprintNotificationCenter.error("Could not clear library", it.message ?: "Please try again.") }
             }
         }
     )
@@ -4406,18 +4410,28 @@ private fun SettingsScreen(
         onDismiss = { historyDialog = false },
         onConfirm = {
             historyDialog = false
-            val snapshot = runCatching { captureSoundprintUndoSnapshot(libraryManager) }.getOrElse {
-                SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "History was not cleared.")
-                return@SoundprintConfirmationDialog
-            }
-            onClearHistory()
-            SoundprintNotificationCenter.successWithAction("Playback history cleared", "Undo") {
-                runCatching { restoreSoundprintHistoryUndoSnapshot(libraryManager, snapshot) }
+            settingsScope.launch {
+                val snapshot = runCatching {
+                    withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) }
+                }.getOrElse {
+                    SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "History was not cleared.")
+                    return@launch
+                }
+                runCatching { onClearHistory() }
                     .onSuccess {
-                        onRescan()
-                        SoundprintNotificationCenter.success("Playback history restored")
+                        SoundprintNotificationCenter.successWithAction("Playback history cleared", "Undo") {
+                            settingsScope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) { restoreSoundprintHistoryUndoSnapshot(libraryManager, snapshot) }
+                                }.onSuccess {
+                                    SoundprintNotificationCenter.success("Playback history restored")
+                                }.onFailure {
+                                    SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore playback history.")
+                                }
+                            }
+                        }
                     }
-                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore playback history.") }
+                    .onFailure { SoundprintNotificationCenter.error("Could not clear playback history", it.message ?: "Please try again.") }
             }
         }
     )
