@@ -1144,6 +1144,18 @@ private fun PlaylistDetailNative(
                     recycleTrack = null
                     refresh++
                     onChanged()
+                    SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
+                        runCatching {
+                            libraryManager.restoreFromRecycleBin(target.id)
+                            libraryManager.addToPlaylist(selected.id, listOf(target.id))
+                        }.onSuccess {
+                            refresh++
+                            onChanged()
+                            SoundprintNotificationCenter.success("Song restored to playlist")
+                        }.onFailure {
+                            SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.")
+                        }
+                    }
                 }.onFailure {
                     actionError = it.message ?: "Could not move song to Recycle Bin."
                 }
