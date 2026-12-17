@@ -847,6 +847,7 @@ private fun PlaylistDetailNative(
     var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var removeFromPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingMoveTrackToPlaylist by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistSongs by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var actionError by remember { mutableStateOf<String?>(null) }
@@ -986,12 +987,7 @@ private fun PlaylistDetailNative(
                                             "Add to queue" -> playback.enqueue(listOf(track))
                                             "Favorite" -> { libraryManager.toggleFavorite(track.id); refresh++ }
                                             "Remove from playlist" -> removeFromPlaylistTrack = track
-                                            "Move to this playlist" -> {
-                                                libraryManager.moveTrackToPlaylist(selected.id, track.id)
-                                                refresh++
-                                                onChanged()
-                                                SoundprintNotificationCenter.success("Moved to " + selected.name)
-                                            }
+                                            "Move to this playlist" -> pendingMoveTrackToPlaylist = track
                                             "Add to album" -> {
                                                 albumChoices = libraryManager.albums()
                                                 albumPickerTrack = track
@@ -1252,6 +1248,37 @@ private fun PlaylistDetailNative(
             busy = busy,
             onDismiss = { if (!busy) editTrack = null },
             onSave = { updated -> pendingSongInfoSave = target to updated }
+        )
+    }
+    pendingMoveTrackToPlaylist?.let { target ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.MOVE_TRACK_TO_PLAYLIST,
+            itemName = target.title,
+            context = SoundprintTabContext.PLAYLIST,
+            onDismiss = { pendingMoveTrackToPlaylist = null },
+            onConfirm = {
+                pendingMoveTrackToPlaylist = null
+                scope.launch {
+                    val snapshot = runCatching { withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) } }
+                        .getOrElse {
+                            SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Song was not moved.")
+                            return@launch
+                        }
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.moveTrackToPlaylist(selected.id, target.id) } }
+                        .onSuccess {
+                            refresh++
+                            onChanged()
+                            SoundprintNotificationCenter.successWithAction("Song moved to playlist", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) } }
+                                        .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous playlist memberships restored") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous playlists.") }
+                                }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not move song to this playlist." }
+                }
+            }
         )
     }
     removeFromPlaylistTrack?.let { target ->
