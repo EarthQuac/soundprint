@@ -370,6 +370,12 @@ class MainActivity : ComponentActivity() {
                     withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(false) }
                 }
             }
+            LaunchedEffect(preferences, libraryManager) {
+                if (!preferences.getBoolean("artwork_uri_names_v1", false)) {
+                    libraryManager.migrateBundledArtworkUris()
+                    preferences.edit().putBoolean("artwork_uri_names_v1", true).apply()
+                }
+            }
             val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
             var libraryTrackCount by remember { mutableIntStateOf(0) }
@@ -407,6 +413,12 @@ class MainActivity : ComponentActivity() {
                     preferences.edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
                     customArtworkOfferOpen = true
                 } else if (!SoundprintProAccess.hasSession() || !proEntitled) customArtworkOfferOpen = false
+            }
+            // Heal songs left without a cover by an interrupted Custom artwork change.
+            LaunchedEffect(proEntitlementLoaded, proEntitled, libraryTrackCount) {
+                if (proEntitlementLoaded && proEntitled && libraryTrackCount > 0 &&
+                    preferences.getBoolean("custom_artwork_enabled", false)
+                ) libraryManager.repairMissingArtwork()
             }
             var linkImportText by remember { mutableStateOf("") }
             var pendingUrlImport by remember { mutableStateOf<String?>(null) }

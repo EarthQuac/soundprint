@@ -307,9 +307,15 @@ internal object SoundprintArtwork {
         R.drawable.art_300
     )
 
-    fun catalogueUris(context: Context): List<String> = resources.map { resource ->
-        "android.resource://${context.packageName}/$resource"
-    }
+    /**
+     * Stored cover URIs use the drawable's NAME (android.resource://pkg/drawable/art_12), never its numeric
+     * id. Android reassigns numeric ids whenever a drawable is added or removed, so ids saved by an older
+     * build can silently point at a different cover (or nothing) after an update.
+     */
+    private fun nameUri(context: Context, resource: Int): String =
+        "android.resource://${context.packageName}/drawable/${context.resources.getResourceEntryName(resource)}"
+
+    fun catalogueUris(context: Context): List<String> = resources.map { nameUri(context, it) }
 
     fun resourceFor(seed: String): Int {
         var hash = 0
@@ -317,14 +323,33 @@ internal object SoundprintArtwork {
         return resources[hash % resources.size]
     }
 
-    fun uri(context: Context, seed: String): String =
-        "android.resource://${context.packageName}/${resourceFor(seed)}"
+    fun uri(context: Context, seed: String): String = nameUri(context, resourceFor(seed))
+
+    private fun resourceIdOf(context: Context, uri: String): Int? {
+        val prefix = "android.resource://${context.packageName}/"
+        if (!uri.startsWith(prefix)) return null
+        val last = uri.removePrefix(prefix).substringAfterLast('/')
+        last.toIntOrNull()?.let { return it } // legacy numeric form
+        return context.resources.getIdentifier(last, "drawable", context.packageName).takeIf { it != 0 }
+    }
 
     fun isBundledUri(context: Context, uri: String?): Boolean {
         if (uri.isNullOrBlank()) return false
-        val prefix = "android.resource://${context.packageName}/"
-        if (!uri.startsWith(prefix)) return false
-        val resourceId = uri.removePrefix(prefix).substringAfterLast('/').toIntOrNull() ?: return false
+        val resourceId = resourceIdOf(context, uri) ?: return false
         return resources.contains(resourceId)
+    }
+
+    /**
+     * Converts a legacy numeric cover URI to the stable name form. Returns null when [uri] needs no change.
+     * A numeric id that no longer resolves to one of the bundled covers is replaced by the song's own
+     * deterministic cover rather than left pointing at nothing.
+     */
+    fun migrateLegacyUri(context: Context, uri: String?, seed: String): String? {
+        if (uri.isNullOrBlank()) return null
+        val prefix = "android.resource://${context.packageName}/"
+        if (!uri.startsWith(prefix)) return null
+        val id = uri.removePrefix(prefix).toIntOrNull() ?: return null
+        val entry = runCatching { context.resources.getResourceEntryName(id) }.getOrNull()
+        return if (entry != null && entry.startsWith("art_")) "${prefix}drawable/$entry" else uri(context, seed)
     }
 }

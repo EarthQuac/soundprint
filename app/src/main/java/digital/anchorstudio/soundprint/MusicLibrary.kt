@@ -1588,23 +1588,65 @@ class MusicLibraryRepository(context:Context) {
         var changed=0
         db.tracks().forEach { track ->
             coroutineContext.ensureActive()
-            if (!enabled) {
-                // Remove only Soundprint-generated covers. Embedded/cached covers stay intact.
-                if (SoundprintArtwork.isBundledUri(app, track.artworkUri)) {
-                    db.updateTrack(track.copy(artworkUri=null))
-                    changed++
-                }
-                return@forEach
+            try {
+                if (!enabled) {
+                    // Remove only Soundprint-generated covers. Embedded/cached covers stay intact.
+                    if (SoundprintArtwork.isBundledUri(app, track.artworkUri)) {
+                        db.updateTrack(track.copy(artworkUri=null))
+                        changed++
+                    }
+                } else if (applyArtworkFor(track)) changed++
+            } catch (cancel:CancellationException) {
+                throw cancel
+            } catch (_:Exception) {
+                // One unreadable song must not stop the rest of the library from being updated.
             }
-            val before = track.artworkUri
-            val recovered = ensureArtwork(track.id) ?: track
-            if (recovered.artworkUri.isNullOrBlank()) {
-                db.updateTrack(recovered.copy(artworkUri=SoundprintArtwork.uri(app,track.id)))
-            }
-            val after = db.findById(track.id)?.artworkUri
-            if (after != before) changed++
         }
         changed
+    }
+
+    /** One-time: rewrite saved numeric cover ids (which change between builds) to stable drawable names. */
+    suspend fun migrateBundledArtworkUris():Int = withContext(Dispatchers.IO) {
+        var changed=0
+        db.tracks(availableOnly=false).forEach { track ->
+            coroutineContext.ensureActive()
+            try {
+                val migrated = SoundprintArtwork.migrateLegacyUri(app, track.artworkUri, track.id)
+                if (migrated != null && migrated != track.artworkUri) {
+                    db.updateTrack(track.copy(artworkUri=migrated))
+                    changed++
+                }
+            } catch (cancel:CancellationException) {
+                throw cancel
+            } catch (_:Exception) {
+            }
+        }
+        changed
+    }
+
+    /** Gives every song that currently has no cover its Custom artwork, when the setting is on. */
+    suspend fun repairMissingArtwork():Int = withContext(Dispatchers.IO) {
+        if (!isCustomArtworkEnabled()) return@withContext 0
+        var changed=0
+        db.tracks().filter { it.artworkUri.isNullOrBlank() }.forEach { track ->
+            coroutineContext.ensureActive()
+            try {
+                if (applyArtworkFor(track)) changed++
+            } catch (cancel:CancellationException) {
+                throw cancel
+            } catch (_:Exception) {
+            }
+        }
+        changed
+    }
+
+    private suspend fun applyArtworkFor(track:MusicTrack):Boolean {
+        val before = track.artworkUri
+        val recovered = ensureArtwork(track.id) ?: track
+        if (recovered.artworkUri.isNullOrBlank()) {
+            db.updateTrack(recovered.copy(artworkUri=SoundprintArtwork.uri(app,track.id)))
+        }
+        return db.findById(track.id)?.artworkUri != before
     }
 
     private fun cacheArtwork(bytes:ByteArray,uri:String):String? = runCatching {

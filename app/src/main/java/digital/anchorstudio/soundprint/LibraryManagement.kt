@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import android.content.ContentValues
@@ -658,11 +659,28 @@ class MusicLibraryManager(context:Context) {
     private val metadataRevisionState=MutableStateFlow(0)
     val metadataRevision:StateFlow<Int> = metadataRevisionState.asStateFlow()
     private fun notifyMetadataChanged() { metadataRevisionState.value = metadataRevisionState.value + 1 }
-    suspend fun setCustomArtworkEnabled(enabled:Boolean):Int {
-        val changed=repository.setCustomArtworkEnabled(enabled)
-        artworkRevisionState.value=artworkRevisionState.value+1
-        return changed
-    }
+    private val artworkChangeMutex = kotlinx.coroutines.sync.Mutex()
+    // Bulk artwork changes must finish even if the screen that started them closes part-way
+    // (leaving Settings used to cancel the loop after a few songs), and they run one at a time
+    // so switching Custom artwork off and on quickly cannot interleave.
+    suspend fun setCustomArtworkEnabled(enabled:Boolean):Int =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+            val changed = artworkChangeMutex.withLock { repository.setCustomArtworkEnabled(enabled) }
+            artworkRevisionState.value=artworkRevisionState.value+1
+            changed
+        }
+    suspend fun migrateBundledArtworkUris():Int =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+            val changed = artworkChangeMutex.withLock { repository.migrateBundledArtworkUris() }
+            if (changed > 0) artworkRevisionState.value=artworkRevisionState.value+1
+            changed
+        }
+    suspend fun repairMissingArtwork():Int =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+            val changed = artworkChangeMutex.withLock { repository.repairMissingArtwork() }
+            if (changed > 0) artworkRevisionState.value=artworkRevisionState.value+1
+            changed
+        }
     fun notifyArtworkChanged() { artworkRevisionState.value=artworkRevisionState.value+1 }
     fun notifyLibraryImported(now:Long=System.currentTimeMillis()) {
         state.markLibraryImported(now)
