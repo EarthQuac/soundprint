@@ -100,6 +100,19 @@ class MusicLibraryDatabaseTest {
         db.close()
     }
 
+    @Test fun undoRestorePreservesPreviouslyAvailableTracks() {
+        val db = MusicLibraryDatabase(context)
+        val item = track("content://music/undo-restore", "folder-undo")
+        db.upsert(item, "scan-undo")
+        val backup = ByteArrayOutputStream().also { db.writeBackup(it) }.toByteArray()
+
+        db.clearLibrary()
+        db.restoreBackup(ByteArrayInputStream(backup), replaceExisting = true, preserveAvailability = true)
+
+        assertTrue("An in-app undo snapshot must restore the track's previous availability.", db.findById(item.id)!!.isAvailable)
+        db.close()
+    }
+
     @Test fun clearingLibraryKeepsSavedLocationsForRescanRecovery() {
         val db = MusicLibraryDatabase(context)
         val item = track("content://music/clear-recovery", "folder-recovery")
