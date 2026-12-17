@@ -39,5 +39,6 @@ class DiscoverMoodGroupsTest {
 
     @Test fun instrumentalPreferenceUsesOnlyCuratedLowVocalChoices() {
         assertTrue(realVibeIds.containsAll(discoverInstrumentalVibeIds))
+        assertEquals(setOf("focus", "sleep"), discoverInstrumentalVibeIds.toSet())
     }
 }
