@@ -3684,6 +3684,7 @@ private fun SettingsScreen(
     var ignoreShortTracks by remember { mutableStateOf(playbackPrefs.getBoolean("ignore_short_tracks", false)) }
     var clearDialog by remember { mutableStateOf(false) }
     var historyDialog by remember { mutableStateOf(false) }
+    var pendingRemoveSource by remember { mutableStateOf<MusicLibrarySource?>(null) }
     var helpDialog by remember { mutableStateOf(false) }
     val needle = query.trim().lowercase()
     fun matches(vararg words: String): Boolean =
@@ -4181,7 +4182,7 @@ private fun SettingsScreen(
                                         Text(source.displayName, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(if (source.lastScannedAt > 0L) "Saved music location" else "Individual audio file", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    TextButton(onClick = { onRemoveSource(source.uri) }) { Text("Remove", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                                    TextButton(onClick = { pendingRemoveSource = source }) { Text("Remove", color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                                 }
                             }
                         }
@@ -4214,48 +4215,30 @@ private fun SettingsScreen(
             }
         }
     }
-    if (clearDialog) SoundprintTab(
-        title = "Clear your library?",
+    if (clearDialog) SoundprintConfirmationDialog(
+        action = SoundprintConfirmationAction.CLEAR_LIBRARY,
         context = SoundprintTabContext.SETTINGS,
-        onDismissRequest = { clearDialog = false },
-        content = {
-            Text(
-                "This removes imported song entries, playlists, favourites, listening history, and library analysis data. Your saved folder and file locations and their Android access grants are kept, so you can use Rescan folders to rebuild the library. Your original audio files are never deleted or moved. Folder auto-watch is paused.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                lineHeight = 19.sp
-            )
-        },
-        actions = listOf(
-            SoundprintTabAction("Cancel", onClick = { clearDialog = false }),
-            SoundprintTabAction(
-                "Clear everything",
-                style = SoundprintTabActionStyle.DESTRUCTIVE,
-                onClick = { clearDialog = false; onClearLibrary() }
-            )
-        )
+        onDismiss = { clearDialog = false },
+        onConfirm = { clearDialog = false; onClearLibrary() }
     )
-    if (historyDialog) SoundprintTab(
-        title = "Clear playback history?",
+    if (historyDialog) SoundprintConfirmationDialog(
+        action = SoundprintConfirmationAction.CLEAR_HISTORY,
         context = SoundprintTabContext.SETTINGS,
-        onDismissRequest = { historyDialog = false },
-        content = {
-            Text(
-                "This clears recently played songs, play counts, listening time and streaks on this device. Your audio files, library, playlists and favourites will remain.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                lineHeight = 19.sp
-            )
-        },
-        actions = listOf(
-            SoundprintTabAction("Cancel", onClick = { historyDialog = false }),
-            SoundprintTabAction(
-                "Clear history",
-                style = SoundprintTabActionStyle.DESTRUCTIVE,
-                onClick = { historyDialog = false; onClearHistory() }
-            )
-        )
+        onDismiss = { historyDialog = false },
+        onConfirm = { historyDialog = false; onClearHistory() }
     )
+    pendingRemoveSource?.let { source ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.REMOVE_MUSIC_LOCATION,
+            itemName = source.displayName,
+            context = SoundprintTabContext.SETTINGS,
+            onDismiss = { pendingRemoveSource = null },
+            onConfirm = {
+                pendingRemoveSource = null
+                onRemoveSource(source.uri)
+            }
+        )
+    }
     if (helpDialog) SoundprintTab(
         title = "Help & Info",
         subtitle = "Practical answers for using Soundprint.",
