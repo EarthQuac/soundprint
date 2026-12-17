@@ -113,6 +113,7 @@ internal fun SoundprintSongsLibraryScreen(
     var confirmBatchDelete by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchEditOpen by remember { mutableStateOf(false) }
+    var pendingBatchChanges by remember { mutableStateOf<SoundprintBatchChanges?>(null) }
     var batchBusy by remember { mutableStateOf(false) }
     var batchProgress by remember { mutableStateOf(0f) }
     var batchFailures by remember { mutableStateOf(emptyList<Pair<MusicTrack, String>>()) }
@@ -402,25 +403,41 @@ internal fun SoundprintSongsLibraryScreen(
         }
     }
     if (batchEditOpen) SoundprintBatchEditSheet(selectedTracks, onDismiss = { if (!batchBusy) batchEditOpen = false }) { changes ->
-        batchBusy = true; batchProgress = 0f
-        SoundprintNotificationCenter.loading("Updating songs", "Writing metadata safely…")
-        scope.launch {
-            val result = applySoundprintBatchMetadata(context, library, selectedTracks, changes) { done, total -> batchProgress = done.toFloat() / total.coerceAtLeast(1) }
-            batchFailures = result.second
-            batchUndoTracks = result.first
-            batchBusy = false; batchEditOpen = false; selectedIds = emptySet(); refreshLibrary()
-            if (result.first.isNotEmpty()) SoundprintNotificationCenter.successWithAction(result.first.size.toString() + " songs updated", "Undo") {
+        pendingBatchChanges = changes
+        batchEditOpen = false
+    }
+    pendingBatchChanges?.let { changes ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA_BATCH,
+            itemCount = selectedTracks.size,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingBatchChanges = null },
+            onConfirm = {
+                pendingBatchChanges = null
+                batchBusy = true
+                batchProgress = 0f
+                SoundprintNotificationCenter.loading("Updating songs", "Writing metadata safely…")
                 scope.launch {
-                    SoundprintNotificationCenter.loading("Undoing batch edit")
-                    val undoFailures = restoreSoundprintBatchMetadata(context, library, batchUndoTracks)
-                    batchUndoTracks = emptyList()
+                    val result = applySoundprintBatchMetadata(context, library, selectedTracks, changes) { done, total -> batchProgress = done.toFloat() / total.coerceAtLeast(1) }
+                    batchFailures = result.second
+                    batchUndoTracks = result.first
+                    batchBusy = false
+                    selectedIds = emptySet()
                     refreshLibrary()
-                    if (undoFailures.isEmpty()) SoundprintNotificationCenter.success("Batch edit undone")
-                    else SoundprintNotificationCenter.error("Undo incomplete", undoFailures.joinToString { it.first.title + ": " + it.second })
+                    if (result.first.isNotEmpty()) SoundprintNotificationCenter.successWithAction(result.first.size.toString() + " songs updated", "Undo") {
+                        scope.launch {
+                            SoundprintNotificationCenter.loading("Undoing batch edit")
+                            val undoFailures = restoreSoundprintBatchMetadata(context, library, batchUndoTracks)
+                            batchUndoTracks = emptyList()
+                            refreshLibrary()
+                            if (undoFailures.isEmpty()) SoundprintNotificationCenter.success("Batch edit undone")
+                            else SoundprintNotificationCenter.error("Undo incomplete", undoFailures.joinToString { it.first.title + ": " + it.second })
+                        }
+                    }
+                    if (result.second.isNotEmpty()) SoundprintNotificationCenter.warning(result.first.size.toString() + " updated · " + result.second.size + " failed", result.second.take(6).joinToString { it.first.title + ": " + it.second })
                 }
             }
-            if (result.second.isNotEmpty()) SoundprintNotificationCenter.warning(result.first.size.toString() + " updated · " + result.second.size + " failed", result.second.take(6).joinToString { it.first.title + ": " + it.second })
-        }
+        )
     }
     if (batchBusy) SoundprintTab(title = "Updating songs", subtitle = "Please keep Soundprint open while files are being written.", context = SoundprintTabContext.LIBRARY, onDismissRequest = {}, dismissEnabled = false, content = {
         LinearProgressIndicator(progress = { batchProgress }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
