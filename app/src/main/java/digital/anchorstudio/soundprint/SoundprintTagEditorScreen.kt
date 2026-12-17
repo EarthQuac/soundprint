@@ -669,30 +669,14 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         }
     )
 
-    if (confirmOverwrite && selected != null) SoundprintTab(
-        title = "Replace information in the original?",
-        icon = SoundprintIcons.Save,
-        subtitle = "Only the embedded metadata will change",
+    if (confirmOverwrite && selected != null) SoundprintConfirmationDialog(
+        action = SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA,
+        itemName = selected.fileName.ifBlank { selected.title },
         context = SoundprintTabContext.AUDIO_EDITOR,
-        onDismissRequest = { confirmOverwrite = false },
-        content = {
-            Text(
-                "Soundprint will update the metadata stored in this audio file on your phone. It does not replace or re-record the song: the sound, beat, duration and music content remain unchanged. A protected temporary backup is made and the written tags are checked before the update is considered complete.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                lineHeight = 19.sp
-            )
-        },
-        actions = listOf(
-            SoundprintTabAction("Cancel", onClick = { confirmOverwrite = false }),
-            SoundprintTabAction(
-                "Replace metadata",
-                style = SoundprintTabActionStyle.PRIMARY,
-                onClick = {
-                    confirmOverwrite = false
-                    launchOverwrite(request(selected))
-                }
-            )
-        )
+        onDismiss = { confirmOverwrite = false },
+        onConfirm = {
+            confirmOverwrite = false
+            launchOverwrite(request(selected))
+        }
     )
 }
