@@ -159,6 +159,8 @@ private fun AlbumDetailNative(
     var showAlbumInfo by remember { mutableStateOf(false) }
     var playlistTarget by remember { mutableStateOf<List<MusicTrack>?>(null) }
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
+    var pendingPlaylistAddition by remember { mutableStateOf<Pair<List<MusicTrack>, ManagedPlaylist>?>(null) }
+    var pendingPlaylistCreation by remember { mutableStateOf<Pair<List<MusicTrack>, String>?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
@@ -306,13 +308,8 @@ private fun AlbumDetailNative(
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .clickable(enabled = !busy) {
-                                    scope.launch {
-                                        busy = true
-                                        runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, target.map { it.id }) } }
-                                            .onSuccess { playlistTarget = null }
-                                            .onFailure { actionError = it.message ?: "Could not add songs to playlist." }
-                                        busy = false
-                                    }
+                                    pendingPlaylistAddition = target to playlist
+                                    playlistTarget = null
                                 }.padding(horizontal = 10.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -331,14 +328,66 @@ private fun AlbumDetailNative(
             actions = {
                 androidx.compose.material3.TextButton(enabled = !busy, onClick = { playlistTarget = null }) { Text("Cancel") }
                 androidx.compose.material3.TextButton(enabled = !busy && newPlaylistName.isNotBlank(), onClick = {
-                    scope.launch {
-                        busy = true
-                        runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(newPlaylistName.trim(), target.map { it.id }) } }
-                            .onSuccess { playlistTarget = null }
-                            .onFailure { actionError = it.message ?: "Could not create playlist." }
-                        busy = false
-                    }
-                }) { Text(if (busy) "Working…" else "Create", fontWeight = FontWeight.SemiBold) }
+                    pendingPlaylistCreation = target to newPlaylistName.trim()
+                    playlistTarget = null
+                }) { Text("Create", fontWeight = FontWeight.SemiBold) }
+            }
+        )
+    }
+    pendingPlaylistAddition?.let { (target, playlist) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.ADD_TRACKS_TO_PLAYLIST,
+            itemName = selected.name,
+            itemCount = target.size,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingPlaylistAddition = null },
+            onConfirm = {
+                pendingPlaylistAddition = null
+                scope.launch {
+                    busy = true
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlist.id, target.map { it.id }) } }
+                        .onSuccess {
+                            reloadAlbum()
+                            SoundprintNotificationCenter.successWithAction("Added songs to playlist", "Undo") {
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.IO) { target.forEach { libraryManager.removeFromPlaylist(playlist.id, it.id) } }
+                                    }.onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Playlist additions undone") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the added songs.") }
+                                }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not add songs to playlist." }
+                    busy = false
+                }
+            }
+        )
+    }
+    pendingPlaylistCreation?.let { (target, name) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS,
+            itemName = selected.name,
+            itemCount = target.size,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingPlaylistCreation = null },
+            onConfirm = {
+                pendingPlaylistCreation = null
+                scope.launch {
+                    busy = true
+                    runCatching { withContext(Dispatchers.IO) { libraryManager.createPlaylist(name, target.map { it.id }) } }
+                        .onSuccess { createdId ->
+                            reloadAlbum()
+                            SoundprintNotificationCenter.successWithAction("Playlist created", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { libraryManager.deletePlaylist(createdId) } }
+                                        .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Playlist creation undone") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the playlist.") }
+                                }
+                            }
+                        }
+                        .onFailure { actionError = it.message ?: "Could not create playlist." }
+                    busy = false
+                }
             }
         )
     }
