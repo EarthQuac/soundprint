@@ -142,8 +142,14 @@ internal fun SoundprintMomentRow(
         }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = content, maxLines = 1)
-            Text(description, Modifier.padding(top = 2.dp), fontSize = 10.sp, lineHeight = 13.sp,
-                color = if (selected) content.copy(alpha = 0.78f) else scheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                description,
+                Modifier.padding(top = 2.dp),
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                color = if (selected) content.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
+                maxLines = 2
+            )
         }
         Box(Modifier.size(19.dp).clip(RoundedCornerShape(5.dp))
             .background(if (selected) scheme.primary else scheme.surface.copy(alpha = 0f))
