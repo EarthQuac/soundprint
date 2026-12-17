@@ -100,10 +100,11 @@ private fun decodeToWav(context: Context, source: Uri, destination: File) {
                         val outputFormat = decoder.outputFormat
                         sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        pcmEncoding = outputFormat.getInteger(
-                            MediaFormat.KEY_PCM_ENCODING,
+                        pcmEncoding = if (outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        } else {
                             AudioFormat.ENCODING_PCM_16BIT
-                        )
+                        }
                         require(sampleRate in 8_000..192_000) { "The decoded sample rate is not supported for WAV export." }
                         require(channels in 1..2) { "WAV export currently supports mono and stereo audio." }
                         require(
