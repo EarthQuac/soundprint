@@ -287,6 +287,7 @@ fun SoundprintNowPlayingScreen(
     var queueOpen by remember { mutableStateOf(false) }
     var confirmClearQueue by remember { mutableStateOf(false) }
     var pendingDeleteEqPreset by remember { mutableStateOf<String?>(null) }
+    var pendingOverwriteEqPreset by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(discStyle, discFinish, spin, spinSpeed, tonearm, ambientGlow) {
         playerPrefs.edit().putString("disc-style", discStyle.name).putString("disc-finish", discFinish.name)
             .putBoolean("disc-spin", spin).putInt("disc-speed", spinSpeed)
@@ -1655,6 +1656,7 @@ fun SoundprintNowPlayingScreen(
                             name.isBlank() -> SoundprintNotificationCenter.warning("Enter a preset name")
                             eqPresets.keys.any { it.equals(name, ignoreCase = true) } -> SoundprintNotificationCenter.warning("Choose a different name", "Built-in presets cannot be overwritten.")
                             customEqPresets.size >= MAX_CUSTOM_EQ_PRESETS && !duplicate -> SoundprintNotificationCenter.warning("Preset limit reached", "Delete a saved preset before adding another.")
+                            duplicate -> pendingOverwriteEqPreset = name
                             else -> {
                                 customEqPresets = upsertCustomEqPreset(
                                     customEqPresets,
@@ -1719,10 +1721,34 @@ private fun ApplyCadenceDialogWindow(blurRadiusDp: androidx.compose.ui.unit.Dp =
             context = SoundprintTabContext.NOW_PLAYING,
             onDismiss = { pendingDeleteEqPreset = null },
             onConfirm = {
+                val removed = customEqPresets.firstOrNull { it.name.equals(presetName, ignoreCase = true) }
                 customEqPresets = customEqPresets.filterNot { it.name.equals(presetName, ignoreCase = true) }
                 selectedEqPreset = "Custom"
                 pendingDeleteEqPreset = null
-                SoundprintNotificationCenter.success("EQ preset deleted", presetName)
+                if (removed != null) SoundprintNotificationCenter.successWithAction("EQ preset deleted", "Undo") {
+                    customEqPresets = upsertCustomEqPreset(customEqPresets, removed)
+                    SoundprintNotificationCenter.success("EQ preset restored", presetName)
+                }
+            }
+        )
+    }
+    pendingOverwriteEqPreset?.let { presetName ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.OVERWRITE_EQ_PRESET,
+            itemName = presetName,
+            context = SoundprintTabContext.NOW_PLAYING,
+            onDismiss = { pendingOverwriteEqPreset = null },
+            onConfirm = {
+                val previous = customEqPresets.firstOrNull { it.name.equals(presetName, ignoreCase = true) }
+                val updated = CustomEqPreset(presetName, eqLevels, bass, treble, preamp)
+                customEqPresets = upsertCustomEqPreset(customEqPresets, updated)
+                selectedEqPreset = presetName
+                newEqPresetName = ""
+                pendingOverwriteEqPreset = null
+                if (previous != null) SoundprintNotificationCenter.successWithAction("EQ preset overwritten", "Undo") {
+                    customEqPresets = upsertCustomEqPreset(customEqPresets, previous)
+                    SoundprintNotificationCenter.success("Previous EQ preset restored", presetName)
+                }
             }
         )
     }
