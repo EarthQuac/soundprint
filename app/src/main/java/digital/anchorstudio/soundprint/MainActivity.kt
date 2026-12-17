@@ -4463,7 +4463,7 @@ private fun SettingsScreen(
             historyDialog = false
             settingsScope.launch {
                 val snapshot = runCatching {
-                    withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) }
+                    withContext(Dispatchers.IO) { captureSoundprintHistoryUndoSnapshot(libraryManager) }
                 }.getOrElse {
                     SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "History was not cleared.")
                     return@launch
