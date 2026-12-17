@@ -1413,7 +1413,7 @@ fun ClapDiscoverScreen(
     pendingMoodPlaylistSave?.let { (playlistName, trackIds) ->
         SoundprintConfirmationDialog(
             action = SoundprintConfirmationAction.CREATE_PLAYLIST_WITH_TRACKS,
-            itemName = playlistName,
+            itemName = playlistName.removeSuffix(" Mix"),
             itemCount = trackIds.size,
             context = SoundprintTabContext.LIBRARY,
             onDismiss = { pendingMoodPlaylistSave = null },
