@@ -988,7 +988,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onRemoveSource = { sourceUri ->
                         scope.launch {
-                            val snapshot = runCatching { captureSoundprintUndoSnapshot(libraryManager) }.getOrElse {
+                            val snapshot = runCatching {
+                                withContext(Dispatchers.IO) { libraryRepository.captureSourceUndoSnapshot(sourceUri) }
+                            }.getOrElse {
                                 SoundprintNotificationCenter.error("Could not prepare undo", it.message ?: "Music location was not removed.")
                                 return@launch
                             }
@@ -997,9 +999,9 @@ class MainActivity : ComponentActivity() {
                             libraryStatus = "Music location removed. Original audio files were not deleted."
                             SoundprintNotificationCenter.successWithAction("Music location removed", "Undo") {
                                 scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) } }
+                                    runCatching { withContext(Dispatchers.IO) { libraryRepository.restoreSourceUndoSnapshot(snapshot) } }
                                         .onSuccess {
-                                            scope.launch { refreshLibraryState() }
+                                            refreshLibraryState()
                                             SoundprintNotificationCenter.success("Music location restored")
                                         }
                                         .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the music location.") }
