@@ -203,9 +203,9 @@ internal fun SoundprintTab(
                     ) {
                         if (actionsContent != null) actionsContent()
                         else actions.forEach { action ->
-                            SoundprintTabActionButton(
+                            SoundprintButton(
                                 action = action,
-                                modifier = if (actions.size > 1) Modifier.weight(action.weight.coerceAtLeast(0.1f)) else Modifier
+                                modifier = if (actions.size > 1) Modifier.weight(action.weight.coerceAtLeast(0.1f)) else Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -220,39 +220,7 @@ internal fun SoundprintTabActionButton(
     action: SoundprintTabAction,
     modifier: Modifier = Modifier
 ) {
-    val container = when (action.style) {
-        SoundprintTabActionStyle.PRIMARY -> MaterialTheme.colorScheme.primary
-        SoundprintTabActionStyle.SECONDARY -> MaterialTheme.colorScheme.surfaceVariant
-        SoundprintTabActionStyle.DESTRUCTIVE -> MaterialTheme.colorScheme.error
-    }
-    val foreground = when (action.style) {
-        SoundprintTabActionStyle.PRIMARY -> MaterialTheme.colorScheme.onPrimary
-        SoundprintTabActionStyle.SECONDARY -> MaterialTheme.colorScheme.onSurface
-        SoundprintTabActionStyle.DESTRUCTIVE -> MaterialTheme.colorScheme.onError
-    }
-    Row(
-        modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (action.enabled) container else container.copy(alpha = 0.42f))
-            .clickable(enabled = action.enabled, role = Role.Button, onClick = action.onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (action.icon != null) {
-            SoundprintIcon(action.icon, null, Modifier.size(16.dp), tint = foreground.copy(alpha = if (action.enabled) 1f else 0.55f))
-            androidx.compose.foundation.layout.Spacer(Modifier.size(7.dp))
-        }
-        Text(
-            action.label,
-            color = foreground.copy(alpha = if (action.enabled) 1f else 0.55f),
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2
-        )
-    }
+    SoundprintButton(action = action, modifier = modifier)
 }
 
 /** Drop-in replacement for Material AlertDialog, rendered by SoundprintTab. */
