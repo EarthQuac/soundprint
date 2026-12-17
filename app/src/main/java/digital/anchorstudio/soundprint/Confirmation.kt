@@ -307,6 +307,50 @@ internal fun captureSoundprintUndoSnapshot(library: MusicLibraryManager): ByteAr
     return output.toByteArray()
 }
 
+/**
+ * Captures only records that Empty Recycle Bin will delete. Undo merges these rows back
+ * instead of replacing the user's entire library with a stale full-library snapshot.
+ */
+internal fun captureRecycleBinUndoSnapshot(library: MusicLibraryManager, entries: List<RecycleBinEntry>): ByteArray {
+    val output = ByteArrayOutputStream()
+    library.writeBackup(output)
+    val root = org.json.JSONObject(output.toByteArray().toString(Charsets.UTF_8))
+    val ids = entries.map { it.track.id }.toSet()
+    fun filterRows(container: org.json.JSONObject, table: String, keep: (org.json.JSONObject) -> Boolean) {
+        val source = container.optJSONArray(table) ?: org.json.JSONArray()
+        val filtered = org.json.JSONArray()
+        for (index in 0 until source.length()) {
+            val row = source.getJSONObject(index)
+            if (keep(row)) filtered.put(row)
+        }
+        container.put(table, filtered)
+    }
+    val tables = root.getJSONObject("tables")
+    filterRows(tables, "tracks") { it.optString("id") in ids }
+    filterRows(tables, "track_sources") { it.optString("track_id") in ids }
+    filterRows(tables, "soundprint_trash") { it.optString("track_id") in ids }
+    filterRows(tables, "soundprint_fingerprints") { it.optString("track_id") in ids }
+    filterRows(tables, "clap_audio_embeddings") { it.optString("track_id") in ids }
+    filterRows(tables, "playlist_tracks") { it.optString("track_id") in ids }
+    filterRows(tables, "audio_analysis_cache") { row ->
+        val fingerprint = row.optString("fingerprint")
+        ids.any { fingerprint.startsWith("clap:$it:") || fingerprint.startsWith("twinsense:$it:") }
+    }
+    listOf("library_sources", "library_file_sources", "playlists", "library_scan_errors").forEach { table ->
+        filterRows(tables, table) { false }
+    }
+    root.optJSONObject("managementTables")?.let { management ->
+        filterRows(management, "history_events") { it.optString("track_id") in ids }
+        filterRows(management, "managed_playlist_tracks") { it.optString("track_id") in ids }
+        filterRows(management, "rediscovery_session_tracks") { it.optString("track_id") in ids }
+        filterRows(management, "recycle_bin") { it.optString("track_id") in ids }
+        listOf("managed_playlists", "smart_playlists", "rediscovery_sessions", "rediscovery_daily_state", "rediscovery_meta").forEach { table ->
+            filterRows(management, table) { false }
+        }
+    }
+    return root.toString().toByteArray(Charsets.UTF_8)
+}
+
 /** Restores a snapshot captured immediately before a reversible library operation. */
 internal fun restoreSoundprintUndoSnapshot(library: MusicLibraryManager, snapshot: ByteArray) {
     ByteArrayInputStream(snapshot).use { input -> library.restoreUndoBackup(input) }
