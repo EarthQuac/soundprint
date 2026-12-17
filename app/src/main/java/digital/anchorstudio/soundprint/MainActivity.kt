@@ -980,7 +980,7 @@ class MainActivity : ComponentActivity() {
                                 if (previousName == null) remove("watched_folder_name") else putString("watched_folder_name", previousName)
                                 putBoolean("folder_watch_enabled", previousEnabled)
                                 putLong("folder_watch_last_scan", previousLastScan)
-                                putString("watched_folder_pending_uris", org.json.JSONArray(previousPending).toString())
+                                putStringSet("watched_folder_pending_uris", previousPending.toSet())
                             }.apply()
                             SoundprintNotificationCenter.success("Watched folder restored")
                         }
