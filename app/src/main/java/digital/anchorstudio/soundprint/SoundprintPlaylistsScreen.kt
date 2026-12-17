@@ -821,6 +821,7 @@ private fun PlaylistDetailNative(
     var albumChoices by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
     var albumPickerTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var recycleTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var removeFromPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -1141,27 +1142,37 @@ private fun PlaylistDetailNative(
             }
         )
     }
+    pendingSongInfoSave?.let { (previous, updated) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.SAVE_SONG_METADATA,
+            itemName = previous.title,
+            context = SoundprintTabContext.PLAYLIST,
+            onDismiss = { pendingSongInfoSave = null },
+            onConfirm = {
+                pendingSongInfoSave = null
+                busy = true
+                runCatching { libraryManager.updateSongMetadata(updated) }
+                    .onSuccess {
+                        editTrack = null
+                        refresh++
+                        onChanged()
+                        SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
+                            runCatching { libraryManager.updateSongMetadata(previous) }
+                                .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous song information restored") }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                        }
+                    }
+                    .onFailure { actionError = it.message ?: "Could not save song information." }
+                busy = false
+            }
+        )
+    }
     editTrack?.let { target ->
         SoundprintEditSongInfoPanel(
             track = target,
             busy = busy,
             onDismiss = { if (!busy) editTrack = null },
-            onSave = { updated ->
-                busy = true
-                runCatching { libraryManager.updateSongMetadata(updated) }
-                    .onSuccess {
-                    editTrack = null
-                    refresh++
-                    onChanged()
-                    SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
-                        runCatching { libraryManager.updateSongMetadata(target) }
-                            .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous song information restored") }
-                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
-                    }
-                }
-                    .onFailure { actionError = it.message ?: "Could not save song information." }
-                busy = false
-            }
+            onSave = { updated -> pendingSongInfoSave = target to updated }
         )
     }
     removeFromPlaylistTrack?.let { target ->
