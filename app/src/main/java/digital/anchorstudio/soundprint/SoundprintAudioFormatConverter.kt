@@ -13,12 +13,10 @@ import io.github.yuroyami.kiteaudio.codec.AudioSink
 import io.github.yuroyami.kiteaudio.codec.EncodeTarget
 import io.github.yuroyami.kiteaudio.core.AudioFormat as KiteAudioFormat
 import io.github.yuroyami.kiteaudio.core.PcmSource
-import android.os.Build
 import android.net.Uri
 import java.io.File
 import java.io.RandomAccessFile
 import java.io.FileInputStream
-import java.nio.channels.FileChannel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.Dispatchers
@@ -44,8 +42,8 @@ internal fun availableSoundprintAudioExportFormats(context: Context): List<Sound
 }
 
 /**
- * Converts a track to a real encoded format. WAV is PCM; FLAC and AAC use the
- * KiteAudio's pure-Kotlin MP3/FLAC encoders and Android's AAC-LC encoder.
+ * Converts a track to a real encoded format. WAV is PCM; FLAC and MP3 use
+ * KiteAudio's pure-Kotlin encoders; AAC-LC is encoded by Android MediaCodec.
  */
 internal suspend fun convertAudio(
     context: Context,
