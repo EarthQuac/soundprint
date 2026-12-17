@@ -171,6 +171,7 @@ fun SoundprintPlaylistsScreen(
     val playlistPresetStore = remember(context) { PlaylistPlaybackPresetStore(context) }
     var editorOpen by remember { mutableStateOf(false) }
     var editingId by remember { mutableStateOf<String?>(null) }
+    var confirmSaveSmartPlaylist by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(freshSmartPlaylist()) }
 
     // Both ordinary and smart detail destinations are owned by MainActivity, so they
@@ -715,9 +716,33 @@ fun SoundprintPlaylistsScreen(
             editing = editingId != null,
             onDismiss = { editorOpen = false },
             onSave = {
-                libraryManager.saveSmartPlaylist(draft.copy(name = draft.name.trim(), preset = false))
+                if (editingId != null) confirmSaveSmartPlaylist = true
+                else {
+                    libraryManager.saveSmartPlaylist(draft.copy(name = draft.name.trim(), preset = false))
+                    editorOpen = false
+                    refreshVersion++
+                }
+            }
+        )
+    }
+    if (confirmSaveSmartPlaylist) {
+        val previous = editingId?.let { id -> current?.smartPlaylists?.firstOrNull { it.id == id } }
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.SAVE_SMART_PLAYLIST_CHANGES,
+            itemName = draft.name,
+            context = SoundprintTabContext.PLAYLIST,
+            onDismiss = { confirmSaveSmartPlaylist = false },
+            onConfirm = {
+                val updated = draft.copy(name = draft.name.trim(), preset = false)
+                libraryManager.saveSmartPlaylist(updated)
+                confirmSaveSmartPlaylist = false
                 editorOpen = false
                 refreshVersion++
+                if (previous != null) SoundprintNotificationCenter.successWithAction("Smart playlist updated", "Undo") {
+                    runCatching { libraryManager.saveSmartPlaylist(previous) }
+                        .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Previous smart playlist restored") }
+                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous rules.") }
+                }
             }
         )
     }
@@ -1097,7 +1122,16 @@ private fun PlaylistDetailNative(
             onSave = { updated ->
                 busy = true
                 runCatching { libraryManager.updateSongMetadata(updated) }
-                    .onSuccess { editTrack = null; refresh++; onChanged() }
+                    .onSuccess {
+                    editTrack = null
+                    refresh++
+                    onChanged()
+                    SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
+                        runCatching { libraryManager.updateSongMetadata(target) }
+                            .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous song information restored") }
+                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                    }
+                }
                     .onFailure { actionError = it.message ?: "Could not save song information." }
                 busy = false
             }
