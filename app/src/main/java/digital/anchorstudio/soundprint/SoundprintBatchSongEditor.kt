@@ -794,7 +794,9 @@ internal fun SoundprintSongsLibraryScreen(
                 confirmEmptyBin = false
                 recycleActionBusy = true
                 scope.launch {
-                    val snapshot = runCatching { withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(library) } }
+                    val snapshot = runCatching {
+                        withContext(Dispatchers.IO) { captureRecycleBinUndoSnapshot(library, recycleItems) }
+                    }
                     runCatching {
                         val backup = snapshot.getOrThrow()
                         withContext(Dispatchers.IO) { library.emptyRecycleBin() }
@@ -803,7 +805,11 @@ internal fun SoundprintSongsLibraryScreen(
                     }.onSuccess { backup ->
                         SoundprintNotificationCenter.successWithAction("Recycle Bin emptied", "Undo") {
                             scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(library, backup) } }
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        java.io.ByteArrayInputStream(backup).use { library.restoreRecycleBinUndoBackup(it) }
+                                    }
+                                }
                                     .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Recycle Bin restored") }
                                     .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the Recycle Bin.") }
                             }
