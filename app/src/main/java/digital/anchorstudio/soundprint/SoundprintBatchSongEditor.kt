@@ -534,6 +534,13 @@ internal fun SoundprintSongsLibraryScreen(
                 scope.launch {
                     withContext(Dispatchers.IO) { library.moveToRecycleBin(track.id, "Removed from song menu") }
                     refreshLibrary()
+                    SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { library.restoreFromRecycleBin(track.id) } }
+                                .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Song restored") }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                        }
+                    }
                 }
             }
         )
@@ -554,6 +561,20 @@ internal fun SoundprintSongsLibraryScreen(
                     }
                     selectedIds = emptySet()
                     refreshLibrary()
+                    SoundprintNotificationCenter.successWithAction("${ids.size} songs moved to Recycle Bin", "Undo") {
+                        scope.launch {
+                            val restored = mutableListOf<String>()
+                            val failed = mutableListOf<String>()
+                            ids.forEach { id ->
+                                runCatching { withContext(Dispatchers.IO) { library.restoreFromRecycleBin(id) } }
+                                    .onSuccess { restored += id }
+                                    .onFailure { failed += id }
+                            }
+                            refreshLibrary()
+                            if (failed.isEmpty()) SoundprintNotificationCenter.success("${restored.size} songs restored")
+                            else SoundprintNotificationCenter.error("Undo incomplete", "${restored.size} restored · ${failed.size} could not be restored")
+                        }
+                    }
                 }
             }
         )
