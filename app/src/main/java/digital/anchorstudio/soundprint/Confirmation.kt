@@ -5,6 +5,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.sp
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 
 /** Destructive or otherwise consequential actions that require an explicit user decision. */
 internal enum class SoundprintConfirmationAction {
@@ -184,4 +186,16 @@ internal fun SoundprintConfirmationDialog(
             )
         )
     )
+}
+
+/** Captures the app's existing native library backup format for short-lived undo actions. */
+internal fun captureSoundprintUndoSnapshot(library: MusicLibraryManager): ByteArray {
+    val output = ByteArrayOutputStream()
+    library.writeBackup(output)
+    return output.toByteArray()
+}
+
+/** Restores a snapshot captured immediately before a reversible library operation. */
+internal fun restoreSoundprintUndoSnapshot(library: MusicLibraryManager, snapshot: ByteArray) {
+    ByteArrayInputStream(snapshot).use { input -> library.restoreBackup(input, replaceExisting = true) }
 }
