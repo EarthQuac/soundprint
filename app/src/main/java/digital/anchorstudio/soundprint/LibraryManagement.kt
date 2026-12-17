@@ -1019,9 +1019,6 @@ class MusicLibraryManager(context:Context) {
     }
     fun restoreBackup(input:java.io.InputStream, replaceExisting:Boolean=false):Int =
         restoreBackupInternal(input, replaceExisting, preserveAvailability = false)
-    fun restoreRecycleBinUndoBackup(input:java.io.InputStream):Int =
-        restoreBackupInternal(input, replaceExisting = false, preserveAvailability = true)
-
     /** Restore a just-captured in-app snapshot without marking previously available tracks missing. */
     fun restoreUndoBackup(input:java.io.InputStream):Int =
         restoreBackupInternal(input, replaceExisting = true, preserveAvailability = true)
