@@ -738,12 +738,12 @@ class MusicLibraryDatabase(context: Context) :
         output.write(root.toString().toByteArray(Charsets.UTF_8));output.flush()
     }
 
-    fun restoreBackup(input:InputStream,replaceExisting:Boolean):Int {
+    fun restoreBackup(input:InputStream,replaceExisting:Boolean,preserveAvailability:Boolean = false):Int {
         val root=JSONObject(readLibraryBackup(input).toString(Charsets.UTF_8))
-        return restoreBackup(root, replaceExisting)
+        return restoreBackup(root, replaceExisting, preserveAvailability)
     }
 
-    fun restoreBackup(root: JSONObject, replaceExisting:Boolean):Int {
+    fun restoreBackup(root: JSONObject, replaceExisting:Boolean,preserveAvailability:Boolean = false):Int {
         require(root.optString("format")=="soundprint-native-library") { "This is not a Soundprint library backup." }
         require(root.optInt("formatVersion",0) in 1..1) { "This backup version is not supported." }
         val tables=root.optJSONObject("tables") ?: throw IllegalArgumentException("Backup is missing its data tables.")
@@ -786,9 +786,9 @@ class MusicLibraryDatabase(context: Context) :
                     }
                     if(table=="tracks") {
                         val exists=readableDatabase.rawQuery("SELECT 1 FROM tracks WHERE id=? LIMIT 1",arrayOf(row.optString("id"))).use { it.moveToFirst() }
-                        if(replaceExisting || !exists) values.put("is_available",0)
+                        if(!preserveAvailability && (replaceExisting || !exists)) values.put("is_available",0)
                     }
-                    if(table=="track_sources") values.put("is_available",0)
+                    if(table=="track_sources" && !preserveAvailability) values.put("is_available",0)
                     check(db.insertWithOnConflict(table,null,values,SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
                         "Could not restore row ${index + 1} from $table."
                     }
@@ -1731,8 +1731,8 @@ class MusicLibraryRepository(context:Context) {
         twinSenseTrashDir.listFiles()?.forEach { it.delete() }
     }
     fun writeBackup(output:OutputStream, managementTables:JSONObject? = null)=db.writeBackup(output, managementTables)
-    fun restoreBackup(input:InputStream,replaceExisting:Boolean=false)=db.restoreBackup(input,replaceExisting)
-    fun restoreBackup(root:JSONObject,replaceExisting:Boolean=false)=db.restoreBackup(root,replaceExisting)
+    fun restoreBackup(input:InputStream,replaceExisting:Boolean=false,preserveAvailability:Boolean=false)=db.restoreBackup(input,replaceExisting,preserveAvailability)
+    fun restoreBackup(root:JSONObject,replaceExisting:Boolean=false,preserveAvailability:Boolean=false)=db.restoreBackup(root,replaceExisting,preserveAvailability)
 
     fun removeTrackRecord(id:String) {
         db.removeTrackRecord(id)
