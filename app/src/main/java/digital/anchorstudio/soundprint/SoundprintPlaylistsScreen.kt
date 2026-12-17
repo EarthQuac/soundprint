@@ -809,6 +809,7 @@ private fun PlaylistDetailNative(
         presetStore.set(playlistId, next)
     }
     var renameOpen by remember { mutableStateOf(false) }
+    var confirmRenameOpen by remember { mutableStateOf(false) }
     var deleteConfirmOpen by remember { mutableStateOf(false) }
     var playlistMenuExpanded by remember { mutableStateOf(false) }
     var intelligenceOpen by remember(playlistId) { mutableStateOf(false) }
@@ -1086,8 +1087,26 @@ private fun PlaylistDetailNative(
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
             colors = soundprintOutlinedFieldColors()
         ) },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { libraryManager.renamePlaylist(playlistId, name.trim()); renameOpen = false; refresh++; onChanged() }) { Text("Save") } },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { renameOpen = false; confirmRenameOpen = true }) { Text("Save") } },
         dismissButton = { TextButton(onClick = { renameOpen = false }) { Text("Cancel") } }
+    )
+    if (confirmRenameOpen) SoundprintConfirmationDialog(
+        action = SoundprintConfirmationAction.RENAME_PLAYLIST,
+        itemName = name.trim(),
+        context = SoundprintTabContext.PLAYLIST,
+        onDismiss = { confirmRenameOpen = false },
+        onConfirm = {
+            val previousName = selected.name
+            libraryManager.renamePlaylist(playlistId, name.trim())
+            confirmRenameOpen = false
+            refresh++
+            onChanged()
+            SoundprintNotificationCenter.successWithAction("Playlist renamed", "Undo") {
+                runCatching { libraryManager.renamePlaylist(playlistId, previousName) }
+                    .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous playlist name restored") }
+                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playlist name.") }
+            }
+        }
     )
     if (addOpen) AddSongsDialog(
         allTracks = libraryTracks,
