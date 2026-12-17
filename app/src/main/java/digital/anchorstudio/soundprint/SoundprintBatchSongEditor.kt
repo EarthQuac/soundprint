@@ -102,6 +102,7 @@ internal fun SoundprintSongsLibraryScreen(
     var playlistChoices by remember { mutableStateOf(emptyList<ManagedPlaylist>()) }
     var newPlaylistName by remember { mutableStateOf("") }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
     var editTitle by remember { mutableStateOf("") }
     var editArtist by remember { mutableStateOf("") }
     var editAlbum by remember { mutableStateOf("") }
@@ -429,20 +430,40 @@ internal fun SoundprintSongsLibraryScreen(
         batchFailures.forEach { (track, reason) -> Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) { Text(track.title, fontWeight = FontWeight.SemiBold); Text(reason, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) } }
     }, actions = listOf(SoundprintTabAction("Done", { batchFailures = emptyList() }, SoundprintTabActionStyle.PRIMARY)))
 
+    pendingSongInfoSave?.let { (previous, updated) ->
+        SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.SAVE_SONG_METADATA,
+            itemName = previous.title,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { pendingSongInfoSave = null },
+            onConfirm = {
+                pendingSongInfoSave = null
+                scope.launch {
+                    saving = true
+                    runCatching { withContext(Dispatchers.IO) { library.updateSongMetadata(updated) } }
+                        .onSuccess {
+                            editTrack = null
+                            refreshLibrary()
+                            SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { library.updateSongMetadata(previous) } }
+                                        .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Previous song information restored") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                                }
+                            }
+                        }
+                        .onFailure { status = it.message ?: "Could not save song information." }
+                    saving = false
+                }
+            }
+        )
+    }
     editTrack?.let { track ->
         SoundprintEditSongInfoPanel(
             track = track,
             busy = saving,
             onDismiss = { if (!saving) editTrack = null },
-            onSave = { updated ->
-                scope.launch {
-                    saving = true
-                    runCatching { withContext(Dispatchers.IO) { library.updateSongMetadata(updated) } }
-                        .onSuccess { editTrack = null; refreshLibrary() }
-                        .onFailure { status = it.message ?: "Could not save song information." }
-                    saving = false
-                }
-            }
+            onSave = { updated -> pendingSongInfoSave = track to updated }
         )
     }
 
