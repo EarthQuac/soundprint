@@ -14,14 +14,14 @@ internal data class PlaylistPlaybackPreset(
 )
 
 internal fun playlistPresetForStyle(style: String): PlaylistPlaybackPreset = when (style.lowercase()) {
-    "workout" -> PlaylistPlaybackPreset(true, extraBass = true, shuffle = true, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "workout")
-    "party" -> PlaylistPlaybackPreset(true, extraBass = true, shuffle = true, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "party")
+    "workout" -> PlaylistPlaybackPreset(true, extraBass = true, shuffle = false, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "workout")
+    "party" -> PlaylistPlaybackPreset(true, extraBass = true, shuffle = false, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "party")
     "chill" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "chill")
     "focus" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "focus")
     "night-drive" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "night-drive")
     "sleep" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "sleep")
-    "rediscover" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = true, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "rediscover")
-    "fresh" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = true, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "fresh")
+    "rediscover" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "rediscover")
+    "fresh" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.OFF, loudnessLeveling = true, style = "fresh")
     "heavy-rotation" -> PlaylistPlaybackPreset(true, extraBass = false, shuffle = false, repeat = PlaylistRepeatPreset.ALL, loudnessLeveling = true, style = "heavy-rotation")
     else -> PlaylistPlaybackPreset(style = "custom")
 }
