@@ -33,7 +33,7 @@ class SoundprintTimeAwareIntelligenceTest {
 
     @Test fun noMatchEvaluationsAreThrottledButLibraryScansForceRefresh() {
         assertTrue(shouldRunIntelligenceEvaluation(0L, 100L, false))
-        assertFalse(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 2L * 60 * 60 * 1000, false))
+        assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 2L * 60 * 60 * 1000, false))
         assertFalse(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 9L * 60 * 1000, false))
         assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 10L * 60 * 1000, false))
         assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_001L, true))

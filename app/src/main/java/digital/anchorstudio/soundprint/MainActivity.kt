@@ -3412,7 +3412,7 @@ private fun HomeSearchScreen(library: MusicLibraryManager, playback: SoundprintP
                             val preset = playlistPresetStore.get(playlist.id)
                             val playlistTracks = library.playlistTracks(playlist.id)
                             val hasPro = SoundprintProGate.isResolved && SoundprintProGate.hasPro
-                            if (preset.enabled && hasPro) playback.playTracks(playlistTracks, shuffle = preset.shuffle, playlistPreset = preset, randomStart = preset.shuffle)
+                            if (preset.enabled && hasPro) playback.playTracks(playlistTracks, playlistPreset = preset)
                             else playback.playTracks(playlistTracks)
                         }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))

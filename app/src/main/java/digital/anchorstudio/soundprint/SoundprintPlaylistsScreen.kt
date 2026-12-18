@@ -932,7 +932,7 @@ private fun PlaylistDetailNative(
                 Button(
                     onClick = {
                         if (preset.enabled && proAccess.entitled) {
-                            playback.playTracks(tracks, shuffle = preset.shuffle, playlistPreset = preset, randomStart = preset.shuffle)
+                            playback.playTracks(tracks, playlistPreset = preset)
                         } else playback.playTracks(tracks)
                     },
                     enabled = tracks.isNotEmpty(),
@@ -986,7 +986,7 @@ private fun PlaylistDetailNative(
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         NativeTrackRow(
                             track = track,
-                            onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) },
+                            onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, playlistPreset = preset) else playback.playTracks(tracks, index) },
                             modifier = Modifier.weight(1f),
                             trailing = {
                                 SoundprintThreeDotMenu(track = track, context = SoundprintSongMenuContext.PLAYLIST) { action ->
@@ -1051,9 +1051,6 @@ private fun PlaylistDetailNative(
                         }
                         PlaylistPresetSwitch("Bass enhancement", "Strengthen low frequencies in the actual audio", preset.extraBass) {
                             updatePreset(preset.copy(enabled = true, extraBass = it))
-                        }
-                        PlaylistPresetSwitch("Shuffle", "Shuffle the songs when this playlist plays", preset.shuffle) {
-                            updatePreset(preset.copy(enabled = true, shuffle = it))
                         }
                         PlaylistPresetSwitch("Loudness leveling", "Reduce volume jumps between tracks", preset.loudnessLeveling) {
                             updatePreset(preset.copy(enabled = true, loudnessLeveling = it))

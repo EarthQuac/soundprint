@@ -50,6 +50,12 @@ class PlaybackEngineTest {
         assertFalse(shouldRestoreSavedShuffle(savedShuffleEnabled = false, explicitlyEnabled = true))
     }
 
+    @Test fun playlistPresetsCannotEnableShuffleWithoutAnExplicitShuffleAction() {
+        assertFalse(shouldEnablePlaybackShuffle(explicitShuffle = false, savedMoodShuffle = false))
+        assertTrue(shouldEnablePlaybackShuffle(explicitShuffle = true, savedMoodShuffle = false))
+        assertTrue(shouldEnablePlaybackShuffle(explicitShuffle = false, savedMoodShuffle = true))
+    }
+
     @Test fun explicitQueueReplacementOverridesTheGlobalAppendPreference() {
         assertFalse(shouldAppendToExistingQueue(true, preferenceAppend = true, currentQueueCount = 12))
         assertFalse(shouldAppendToExistingQueue(true, preferenceAppend = false, currentQueueCount = 12))

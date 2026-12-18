@@ -72,6 +72,10 @@ internal fun shouldPauseAtEndOfMediaItems(proEntitled: Boolean, stopAfterCurrent
 internal fun shouldRestoreSavedShuffle(savedShuffleEnabled: Boolean, explicitlyEnabled: Boolean): Boolean =
     savedShuffleEnabled && explicitlyEnabled
 
+/** Only an explicit Shuffle action or a saved Discover mood choice may enable shuffle. */
+internal fun shouldEnablePlaybackShuffle(explicitShuffle: Boolean, savedMoodShuffle: Boolean): Boolean =
+    explicitShuffle || savedMoodShuffle
+
 /** Advance to the next queued item without losing an active playback state. */
 internal fun skipToNextAndPreservePlaybackState(player: Player?) {
     val activePlayer = player ?: return
@@ -1749,12 +1753,12 @@ class SoundprintPlaybackConnection(
         else restorePlaylistPreset()
 
         val mappedStartIndex = eligible.indexOfFirst { it.index >= requestedIndex }.takeIf { it >= 0 } ?: eligible.lastIndex
-        // Keep the preset authoritative even if a future UI caller forgets to pass shuffle separately.
-        val effectiveShuffle = if (playlistPreset != null && presetEntitled) playlistPreset.shuffle else {
-            if (shuffle) true else shuffleContextKey?.let { key ->
-                appContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE).getBoolean(key, false)
-            } ?: false
-        }
+        // Playlist sound profiles must never turn shuffle on automatically. Shuffle is
+        // enabled only by an explicit Shuffle action or this Discover mood's saved choice.
+        val savedMoodShuffle = shuffleContextKey?.let { key ->
+            appContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE).getBoolean(key, false)
+        } ?: false
+        val effectiveShuffle = shouldEnablePlaybackShuffle(shuffle, savedMoodShuffle)
         if (shuffle && shuffleContextKey != null) {
             appContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE).edit().putBoolean(shuffleContextKey, true).apply()
         }
