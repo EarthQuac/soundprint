@@ -4276,7 +4276,7 @@ private fun SettingsScreen(
                     }
                 }
             }
-            if (matches("personal intelligence routine routines learn listening habits time aware personalised personalized recommendations notifications alerts pro")) {
+            if (matches("personal intelligence routine routines learn listening habits time aware personalised personalized recommendations notifications alerts lead time minutes before pro")) {
                 SettingsSection("PERSONAL INTELLIGENCE") {
                     SettingsToggleRow(
                         "Learn my listening routines",
