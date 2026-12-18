@@ -509,8 +509,8 @@ class SoundprintIntelligenceWorker(
         }
         if (sessionMinutes.size < 4) return null
         val radians = sessionMinutes.map { it / 1440.0 * 2.0 * Math.PI }
-        val x = radians.map(kotlin.math::cos).average()
-        val y = radians.map(kotlin.math::sin).average()
+        val x = radians.map { Math.cos(it) }.average()
+        val y = radians.map { Math.sin(it) }.average()
         if (!x.isFinite() || !y.isFinite() || (kotlin.math.abs(x) + kotlin.math.abs(y)) < 0.0001) return null
         val angle = Math.atan2(y, x)
         return Math.floorMod((angle / (2.0 * Math.PI) * 1440.0).toInt(), 1440)
