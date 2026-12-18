@@ -231,7 +231,7 @@ private fun LockScreenPlayerThemedContent(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            SoundprintIcon(SoundprintIcons.Heart, "Favorite", Modifier.size(24.dp).clickable {
+            SoundprintFavoriteIcon(filled = favorite, modifier = Modifier.size(24.dp).clickable {
                 if (trackId.isNotBlank()) {
                     favorite = !favorite
                     favoriteScope.launch(Dispatchers.IO) { library.toggleFavorite(trackId) }
