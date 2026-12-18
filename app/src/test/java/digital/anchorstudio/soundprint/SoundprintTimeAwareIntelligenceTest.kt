@@ -6,11 +6,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SoundprintTimeAwareIntelligenceTest {
-    @Test fun timeBasedIntelligenceUsesDistinctLocalDayparts() {
-        assertEquals(listOf("morning_run", "work_out", "energize", "hype", "feel_good"), timeBasedVibeIds(7))
+    @Test fun timeBasedIntelligenceUsesDistinctLocalDaypartsWithoutAssumingExercise() {
+        assertEquals(listOf("energize", "hype", "feel_good"), timeBasedVibeIds(7))
         assertTrue(timeBasedVibeIds(13).contains("studying"))
         assertTrue(timeBasedVibeIds(18).contains("after_work"))
         assertTrue(timeBasedVibeIds(23).contains("sleep"))
+    }
+
+    @Test fun workoutAndMorningRunAreNeverClockOnlySuggestions() {
+        val clockOnlyIds = (0..23).flatMap(::timeBasedVibeIds).toSet()
+        assertFalse("work_out" in clockOnlyIds)
+        assertFalse("morning_run" in clockOnlyIds)
     }
 
     @Test fun everyTimeBasedCandidateIsARealCuratedMoodOrMoment() {
