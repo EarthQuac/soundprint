@@ -222,7 +222,7 @@ internal fun SoundprintFavoriteIcon(
                 val dropProgress = (1f - kotlin.math.abs(fillFraction - 0.5f) * 2f).coerceIn(0f, 1f)
                 val radius = size.minDimension * 0.047f
                 val centerX = w * 0.5f
-                val centerY = h * 0.91f + (1f - fillFraction) * h * 0.22f
+                val centerY = h * 0.88f + (1f - fillFraction) * h * 0.09f
                 val drop = Path().apply {
                     moveTo(centerX, centerY - radius * 1.8f)
                     cubicTo(
