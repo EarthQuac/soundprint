@@ -350,10 +350,8 @@ internal fun SoundprintSongsLibraryScreen(
                             Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (query.isNotBlank() && soundprintSearchMatches(query, track.title)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist.ifBlank { "Unknown artist" } + if (track.album.isNotBlank() && track.album != "Unknown album") " · ${track.album}" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (track.isFavorite) {
-                            SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(8.dp))
-                        }
+                        SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
+if (track.isFavorite) Spacer(Modifier.width(8.dp))
                         run {
                             Text(formatBatchDuration(track.durationMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (!selectionMode) SoundprintThreeDotMenu(track = track) { action ->
