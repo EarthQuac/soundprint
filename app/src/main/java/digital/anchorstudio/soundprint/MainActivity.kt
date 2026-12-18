@@ -1366,7 +1366,7 @@ private fun SoundprintApp(
         if (nativePrefs.getBoolean("custom_artwork_stripped", false)) {
             nativePrefs.edit().putBoolean("custom_artwork_stripped", false).apply()
             if (nativePrefs.getBoolean("custom_artwork_enabled", false)) {
-                screenScope.launch {
+                appScope.launch {
                     withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
                 }
             }
@@ -1459,7 +1459,7 @@ private fun SoundprintApp(
                 val justReconnected = validated && !hadValidatedInternet
                 hadValidatedInternet = validated
                 if (justReconnected) {
-                    screenScope.launch {
+                    appScope.launch {
                         if (!SoundprintProAccess.hasSession()) return@launch
                         runCatching { SoundprintProAccess.refresh() }
                             .onSuccess { status ->
@@ -1771,7 +1771,7 @@ private fun SoundprintApp(
                                 accountReturnToSignInKey += 1
                             },
                             onClaimFounder = {
-                                screenScope.launch {
+                                appScope.launch {
                                     proMessage = "Checking eligibility and claiming your founder spot…"
                                     runCatching { SoundprintProAccess.claimFounder() }
                                         .onSuccess { result ->
