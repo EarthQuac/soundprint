@@ -46,7 +46,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -637,6 +636,7 @@ fun ClapDiscoverScreen(
     libraryManager: MusicLibraryManager,
     scanner: ClapLibraryScanner,
     playback: SoundprintPlaybackConnection,
+    appScope: CoroutineScope,
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -751,7 +751,6 @@ fun ClapDiscoverScreen(
     var pendingMoodPlayId by remember { mutableStateOf<String?>(null) }
     var moodPlaylistSaving by remember { mutableStateOf(false) }
     var pendingMoodPlaylistSave by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
-    val uiScope = rememberCoroutineScope()
     var vibeBlenderExpanded by remember { mutableStateOf(false) }
     var scanSongsExpanded by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
@@ -1421,13 +1420,13 @@ fun ClapDiscoverScreen(
             onConfirm = {
                 pendingMoodPlaylistSave = null
                 moodPlaylistSaving = true
-                uiScope.launch {
+                appScope.launch {
                     val result = runCatching {
                         withContext(Dispatchers.IO) { libraryManager.createPlaylist(playlistName, trackIds) }
                     }
                     result.onSuccess { createdId ->
                         SoundprintNotificationCenter.successWithAction("Playlist saved", "Undo") {
-                            uiScope.launch {
+                            appScope.launch {
                                 runCatching { withContext(Dispatchers.IO) { libraryManager.deletePlaylist(createdId) } }
                                     .onSuccess { SoundprintNotificationCenter.success("Playlist save undone") }
                                     .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the saved playlist.") }

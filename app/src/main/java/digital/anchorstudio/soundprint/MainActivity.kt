@@ -25,6 +25,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -1284,8 +1285,10 @@ private fun SoundprintApp(
             }
         )
     }
-    val screenScope = rememberCoroutineScope()
-    val twinSenseController = remember { TwinSenseScanController(appContext, libraryManager, screenScope) }
+    // Root composition scope: survives switching between tabs, Settings and Discover.
+    // Long-running app-wide actions must use this, never a page-local rememberCoroutineScope.
+    val appScope = rememberCoroutineScope()
+    val twinSenseController = remember { TwinSenseScanController(appContext, libraryManager, appScope) }
     DisposableEffect(clapScanner, playbackConnection) {
         onDispose {
             clapScanner.close()
@@ -1347,7 +1350,7 @@ private fun SoundprintApp(
             .edit().putBoolean("custom_artwork_stripped", true).apply()
         appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
             .edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").apply()
-        screenScope.launch {
+        appScope.launch {
             withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(false) }
         }
         // Preserve the user's scan preference. The entitlement effect pauses only after Free is confirmed.
@@ -1811,6 +1814,7 @@ private fun SoundprintApp(
                         "settings" -> SettingsScreen(
                             libraryManager = libraryManager,
                             scanner = clapScanner,
+                            appScope = appScope,
                             themeMode = themeMode,
                             onThemeModeChange = onThemeModeChange,
                             selectedPalette = selectedPalette,
@@ -1904,7 +1908,7 @@ private fun SoundprintApp(
                                 selectedSmartIntelligence = activeSmartDetailIntelligence,
                                 onSelectedSmartIntelligenceChange = { activeSmartDetailIntelligence = it }
                             )
-                            else -> ClapDiscoverScreen(libraryManager, clapScanner, playbackConnection) { selectedTab = 0 }
+                            else -> ClapDiscoverScreen(libraryManager, clapScanner, playbackConnection, appScope) { selectedTab = 0 }
                         }
                     }
                     }
@@ -3841,6 +3845,7 @@ private fun PageTitle(title: String, subtitle: String, onBack: () -> Unit, showD
 private fun SettingsScreen(
     libraryManager: MusicLibraryManager,
     scanner: ClapLibraryScanner,
+    appScope: CoroutineScope,
     themeMode: String,
     onThemeModeChange: (String) -> Unit,
     selectedPalette: String,
@@ -4075,7 +4080,7 @@ private fun SettingsScreen(
                             "Tap the playback notification to open Soundprint's themed player while music plays",
                             lockScreenPrefs.lockScreenPlayerEnabled,
                             modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("lock-screen-player"))
-                        ) { enabled -> settingsScope.launch { SoundprintPreferences.setLockScreenPlayerEnabled(settingsContext, enabled) } }
+                        ) { enabled -> appScope.launch { SoundprintPreferences.setLockScreenPlayerEnabled(settingsContext, enabled) } }
                         if (lockScreenPrefs.lockScreenPlayerEnabled) {
                             SettingsActionRow(
                                 "Open lock screen player",
@@ -4499,7 +4504,7 @@ private fun SettingsScreen(
         onDismiss = { clearDialog = false },
         onConfirm = {
             clearDialog = false
-            settingsScope.launch {
+            appScope.launch {
                 val snapshot = runCatching {
                     withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) }
                 }.getOrElse {
@@ -4509,7 +4514,7 @@ private fun SettingsScreen(
                 runCatching { onClearLibrary() }
                     .onSuccess {
                         SoundprintNotificationCenter.successWithAction("Library cleared", "Undo") {
-                            settingsScope.launch {
+                            appScope.launch {
                                 runCatching {
                                     withContext(Dispatchers.IO) { restoreSoundprintUndoSnapshot(libraryManager, snapshot) }
                                 }.onSuccess {
@@ -4534,7 +4539,7 @@ private fun SettingsScreen(
         onDismiss = { historyDialog = false },
         onConfirm = {
             historyDialog = false
-            settingsScope.launch {
+            appScope.launch {
                 val snapshot = runCatching {
                     withContext(Dispatchers.IO) { captureSoundprintHistoryUndoSnapshot(libraryManager) }
                 }.getOrElse {
@@ -4544,7 +4549,7 @@ private fun SettingsScreen(
                 runCatching { onClearHistory() }
                     .onSuccess {
                         SoundprintNotificationCenter.successWithAction("Playback history cleared", "Undo") {
-                            settingsScope.launch {
+                            appScope.launch {
                                 runCatching {
                                     withContext(Dispatchers.IO) { restoreSoundprintHistoryUndoSnapshot(libraryManager, snapshot) }
                                 }.onSuccess {
