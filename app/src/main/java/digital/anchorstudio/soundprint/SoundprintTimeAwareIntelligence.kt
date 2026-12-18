@@ -182,8 +182,12 @@ internal object SoundprintIntelligenceStore {
     }
 }
 
+/**
+ * Clock-only suggestions must never infer exercise from the time of day.
+ * Workout and morning-run moods are reserved for a learned PERSONAL_ROUTINE.
+ */
 internal fun timeBasedVibeIds(hour: Int): List<String> = when (hour.coerceIn(0, 23)) {
-    in 5..9 -> listOf("morning_run", "work_out", "energize", "hype", "feel_good")
+    in 5..9 -> listOf("energize", "hype", "feel_good")
     in 10..15 -> listOf("studying", "focus", "feel_good", "energize")
     in 16..20 -> listOf("after_work", "wind_down", "winding_down", "peaceful")
     else -> listOf("sleep", "peaceful", "night_walking", "wind_down")
