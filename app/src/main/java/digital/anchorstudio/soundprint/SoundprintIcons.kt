@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -172,6 +173,18 @@ internal fun SoundprintFavoriteIcon(
         label = "soundprintFavoriteLiquid"
     )
     val liquidRed = Color(0xFFE53950)
+    val waveMotion = remember { Animatable(0f) }
+    LaunchedEffect(fillFraction > 0.001f) {
+        if (fillFraction > 0.001f) {
+            while (true) {
+                waveMotion.animateTo((Math.PI * 2.0).toFloat(), tween(durationMillis = 1_180))
+                waveMotion.snapTo(0f)
+            }
+        } else {
+            waveMotion.snapTo(0f)
+        }
+    }
+    val wavePhase = waveMotion.value
 
     AnimatedVisibility(
         visible = !hideWhenEmpty || shouldRender,
@@ -198,12 +211,21 @@ internal fun SoundprintFavoriteIcon(
             if (fillFraction > 0.001f) {
                 clipPath(heart) {
                     val surfaceY = h * (1f - fillFraction)
-                    val wave = h * 0.025f *
+                    val wave = h * 0.028f *
                         (1f - kotlin.math.abs(fillFraction - 0.5f) * 2f).coerceIn(0f, 1f)
+                    val phase = wavePhase
                     val liquid = Path().apply {
-                        moveTo(0f, surfaceY)
-                        cubicTo(w * 0.22f, surfaceY - wave, w * 0.28f, surfaceY + wave, w * 0.5f, surfaceY)
-                        cubicTo(w * 0.72f, surfaceY - wave, w * 0.78f, surfaceY + wave, w, surfaceY)
+                        moveTo(0f, surfaceY + kotlin.math.sin(phase) * wave)
+                        cubicTo(
+                            w * 0.22f, surfaceY - kotlin.math.sin(phase + 0.8f) * wave,
+                            w * 0.28f, surfaceY + kotlin.math.sin(phase + 1.8f) * wave,
+                            w * 0.5f, surfaceY + kotlin.math.sin(phase + 2.7f) * wave
+                        )
+                        cubicTo(
+                            w * 0.72f, surfaceY - kotlin.math.sin(phase + 3.5f) * wave,
+                            w * 0.78f, surfaceY + kotlin.math.sin(phase + 4.4f) * wave,
+                            w, surfaceY + kotlin.math.sin(phase + 5.2f) * wave
+                        )
                         lineTo(w, h)
                         lineTo(0f, h)
                         close()
