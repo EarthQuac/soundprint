@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 internal fun SoundprintMenuItem(
     label: String,
     icon: Int? = null,
+    iconContent: (@Composable () -> Unit)? = null,
     destructive: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit
@@ -59,7 +60,10 @@ internal fun SoundprintMenuItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
-        if (icon != null) {
+        if (iconContent != null) {
+            iconContent()
+            Spacer(Modifier.width(12.dp))
+        } else if (icon != null) {
             SoundprintIcon(icon, null, modifier = Modifier.size(18.dp), tint = tint)
             Spacer(Modifier.width(12.dp))
         }
