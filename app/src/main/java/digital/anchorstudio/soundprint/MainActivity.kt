@@ -1708,15 +1708,13 @@ private fun SoundprintApp(
                         val closing = initialState == "now-playing"
                         val origin = TransformOrigin(miniAnchor[0], miniAnchor[1])
                         val transform = when {
-                            // Mini player -> full player: grows out of the player's position.
-                            opening -> (fadeIn(tween(300, easing = LinearOutSlowInEasing)) +
-                                scaleIn(initialScale = 0.72f, transformOrigin = origin, animationSpec = tween(380, easing = FastOutSlowInEasing))) togetherWith
-                                fadeOut(tween(220)) using SizeTransform(clip = false)
-                            // Full player -> mini player: shrinks back into where the player sits.
-                            closing -> fadeIn(tween(280, delayMillis = 60)) togetherWith
-                                (fadeOut(tween(240)) +
-                                    scaleOut(targetScale = 0.72f, transformOrigin = origin, animationSpec = tween(320, easing = FastOutSlowInEasing))) using
-                                SizeTransform(clip = false)
+                            // Keep player entry/exit lightweight: the full player is a large,
+                            // artwork-heavy surface, so scaling both composed screens during
+                            // the transition causes avoidable frame work on mid-range devices.
+                            opening -> fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(120))
+                            closing -> fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(140))
                             else -> (fadeIn(tween(220)) + slideInHorizontally(
                                 animationSpec = tween(260, easing = FastOutSlowInEasing)
                             ) { it / 18 }) togetherWith
