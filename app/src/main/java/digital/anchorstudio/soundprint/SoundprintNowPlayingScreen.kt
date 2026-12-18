@@ -263,6 +263,9 @@ fun SoundprintNowPlayingScreen(
             mediaVolumeIndex = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0)
             currentIndex = player.currentMediaItemIndex
             queueIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+            // The queue context can change without the shuffle boolean changing (e.g. two
+            // Discover modes that are both unshuffled), so keep the mode key in sync too.
+            shuffleContextKey = queueStore.shuffleContextKey()
             // Five updates per second stays responsive while avoiding a 10 Hz
             // recomposition of the full Now Playing screen and its artwork tree.
             delay(200)
