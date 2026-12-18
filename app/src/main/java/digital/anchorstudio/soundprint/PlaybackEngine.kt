@@ -86,7 +86,8 @@ data class PlaybackQueueSnapshot(
     val repeatMode: SoundprintRepeatMode = SoundprintRepeatMode.OFF,
     val savedAtMs: Long = 0L,
     val shuffleIndices: List<Int> = emptyList(),
-    val wasPlaying: Boolean = false
+    val wasPlaying: Boolean = false,
+    val shuffleContextKey: String? = null
 )
 
 /**
@@ -146,7 +147,8 @@ class PlaybackQueueStore(context: Context) {
                 shuffleIndices = (json.optJSONArray("shuffleIndices") ?: JSONArray()).let { array ->
                     (0 until array.length()).map { array.optInt(it, -1) }.filter { it >= 0 }
                 },
-                wasPlaying = json.optBoolean("wasPlaying", false)
+                wasPlaying = json.optBoolean("wasPlaying", false),
+                shuffleContextKey = json.optString("shuffleContextKey").takeIf { it.isNotBlank() && it != "null" }
             )
         }.getOrDefault(PlaybackQueueSnapshot())
     }
@@ -161,9 +163,16 @@ class PlaybackQueueStore(context: Context) {
             put("savedAtMs", System.currentTimeMillis())
             put("shuffleIndices", JSONArray(snapshot.shuffleIndices))
             put("wasPlaying", snapshot.wasPlaying)
+            put("shuffleContextKey", snapshot.shuffleContextKey)
         }
         preferences.edit().putString(KEY_SNAPSHOT, json.toString()).apply()
     }
+
+    fun setShuffleContextKey(key: String?) {
+        preferences.edit().putString(KEY_SHUFFLE_CONTEXT, key).apply()
+    }
+
+    fun shuffleContextKey(): String? = preferences.getString(KEY_SHUFFLE_CONTEXT, null)
 
     fun clear() {
         preferences.edit().remove(KEY_SNAPSHOT).remove(KEY_RESUME_PROMPT).apply()
@@ -199,6 +208,7 @@ class PlaybackQueueStore(context: Context) {
     private companion object {
         const val KEY_SNAPSHOT = "snapshot_v1"
         const val KEY_RESUME_PROMPT = "resume_prompt_v1"
+        const val KEY_SHUFFLE_CONTEXT = "shuffle_context_key"
     }
 }
 
@@ -1481,7 +1491,8 @@ class SoundprintPlaybackService : MediaSessionService() {
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toSoundprintRepeatMode(),
                 shuffleIndices = (player.shuffleOrder as? NoRepeatShuffleOrder)?.snapshotIndices().orEmpty(),
-                wasPlaying = player.playWhenReady || player.isPlaying
+                wasPlaying = player.playWhenReady || player.isPlaying,
+                shuffleContextKey = queueStore.shuffleContextKey()
             )
         )
         lastPersistElapsedMs = SystemClock.elapsedRealtime()
@@ -1639,6 +1650,8 @@ class SoundprintPlaybackConnection(
     private val onPlayRequested: () -> Unit = {},
     private val onPlayFailed: (String) -> Unit = {}
 ) {
+    private val appContext = context.applicationContext
+    private val queueStore = PlaybackQueueStore(appContext)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executor { command -> mainHandler.post(command) }
     @Volatile var controller: MediaController? = null
@@ -1649,7 +1662,8 @@ class SoundprintPlaybackConnection(
         val tracks: List<MusicTrack>,
         val startIndex: Int,
         val shuffle: Boolean,
-        val replaceQueue: Boolean?
+        val replaceQueue: Boolean?,
+        val shuffleContextKey: String?
     )
     private data class PendingEnqueue(val tracks: List<MusicTrack>, val next: Boolean)
     @Volatile private var pendingPlay: PendingPlay? = null
@@ -1696,7 +1710,8 @@ class SoundprintPlaybackConnection(
         shuffle: Boolean = false,
         playlistPreset: PlaylistPlaybackPreset? = null,
         randomStart: Boolean = false,
-        replaceQueue: Boolean? = null
+        replaceQueue: Boolean? = null,
+        shuffleContextKey: String? = null
     ) {
         if (tracks.isEmpty() || closed) return
         connectionFailure?.let { message ->
@@ -1720,7 +1735,14 @@ class SoundprintPlaybackConnection(
 
         val mappedStartIndex = eligible.indexOfFirst { it.index >= requestedIndex }.takeIf { it >= 0 } ?: eligible.lastIndex
         // Keep the preset authoritative even if a future UI caller forgets to pass shuffle separately.
-        val effectiveShuffle = if (playlistPreset != null && presetEntitled) playlistPreset.shuffle else shuffle
+        val effectiveShuffle = if (playlistPreset != null && presetEntitled) playlistPreset.shuffle else {
+            if (shuffle) true else shuffleContextKey?.let { key ->
+                appContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE).getBoolean(key, false)
+            } ?: false
+        }
+        if (shuffle && shuffleContextKey != null) {
+            appContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE).edit().putBoolean(shuffleContextKey, true).apply()
+        }
         val selectedTrackId = eligible[mappedStartIndex].value.id
         val playbackTracks = if (effectiveShuffle) eligible.map { it.value }.distinctBy { it.id } else eligible.map { it.value }
         val playbackStartIndex = if (effectiveShuffle && randomStart) {
@@ -1738,7 +1760,7 @@ class SoundprintPlaybackConnection(
         } else {
             playbackTracks.indexOfFirst { it.id == selectedTrackId }.coerceAtLeast(0)
         }
-        val request = PendingPlay(playbackTracks, playbackStartIndex, effectiveShuffle, replaceQueue)
+        val request = PendingPlay(playbackTracks, playbackStartIndex, effectiveShuffle, replaceQueue, shuffleContextKey)
         val player = controller
         if (player == null) {
             synchronized(this) {
@@ -1756,6 +1778,7 @@ class SoundprintPlaybackConnection(
     private fun startPlayback(player: MediaController, request: PendingPlay) {
         if (closed || request.tracks.isEmpty()) return
         runCatching {
+            queueStore.setShuffleContextKey(request.shuffleContextKey)
             // Apply the stored mode after a delayed MediaController connection too.
             // restorePlaylistPreset() writes the user's pre-playlist repeat mode here, so
             // a normal Play tap cannot accidentally inherit Workout/Chill repeat settings.
