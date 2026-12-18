@@ -264,14 +264,14 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         // Unshown sessions may wait for a lucky day; debug preview sessions can be reused freely.
         val latestIsCurrent = latest != null && latest.completedAt == null &&
             (previewMode || latest.shownAt == null || rediscoveryDayKey(latest.shownAt) == rediscoveryDayKey(now))
-        if (latestIsCurrent && latest?.startedAt != null) {
+        if (latest != null && latestIsCurrent && latest.startedAt != null) {
             // Keep an in-progress mix's membership/progress for the rest of its display day,
             // even after its songs acquire recent timestamps.
             return latest
         }
         if (ids.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) return null
         val encodedIds = JSONArray(ids).toString()
-        if (latestIsCurrent && latest?.trackIds == ids) {
+        if (latest != null && latestIsCurrent && latest.trackIds == ids) {
             writableDatabase.update(
                 "rediscovery_sessions",
                 ContentValues().apply { put("mood_labels_json",JSONArray(moodLabels.distinct()).toString()) },
