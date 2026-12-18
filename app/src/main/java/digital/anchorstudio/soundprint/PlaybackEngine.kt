@@ -68,6 +68,10 @@ internal fun shouldAppendToExistingQueue(replaceQueueOverride: Boolean?, prefere
 internal fun shouldPauseAtEndOfMediaItems(proEntitled: Boolean, stopAfterCurrent: Boolean): Boolean =
     proEntitled && stopAfterCurrent
 
+/** Legacy queue shuffle is restored only when an explicit user shuffle choice was saved. */
+internal fun shouldRestoreSavedShuffle(savedShuffleEnabled: Boolean, explicitlyEnabled: Boolean): Boolean =
+    savedShuffleEnabled && explicitlyEnabled
+
 /** Advance to the next queued item without losing an active playback state. */
 internal fun skipToNextAndPreservePlaybackState(player: Player?) {
     val activePlayer = player ?: return
@@ -1449,7 +1453,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             ?: resolved.lastIndex
         // A one-time migration prevents queues shuffled by older automatic presets from
         // silently restoring shuffle. Explicit Shuffle choices are retained across restarts.
-        player.shuffleModeEnabled = saved.shuffleEnabled && playbackOptions.getBoolean(KEY_USER_SHUFFLE_ENABLED, false)
+        player.shuffleModeEnabled = shouldRestoreSavedShuffle(saved.shuffleEnabled, playbackOptions.getBoolean(KEY_USER_SHUFFLE_ENABLED, false))
         player.repeatMode = saved.repeatMode.toPlayerRepeatMode()
         // Match Cadence: remember the position only when enabled. If the app has been
         // away for more than 30 minutes, ask whether to continue or restart.
