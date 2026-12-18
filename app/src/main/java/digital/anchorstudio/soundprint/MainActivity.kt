@@ -3908,6 +3908,7 @@ private fun SettingsScreen(
     var backgroundActivityEnabled by remember { mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(settingsContext)) }
     var routineLearningEnabled by remember { mutableStateOf(SoundprintListeningPreferences.routineLearningEnabled(settingsContext)) }
     var routineRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.routineRecommendationsEnabled(settingsContext)) }
+    var routineLeadTimeMinutes by remember { mutableIntStateOf(SoundprintListeningPreferences.routineLeadTimeMinutes(settingsContext)) }
     var recommendationNotificationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.recommendationNotificationsEnabled(settingsContext)) }
     var rediscoveryEnabled by remember { mutableStateOf(SoundprintListeningPreferences.rediscoveryEnabled(settingsContext)) }
     val scanState by scanner.state.collectAsState()
@@ -3938,7 +3939,7 @@ private fun SettingsScreen(
             "folder-watch", "history-enabled", "music-recommendations", "playlist-recommendations",
             "automatic-playlists", "background-activity", "custom-artwork", "your-music", "rescan", "tag-editor",
             "history", "backup", "restore", "ignore-clips", "clear-library",
-            "routine-learning", "routine-recommendations", "recommendation-notifications", "rediscovery",
+            "routine-learning", "routine-recommendations", "recommendation-notifications", "routine-lead-time", "rediscovery",
             "replay-tutorial", "help-info", "pro", "version"
         ).associateWith { BringIntoViewRequester() }
     }
@@ -3968,6 +3969,7 @@ private fun SettingsScreen(
         Triple("Learn my listening routines", "routine-learning", "personal intelligence routine learning listening habits pro"),
         Triple("Routine recommendations", "routine-recommendations", "personal intelligence personalised recommendations routine patterns pro"),
         Triple("Recommendation notifications", "recommendation-notifications", "personal intelligence proactive alerts notifications pro"),
+        Triple("Suggestion lead time", "routine-lead-time", "personal intelligence activity routine minutes before suggestion notification"),
         Triple("Resume playback", "resume", "playback startup launch restore last song"),
         Triple("Remember position", "remember-position", "playback continue progress position"),
         Triple("Double-tap to seek", "double-tap", "playback skip seconds now playing"),
@@ -4019,7 +4021,7 @@ private fun SettingsScreen(
                                         "gapless", "fade", "loudness", "equalizer", "crossfade" -> "Audio"
                                         "mood-scan" -> "Music intelligence"
                                         "history-enabled", "music-recommendations", "playlist-recommendations", "automatic-playlists", "background-activity", "rediscovery" -> "Listening & personalization"
-                                        "routine-learning", "routine-recommendations", "recommendation-notifications" -> "Personal Intelligence"
+                                        "routine-learning", "routine-recommendations", "recommendation-notifications", "routine-lead-time" -> "Personal Intelligence"
                                         "resume", "remember-position", "double-tap" -> "Playback"
                                         "replace-queue", "auto-add", "folder-watch" -> "Queue"
                                         "custom-artwork", "your-music", "rescan", "tag-editor", "history", "backup", "restore", "ignore-clips", "clear-library" -> "Library"
@@ -4322,6 +4324,40 @@ private fun SettingsScreen(
                                 .apply()
                             if (!enabled) SoundprintTimeAwareIntelligence.cancelPendingNotification(settingsContext)
                             else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                        }
+                    }
+                    SettingsValueRow(
+                        "Suggestion lead time",
+                        "Choose how early SoundPrint prepares a learned routine suggestion.",
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-lead-time")),
+                        proFeature = true,
+                        controlBelow = true
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf(5, 10, 15, 20, 30).forEach { minutes ->
+                                val selected = routineLeadTimeMinutes == minutes
+                                Box(
+                                    Modifier.width(48.dp).height(30.dp).clip(RoundedCornerShape(9.dp))
+                                        .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                        .clickable {
+                                            if (SoundprintProGate.require("Personal Intelligence")) {
+                                                routineLeadTimeMinutes = minutes
+                                                listeningPreferences.edit()
+                                                    .putInt(SoundprintListeningPreferences.KEY_ROUTINE_LEAD_TIME_MINUTES, minutes)
+                                                    .apply()
+                                                SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "$minutes min",
+                                        fontSize = 9.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
