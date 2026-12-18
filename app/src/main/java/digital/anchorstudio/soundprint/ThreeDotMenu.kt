@@ -61,7 +61,13 @@ internal fun SoundprintThreeDotMenu(
             }
             SoundprintMenuItem(
                 if (track.isFavorite) "Remove favorite" else "Add to favorites",
-                SoundprintIcons.Heart
+                iconContent = {
+                    SoundprintFavoriteIcon(
+                        filled = track.isFavorite,
+                        modifier = Modifier.size(18.dp),
+                        tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                    )
+                }
             ) {
                 expanded = false
                 onAction("Favorite")
