@@ -112,6 +112,27 @@ class SoundprintRediscoveryEngineTest {
         assertEquals(listOf("Hype","Sad"),manager.rediscoverySession(session.id)?.moodLabels)
     }
 
+
+    @Test fun productionMixExpiresAfterItsFirstShownDayEvenIfItWasCreatedInPreviewMode() {
+        val tracks = (1..10).map { track("Song $it",addedAt=it.toLong()) }
+        saveTracks(tracks)
+        val firstDay = 200L * 24L * 60L * 60L * 1000L
+        // Simulate a session left in the database by the temporary forced-preview build.
+        val previewSession = manager.getOrCreateRediscoverySession(
+            tracks.map { it.id },emptyList(),previewMode=true,now=firstDay
+        )!!
+        assertTrue(manager.markRediscoveryShown(previewSession.id,firstDay,previewMode=true))
+        manager.startRediscovery(previewSession.id,firstDay + 1_000L)
+
+        val nextDay = firstDay + 24L * 60L * 60L * 1000L
+        assertFalse(manager.markRediscoveryShown(previewSession.id,nextDay,previewMode=false))
+        val nextSession = manager.getOrCreateRediscoverySession(
+            tracks.map { it.id },emptyList(),previewMode=false,now=nextDay
+        )!!
+        assertNotEquals(previewSession.id,nextSession.id)
+        assertNull(nextSession.shownAt)
+    }
+
     @Test fun meaningfulListeningCompletesSessionButSkipsDoNotCount() {
         val tracks = (1..10).map { track("Song $it",addedAt=it.toLong()) }
         saveTracks(tracks)
