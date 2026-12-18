@@ -1475,7 +1475,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             resolved.indexOfFirst { it.first == savedIndex }.takeIf { it >= 0 }
         }
         player.shuffleOrder = NoRepeatShuffleOrder.fromOrder(resolved.size, restoredShuffleIndices)
-        player.shuffleModeEnabled = saved.shuffleEnabled
+        player.shuffleModeEnabled = saved.shuffleEnabled && playbackOptions.getBoolean(KEY_USER_SHUFFLE_ENABLED, false)
         player.prepare()
         if (saved.wasPlaying && !offerResumePrompt) player.play()
         refreshMediaSessionArtwork(player.currentMediaItem)
