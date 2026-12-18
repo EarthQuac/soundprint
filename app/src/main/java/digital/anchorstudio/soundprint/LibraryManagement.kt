@@ -260,26 +260,23 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         val latest = readableDatabase.rawQuery(
             "SELECT * FROM rediscovery_sessions ORDER BY created_at DESC LIMIT 1",null
         ).use { if (it.moveToFirst()) readRediscoverySession(it) else null }
-        if (latest != null && latest.startedAt != null && latest.completedAt == null) {
-            // An in-progress mix remains eligible even after its songs acquire recent timestamps.
+        // A production mix is reusable only until the calendar day it first appeared ends.
+        // Unshown sessions may wait for a lucky day; debug preview sessions can be reused freely.
+        val latestIsCurrent = latest != null && latest.completedAt == null &&
+            (previewMode || latest.shownAt == null || rediscoveryDayKey(latest.shownAt) == rediscoveryDayKey(now))
+        if (latestIsCurrent && latest?.startedAt != null) {
+            // Keep an in-progress mix's membership/progress for the rest of its display day,
+            // even after its songs acquire recent timestamps.
             return latest
         }
         if (ids.size < SoundprintRediscoveryEngine.MINIMUM_TRACKS) return null
         val encodedIds = JSONArray(ids).toString()
-        if (latest != null && (
-                latest.trackIds == ids ||
-                    (latest.startedAt != null && latest.completedAt == null)
+        if (latestIsCurrent && latest?.trackIds == ids) {
+            writableDatabase.update(
+                "rediscovery_sessions",
+                ContentValues().apply { put("mood_labels_json",JSONArray(moodLabels.distinct()).toString()) },
+                "id=?",arrayOf(latest.id)
             )
-        ) {
-            if (latest.trackIds == ids) {
-                writableDatabase.update(
-                    "rediscovery_sessions",
-                    ContentValues().apply { put("mood_labels_json",JSONArray(moodLabels.distinct()).toString()) },
-                    "id=?",arrayOf(latest.id)
-                )
-            }
-            // Once a listener starts a mix, keep its original membership and progress even
-            // though those songs' last-played timestamps change during playback.
             return rediscoverySession(latest.id)
         }
         val id = UUID.randomUUID().toString()
@@ -317,18 +314,17 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         return rediscoverySession(sessionId)?.takeIf { it.completedAt == null }
     }
 
-    fun markRediscoveryShown(sessionId:String,now:Long):Boolean {
+    fun markRediscoveryShown(sessionId:String,now:Long,previewMode:Boolean):Boolean {
         val session = rediscoverySession(sessionId) ?: return false
         if (session.completedAt != null) return false
         val day = rediscoveryDayKey(now)
-        // A mix lives for the calendar day it first appeared; the next day it is gone for good.
-        // Debug preview builds skip this so the card can be tested repeatedly.
-        val preview = session.previewMode || SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW
+        // The first display day is the session's only production day. Debug builds can preview
+        // repeatedly, but persisted preview flags from an older design build never bypass expiry.
         val firstShown = session.shownAt
-        if (firstShown != null && !preview && rediscoveryDayKey(firstShown) != day) return false
+        if (firstShown != null && !previewMode && rediscoveryDayKey(firstShown) != day) return false
         // A mix that has never been shown only appears on some days, picked pseudo-randomly per
         // calendar day (about one day in three) so it surfaces now and then, not on every launch.
-        if (firstShown == null && !preview && !rediscoveryLuckyDay(day)) return false
+        if (firstShown == null && !previewMode && !rediscoveryLuckyDay(day)) return false
         val db = writableDatabase
         val daily = db.rawQuery(
             "SELECT session_id,dismissed_at FROM rediscovery_daily_state WHERE day_key=?",arrayOf(day)
@@ -744,7 +740,8 @@ class MusicLibraryManager(context:Context) {
     internal fun getOrCreateRediscoverySession(trackIds:List<String>,moodLabels:List<String>,previewMode:Boolean,now:Long=System.currentTimeMillis()) =
         state.getOrCreateRediscoverySession(trackIds,moodLabels,previewMode,now)
     internal fun rediscoverySession(id:String) = state.rediscoverySession(id)
-    fun markRediscoveryShown(id:String,now:Long=System.currentTimeMillis()) = state.markRediscoveryShown(id,now)
+    fun markRediscoveryShown(id:String,now:Long=System.currentTimeMillis(),previewMode:Boolean=BuildConfig.DEBUG) =
+        state.markRediscoveryShown(id,now,previewMode)
     internal fun rediscoverySessionShownToday(now:Long=System.currentTimeMillis()) = state.rediscoverySessionShownToday(now)
     fun dismissRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.dismissRediscovery(id,now)
     fun startRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.startRediscovery(id,now)
