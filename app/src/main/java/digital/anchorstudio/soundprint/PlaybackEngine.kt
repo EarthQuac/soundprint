@@ -672,6 +672,14 @@ class SoundprintPlaybackService : MediaSessionService() {
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                // This value is written only when shuffle changes through an explicit player action
+                // or a playback request. Old queues created by automatic presets are migrated off.
+                playbackOptions.edit().putBoolean(KEY_USER_SHUFFLE_ENABLED, shuffleModeEnabled).apply()
+                queueStore.shuffleContextKey()?.let { contextKey ->
+                    getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE).edit()
+                        .putBoolean(contextKey, shuffleModeEnabled)
+                        .apply()
+                }
                 updateMediaButtonPreferences()
                 if (shuffleModeEnabled && player.mediaItemCount > 0 &&
                     player.currentMediaItemIndex in 0 until player.mediaItemCount
@@ -1439,7 +1447,9 @@ class SoundprintPlaybackService : MediaSessionService() {
             .takeIf { it >= 0 }
             ?: resolved.indexOfFirst { it.first > requestedIndex }.takeIf { it >= 0 }
             ?: resolved.lastIndex
-        player.shuffleModeEnabled = saved.shuffleEnabled
+        // A one-time migration prevents queues shuffled by older automatic presets from
+        // silently restoring shuffle. Explicit Shuffle choices are retained across restarts.
+        player.shuffleModeEnabled = saved.shuffleEnabled && playbackOptions.getBoolean(KEY_USER_SHUFFLE_ENABLED, false)
         player.repeatMode = saved.repeatMode.toPlayerRepeatMode()
         // Match Cadence: remember the position only when enabled. If the app has been
         // away for more than 30 minutes, ask whether to continue or restart.
@@ -1625,6 +1635,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         const val RESUME_PROMPT_AFTER_MS = 30L * 60L * 1000L
         const val KEY_REMEMBER_POSITION = "remember_position"
         const val KEY_RESUME_PLAYBACK = "resume_playback"
+        const val KEY_USER_SHUFFLE_ENABLED = "shuffle_user_enabled"
         const val MAX_LISTENING_WRITE_ATTEMPTS = 5
         const val SLEEP_FADE_MS = 15_000L
         const val CROSSFADE_TICK_MS = 50L
