@@ -323,16 +323,18 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         val day = rediscoveryDayKey(now)
         // A mix lives for the calendar day it first appeared; the next day it is gone for good.
         // Debug preview builds skip this so the card can be tested repeatedly.
+        val preview = session.previewMode || SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW
         val firstShown = session.shownAt
-        if (firstShown != null && !session.previewMode && rediscoveryDayKey(firstShown) != day) return false
+        if (firstShown != null && !preview && rediscoveryDayKey(firstShown) != day) return false
         // A mix that has never been shown only appears on some days, picked pseudo-randomly per
         // calendar day (about one day in three) so it surfaces now and then, not on every launch.
-        if (firstShown == null && !session.previewMode && !rediscoveryLuckyDay(day)) return false
+        if (firstShown == null && !preview && !rediscoveryLuckyDay(day)) return false
         val db = writableDatabase
         val daily = db.rawQuery(
             "SELECT session_id,dismissed_at FROM rediscovery_daily_state WHERE day_key=?",arrayOf(day)
         ).use { c -> if (c.moveToFirst()) c.getString(0) to (if(c.isNull(1)) null else c.getLong(1)) else null }
         if (daily != null) {
+            if (preview) return true // design preview: always show, even after "Not now"
             if (daily.second != null) return false
             return daily.first == sessionId
         }

@@ -2344,7 +2344,7 @@ private fun HomeScreen(
                 tracks = tracks,
                 stats = libraryManager.listeningStats(),
                 now = now,
-                previewMode = BuildConfig.DEBUG
+                previewMode = BuildConfig.DEBUG || SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW
             )
             Triple(eligible, libraryManager.rediscoveryMoodLabels(eligible), tracks)
         }
@@ -2352,7 +2352,7 @@ private fun HomeScreen(
             libraryManager.getOrCreateRediscoverySession(
                 trackIds = candidateSnapshot.first.map { it.id },
                 moodLabels = candidateSnapshot.second,
-                previewMode = BuildConfig.DEBUG,
+                previewMode = BuildConfig.DEBUG || SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW,
                 now = now
             )
         }

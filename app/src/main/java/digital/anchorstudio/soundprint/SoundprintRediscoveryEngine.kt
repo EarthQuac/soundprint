@@ -53,6 +53,9 @@ import kotlin.math.max
  * immediately. Release builds use the production 90-day lookback. Mood is deliberately
  * not a filter: every eligible track can participate, regardless of its CLAP mood/moment.
  */
+/** TEMPORARY: keeps the rediscovery card on Home in every build for design review. Remove after approval. */
+internal const val SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW = true
+
 internal object SoundprintRediscoveryEngine {
     const val MINIMUM_TRACKS = 10
     const val LOOKBACK_DAYS = 90L
