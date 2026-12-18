@@ -17,6 +17,7 @@ internal object SoundprintListeningPreferences {
     const val KEY_BACKGROUND_ACTIVITY_ENABLED = "background_activity_enabled"
     const val KEY_ROUTINE_LEARNING_ENABLED = "routine_learning_enabled"
     const val KEY_ROUTINE_RECOMMENDATIONS_ENABLED = "routine_recommendations_enabled"
+    const val KEY_ROUTINE_LEAD_TIME_MINUTES = "routine_lead_time_minutes"
     const val KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED = "recommendation_notifications_enabled"
     const val KEY_REDISCOVERY_ENABLED = "rediscovery_enabled"
     const val KEY_CLOUD_SYNC_ENABLED = "cloud_sync_enabled"
@@ -44,6 +45,9 @@ internal object SoundprintListeningPreferences {
 
     fun routineRecommendationsEnabled(context: Context): Boolean =
         preferences(context).getBoolean(KEY_ROUTINE_RECOMMENDATIONS_ENABLED, true)
+
+    fun routineLeadTimeMinutes(context: Context): Int =
+        preferences(context).getInt(KEY_ROUTINE_LEAD_TIME_MINUTES, 10).coerceIn(5, 30)
 
     fun recommendationNotificationsEnabled(context: Context): Boolean =
         preferences(context).getBoolean(KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED, true)
