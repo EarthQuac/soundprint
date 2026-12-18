@@ -1,12 +1,27 @@
 package digital.anchorstudio.soundprint
 
 import com.composables.icons.lucide.R as LucideR
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.painterResource
@@ -131,17 +146,41 @@ internal fun SoundprintIcon(
 }
 
 
-/** Filled heart for active favorites; the inactive state keeps the Lucide outline. */
+/**
+ * Shared liquid-heart favorite treatment. Favoriting fills the heart from the bottom with
+ * a soft moving liquid surface; unfavoriting drains it and lets the final drop fall away.
+ * hideWhenEmpty is for compact row indicators that should disappear after the drain animation.
+ */
 @Composable
 internal fun SoundprintFavoriteIcon(
     filled: Boolean,
     modifier: Modifier = Modifier,
-    tint: Color
+    tint: Color,
+    hideWhenEmpty: Boolean = false
 ) {
-    if (!filled) {
-        SoundprintIcon(SoundprintIcons.Heart, "Add to favorites", modifier, tint)
-    } else {
-        Canvas(modifier.semantics { contentDescription = "Remove from favorites" }) {
+    var shouldRender by remember { mutableStateOf(filled) }
+    LaunchedEffect(filled) {
+        if (filled) shouldRender = true
+    }
+    val fillFraction by animateFloatAsState(
+        targetValue = if (filled) 1f else 0f,
+        animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing),
+        finishedListener = { value ->
+            if (!filled && hideWhenEmpty && value <= 0.001f) shouldRender = false
+        },
+        label = "soundprintFavoriteLiquid"
+    )
+    val liquidRed = Color(0xFFE53950)
+
+    AnimatedVisibility(
+        visible = !hideWhenEmpty || shouldRender,
+        modifier = modifier,
+        enter = fadeIn(tween(100)),
+        exit = fadeOut(tween(110))
+    ) {
+        Canvas(Modifier.fillMaxSize().semantics {
+            contentDescription = if (filled) "Remove from favorites" else "Add to favorites"
+        }) {
             val w = size.width
             val h = size.height
             val heart = Path().apply {
@@ -154,7 +193,52 @@ internal fun SoundprintFavoriteIcon(
                 cubicTo(w * 0.93f, h * 0.53f, w * 0.58f, h * 0.82f, w * 0.5f, h * 0.9f)
                 close()
             }
-            drawPath(heart, tint)
+
+            if (fillFraction > 0.001f) {
+                clipPath(heart) {
+                    val surfaceY = h * (1f - fillFraction)
+                    val wave = h * 0.025f *
+                        (1f - kotlin.math.abs(fillFraction - 0.5f) * 2f).coerceIn(0f, 1f)
+                    val liquid = Path().apply {
+                        moveTo(0f, surfaceY)
+                        cubicTo(w * 0.22f, surfaceY - wave, w * 0.28f, surfaceY + wave, w * 0.5f, surfaceY)
+                        cubicTo(w * 0.72f, surfaceY - wave, w * 0.78f, surfaceY + wave, w, surfaceY)
+                        lineTo(w, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(liquid, liquidRed)
+                }
+            }
+
+            drawPath(
+                heart,
+                if (filled || fillFraction > 0.001f) liquidRed else tint,
+                style = Stroke(width = size.minDimension * 0.075f, cap = StrokeCap.Round)
+            )
+
+            // During the drain, a small red drop travels down from the heart's tip.
+            if (!filled && fillFraction in 0.04f..0.96f) {
+                val dropProgress = (1f - kotlin.math.abs(fillFraction - 0.5f) * 2f).coerceIn(0f, 1f)
+                val radius = size.minDimension * 0.047f
+                val centerX = w * 0.5f
+                val centerY = h * 0.91f + (1f - fillFraction) * h * 0.22f
+                val drop = Path().apply {
+                    moveTo(centerX, centerY - radius * 1.8f)
+                    cubicTo(
+                        centerX - radius * 1.4f, centerY - radius * 0.25f,
+                        centerX - radius * 0.85f, centerY + radius,
+                        centerX, centerY + radius
+                    )
+                    cubicTo(
+                        centerX + radius * 0.85f, centerY + radius,
+                        centerX + radius * 1.4f, centerY - radius * 0.25f,
+                        centerX, centerY - radius * 1.8f
+                    )
+                    close()
+                }
+                drawPath(drop, liquidRed.copy(alpha = dropProgress))
+            }
         }
     }
 }
