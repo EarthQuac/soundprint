@@ -2623,9 +2623,8 @@ private fun HomeScreen(
                                     Text(track.title, Modifier.padding(top = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(track.artist, modifier = Modifier.weight(1f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (track.isFavorite) {
-                                            SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
-                                        }
+                                        SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
+
                                     }
                                 }
                             }
@@ -2881,10 +2880,8 @@ private fun HomeRecentlyAddedRow(
                 fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        if (track.isFavorite) {
-            SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-        }
+        SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
+if (track.isFavorite) Spacer(Modifier.width(8.dp))
         val duration = (track.durationMs.coerceAtLeast(0L) / 1000L).toInt()
         Text("${duration / 60}:${(duration % 60).toString().padStart(2, '0')}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SoundprintThreeDotMenu(track = track, onAction = onAction)
@@ -3021,10 +3018,8 @@ private fun ArtistHomeScreen(
                             Text(track.title, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.album, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (track.isFavorite) {
-                            SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(6.dp))
-                        }
+                        SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
+if (track.isFavorite) Spacer(Modifier.width(6.dp))
                         SoundprintThreeDotMenu(track = track, context = SoundprintSongMenuContext.ARTIST) { action ->
                             when (action) {
                                 "Play next" -> playback.enqueue(listOf(track), next = true)
@@ -3361,10 +3356,8 @@ private fun HomeSearchScreen(library: MusicLibraryManager, playback: SoundprintP
                                 Text(track.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${track.artist} · ${track.album}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (track.isFavorite) {
-                                SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(6.dp))
-                            }
+                            SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
+if (track.isFavorite) Spacer(Modifier.width(6.dp))
                             SoundprintCompactTrackMenu(track) { action ->
                                 when (action) {
                                     "Play next" -> playback.enqueue(listOf(track), next = true)
