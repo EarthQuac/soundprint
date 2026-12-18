@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -177,6 +178,7 @@ internal fun TwinSenseScanProgressCard(
 @Composable
 private fun TwinSenseCompletionMark(completed: Boolean) {
     val success = soundprintSuccessColor()
+    val active = MaterialTheme.colorScheme.primary
     val circleScale by animateFloatAsState(
         targetValue = if (completed) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.58f, stiffness = 520f),
@@ -190,7 +192,7 @@ private fun TwinSenseCompletionMark(completed: Boolean) {
     Canvas(Modifier.size(21.dp)) {
         val diameter = size.minDimension
         if (circleScale > 0f) {
-            drawCircle(success, radius = diameter * 0.47f * circleScale, center = center)
+            drawCircle(lerp(active, success, checkProgress.coerceIn(0f, 1f)), radius = diameter * 0.47f * circleScale, center = center)
         }
         val progress = checkProgress.coerceIn(0f, 1f)
         if (progress > 0f && circleScale > 0.7f) {
