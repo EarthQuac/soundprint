@@ -47,7 +47,9 @@ class SoundprintTimeAwareIntelligenceTest {
         val now = calendar.timeInMillis
         assertTrue(routineLeadTimeWindowMatches(now, routineMinuteOfDay = 7 * 60, leadMinutes = 10))
         assertFalse(routineLeadTimeWindowMatches(now, routineMinuteOfDay = 7 * 60, leadMinutes = 20))
-        assertTrue(routineLeadTimeWindowMatches(now, routineMinuteOfDay = 0 * 60 + 5, leadMinutes = 15))
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 23)
+        calendar.set(java.util.Calendar.MINUTE, 50)
+        assertTrue(routineLeadTimeWindowMatches(calendar.timeInMillis, routineMinuteOfDay = 5, leadMinutes = 15))
     }
 
     @Test fun intelligenceNudgesAreThrottledAcrossLocalDaysAndClockChanges() {
