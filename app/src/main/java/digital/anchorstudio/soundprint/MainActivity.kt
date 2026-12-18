@@ -3889,7 +3889,8 @@ private fun SettingsScreen(
     }
     var query by remember { mutableStateOf("") }
     val settingsContext = LocalContext.current
-    val settingsScope = rememberCoroutineScope()
+    // Settings work that changes app-wide state must outlive the Settings page.
+    val settingsScope = appScope
     val lockScreenPrefs by SoundprintPreferences.themeSettings(settingsContext).collectAsState(
         initial = SoundprintThemeSettings(lockScreenPlayerEnabled = false)
     )
