@@ -43,6 +43,13 @@ class PlaybackEngineTest {
         isFavorite = false, playCount = 0, lastPlayedAt = null, contentHash = "hash"
     )
 
+    @Test fun shuffleRestoresOnlyAfterAnExplicitUserChoiceAndDefaultsOff() {
+        assertFalse(PlaybackQueueSnapshot().shuffleEnabled)
+        assertFalse(shouldRestoreSavedShuffle(savedShuffleEnabled = true, explicitlyEnabled = false))
+        assertTrue(shouldRestoreSavedShuffle(savedShuffleEnabled = true, explicitlyEnabled = true))
+        assertFalse(shouldRestoreSavedShuffle(savedShuffleEnabled = false, explicitlyEnabled = true))
+    }
+
     @Test fun explicitQueueReplacementOverridesTheGlobalAppendPreference() {
         assertFalse(shouldAppendToExistingQueue(true, preferenceAppend = true, currentQueueCount = 12))
         assertFalse(shouldAppendToExistingQueue(true, preferenceAppend = false, currentQueueCount = 12))
