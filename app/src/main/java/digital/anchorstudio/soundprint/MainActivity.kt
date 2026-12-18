@@ -2347,7 +2347,7 @@ private fun HomeScreen(
                 tracks = tracks,
                 stats = libraryManager.listeningStats(),
                 now = now,
-                previewMode = BuildConfig.DEBUG || SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW
+                previewMode = BuildConfig.DEBUG
             )
             Triple(eligible, libraryManager.rediscoveryMoodLabels(eligible), tracks)
         }
@@ -2355,7 +2355,7 @@ private fun HomeScreen(
             libraryManager.getOrCreateRediscoverySession(
                 trackIds = candidateSnapshot.first.map { it.id },
                 moodLabels = candidateSnapshot.second,
-                previewMode = BuildConfig.DEBUG || SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW,
+                previewMode = BuildConfig.DEBUG,
                 now = now
             )
         }
@@ -2366,7 +2366,7 @@ private fun HomeScreen(
             return@LaunchedEffect
         }
         val shouldShow = session.completedAt == null &&
-            withContext(Dispatchers.IO) { libraryManager.markRediscoveryShown(session.id, now) }
+            withContext(Dispatchers.IO) { libraryManager.markRediscoveryShown(session.id, now, previewMode = BuildConfig.DEBUG) }
         if (shouldShow) {
             rediscoverySession = session
             rediscoveryTracks = if (session.startedAt != null) {
