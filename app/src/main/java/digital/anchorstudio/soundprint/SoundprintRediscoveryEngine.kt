@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import android.content.Context
+import androidx.compose.animation.animateContentSize
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,8 +169,85 @@ internal fun RediscoveryBackdrop(artworkUri: String?, modifier: Modifier = Modif
     }
 }
 
+/**
+ * Home rediscovery state that lives outside HomeScreen, so the open mix page (and the mix itself)
+ * survive opening Now Playing and coming back. Also remembers which mixes were collapsed.
+ */
+internal object SoundprintRediscoveryHomeState {
+    val session = mutableStateOf<RediscoverySession?>(null)
+    val tracks = mutableStateOf<List<MusicTrack>>(emptyList())
+    val mixOpen = mutableStateOf(false)
+
+    private const val PREFS = "soundprint_rediscovery_ui"
+    private var previewResetDone = false
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun isCollapsed(context: Context, sessionId: String): Boolean {
+        val prefs = prefs(context)
+        if (SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW && !previewResetDone) {
+            // Design preview only: start each app launch with the full card so both looks can be reviewed.
+            previewResetDone = true
+            prefs.edit().clear().apply()
+        }
+        return prefs.getBoolean("collapsed_$sessionId", false)
+    }
+
+    fun setCollapsed(context: Context, sessionId: String, collapsed: Boolean) {
+        prefs(context).edit().putBoolean("collapsed_$sessionId", collapsed).apply()
+    }
+}
+
 @Composable
 internal fun SoundprintRediscoveryCard(
+    songCount: Int,
+    moodLabels: List<String>,
+    started: Boolean,
+    collapsed: Boolean,
+    artworkUri: String?,
+    onPlay: () -> Unit,
+    onNotNow: () -> Unit,
+    onOpen: () -> Unit
+) {
+    Box(Modifier.fillMaxWidth().animateContentSize()) {
+        if (collapsed) SoundprintRediscoveryCompactPanel(songCount, artworkUri, onOpen)
+        else SoundprintRediscoveryFullCard(songCount, moodLabels, started, artworkUri, onPlay, onNotNow, onOpen)
+    }
+}
+
+/** The small panel "Not now" leaves behind: tap it (or the arrow) to open the mix. */
+@Composable
+private fun SoundprintRediscoveryCompactPanel(songCount: Int, artworkUri: String?, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    val onArt = Color.White
+    Box(
+        modifier = Modifier.fillMaxWidth().clip(shape)
+            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)), shape)
+            .clickable(onClickLabel = "Open rediscovery mix", onClick = onOpen)
+    ) {
+        RediscoveryBackdrop(artworkUri, Modifier.matchParentSize())
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.84f), Color.Black.copy(alpha = 0.55f)))
+            )
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RediscoveryBackdrop(artworkUri, Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)))
+            Column(modifier = Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("Rediscover me", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = onArt)
+                Text("$songCount songs", fontSize = 12.sp, color = onArt.copy(alpha = 0.76f))
+            }
+            SoundprintIcon(SoundprintIcons.ChevronRight, "Open rediscovery mix", Modifier.size(24.dp), tint = onArt)
+        }
+    }
+}
+
+@Composable
+private fun SoundprintRediscoveryFullCard(
     songCount: Int,
     moodLabels: List<String>,
     started: Boolean,
@@ -210,12 +289,7 @@ internal fun SoundprintRediscoveryCard(
                         fontSize = 13.sp,
                         color = onArt.copy(alpha = 0.86f)
                     )
-                    Text(
-                        "$songCount songs · here until tonight",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = onArt.copy(alpha = 0.72f)
-                    )
+                    Text("$songCount songs", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = onArt.copy(alpha = 0.72f))
                 }
                 Box(
                     modifier = Modifier.padding(start = 8.dp).size(44.dp).clip(CircleShape)

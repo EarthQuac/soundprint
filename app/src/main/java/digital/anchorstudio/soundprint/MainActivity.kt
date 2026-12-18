@@ -2301,11 +2301,15 @@ private fun HomeScreen(
     val libraryTracks = loadedLibraryTracks.orEmpty()
     var recentlyPlayedTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var homeAlbums by remember { mutableStateOf<List<LibraryAlbum>>(emptyList()) }
-    var rediscoverySession by remember { mutableStateOf<RediscoverySession?>(null) }
-    var rediscoveryTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
-    var rediscoveryMixOpen by remember { mutableStateOf(false) }
+    // Held outside HomeScreen so the open mix page survives Now Playing and coming back.
+    var rediscoverySession by SoundprintRediscoveryHomeState.session
+    var rediscoveryTracks by SoundprintRediscoveryHomeState.tracks
+    var rediscoveryMixOpen by SoundprintRediscoveryHomeState.mixOpen
     val rediscoveryArtUri = remember(rediscoverySession?.id) {
         rediscoverySession?.let { SoundprintRediscoveryArt.uriFor(context, it.id) }
+    }
+    var rediscoveryCollapsed by remember(rediscoverySession?.id) {
+        mutableStateOf(rediscoverySession?.let { SoundprintRediscoveryHomeState.isCollapsed(context, it.id) } ?: false)
     }
     val rediscoveryRevision by libraryManager.rediscoveryRevision.collectAsState()
     var selectedShortcut by remember { mutableStateOf<String?>(null) }
@@ -2325,6 +2329,7 @@ private fun HomeScreen(
         if (!rediscoveryEnabled) {
             rediscoverySession = null
             rediscoveryTracks = emptyList()
+            rediscoveryMixOpen = false
             return@LaunchedEffect
         }
         val lastImportAt = withContext(Dispatchers.IO) { libraryManager.lastLibraryImportAt() }
@@ -2359,6 +2364,7 @@ private fun HomeScreen(
         if (session == null) {
             rediscoverySession = null
             rediscoveryTracks = emptyList()
+            rediscoveryMixOpen = false
             return@LaunchedEffect
         }
         val shouldShow = session.completedAt == null &&
@@ -2373,6 +2379,7 @@ private fun HomeScreen(
         } else {
             rediscoverySession = null
             rediscoveryTracks = emptyList()
+            rediscoveryMixOpen = false
         }
     }
     LaunchedEffect(rediscoveryRevision) {
@@ -2381,6 +2388,7 @@ private fun HomeScreen(
         if (latest?.completedAt != null) {
             rediscoverySession = null
             rediscoveryTracks = emptyList()
+            rediscoveryMixOpen = false
         } else if (latest != null) {
             rediscoverySession = latest
         }
@@ -2475,6 +2483,7 @@ private fun HomeScreen(
                     songCount = rediscoveryTracks.size,
                     moodLabels = session.moodLabels,
                     started = session.startedAt != null,
+                    collapsed = rediscoveryCollapsed,
                     artworkUri = rediscoveryArtUri,
                     onOpen = { rediscoveryMixOpen = true },
                     onPlay = {
@@ -2491,17 +2500,9 @@ private fun HomeScreen(
                         }
                     },
                     onNotNow = {
-                        val selectedSession = rediscoverySession
-                        if (selectedSession != null) {
-                            homeScope.launch {
-                                // While the design preview is forced, "Not now" only hides the card until the next launch.
-                                if (!SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW) withContext(Dispatchers.IO) {
-                                    libraryManager.dismissRediscovery(selectedSession.id)
-                                }
-                                rediscoverySession = null
-                                rediscoveryTracks = emptyList()
-                            }
-                        }
+                        // "Not now" means "maybe later": shrink the card into a small panel instead of removing it.
+                        rediscoverySession?.let { SoundprintRediscoveryHomeState.setCollapsed(context, it.id, true) }
+                        rediscoveryCollapsed = true
                     }
                 )
             }
