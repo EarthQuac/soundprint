@@ -69,8 +69,11 @@ internal fun shouldPauseAtEndOfMediaItems(proEntitled: Boolean, stopAfterCurrent
     proEntitled && stopAfterCurrent
 
 /** Legacy queue shuffle is restored only when an explicit user shuffle choice was saved. */
-internal fun shouldRestoreSavedShuffle(savedShuffleEnabled: Boolean, explicitlyEnabled: Boolean): Boolean =
-    savedShuffleEnabled && explicitlyEnabled
+internal fun shouldRestoreSavedShuffle(
+    savedShuffleEnabled: Boolean,
+    explicitlyEnabled: Boolean,
+    savedMoodShuffle: Boolean = false
+): Boolean = savedShuffleEnabled && (explicitlyEnabled || savedMoodShuffle)
 
 /** Only an explicit Shuffle action or a saved Discover mood choice may enable shuffle. */
 internal fun shouldEnablePlaybackShuffle(explicitShuffle: Boolean, savedMoodShuffle: Boolean): Boolean =
@@ -1423,6 +1426,19 @@ class SoundprintPlaybackService : MediaSessionService() {
         }
     }
 
+    /**
+     * Older builds persisted shuffle changes caused by automatic playlist presets as if
+     * they were explicit user choices. Clear that ambiguous global flag once; Discover's
+     * per-mood choices remain intact and are restored from their own keys.
+     */
+    private fun migrateLegacyShuffleChoice() {
+        if (playbackOptions.getBoolean(KEY_EXPLICIT_SHUFFLE_MIGRATION, false)) return
+        playbackOptions.edit()
+            .putBoolean(KEY_USER_SHUFFLE_ENABLED, false)
+            .putBoolean(KEY_EXPLICIT_SHUFFLE_MIGRATION, true)
+            .commit()
+    }
+
     private fun restoreQueue(saved: PlaybackQueueSnapshot, availableLibraryTracks: List<MusicTrack>) {
         if (destroyed || !::player.isInitialized) return
         try {
@@ -1433,6 +1449,7 @@ class SoundprintPlaybackService : MediaSessionService() {
     }
 
     private fun restoreSavedQueue(saved: PlaybackQueueSnapshot, availableLibraryTracks: List<MusicTrack>) {
+        migrateLegacyShuffleChoice()
         // A user may tap a song while the service is still loading its saved queue.
         // Never let late queue restoration replace that newly requested playback.
         if (player.mediaItemCount > 0 || player.isPlaying) return
@@ -1455,9 +1472,12 @@ class SoundprintPlaybackService : MediaSessionService() {
             .takeIf { it >= 0 }
             ?: resolved.indexOfFirst { it.first > requestedIndex }.takeIf { it >= 0 }
             ?: resolved.lastIndex
-        // A one-time migration prevents queues shuffled by older automatic presets from
-        // silently restoring shuffle. Explicit Shuffle choices are retained across restarts.
-        player.shuffleModeEnabled = shouldRestoreSavedShuffle(saved.shuffleEnabled, playbackOptions.getBoolean(KEY_USER_SHUFFLE_ENABLED, false))
+        // Discover stores an independent explicit choice for each mood. Other queues
+        // restore shuffle only when the user explicitly enabled it outside Discover.
+        val savedMoodShuffle = saved.shuffleContextKey?.let { key ->
+            getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE).getBoolean(key, false)
+        } ?: false
+        val explicitlyEnabled = playbackOptions.getBoolean(KEY_USER_SHUFFLE_ENABLED, false)
         player.repeatMode = saved.repeatMode.toPlayerRepeatMode()
         // Match Cadence: remember the position only when enabled. If the app has been
         // away for more than 30 minutes, ask whether to continue or restart.
@@ -1483,7 +1503,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             resolved.indexOfFirst { it.first == savedIndex }.takeIf { it >= 0 }
         }
         player.shuffleOrder = NoRepeatShuffleOrder.fromOrder(resolved.size, restoredShuffleIndices)
-        player.shuffleModeEnabled = saved.shuffleEnabled && playbackOptions.getBoolean(KEY_USER_SHUFFLE_ENABLED, false)
+        player.shuffleModeEnabled = shouldRestoreSavedShuffle(saved.shuffleEnabled, explicitlyEnabled, savedMoodShuffle)
         player.prepare()
         if (saved.wasPlaying && !offerResumePrompt) player.play()
         refreshMediaSessionArtwork(player.currentMediaItem)
@@ -1644,6 +1664,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         const val KEY_REMEMBER_POSITION = "remember_position"
         const val KEY_RESUME_PLAYBACK = "resume_playback"
         const val KEY_USER_SHUFFLE_ENABLED = "shuffle_user_enabled"
+        const val KEY_EXPLICIT_SHUFFLE_MIGRATION = "shuffle_explicit_choice_migrated_v1"
         const val MAX_LISTENING_WRITE_ATTEMPTS = 5
         const val SLEEP_FADE_MS = 15_000L
         const val CROSSFADE_TICK_MS = 50L
