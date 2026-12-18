@@ -15,8 +15,16 @@ import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -1195,7 +1203,7 @@ class MusicLibraryRepository(context:Context) {
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
-        val errors=mutableListOf<LibraryScanError>()
+        val errors:MutableList<LibraryScanError>=java.util.Collections.synchronizedList(mutableListOf<LibraryScanError>())
         val selected=fileUris.distinctBy { it.toString() }
         val audioUris=mutableListOf<Uri>()
         var archiveCount=0
@@ -1232,53 +1240,63 @@ class MusicLibraryRepository(context:Context) {
                 audioUris += uri
             }
         }
-        var visited=archiveCount
-        var imported=0
-        var updated=0
         val selectedAudio=audioUris.distinctBy { it.toString() }
-        selectedAudio.forEach { uri ->
-            coroutineContext.ensureActive();visited++
-            var currentTitle = "Audio file $visited"
-            try {
-                runCatching { app.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                if(!hasPersistedReadPermission(uri)) throw SecurityException("Android did not grant persistent access to this audio file.")
-                val file=DocumentFile.fromSingleUri(app,uri)
-                currentTitle = file?.name ?: currentTitle
-                onProgress(LibraryScanProgress(
-                    sourceName = "Selected audio files",
-                    visited = visited - 1,
-                    imported = imported,
-                    skipped = skipped,
-                    errors = errors.size,
-                    total = selectedAudio.size + archiveCount,
-                    updated = updated,
-                    currentTitle = currentTitle
-                ))
-                if(file==null || !file.isFile || !isSupported(file)) skipped++
-                else {
-                    val track=readMetadata(file,uri.toString(),useCustomArtwork)
-                    currentTitle = track.title
-                    val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                    if(db.upsert(track.copy(duplicateOf=canonical))) imported++ else updated++
-                    db.saveFileSource(uri.toString(),file.name ?: "Audio file")
+        val totalFiles=selectedAudio.size + archiveCount
+        val importGate=Semaphore(importParallelism())
+        val dbLock=Mutex()
+        val aVisited=AtomicInteger(archiveCount)
+        val aImported=AtomicInteger(0)
+        val aUpdated=AtomicInteger(0)
+        val aSkipped=AtomicInteger(skipped)
+        val throttle=ScanProgressThrottle(onProgress)
+        var lastTitle="Audio file"
+        fun snapshot(title:String)=LibraryScanProgress(
+            sourceName = "Selected audio files",
+            visited = aVisited.get(),
+            imported = aImported.get(),
+            skipped = aSkipped.get(),
+            errors = errors.size,
+            total = totalFiles,
+            updated = aUpdated.get(),
+            currentTitle = title
+        )
+        coroutineScope {
+            selectedAudio.map { uri ->
+                async {
+                    importGate.withPermit {
+                        coroutineContext.ensureActive()
+                        var currentTitle="Audio file"
+                        try {
+                            runCatching { app.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                            if(!hasPersistedReadPermission(uri)) throw SecurityException("Android did not grant persistent access to this audio file.")
+                            val file=DocumentFile.fromSingleUri(app,uri)
+                            currentTitle = file?.name ?: currentTitle
+                            if(file==null || !file.isFile || !isSupported(file)) aSkipped.incrementAndGet()
+                            else {
+                                val track=readMetadata(file,uri.toString(),useCustomArtwork)
+                                currentTitle = track.title
+                                dbLock.withLock {
+                                    val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
+                                    if(db.upsert(track.copy(duplicateOf=canonical))) aImported.incrementAndGet() else aUpdated.incrementAndGet()
+                                    db.saveFileSource(uri.toString(),file.name ?: "Audio file")
+                                }
+                            }
+                        } catch(cancel:CancellationException) { throw cancel }
+                        catch(error:Exception) {
+                            aSkipped.incrementAndGet()
+                            val item=LibraryScanError(uri.toString(),error.message ?: "Could not import this file.")
+                            errors+=item
+                            dbLock.withLock { db.recordScanError(null,item.uri,item.message) }
+                        }
+                        lastTitle=currentTitle
+                        aVisited.incrementAndGet()
+                        throttle.publish(snapshot(currentTitle))
+                    }
                 }
-            } catch(cancel:CancellationException) { throw cancel }
-            catch(error:Exception) {
-                skipped++;val item=LibraryScanError(uri.toString(),error.message ?: "Could not import this file.")
-                errors+=item;db.recordScanError(null,item.uri,item.message)
-            }
-            onProgress(LibraryScanProgress(
-                sourceName = "Selected audio files",
-                visited = visited,
-                imported = imported,
-                skipped = skipped,
-                errors = errors.size,
-                total = selectedAudio.size + archiveCount,
-                updated = updated,
-                currentTitle = currentTitle
-            ))
+            }.awaitAll()
         }
-        LibraryScanResult(visited,imported,updated,skipped,0,errors)
+        throttle.publish(snapshot(lastTitle),force=true)
+        LibraryScanResult(aVisited.get(),aImported.get(),aUpdated.get(),aSkipped.get(),0,errors.toList())
     }
 
     suspend fun rescanSavedFolders(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult = withContext(Dispatchers.IO) {
@@ -1412,10 +1430,7 @@ class MusicLibraryRepository(context:Context) {
 
     private suspend fun scanRoot(root:DocumentFile,sourceUri:String,onProgress:(LibraryScanProgress)->Unit,useCustomArtwork:Boolean = isCustomArtworkEnabled()):LibraryScanResult {
         val scanId=UUID.randomUUID().toString()
-        val errors=mutableListOf<LibraryScanError>()
-        var visited=0
-        var imported=0
-        var updated=0
+        val errors:MutableList<LibraryScanError>=java.util.Collections.synchronizedList(mutableListOf<LibraryScanError>())
         var skipped=0
         var traversalFailed=false
 
@@ -1473,62 +1488,77 @@ class MusicLibraryRepository(context:Context) {
             currentTitle = "Found ${audioFiles.size} audio files",
             stage = "Importing tracks"
         ))
-        audioFiles.forEach { child ->
-            coroutineContext.ensureActive()
-            visited++
-            var currentTitle=child.name ?: "Audio file $visited"
-            onProgress(LibraryScanProgress(
-                sourceName = root.name ?: "Music folder",
-                visited = visited - 1,
-                imported = imported,
-                skipped = skipped,
-                errors = errors.size,
-                total = audioFiles.size,
-                updated = updated,
-                currentTitle = currentTitle
-            ))
-            try {
-                val existing=db.findByUri(child.uri.toString())
-                val currentSize=child.length().coerceAtLeast(0L)
-                val currentModified=child.lastModified().coerceAtLeast(0L)
-                if(existing!=null && currentSize>0L &&
-                    existing.sizeBytes==currentSize && existing.modifiedAt==currentModified) {
-                    // Re-selecting an unchanged folder is a no-op for the track itself.
-                    // Still record that this source saw the song so overlapping folders
-                    // and source-removal accounting remain correct.
-                    db.recordTrackSource(existing.id,sourceUri,existing.uri,scanId,true)
-                    skipped++
-                } else {
-                    val track=readMetadata(child,sourceUri,useCustomArtwork)
-                    currentTitle=track.title
-                    val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                    if(db.upsert(track.copy(duplicateOf=canonical),scanId)) imported++ else updated++
+        // Files are read in parallel (hashing and tag reading dominate the time); database writes stay
+        // serialized so duplicate detection and source bookkeeping behave exactly as before.
+        val importGate=Semaphore(importParallelism())
+        val dbLock=Mutex()
+        val aVisited=AtomicInteger(0)
+        val aImported=AtomicInteger(0)
+        val aUpdated=AtomicInteger(0)
+        val aSkipped=AtomicInteger(skipped)
+        val throttle=ScanProgressThrottle(onProgress)
+        val sourceName=root.name ?: "Music folder"
+        var lastTitle="Importing"
+        fun snapshot(title:String)=LibraryScanProgress(
+            sourceName = sourceName,
+            visited = aVisited.get(),
+            imported = aImported.get(),
+            skipped = aSkipped.get(),
+            errors = errors.size,
+            total = audioFiles.size,
+            updated = aUpdated.get(),
+            currentTitle = title
+        )
+        coroutineScope {
+            audioFiles.map { child ->
+                async {
+                    importGate.withPermit {
+                        coroutineContext.ensureActive()
+                        var currentTitle=child.name ?: "Audio file"
+                        try {
+                            val existing=db.findByUri(child.uri.toString())
+                            val currentSize=child.length().coerceAtLeast(0L)
+                            val currentModified=child.lastModified().coerceAtLeast(0L)
+                            if(existing!=null && currentSize>0L &&
+                                existing.sizeBytes==currentSize && existing.modifiedAt==currentModified) {
+                                // Re-selecting an unchanged folder is a no-op for the track itself.
+                                // Still record that this source saw the song so overlapping folders
+                                // and source-removal accounting remain correct.
+                                dbLock.withLock { db.recordTrackSource(existing.id,sourceUri,existing.uri,scanId,true) }
+                                aSkipped.incrementAndGet()
+                            } else {
+                                val track=readMetadata(child,sourceUri,useCustomArtwork)
+                                currentTitle=track.title
+                                dbLock.withLock {
+                                    val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
+                                    if(db.upsert(track.copy(duplicateOf=canonical),scanId)) aImported.incrementAndGet()
+                                    else aUpdated.incrementAndGet()
+                                }
+                            }
+                        } catch(cancel:CancellationException) { throw cancel }
+                        catch(error:Exception) {
+                            aSkipped.incrementAndGet()
+                            val message=error.message ?: "Could not read audio metadata."
+                            errors+=LibraryScanError(child.uri.toString(),message)
+                            dbLock.withLock {
+                                db.recordScanError(sourceUri,child.uri.toString(),message)
+                                db.findByUri(child.uri.toString())?.let { existing ->
+                                    db.recordTrackSource(existing.id,sourceUri,existing.uri,scanId,true)
+                                }
+                            }
+                        }
+                        lastTitle=currentTitle
+                        aVisited.incrementAndGet()
+                        throttle.publish(snapshot(currentTitle))
+                    }
                 }
-            } catch(cancel:CancellationException) { throw cancel }
-            catch(error:Exception) {
-                skipped++
-                val message=error.message ?: "Could not read audio metadata."
-                errors+=LibraryScanError(child.uri.toString(),message)
-                db.recordScanError(sourceUri,child.uri.toString(),message)
-                db.findByUri(child.uri.toString())?.let { existing ->
-                    db.recordTrackSource(existing.id,sourceUri,existing.uri,scanId,true)
-                }
-            }
-            onProgress(LibraryScanProgress(
-                sourceName = root.name ?: "Music folder",
-                visited = visited,
-                imported = imported,
-                skipped = skipped,
-                errors = errors.size,
-                total = audioFiles.size,
-                updated = updated,
-                currentTitle = currentTitle
-            ))
+            }.awaitAll()
         }
+        throttle.publish(snapshot(lastTitle),force=true)
 
         db.saveSource(sourceUri,root.name ?: "Music folder",scanId)
         val unavailable=db.completeSourceScan(sourceUri,scanId,!traversalFailed && errors.isEmpty())
-        return LibraryScanResult(visited,imported,updated,skipped,unavailable,errors)
+        return LibraryScanResult(aVisited.get(),aImported.get(),aUpdated.get(),aSkipped.get(),unavailable,errors.toList())
     }
 
     private fun isSupported(file:DocumentFile):Boolean {
@@ -1540,6 +1570,8 @@ class MusicLibraryRepository(context:Context) {
     private suspend fun readMetadata(file:DocumentFile,sourceUri:String?,useCustomArtwork:Boolean):MusicTrack {
         val uri=file.uri;val retriever=MediaMetadataRetriever()
         val old=db.findByUri(uri.toString())
+        val fileSize=file.length().coerceAtLeast(0)
+        val fileModified=file.lastModified().coerceAtLeast(0)
         var title=old?.title ?: file.name?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Unknown title"
         var artist=old?.artist ?: "Unknown artist";var album=old?.album ?: "Unknown album"
         var albumArtist=old?.albumArtist ?: "";var genre=old?.genre ?: ""
@@ -1586,7 +1618,7 @@ class MusicLibraryRepository(context:Context) {
         val mime=file.type ?: app.contentResolver.getType(uri)
             ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.name?.substringAfterLast('.')?.lowercase(Locale.ROOT).orEmpty())
             ?: "application/octet-stream"
-        val hash=if(old!=null && old.sizeBytes==file.length().coerceAtLeast(0) && old.modifiedAt==file.lastModified().coerceAtLeast(0)) old.contentHash else hashContent(uri)
+        val hash=if(old!=null && old.sizeBytes==fileSize && old.modifiedAt==fileModified) old.contentHash else hashContent(uri)
         val trackId=old?.id ?: UUID.nameUUIDFromBytes(uri.toString().toByteArray()).toString()
         // Existing artwork may be a user-selected SoundPrint catalogue cover.
         // Re-importing the source must never replace a user's explicit artwork choice.
@@ -1598,7 +1630,7 @@ class MusicLibraryRepository(context:Context) {
             uri=uri.toString(),title=title.trim().ifBlank { "Unknown title" },artist=artist.trim().ifBlank { "Unknown artist" },
             album=album.trim().ifBlank { "Unknown album" },albumArtist=albumArtist.trim(),genre=genre.trim(),
             durationMs=duration.coerceAtLeast(0),trackNumber=trackNumber.coerceAtLeast(0),year=year.coerceAtLeast(0),
-            mimeType=mime,sizeBytes=file.length().coerceAtLeast(0),modifiedAt=file.lastModified().coerceAtLeast(0),
+            mimeType=mime,sizeBytes=fileSize,modifiedAt=fileModified,
             folder=file.parentFile?.name.orEmpty(),artworkUri=artwork,addedAt=old?.addedAt ?: System.currentTimeMillis(),
             isFavorite=old?.isFavorite ?: false,playCount=old?.playCount ?: 0,lastPlayedAt=old?.lastPlayedAt,
             bitrate=bitrate.coerceAtLeast(0),sampleRate=sampleRate.coerceAtLeast(0),channelCount=channels.coerceAtLeast(0),
@@ -1878,5 +1910,24 @@ class MusicLibraryRepository(context:Context) {
         fun getInstance(context: Context): MusicLibraryRepository = holder.get(context)
 
         private val AUDIO_EXTENSIONS=setOf("mp3","m4a","m4b","aac","flac","wav","ogg","opus","wma","aiff","aif","alac","ape","mka","ac3","eac3","caf","3gp","3gpp","3g2","amr","au","snd","mp2","mpa","mpeg","mpg","tta","wv","tak","dsf","dff")
+    }
+}
+
+
+/** 2-4 files are read at once: enough to overlap storage and CPU work without starving a low-end phone. */
+private fun importParallelism():Int = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+
+/** Forwards import progress at most a few times per second; the final update is always sent. */
+private class ScanProgressThrottle(
+    private val sink:(LibraryScanProgress)->Unit,
+    private val minIntervalMs:Long = 250L
+) {
+    private var last = 0L
+    @Synchronized fun publish(progress:LibraryScanProgress,force:Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (force || now - last >= minIntervalMs) {
+            last = now
+            sink(progress)
+        }
     }
 }
