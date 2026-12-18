@@ -26,6 +26,16 @@ class TwinSenseFingerprintTest {
             value.toInt().coerceIn(0, 255).toByte()
         }
 
+    @Test fun preparedFingerprintCoarseFilterSeparatesDifferentAudioBeforeDetailedComparison() {
+        val sameA = requireNotNull(TwinSenseFingerprintComparator.prepare(fingerprint("same-a", musicFeatures(3))))
+        val sameB = requireNotNull(TwinSenseFingerprintComparator.prepare(fingerprint("same-b", musicFeatures(3))))
+        val different = requireNotNull(TwinSenseFingerprintComparator.prepare(fingerprint("different", musicFeatures(11))))
+
+        assertTrue(TwinSenseFingerprintComparator.coarseSimilarity(sameA, sameB) > 0.99)
+        assertTrue(TwinSenseFingerprintComparator.coarseSimilarity(sameA, different) < 0.72)
+        assertTrue((TwinSenseFingerprintComparator.compare(sameA, sameB) ?: 0.0) >= 0.94)
+    }
+
     @Test fun normalizesMetadataWithoutDiscardingArtistOrTrackWords() {
         assertEquals("artist song", TwinSenseText.normalize("Artist - Song (Official Audio).mp3"))
         assertTrue(TwinSenseText.hasVersionLabel("Song (Live Version)"))
