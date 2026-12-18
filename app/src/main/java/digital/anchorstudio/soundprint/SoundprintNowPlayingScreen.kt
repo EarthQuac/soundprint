@@ -127,6 +127,9 @@ fun SoundprintNowPlayingScreen(
     val scope = rememberCoroutineScope()
     val lyricsPanelRequester = remember { BringIntoViewRequester() }
     val playerPrefs = remember { context.getSharedPreferences("soundprint_now_playing", 0) }
+    val discoverShufflePrefs = remember { context.getSharedPreferences("soundprint_clap_scan", 0) }
+    val queueStore = remember(context) { PlaybackQueueStore(context) }
+    var shuffleContextKey by remember { mutableStateOf(queueStore.shuffleContextKey()) }
     var trackId by remember { mutableStateOf(controller?.currentMediaItem?.mediaId.orEmpty()) }
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
@@ -163,6 +166,7 @@ fun SoundprintNowPlayingScreen(
             .putString("queue-original-order", originalOrder.joinToString(","))
             .putBoolean("queue-shuffle", true)
             .apply()
+        shuffleContextKey?.let { discoverShufflePrefs.edit().putBoolean(it, true).apply() }
 
         // The playback service owns the shuffle permutation and persists it with the queue.
         // Remove duplicate song IDs first so a repeated queue entry cannot replay the same track.
@@ -180,12 +184,10 @@ fun SoundprintNowPlayingScreen(
         if (player.mediaItemCount == 0 || currentIndex !in 0 until player.mediaItemCount) {
             shuffle = false
             playerPrefs.edit().putBoolean("queue-shuffle", false).remove("queue-original-order").apply()
+            shuffleContextKey?.let { discoverShufflePrefs.edit().putBoolean(it, false).apply() }
             originalQueueIds = emptyList()
             return
         }
-        // Force a fresh shuffle cycle even if the service restored shuffle as enabled
-        // while this screen's local toggle was still false.
-        player.shuffleModeEnabled = false
         player.shuffleModeEnabled = true
         shuffle = true
     }
@@ -202,6 +204,7 @@ fun SoundprintNowPlayingScreen(
         shuffle = false
         originalQueueIds = emptyList()
         playerPrefs.edit().remove("queue-original-order").putBoolean("queue-shuffle", false).apply()
+        shuffleContextKey?.let { discoverShufflePrefs.edit().putBoolean(it, false).apply() }
 
         // Restore original queue entries (including intentional duplicates) from the local library.
         // Rebuilding only happens when shuffle is turned off, never during shuffled playback.
@@ -242,14 +245,12 @@ fun SoundprintNowPlayingScreen(
     LaunchedEffect(controller, shuffle) {
         val connectedPlayer = controller
         if (connectedPlayer != null) {
+            shuffleContextKey = queueStore.shuffleContextKey()
             val storedOrder = playerPrefs.getString("queue-original-order", "").orEmpty().split(',').filter { it.isNotBlank() }
-            if (playerPrefs.getBoolean("queue-shuffle", false) && storedOrder.isNotEmpty()) {
-                originalQueueIds = storedOrder
-                shuffle = true
-                connectedPlayer.shuffleModeEnabled = true
-            } else if (connectedPlayer.shuffleModeEnabled && connectedPlayer.mediaItemCount > 1) {
-                beginNoRepeatShuffle(connectedPlayer)
-            }
+            originalQueueIds = if (playerPrefs.getBoolean("queue-shuffle", false)) storedOrder else emptyList()
+            // The playback service's persisted queue snapshot is authoritative. Merely
+            // reconnecting Now Playing must never turn shuffle on by itself.
+            shuffle = connectedPlayer.shuffleModeEnabled
         }
         while (controller != null) {
             val player = controller
