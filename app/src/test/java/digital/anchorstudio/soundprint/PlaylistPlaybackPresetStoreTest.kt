@@ -48,10 +48,15 @@ class PlaylistPlaybackPresetStoreTest {
         assertTrue(workout?.enabled == true)
         assertTrue(workout?.extraBass == true)
         assertTrue(workout?.loudnessLeveling == true)
-        assertTrue(workout?.shuffle == true)
+        assertFalse(workout?.shuffle == true)
         assertFalse(nightDrive?.extraBass == true)
         assertTrue(nightDrive?.loudnessLeveling == true)
         assertEquals(null, defaultSmartPlaylistPreset("custom-rule"))
+    }
+
+    @Test fun everyBuiltInPlaylistPresetKeepsShuffleOffByDefault() {
+        listOf("workout", "party", "chill", "focus", "night-drive", "sleep", "rediscover", "fresh", "heavy-rotation")
+            .forEach { style -> assertFalse("$style must not enable shuffle automatically", playlistPresetForStyle(style).shuffle) }
     }
 
     @Test fun explicitUserChoiceOverridesSmartPlaylistDefaultAndPersistsStyle() {
