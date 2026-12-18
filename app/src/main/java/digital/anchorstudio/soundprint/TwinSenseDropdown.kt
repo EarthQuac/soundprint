@@ -37,7 +37,7 @@ internal class TwinSenseScanController(
     internal val scanner = TwinSenseScanner(context.applicationContext, library)
     var result by mutableStateOf<TwinSenseScanResult?>(null)
         private set
-    var progress by mutableStateOf(TwinSenseScanProgress(0, 0, "", 0, 0))
+    var progress by mutableStateOf(TwinSenseScanProgress())
         private set
     var scanning by mutableStateOf(false)
         private set
@@ -72,7 +72,7 @@ internal class TwinSenseScanController(
         error = ""
         scanning = true
         advancedScanning = advanced
-        progress = TwinSenseScanProgress(0, totalTracks, "", 0, 0)
+        progress = TwinSenseScanProgress(scanTotal = totalTracks, advanced = advanced)
         scanJob = scope.launch {
             try {
                 result = scanner.scan(advanced = advanced) { progress = it }
@@ -240,7 +240,7 @@ internal fun TwinSenseDropdown(
                         )
                     }
                 }
-                if (scanning) {
+                if (scanning || progress.comparisonFinished) {
                     TwinSenseScanProgressCard(progress = progress)
                 }
                 if (controller.error.isNotBlank()) Text(controller.error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
