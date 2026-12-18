@@ -904,6 +904,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 failed = failedIds.size
             )
         )
+        return withContext(Dispatchers.Default) {
         onProgress(
             TwinSenseScanProgress(
                 scanCompleted = tracks.size,
@@ -1101,7 +1102,8 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 failed = failedIds.size
             )
         )
-        return result
+        result
+        }
     }
 
     private fun buildGroups(matches: List<TwinSenseMatch>): List<TwinSenseDuplicateGroup> {
