@@ -4333,11 +4333,11 @@ private fun SettingsScreen(
                         proFeature = true,
                         controlBelow = true
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf(5, 10, 15, 20, 30).forEach { minutes ->
                                 val selected = routineLeadTimeMinutes == minutes
                                 Box(
-                                    Modifier.width(48.dp).height(30.dp).clip(RoundedCornerShape(9.dp))
+                                    Modifier.width(31.dp).height(30.dp).clip(RoundedCornerShape(9.dp))
                                         .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                                         .clickable {
                                             if (SoundprintProGate.require("Personal Intelligence")) {
@@ -4351,7 +4351,7 @@ private fun SettingsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        "$minutes min",
+                                        "${minutes}m",
                                         fontSize = 9.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
