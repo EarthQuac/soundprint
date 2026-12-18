@@ -112,7 +112,19 @@ class PlaybackEngineTest {
         assertEquals(expected.repeatMode, restored.repeatMode)
         assertEquals(expected.shuffleIndices, restored.shuffleIndices)
         assertEquals(expected.wasPlaying, restored.wasPlaying)
+        assertEquals(expected.shuffleContextKey, restored.shuffleContextKey)
         assertTrue(restored.savedAtMs > 0L)
+    }
+
+    @Test fun discoverShuffleContextPersistsAndClearsWithQueue() {
+        val store = PlaybackQueueStore(context)
+        store.setShuffleContextKey("discover_shuffle_focus")
+        store.write(PlaybackQueueSnapshot(queueIds = listOf("a", "b"), currentIndex = 0, shuffleEnabled = true, shuffleContextKey = store.shuffleContextKey()))
+        assertEquals("discover_shuffle_focus", store.read().shuffleContextKey)
+        assertEquals("discover_shuffle_focus", store.shuffleContextKey())
+        store.clear()
+        assertNull(store.shuffleContextKey())
+        assertEquals(PlaybackQueueSnapshot(), store.read())
     }
 
     @Test fun resumePromptMatchesCadenceThirtyMinuteThreshold() {
