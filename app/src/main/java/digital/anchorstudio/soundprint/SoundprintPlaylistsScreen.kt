@@ -1939,10 +1939,8 @@ private fun AddSongsDialog(
                                 Text(track.title, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(track.artist, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (track.isFavorite) {
-                                SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(6.dp))
-                            }
+                            SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
+if (track.isFavorite) Spacer(Modifier.width(6.dp))
                             SoundprintIcon(SoundprintIcons.AddMusic, null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -1983,10 +1981,8 @@ private fun NativeTrackRow(
                 Text(playbackMarker, modifier = Modifier.padding(top = 3.dp), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (track.isFavorite) {
-            SoundprintFavoriteIcon(filled = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(7.dp))
-        }
+        SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
+if (track.isFavorite) Spacer(Modifier.width(7.dp))
         Text(formatNativeDuration(track.durationMs), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (onRemove != null) {
             SoundprintIcon(SoundprintIcons.X, "Remove", Modifier.padding(start = 7.dp).size(17.dp).clickable(onClick = onRemove), tint = MaterialTheme.colorScheme.onSurfaceVariant)
