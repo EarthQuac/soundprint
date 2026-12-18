@@ -175,7 +175,7 @@ class PlaybackQueueStore(context: Context) {
     fun shuffleContextKey(): String? = preferences.getString(KEY_SHUFFLE_CONTEXT, null)
 
     fun clear() {
-        preferences.edit().remove(KEY_SNAPSHOT).remove(KEY_RESUME_PROMPT).apply()
+        preferences.edit().remove(KEY_SNAPSHOT).remove(KEY_RESUME_PROMPT).remove(KEY_SHUFFLE_CONTEXT).apply()
     }
 
     fun writePendingResumePrompt(prompt: PlaybackResumePrompt) {
