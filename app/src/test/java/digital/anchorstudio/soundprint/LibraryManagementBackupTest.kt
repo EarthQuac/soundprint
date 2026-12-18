@@ -3,6 +3,7 @@ package digital.anchorstudio.soundprint
 import android.content.Context
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,6 +31,17 @@ class LibraryManagementBackupTest {
     @After fun tearDown() {
         context.deleteDatabase("soundprint_music_library.db")
         context.deleteDatabase("soundprint_library_management.db")
+    }
+
+    @Test fun emptyLibraryIsNotClearableButSavedLibraryDataStillIs() {
+        val manager = MusicLibraryManager(context)
+        assertFalse(manager.hasLibraryDataToClear())
+
+        manager.createPlaylist("Empty saved playlist")
+        assertTrue(manager.hasLibraryDataToClear())
+
+        manager.clearAllLibraryData()
+        assertFalse(manager.hasLibraryDataToClear())
     }
 
     @Test fun backupRestoreIncludesHistoryManagedPlaylistsAndSmartPlaylists() {

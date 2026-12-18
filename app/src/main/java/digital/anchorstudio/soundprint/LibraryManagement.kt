@@ -398,6 +398,10 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         },SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun hasLibraryDataToClear(): Boolean = backupTables.any { table ->
+        readableDatabase.rawQuery("SELECT 1 FROM $table LIMIT 1", null).use { it.moveToFirst() }
+    }
+
     fun clearHistory() { writableDatabase.delete("history_events",null,null) }
     fun clearAllLibraryData() {
         val db=writableDatabase;db.beginTransaction()
@@ -1015,6 +1019,9 @@ class MusicLibraryManager(context:Context) {
         accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()
         runCatching { ListeningStatsSync.enqueue(appContext, owner) }
     }
+    fun hasLibraryDataToClear(): Boolean =
+        repository.hasLibraryDataToClear() || state.hasLibraryDataToClear()
+
     fun clearAllLibraryData() {
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
             SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)

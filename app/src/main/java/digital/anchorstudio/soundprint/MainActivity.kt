@@ -4505,6 +4505,16 @@ private fun SettingsScreen(
         onConfirm = {
             clearDialog = false
             appScope.launch {
+                val hasLibraryData = runCatching {
+                    withContext(Dispatchers.IO) { libraryManager.hasLibraryDataToClear() }
+                }.getOrElse {
+                    SoundprintNotificationCenter.error("Could not check library", it.message ?: "Library was not cleared.")
+                    return@launch
+                }
+                if (!hasLibraryData) {
+                    SoundprintNotificationCenter.info("Library already empty", "There is nothing to clear.")
+                    return@launch
+                }
                 val snapshot = runCatching {
                     withContext(Dispatchers.IO) { captureSoundprintUndoSnapshot(libraryManager) }
                 }.getOrElse {

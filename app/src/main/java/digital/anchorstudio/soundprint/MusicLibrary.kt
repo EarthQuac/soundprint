@@ -569,6 +569,17 @@ class MusicLibraryDatabase(context: Context) :
     fun scanErrors(limit:Int=100):List<LibraryScanError> =
         readableDatabase.rawQuery("SELECT file_uri,message FROM library_scan_errors ORDER BY occurred_at DESC LIMIT ?",arrayOf(limit.coerceIn(1,1000).toString()))
             .use { c -> buildList { while(c.moveToNext()) add(LibraryScanError(c.getString(0),c.getString(1))) } }
+    fun hasLibraryDataToClear(): Boolean {
+        val tables = listOf(
+            "tracks", "playlist_tracks", "playlists", "soundprint_trash",
+            "soundprint_fingerprints", "track_sources", "library_scan_errors",
+            "audio_analysis_cache", "clap_audio_embeddings"
+        )
+        return tables.any { table ->
+            readableDatabase.rawQuery("SELECT 1 FROM $table LIMIT 1", null).use { it.moveToFirst() }
+        }
+    }
+
     fun clearLibrary() {
         val db=writableDatabase; db.beginTransaction()
         try {
@@ -1843,6 +1854,8 @@ class MusicLibraryRepository(context:Context) {
         return released
     }
     fun scanErrors(limit:Int=100)=db.scanErrors(limit)
+    fun hasLibraryDataToClear(): Boolean = db.hasLibraryDataToClear()
+
     fun clearLibrary() {
         // Clearing the library must not discard the user's saved source locations or
         // release SAF read grants: Rescan folders uses these to rebuild the index.
