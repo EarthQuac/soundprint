@@ -203,7 +203,16 @@ internal fun shouldThrottleIntelligenceNudge(lastNudgeAt: Long, now: Long, lastN
     lastNudgeDay == today || (lastNudgeAt > 0L && (now < lastNudgeAt || now - lastNudgeAt < 20L * 60L * 60L * 1000L))
 
 internal fun shouldRunIntelligenceEvaluation(lastEvaluationAt: Long, now: Long, force: Boolean): Boolean =
-    force || lastEvaluationAt <= 0L || now < lastEvaluationAt || now - lastEvaluationAt >= 3L * 60L * 60L * 1000L
+    force || lastEvaluationAt <= 0L || now < lastEvaluationAt || now - lastEvaluationAt >= 10L * 60L * 1000L
+
+/** Match a learned routine's configured lead time, accounting for periodic-worker jitter. */
+internal fun routineLeadTimeWindowMatches(now: Long, routineMinuteOfDay: Int, leadMinutes: Int, toleranceMinutes: Int = 8): Boolean {
+    val calendar = Calendar.getInstance().apply { timeInMillis = now }
+    val currentMinute = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+    val targetMinute = Math.floorMod(routineMinuteOfDay - leadMinutes.coerceIn(5, 30), 1440)
+    val rawDistance = kotlin.math.abs(currentMinute - targetMinute)
+    return minOf(rawDistance, 1440 - rawDistance) <= toleranceMinutes.coerceIn(1, 15)
+}
 
 /** Named intelligence layers: clock context proposes; observed listening habits personalize. */
 internal object SoundprintTimeAwareIntelligence {
@@ -319,7 +328,15 @@ class SoundprintIntelligenceWorker(
         val routineEnabled = SoundprintListeningPreferences.historyEnabled(app) &&
             SoundprintListeningPreferences.routineLearningEnabled(app) &&
             SoundprintListeningPreferences.routineRecommendationsEnabled(app)
-        val routine = if (routineEnabled) learnedRoutineMood(manager, profiles, corrections, currentHour, now) else null
+        val routineCandidate = if (routineEnabled) learnedRoutineMood(manager, profiles, corrections, currentHour, now) else null
+        val routine = routineCandidate?.takeIf { candidate ->
+            val expectedMinute = learnedRoutineMinuteOfDay(manager, profiles, corrections, candidate, currentHour, now)
+            expectedMinute != null && routineLeadTimeWindowMatches(
+                now,
+                expectedMinute,
+                SoundprintListeningPreferences.routineLeadTimeMinutes(app)
+            )
+        }
         val routineMatches = routine?.let { rankedMatches(it, tracks, profiles, corrections) }.orEmpty()
         val chosen = if (routine != null && routineMatches.size >= MIN_MATCHES) {
             Triple(routine, routineMatches, "PERSONAL_ROUTINE")
@@ -452,6 +469,51 @@ class SoundprintIntelligenceWorker(
         return ranked.maxByOrNull { (_, counts) ->
             counts.first.toFloat() / samples.size.toFloat() + counts.second * 0.01f
         }?.key
+    }
+
+    private fun learnedRoutineMinuteOfDay(
+        manager: MusicLibraryManager,
+        profiles: Map<String, ClapMoodProfile>,
+        corrections: Map<String, String>,
+        mood: SoundprintMood,
+        currentHour: Int,
+        now: Long
+    ): Int? {
+        val since = now - 28L * 24L * 60L * 60L * 1000L
+        val events = manager.listeningEvents(10000).filter { event ->
+            if (event.type != HistoryEventType.LISTEN || event.timestamp !in since..now) return@filter false
+            val calendar = Calendar.getInstance().apply { timeInMillis = event.timestamp }
+            val distance = kotlin.math.abs(calendar.get(Calendar.HOUR_OF_DAY) - currentHour)
+            minOf(distance, 24 - distance) <= 1
+        }
+        val sessionMinutes = events.groupBy { event ->
+            val calendar = Calendar.getInstance().apply { timeInMillis = event.timestamp }
+            event.trackId to (calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR))
+        }.mapNotNull { (session, samples) ->
+            if (samples.sumOf { it.positionMs.coerceAtLeast(0L) } < MIN_ROUTINE_LISTEN_MS) return@mapNotNull null
+            val corrected = corrections[session.first]
+            val profile = profiles[session.first]
+            val sessionMood = corrected?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
+                ?: profile?.let { currentProfile ->
+                    SoundprintMood.entries.mapNotNull { candidate ->
+                        currentProfile.similarity(candidate)?.let { candidate to it }
+                    }.filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }.maxByOrNull { it.second }?.first
+                }
+            if (sessionMood?.id != mood.id) return@mapNotNull null
+            val minutes = samples.map { event ->
+                Calendar.getInstance().apply { timeInMillis = event.timestamp }.let {
+                    it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
+                }
+            }
+            minutes.average()
+        }
+        if (sessionMinutes.size < 4) return null
+        val radians = sessionMinutes.map { it / 1440.0 * 2.0 * Math.PI }
+        val x = radians.map(kotlin.math::cos).average()
+        val y = radians.map(kotlin.math::sin).average()
+        if (!x.isFinite() || !y.isFinite() || (kotlin.math.abs(x) + kotlin.math.abs(y)) < 0.0001) return null
+        val angle = Math.atan2(y, x)
+        return Math.floorMod((angle / (2.0 * Math.PI) * 1440.0).toInt(), 1440)
     }
 
     private fun rankedMatches(
