@@ -337,6 +337,9 @@ class SoundprintIntelligenceWorker(
                 SoundprintListeningPreferences.routineLeadTimeMinutes(app)
             )
         }
+        // Do not let a generic clock-based suggestion consume the daily notification slot
+        // while a learned routine is waiting for its configured lead-time window.
+        if (routineCandidate != null && routine == null) return noRecommendation()
         val routineMatches = routine?.let { rankedMatches(it, tracks, profiles, corrections) }.orEmpty()
         val chosen = if (routine != null && routineMatches.size >= MIN_MATCHES) {
             Triple(routine, routineMatches, "PERSONAL_ROUTINE")
