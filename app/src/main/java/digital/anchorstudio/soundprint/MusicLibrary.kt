@@ -1203,7 +1203,7 @@ class MusicLibraryRepository(context:Context) {
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
-        val errors:MutableList<LibraryScanError>=java.util.Collections.synchronizedList(mutableListOf<LibraryScanError>())
+        val errors:MutableList<LibraryScanError> =java.util.Collections.synchronizedList(mutableListOf<LibraryScanError>())
         val selected=fileUris.distinctBy { it.toString() }
         val audioUris=mutableListOf<Uri>()
         var archiveCount=0
@@ -1430,7 +1430,7 @@ class MusicLibraryRepository(context:Context) {
 
     private suspend fun scanRoot(root:DocumentFile,sourceUri:String,onProgress:(LibraryScanProgress)->Unit,useCustomArtwork:Boolean = isCustomArtworkEnabled()):LibraryScanResult {
         val scanId=UUID.randomUUID().toString()
-        val errors:MutableList<LibraryScanError>=java.util.Collections.synchronizedList(mutableListOf<LibraryScanError>())
+        val errors:MutableList<LibraryScanError> =java.util.Collections.synchronizedList(mutableListOf<LibraryScanError>())
         var skipped=0
         var traversalFailed=false
 
