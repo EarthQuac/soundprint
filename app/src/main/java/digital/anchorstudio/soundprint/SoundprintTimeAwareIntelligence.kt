@@ -489,29 +489,34 @@ class SoundprintIntelligenceWorker(
             val distance = kotlin.math.abs(calendar.get(Calendar.HOUR_OF_DAY) - currentHour)
             minOf(distance, 24 - distance) <= 1
         }
-        val sessionMinutes = events.groupBy { event ->
-            val calendar = Calendar.getInstance().apply { timeInMillis = event.timestamp }
-            event.trackId to (calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR))
-        }.mapNotNull { (session, samples) ->
-            if (samples.sumOf { it.positionMs.coerceAtLeast(0L) } < MIN_ROUTINE_LISTEN_MS) return@mapNotNull null
-            val corrected = corrections[session.first]
-            val profile = profiles[session.first]
-            val sessionMood = corrected?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
-                ?: profile?.let { currentProfile ->
-                    SoundprintMood.entries.mapNotNull { candidate ->
-                        currentProfile.similarity(candidate)?.let { candidate to it }
-                    }.filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }.maxByOrNull { it.second }?.first
-                }
-            if (sessionMood?.id != mood.id) return@mapNotNull null
-            val minutes = samples.map { event ->
-                Calendar.getInstance().apply { timeInMillis = event.timestamp }.let {
-                    it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
-                }
+
+        // Learn the start of the routine for each day, not the average timestamp of every
+        // listening sample (which would drift toward the middle of a long playlist).
+        val dailyStarts = events.groupBy { event ->
+            Calendar.getInstance().apply { timeInMillis = event.timestamp }.let {
+                it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR)
             }
-            minutes.average()
+        }.mapNotNull { (_, dayEvents) ->
+            val firstMatchingStart = dayEvents.groupBy { it.trackId }.mapNotNull { (trackId, samples) ->
+                if (samples.sumOf { it.positionMs.coerceAtLeast(0L) } < MIN_ROUTINE_LISTEN_MS) return@mapNotNull null
+                val corrected = corrections[trackId]
+                val profile = profiles[trackId]
+                val sessionMood = corrected?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
+                    ?: profile?.let { currentProfile ->
+                        SoundprintMood.entries.mapNotNull { candidate ->
+                            currentProfile.similarity(candidate)?.let { candidate to it }
+                        }.filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }.maxByOrNull { it.second }?.first
+                    }
+                if (sessionMood?.id != mood.id) return@mapNotNull null
+                samples.minOfOrNull { it.timestamp }
+            }.minOrNull() ?: return@mapNotNull null
+
+            Calendar.getInstance().apply { timeInMillis = firstMatchingStart }.let {
+                it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
+            }
         }
-        if (sessionMinutes.size < 4) return null
-        val radians = sessionMinutes.map { it / 1440.0 * 2.0 * Math.PI }
+        if (dailyStarts.size < 3) return null
+        val radians = dailyStarts.map { it / 1440.0 * 2.0 * Math.PI }
         val x = radians.map { Math.cos(it) }.average()
         val y = radians.map { Math.sin(it) }.average()
         if (!x.isFinite() || !y.isFinite() || (kotlin.math.abs(x) + kotlin.math.abs(y)) < 0.0001) return null
