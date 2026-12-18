@@ -743,6 +743,7 @@ fun ClapDiscoverScreen(
         mutableStateOf(if (discoverPrefs.getString("discover_mood_tap_action", "panel") == "play") "play" else "panel")
     }
     val selectedChoice = allChoices.firstOrNull { it.id == selectedId }
+    val activeShuffleContextKey = "discover_shuffle_${selectedId ?: "instrumental"}"
     var matchCount by remember { mutableStateOf(0) }
     var announceCount by remember { mutableStateOf(false) }
     var moodTapMenuExpanded by remember { mutableStateOf(false) }
@@ -808,7 +809,7 @@ fun ClapDiscoverScreen(
                 )
                 if (choice != null && pendingMoodPlayId == choice.id && scanSettled) {
                     if (ranked.isNotEmpty()) {
-                        if (SoundprintProGate.hasVerifiedProAccess()) playback.playTracks(ranked.map { it.first })
+                        if (SoundprintProGate.hasVerifiedProAccess()) playback.playTracks(ranked.map { it.first }, shuffleContextKey = activeShuffleContextKey)
                         else SoundprintProGate.require("Discover music for your mood")
                     } else {
                         SoundprintNotificationCenter.info(
@@ -1270,8 +1271,8 @@ fun ClapDiscoverScreen(
                     }
                 }
                 if (recommendations.isNotEmpty()) {
-                    TextButton(onClick = { playback.playTracks(allMatchedTracks) }) { SoundprintIcon(SoundprintIcons.Play, null); Text("Play all") }
-                    TextButton(onClick = { playback.playTracks(allMatchedTracks, shuffle = true, randomStart = true) }) { SoundprintIcon(SoundprintIcons.Shuffle, null) }
+                    TextButton(onClick = { playback.playTracks(allMatchedTracks, shuffleContextKey = activeShuffleContextKey) }) { SoundprintIcon(SoundprintIcons.Play, null); Text("Play all") }
+                    TextButton(onClick = { playback.playTracks(allMatchedTracks, shuffle = true, randomStart = true, shuffleContextKey = activeShuffleContextKey) }) { SoundprintIcon(SoundprintIcons.Shuffle, null) }
                 }
             }
             if (recommendations.isEmpty()) {
