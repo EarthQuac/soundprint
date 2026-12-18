@@ -4,6 +4,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TwinSenseScanProgressTest {
+    @Test fun firstPhaseRemainsCompleteWhileSecondPhaseTracksItsOwnComparisons() {
+        val progress = TwinSenseScanProgress(
+            scanCompleted = 800,
+            scanTotal = 800,
+            comparisonCompleted = 312,
+            comparisonTotal = 680,
+            scanFinished = true,
+            comparisonStarted = true,
+            advanced = true
+        )
+
+        assertTrue(progress.scanFinished)
+        assertTrue(progress.comparisonStarted)
+        assertFalse(progress.comparisonFinished)
+        assertEquals(312, progress.comparisonCompleted)
+        assertEquals(680, progress.comparisonTotal)
+    }
+
     @Test fun signatureProgressUsesTheWholeLibraryAndNeverExceedsItsStage() {
         assertEquals(0, twinSenseScanPercent(0.0, 800, 0, 75))
         assertEquals(37, twinSenseScanPercent(400.0, 800, 0, 75))
