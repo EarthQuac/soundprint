@@ -496,9 +496,9 @@ class SoundprintIntelligenceWorker(
             Calendar.getInstance().apply { timeInMillis = event.timestamp }.let {
                 it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR)
             }
-        }.mapNotNull { (_, dayEvents) ->
-            val firstMatchingStart = dayEvents.groupBy { it.trackId }.mapNotNull { (trackId, samples) ->
-                if (samples.sumOf { it.positionMs.coerceAtLeast(0L) } < MIN_ROUTINE_LISTEN_MS) return@mapNotNull null
+        }.mapNotNull dayLoop@{ (_, dayEvents) ->
+            val firstMatchingStart = dayEvents.groupBy { it.trackId }.mapNotNull sessionLoop@{ (trackId, samples) ->
+                if (samples.sumOf { it.positionMs.coerceAtLeast(0L) } < MIN_ROUTINE_LISTEN_MS) return@sessionLoop null
                 val corrected = corrections[trackId]
                 val profile = profiles[trackId]
                 val sessionMood = corrected?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
@@ -507,9 +507,9 @@ class SoundprintIntelligenceWorker(
                             currentProfile.similarity(candidate)?.let { candidate to it }
                         }.filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }.maxByOrNull { it.second }?.first
                     }
-                if (sessionMood?.id != mood.id) return@mapNotNull null
+                if (sessionMood?.id != mood.id) return@sessionLoop null
                 samples.minOfOrNull { it.timestamp }
-            }.minOrNull() ?: return@mapNotNull null
+            }.minOrNull() ?: return@dayLoop null
 
             Calendar.getInstance().apply { timeInMillis = firstMatchingStart }.let {
                 it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
