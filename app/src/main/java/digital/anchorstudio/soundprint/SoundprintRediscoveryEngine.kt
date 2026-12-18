@@ -55,9 +55,6 @@ import kotlin.math.max
  * immediately. Release builds use the production 90-day lookback. Mood is deliberately
  * not a filter: every eligible track can participate, regardless of its CLAP mood/moment.
  */
-/** TEMPORARY: keeps the rediscovery card on Home in every build for design review. Remove after approval. */
-internal const val SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW = true
-
 internal object SoundprintRediscoveryEngine {
     const val MINIMUM_TRACKS = 10
     const val LOOKBACK_DAYS = 90L
@@ -179,20 +176,11 @@ internal object SoundprintRediscoveryHomeState {
     val mixOpen = mutableStateOf(false)
 
     private const val PREFS = "soundprint_rediscovery_ui"
-    private var previewResetDone = false
-
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun isCollapsed(context: Context, sessionId: String): Boolean {
-        val prefs = prefs(context)
-        if (SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW && !previewResetDone) {
-            // Design preview only: start each app launch with the full card so both looks can be reviewed.
-            previewResetDone = true
-            prefs.edit().clear().apply()
-        }
-        return prefs.getBoolean("collapsed_$sessionId", false)
-    }
+    fun isCollapsed(context: Context, sessionId: String): Boolean =
+        prefs(context).getBoolean("collapsed_$sessionId", false)
 
     fun setCollapsed(context: Context, sessionId: String, collapsed: Boolean) {
         prefs(context).edit().putBoolean("collapsed_$sessionId", collapsed).apply()
