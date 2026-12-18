@@ -244,8 +244,9 @@ internal fun SoundprintFavoriteIcon(
                         cap = StrokeCap.Round
                     )
                 }
-                val streamEnd = Offset(w * 0.70f, h * 0.27f)
-                val streamStart = Offset(w * 0.69f, h * 0.19f)
+                // The bottle's lower-left lip lands here after the tilt transform.
+                val streamStart = Offset(w * 0.62f, h * 0.20f)
+                val streamEnd = Offset(w * 0.60f, h * 0.29f)
                 drawLine(
                     liquidRed.copy(alpha = bottleAlpha),
                     streamStart,
