@@ -6,6 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TwinSenseScanProgressTest {
+    @Test fun advancedTrackProgressIncludesLiveDecoderWorkWithoutInflatingCompletedSongCount() {
+        assertEquals(312.5, twinSenseScanProgressValue(312, 800, listOf(50, 0)), 0.0001)
+        assertEquals(313.0, twinSenseScanProgressValue(312, 800, listOf(100, 0)), 0.0001)
+        assertEquals(800.0, twinSenseScanProgressValue(800, 800, listOf(100, 100)), 0.0001)
+    }
+
     @Test fun firstPhaseRemainsCompleteWhileSecondPhaseTracksItsOwnComparisons() {
         val progress = TwinSenseScanProgress(
             scanCompleted = 800,

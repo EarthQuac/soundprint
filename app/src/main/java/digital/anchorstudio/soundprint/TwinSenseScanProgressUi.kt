@@ -42,7 +42,9 @@ internal fun TwinSenseScanProgressCard(
 ) {
     val scanFraction = when {
         progress.scanFinished -> 1f
-        progress.scanTotal > 0 -> (progress.scanCompleted.toFloat() / progress.scanTotal).coerceIn(0f, 1f)
+        progress.scanTotal > 0 -> (
+            maxOf(progress.scanCompleted.toDouble(), progress.scanProgress) / progress.scanTotal
+        ).toFloat().coerceIn(0f, 1f)
         else -> 0f
     }
     val comparisonFraction = when {

@@ -88,6 +88,8 @@ data class TwinSenseDuplicateGroup(
 
 data class TwinSenseScanProgress(
     val scanCompleted: Int = 0,
+    /** Includes fractional decoder progress from active tracks; scanCompleted stays whole-track accurate. */
+    val scanProgress: Double = 0.0,
     val scanTotal: Int = 0,
     val comparisonCompleted: Int = 0,
     val comparisonTotal: Int = 0,
@@ -99,6 +101,16 @@ data class TwinSenseScanProgress(
     val fingerprintsReused: Int = 0,
     val failed: Int = 0
 )
+
+internal fun twinSenseScanProgressValue(
+    completedTracks: Int,
+    totalTracks: Int,
+    activeTrackPercentages: Collection<Int>
+): Double {
+    if (totalTracks <= 0) return 0.0
+    val activeFraction = activeTrackPercentages.sumOf { it.coerceIn(0, 100) / 100.0 }
+    return (completedTracks.coerceAtLeast(0) + activeFraction).coerceIn(0.0, totalTracks.toDouble())
+}
 
 internal fun twinSenseScanPercent(
     completed: Double,
@@ -835,12 +847,29 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
         val completed = AtomicInteger(0)
         val nextIndex = AtomicInteger(0)
         val decoderSlots = Semaphore(2)
+        val activeTrackProgress = ConcurrentHashMap<String, Int>()
+
+        fun publishScanProgress(done: Int = completed.get()) {
+            onProgress(
+                TwinSenseScanProgress(
+                    scanCompleted = done,
+                    scanProgress = twinSenseScanProgressValue(done, tracks.size, activeTrackProgress.values),
+                    scanTotal = tracks.size,
+                    advanced = advanced,
+                    fingerprintsReused = reused.get(),
+                    failed = failedIds.size
+                )
+            )
+        }
 
         suspend fun scanTrack(track: MusicTrack) {
             coroutineContext.ensureActive()
+            activeTrackProgress[track.id] = 0
             try {
                 try {
                     sampled[track.id] = withTimeout(45_000L) { sampledSignature(track) }
+                    activeTrackProgress[track.id] = if (advanced) 10 else 100
+                    publishScanProgress()
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
@@ -852,11 +881,21 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                             library.twinSenseFingerprint(track.id, track.sizeBytes, track.modifiedAt)
                         }
                         val fingerprint = cached ?: decoderSlots.withPermit {
-                            withTimeout(120_000L) { engine.create(track) }
+                            withTimeout(120_000L) {
+                                engine.create(track) { percent ->
+                                    activeTrackProgress[track.id] = 10 + (percent.coerceIn(0, 100) * 0.9).toInt()
+                                    publishScanProgress()
+                                }
+                            }
                         }
                         fingerprints[track.id] = fingerprint
-                        if (cached != null) reused.incrementAndGet()
-                        else withContext(Dispatchers.IO) { library.saveTwinSenseFingerprint(fingerprint) }
+                        if (cached != null) {
+                            reused.incrementAndGet()
+                            activeTrackProgress[track.id] = 100
+                            publishScanProgress()
+                        } else withContext(Dispatchers.IO) {
+                            library.saveTwinSenseFingerprint(fingerprint)
+                        }
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
@@ -867,16 +906,9 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 // Basic Scan intentionally remains sequential and paced. Advanced has no
                 // artificial delay and uses bounded parallel file/decoder workers.
                 if (!advanced) delay(150L)
+                activeTrackProgress.remove(track.id)
                 val done = completed.incrementAndGet()
-                onProgress(
-                    TwinSenseScanProgress(
-                        scanCompleted = done,
-                        scanTotal = tracks.size,
-                        advanced = advanced,
-                        fingerprintsReused = reused.get(),
-                        failed = failedIds.size
-                    )
-                )
+                publishScanProgress(done)
             }
         }
 
@@ -897,6 +929,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
         onProgress(
             TwinSenseScanProgress(
                 scanCompleted = tracks.size,
+                scanProgress = tracks.size.toDouble(),
                 scanTotal = tracks.size,
                 scanFinished = true,
                 advanced = advanced,
@@ -1006,6 +1039,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
         onProgress(
             TwinSenseScanProgress(
                 scanCompleted = tracks.size,
+                scanProgress = tracks.size.toDouble(),
                 scanTotal = tracks.size,
                 comparisonTotal = candidatePairs.size,
                 scanFinished = true,
@@ -1066,6 +1100,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 onProgress(
                     TwinSenseScanProgress(
                         scanCompleted = tracks.size,
+                        scanProgress = tracks.size.toDouble(),
                         scanTotal = tracks.size,
                         comparisonCompleted = compared,
                         comparisonTotal = candidatePairs.size,
@@ -1091,6 +1126,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
         onProgress(
             TwinSenseScanProgress(
                 scanCompleted = tracks.size,
+                scanProgress = tracks.size.toDouble(),
                 scanTotal = tracks.size,
                 comparisonCompleted = candidatePairs.size,
                 comparisonTotal = candidatePairs.size,
