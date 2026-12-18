@@ -48,6 +48,8 @@ class PlaybackEngineTest {
         assertFalse(shouldRestoreSavedShuffle(savedShuffleEnabled = true, explicitlyEnabled = false))
         assertTrue(shouldRestoreSavedShuffle(savedShuffleEnabled = true, explicitlyEnabled = true))
         assertFalse(shouldRestoreSavedShuffle(savedShuffleEnabled = false, explicitlyEnabled = true))
+        assertTrue(shouldRestoreSavedShuffle(savedShuffleEnabled = true, explicitlyEnabled = false, savedMoodShuffle = true))
+        assertFalse(shouldRestoreSavedShuffle(savedShuffleEnabled = false, explicitlyEnabled = false, savedMoodShuffle = true))
     }
 
     @Test fun playlistPresetsCannotEnableShuffleWithoutAnExplicitShuffleAction() {
