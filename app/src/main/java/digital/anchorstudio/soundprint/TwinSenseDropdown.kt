@@ -241,14 +241,7 @@ internal fun TwinSenseDropdown(
                     }
                 }
                 if (scanning) {
-                    LinearProgressIndicator(progress = { progress.percent / 100f },
-                        Modifier.fillMaxWidth().height(3.dp), drawStopIndicator = {})
-                    Text(if (advancedScanning) "Advanced analysis · ${progress.percent}%" else "Basic scan · ${progress.percent}%",
-                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (advancedScanning && progress.currentTitle.isNotBlank()) Text(
-                        progress.currentTitle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
+                    TwinSenseScanProgressCard(progress = progress)
                 }
                 if (controller.error.isNotBlank()) Text(controller.error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                 if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
