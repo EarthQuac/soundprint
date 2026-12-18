@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -85,26 +86,19 @@ data class TwinSenseDuplicateGroup(
     val containsExactAudio: Boolean
 )
 
-enum class TwinSenseScanPhase(val label: String) {
-    CHECKING_FILES("Checking file signatures"),
-    ANALYZING_AUDIO("Analyzing audio candidates"),
-    PREPARING_COMPARISON("Preparing duplicate comparisons"),
-    COMPARING_TRACKS("Comparing candidate tracks")
-}
-
 data class TwinSenseScanProgress(
-    val completed: Int,
-    val total: Int,
-    val currentTitle: String,
-    val fingerprintsReused: Int,
-    val failed: Int,
-    val percentOverride: Int? = null,
-    val phase: TwinSenseScanPhase = TwinSenseScanPhase.CHECKING_FILES,
-    val phaseCompleted: Int = completed,
-    val phaseTotal: Int = total
-) {
-    val percent: Int get() = percentOverride ?: if (total == 0) 100 else (completed * 100 / total).coerceIn(0, 100)
-}
+    val scanCompleted: Int = 0,
+    val scanTotal: Int = 0,
+    val comparisonCompleted: Int = 0,
+    val comparisonTotal: Int = 0,
+    val scanFinished: Boolean = false,
+    val comparisonStarted: Boolean = false,
+    val comparisonPreparing: Boolean = false,
+    val comparisonFinished: Boolean = false,
+    val advanced: Boolean = false,
+    val fingerprintsReused: Int = 0,
+    val failed: Int = 0
+)
 
 internal fun twinSenseScanPercent(
     completed: Double,
@@ -439,24 +433,69 @@ class TwinSenseFingerprintEngine(private val context: Context) {
     }
 }
 
-/** Compares compressed spectral-frame sequences, tolerating small codec and encoder differences. */
-object TwinSenseFingerprintComparator {
-    fun compare(first: TwinSenseFingerprint, second: TwinSenseFingerprint): Double? {
-        if (first.version != TWINSENSE_VERSION || second.version != TWINSENSE_VERSION) return null
-        if (first.featureBands != second.featureBands || first.frameCount < 8 || second.frameCount < 8) return null
-        val durationRatio = min(first.durationMs, second.durationMs).toDouble() / max(first.durationMs, second.durationMs).coerceAtLeast(1L)
-        if (durationRatio < 0.94) return null
-        val a = decompress(first)
-        val b = decompress(second)
-        val bands = first.featureBands
-        if (a.size != first.frameCount * bands || b.size != second.frameCount * bands) return null
+/**
+ * Prepared fingerprints keep decompression and coarse spectral summaries out of the
+ * pair-comparison loop.
+ */
+internal data class TwinSensePreparedFingerprint(
+    val source: TwinSenseFingerprint,
+    internal val features: ByteArray,
+    internal val meanBands: DoubleArray
+)
 
-        val maxOffset = min(4, min(first.frameCount, second.frameCount) / 12)
+object TwinSenseFingerprintComparator {
+    internal fun prepare(fingerprint: TwinSenseFingerprint): TwinSensePreparedFingerprint? {
+        if (fingerprint.version != TWINSENSE_VERSION || fingerprint.featureBands <= 0 || fingerprint.frameCount < 8) return null
+        val features = runCatching { decompress(fingerprint) }.getOrNull() ?: return null
+        if (features.size != fingerprint.frameCount * fingerprint.featureBands) return null
+        val means = DoubleArray(fingerprint.featureBands)
+        for (frame in 0 until fingerprint.frameCount) {
+            val offset = frame * fingerprint.featureBands
+            for (band in means.indices) means[band] += (features[offset + band].toInt() and 0xff) - 128
+        }
+        for (band in means.indices) means[band] /= fingerprint.frameCount.toDouble()
+        return TwinSensePreparedFingerprint(fingerprint, features, means)
+    }
+
+    internal fun coarseSimilarity(first: TwinSensePreparedFingerprint, second: TwinSensePreparedFingerprint): Double {
+        if (first.meanBands.size != second.meanBands.size) return 0.0
+        var dot = 0.0
+        var normA = 0.0
+        var normB = 0.0
+        for (i in first.meanBands.indices) {
+            val a = first.meanBands[i]
+            val b = second.meanBands[i]
+            dot += a * b
+            normA += a * a
+            normB += b * b
+        }
+        if (normA <= 1e-9 || normB <= 1e-9) return 0.0
+        return (dot / sqrt(normA * normB)).coerceIn(-1.0, 1.0)
+    }
+
+    fun compare(first: TwinSenseFingerprint, second: TwinSenseFingerprint): Double? {
+        val a = prepare(first) ?: return null
+        val b = prepare(second) ?: return null
+        return compare(a, b)
+    }
+
+    internal fun compare(first: TwinSensePreparedFingerprint, second: TwinSensePreparedFingerprint): Double? {
+        val fa = first.source
+        val fb = second.source
+        if (fa.version != TWINSENSE_VERSION || fb.version != TWINSENSE_VERSION) return null
+        if (fa.featureBands != fb.featureBands || fa.frameCount < 8 || fb.frameCount < 8) return null
+        val durationRatio = min(fa.durationMs, fb.durationMs).toDouble() / max(fa.durationMs, fb.durationMs).coerceAtLeast(1L)
+        if (durationRatio < 0.94) return null
+        val a = first.features
+        val b = second.features
+        val bands = fa.featureBands
+        if (a.size != fa.frameCount * bands || b.size != fb.frameCount * bands) return null
+        val maxOffset = min(4, min(fa.frameCount, fb.frameCount) / 12)
         var best = 0.0
         for (offset in -maxOffset..maxOffset) {
             val startA = max(0, -offset)
             val startB = max(0, offset)
-            val count = min(first.frameCount - startA, second.frameCount - startB)
+            val count = min(fa.frameCount - startA, fb.frameCount - startB)
             if (count < 8) continue
             var total = 0.0
             var compared = 0
@@ -789,172 +828,92 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
     ): TwinSenseScanResult {
         val tracks = withContext(Dispatchers.IO) { library.allSongs() }
         val sampled = ConcurrentHashMap<String, String>()
-        val profiles = ConcurrentHashMap<String, TwinSenseAudioAnalysisProfile>()
+        val fingerprints = ConcurrentHashMap<String, TwinSenseFingerprint>()
+        val preparedFingerprints = ConcurrentHashMap<String, TwinSensePreparedFingerprint>()
         val failedIds = ConcurrentHashMap.newKeySet<String>()
         val reused = AtomicInteger(0)
         val completed = AtomicInteger(0)
         val nextIndex = AtomicInteger(0)
+        val decoderSlots = Semaphore(2)
 
-        val signatureStageEnd = if (advanced) 30 else 75
-        suspend fun sampleTrack(track: MusicTrack) {
+        suspend fun scanTrack(track: MusicTrack) {
             coroutineContext.ensureActive()
             try {
-                sampled[track.id] = withTimeout(45_000L) { sampledSignature(track) }
-            } catch (_: TimeoutCancellationException) {
-                failedIds.add(track.id)
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                failedIds.add(track.id)
+                try {
+                    sampled[track.id] = withTimeout(45_000L) { sampledSignature(track) }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    failedIds.add(track.id)
+                }
+                if (advanced) {
+                    try {
+                        val cached = withContext(Dispatchers.IO) {
+                            library.twinSenseFingerprint(track.id, track.sizeBytes, track.modifiedAt)
+                        }
+                        val fingerprint = cached ?: decoderSlots.withPermit {
+                            withTimeout(120_000L) { engine.create(track) }
+                        }
+                        fingerprints[track.id] = fingerprint
+                        if (cached != null) reused.incrementAndGet()
+                        else withContext(Dispatchers.IO) { library.saveTwinSenseFingerprint(fingerprint) }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        failedIds.add(track.id)
+                    }
+                }
             } finally {
+                // Basic Scan intentionally remains sequential and paced. Advanced has no
+                // artificial delay and uses bounded parallel file/decoder workers.
+                if (!advanced) delay(150L)
                 val done = completed.incrementAndGet()
-                val stagePercent = twinSenseScanPercent(done.toDouble(), tracks.size, 0, signatureStageEnd)
                 onProgress(
                     TwinSenseScanProgress(
-                        completed = done,
-                        total = tracks.size,
-                        currentTitle = "",
+                        scanCompleted = done,
+                        scanTotal = tracks.size,
+                        advanced = advanced,
                         fingerprintsReused = reused.get(),
-                        failed = failedIds.size,
-                        percentOverride = stagePercent,
-                        phase = TwinSenseScanPhase.CHECKING_FILES,
-                        phaseCompleted = done,
-                        phaseTotal = tracks.size
+                        failed = failedIds.size
                     )
                 )
             }
         }
 
-        // File providers can be slow, so use a small bounded worker pool for both scan modes.
-        // A single slow track must not serialize hundreds of otherwise healthy tracks.
-        val sampleWorkers = min(4, tracks.size)
+        val scanWorkers = if (advanced) min(4, tracks.size) else min(1, tracks.size)
         coroutineScope {
-            repeat(sampleWorkers) {
+            repeat(scanWorkers) {
                 launch {
                     while (true) {
+                        coroutineContext.ensureActive()
                         val index = nextIndex.getAndIncrement()
                         if (index >= tracks.size) break
-                        sampleTrack(tracks[index])
+                        scanTrack(tracks[index])
                     }
                 }
             }
         }
 
-        // Advanced acoustic decoding is only useful for tracks that could be compared
-        // by normalized title or filename. Decoding every unique song made Pro slower
-        // than Basic Scan without improving the candidate set.
-        val audioCandidateTracks = if (advanced) {
-            val titleCandidateIds = tracks.groupBy(::normalizedTitle)
-                .filter { (name, group) -> name.isNotBlank() && group.size > 1 }
-                .values.flatten().mapTo(HashSet()) { it.id }
-            val fileCandidateIds = tracks.groupBy(::normalizedFileName)
-                .filter { (name, group) -> name.isNotBlank() && group.size > 1 }
-                .values.flatten().mapTo(HashSet()) { it.id }
-            titleCandidateIds.addAll(fileCandidateIds)
-            tracks.filter { it.id in titleCandidateIds }
-        } else emptyList()
-
-        if (advanced && audioCandidateTracks.isNotEmpty()) {
-            completed.set(0)
-            nextIndex.set(0)
-            val decoderSlots = Semaphore(2)
-            val activeDecodeProgress = ConcurrentHashMap<String, Int>()
-            suspend fun analyzeTrack(track: MusicTrack) {
-                coroutineContext.ensureActive()
-                try {
-                    decoderSlots.withPermit {
-                        val cacheKey = "twinsense:${track.id}:${track.sizeBytes}:${track.modifiedAt}:${track.mimeType}:${TwinSenseAudioAnalysisProfile.ANALYSIS_VERSION}"
-                        val cachedProfile = withContext(Dispatchers.IO) {
-                            library.cachedTwinSenseAnalysis(cacheKey)
-                        }?.let { TwinSenseAudioAnalysisProfile.fromJson(it) }
-                            ?.takeIf { it.matchesSource(track) }
-                        if (cachedProfile != null) {
-                            reused.incrementAndGet()
-                            profiles[track.id] = cachedProfile
-                        } else {
-                            val created = withTimeout(120_000L) {
-                                engine.analyze(track) { decodePercent ->
-                                    activeDecodeProgress[track.id] = decodePercent
-                                    val partialTracks = activeDecodeProgress.values.sumOf { it.coerceIn(0, 100) / 100.0 }
-                                    val workCompleted = completed.get() + partialTracks
-                                    val stagePercent = twinSenseScanPercent(workCompleted, audioCandidateTracks.size, 30, 85)
-                                    onProgress(
-                                        TwinSenseScanProgress(
-                                            completed = completed.get(),
-                                            total = tracks.size,
-                                            currentTitle = "",
-                                            fingerprintsReused = reused.get(),
-                                            failed = failedIds.size,
-                                            percentOverride = stagePercent.coerceIn(30, 85),
-                                            phase = TwinSenseScanPhase.ANALYZING_AUDIO,
-                                            phaseCompleted = workCompleted.toInt().coerceIn(0, audioCandidateTracks.size),
-                                            phaseTotal = audioCandidateTracks.size
-                                        )
-                                    )
-                                }
-                            }
-                            profiles[track.id] = created
-                            withContext(Dispatchers.IO) {
-                                library.saveTwinSenseAnalysis(
-                                    track.id, cacheKey, created.toJson(), track.sizeBytes, track.mimeType
-                                )
-                            }
-                        }
-                        failedIds.remove(track.id)
-                    }
-                } catch (_: TimeoutCancellationException) {
-                    failedIds.add(track.id)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    failedIds.add(track.id)
-                } finally {
-                    activeDecodeProgress.remove(track.id)
-                    val done = completed.incrementAndGet()
-                    val partialTracks = activeDecodeProgress.values.sumOf { it.coerceIn(0, 100) / 100.0 }
-                    val workCompleted = done + partialTracks
-                    val stagePercent = twinSenseScanPercent(workCompleted, audioCandidateTracks.size, 30, 85)
-                    onProgress(
-                        TwinSenseScanProgress(
-                            completed = done,
-                            total = tracks.size,
-                            currentTitle = "",
-                            fingerprintsReused = reused.get(),
-                            failed = failedIds.size,
-                            percentOverride = stagePercent,
-                            phase = TwinSenseScanPhase.ANALYZING_AUDIO,
-                            phaseCompleted = workCompleted.toInt().coerceIn(0, audioCandidateTracks.size),
-                            phaseTotal = audioCandidateTracks.size
-                        )
-                    )
-                }
-            }
-            coroutineScope {
-                repeat(min(2, audioCandidateTracks.size)) {
-                    launch {
-                        while (true) {
-                            val index = nextIndex.getAndIncrement()
-                            if (index >= audioCandidateTracks.size) break
-                            analyzeTrack(audioCandidateTracks[index])
-                        }
-                    }
-                }
-            }
-        }
-
-        val comparisonStart = if (advanced) 85 else 75
-        val preparationEnd = comparisonStart + 7
         onProgress(
             TwinSenseScanProgress(
-                completed = tracks.size,
-                total = tracks.size,
-                currentTitle = "",
+                scanCompleted = tracks.size,
+                scanTotal = tracks.size,
+                scanFinished = true,
+                advanced = advanced,
                 fingerprintsReused = reused.get(),
-                failed = failedIds.size,
-                percentOverride = comparisonStart,
-                phase = TwinSenseScanPhase.PREPARING_COMPARISON,
-                phaseCompleted = 0,
-                phaseTotal = 0
+                failed = failedIds.size
+            )
+        )
+        onProgress(
+            TwinSenseScanProgress(
+                scanCompleted = tracks.size,
+                scanTotal = tracks.size,
+                scanFinished = true,
+                comparisonStarted = true,
+                comparisonPreparing = true,
+                advanced = advanced,
+                fingerprintsReused = reused.get(),
+                failed = failedIds.size
             )
         )
 
@@ -977,35 +936,13 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 .distinct()
                 .forEach { name -> nameGroups.getOrPut(name) { mutableListOf() }.add(track) }
         }
-        val estimatedPairWork = (
-            fingerprintGroups.values.sumOf { it.size.toLong() * (it.size - 1L) / 2L } +
-                contentHashGroups.values.sumOf { it.size.toLong() * (it.size - 1L) / 2L } +
-                nameGroups.values.sumOf { it.size.toLong() * (it.size - 1L) / 2L } +
-                tracks.size.toLong()
-            ).coerceAtLeast(1L)
-        var pairWork = 0L
         suspend fun addGroupPairs(group: List<MusicTrack>) {
             val unique = group.distinctBy { it.id }
             for (i in unique.indices) {
                 for (j in i + 1 until unique.size) {
                     add(unique[i], unique[j])
-                    pairWork++
-                    if (pairWork % 256L == 0L) {
+                    if ((candidates.size and 255) == 0) {
                         coroutineContext.ensureActive()
-                        val percent = twinSenseScanPercent(pairWork.toDouble(), estimatedPairWork.toInt().coerceAtLeast(1), comparisonStart, preparationEnd)
-                        onProgress(
-                            TwinSenseScanProgress(
-                                completed = tracks.size,
-                                total = tracks.size,
-                                currentTitle = "",
-                                fingerprintsReused = reused.get(),
-                                failed = failedIds.size,
-                                percentOverride = percent,
-                                phase = TwinSenseScanPhase.PREPARING_COMPARISON,
-                                phaseCompleted = pairWork.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                                phaseTotal = estimatedPairWork.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                            )
-                        )
                         yield()
                     }
                 }
@@ -1015,114 +952,130 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
         contentHashGroups.values.forEach { addGroupPairs(it) }
         tracks.forEach { track ->
             coroutineContext.ensureActive()
-            track.duplicateOf?.let(tracksById::get)?.let { canonical ->
-                add(track, canonical)
-                pairWork++
-            }
+            track.duplicateOf?.let(tracksById::get)?.let { canonical -> add(track, canonical) }
         }
         nameGroups.values.forEach { addGroupPairs(it) }
+
+        // Advanced compares decoded audio fingerprints across the library, not only
+        // same-named tracks. Duration buckets and a cheap spectral pre-filter bound work.
+        if (advanced && fingerprints.isNotEmpty()) {
+            fingerprints.values.forEach { fingerprint ->
+                TwinSenseFingerprintComparator.prepare(fingerprint)?.let {
+                    preparedFingerprints[it.source.trackId] = it
+                }
+            }
+            val buckets = preparedFingerprints.values
+                .filter { it.source.durationMs > 0L }
+                .groupBy { (it.source.durationMs / 10_000L).toInt() }
+            val bucketKeys = buckets.keys.sorted()
+            var checkedAudioPairs = 0L
+            for ((bucketIndex, bucket) in bucketKeys.withIndex()) {
+                val firstGroup = buckets[bucket].orEmpty()
+                val maxBucketGap = ((firstGroup.maxOfOrNull { it.source.durationMs } ?: 0L) * 0.06 / 10_000L).toInt() + 2
+                for (neighborIndex in bucketIndex..bucketKeys.lastIndex) {
+                    val neighborBucket = bucketKeys[neighborIndex]
+                    if (neighborBucket - bucket > maxBucketGap) break
+                    val secondGroup = buckets[neighborBucket].orEmpty()
+                    for (firstIndex in firstGroup.indices) {
+                        val startSecond = if (bucketIndex == neighborIndex) firstIndex + 1 else 0
+                        for (secondIndex in startSecond until secondGroup.size) {
+                            val first = firstGroup[firstIndex]
+                            val second = secondGroup[secondIndex]
+                            val durationRatio = min(first.source.durationMs, second.source.durationMs).toDouble() /
+                                max(first.source.durationMs, second.source.durationMs).coerceAtLeast(1L)
+                            if (durationRatio >= 0.94 &&
+                                TwinSenseFingerprintComparator.coarseSimilarity(first, second) >= 0.72
+                            ) {
+                                val firstTrack = tracksById[first.source.trackId]
+                                val secondTrack = tracksById[second.source.trackId]
+                                if (firstTrack != null && secondTrack != null) add(firstTrack, secondTrack)
+                            }
+                            checkedAudioPairs++
+                            if (checkedAudioPairs % 512L == 0L) {
+                                coroutineContext.ensureActive()
+                                yield()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val candidatePairs = candidates.values.toList()
         onProgress(
             TwinSenseScanProgress(
-                completed = tracks.size,
-                total = tracks.size,
-                currentTitle = "",
+                scanCompleted = tracks.size,
+                scanTotal = tracks.size,
+                comparisonTotal = candidatePairs.size,
+                scanFinished = true,
+                comparisonStarted = true,
+                advanced = advanced,
                 fingerprintsReused = reused.get(),
-                failed = failedIds.size,
-                percentOverride = preparationEnd,
-                phase = TwinSenseScanPhase.PREPARING_COMPARISON,
-                phaseCompleted = pairWork.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                phaseTotal = estimatedPairWork.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                failed = failedIds.size
             )
         )
 
         val matches = mutableListOf<TwinSenseMatch>()
-        val candidatePairs = candidates.values.toList()
-        val compareStride = max(1, candidatePairs.size / 40)
+        val compareStride = max(1, candidatePairs.size / 60)
         for ((candidateIndex, pair) in candidatePairs.withIndex()) {
             coroutineContext.ensureActive()
             val (first, second) = pair
             val firstHash = first.contentHash?.takeIf { it.isNotBlank() }
             val secondHash = second.contentHash?.takeIf { it.isNotBlank() }
-            if (firstHash != null && firstHash.equals(secondHash, ignoreCase = true)) {
-                matches += TwinSenseMatch(
-                    first, second, TwinSenseMatchKind.EXACT_AUDIO, 100,
-                    listOf("Matching full-file SHA-256 content hash", "The complete audio files are byte-identical"),
-                    false
-                )
-                continue
-            }
-            if (first.duplicateOf == second.id || second.duplicateOf == first.id) {
-                matches += TwinSenseMatch(
-                    first, second, TwinSenseMatchKind.EXACT_AUDIO, 100,
-                    listOf("Library import already verified matching full-file SHA-256 content hash", "The complete audio files are byte-identical"),
-                    false
-                )
-                continue
-            }
-            val firstSignature = sampled[first.id]
-            val secondSignature = sampled[second.id]
-            if (first.sizeBytes > 0L && first.sizeBytes == second.sizeBytes &&
-                firstSignature != null && firstSignature == secondSignature
-            ) {
-                matches += TwinSenseMatch(
-                    first, second, TwinSenseMatchKind.EXACT_AUDIO, 99,
-                    listOf("Matching file size", "Matching SHA-256 signature of sampled beginning, middle and ending bytes"),
-                    false
-                )
-                continue
-            }
+            val exactHashMatch = firstHash != null && firstHash.equals(secondHash, ignoreCase = true)
+            val importedDuplicate = first.duplicateOf == second.id || second.duplicateOf == first.id
+            val sampledFileMatch = first.sizeBytes > 0L && first.sizeBytes == second.sizeBytes &&
+                sampled[first.id] != null && sampled[first.id] == sampled[second.id]
 
-            if (advanced && sameCandidateName(first, second)) {
-                val firstProfile = profiles[first.id]
-                val secondProfile = profiles[second.id]
-                if (firstProfile != null && secondProfile != null) {
-                    val audioMatch = TwinSenseAudioAnalysis.compare(first, second, firstProfile, secondProfile)
-                    if (audioMatch != null) {
+            when {
+                exactHashMatch -> matches += TwinSenseMatch(
+                    first, second, TwinSenseMatchKind.EXACT_AUDIO, 100,
+                    listOf("Matching full-file SHA-256 content hash", "The complete audio files are byte-identical"), false
+                )
+                importedDuplicate -> matches += TwinSenseMatch(
+                    first, second, TwinSenseMatchKind.EXACT_AUDIO, 100,
+                    listOf("Library import already verified matching full-file SHA-256 content hash", "The complete audio files are byte-identical"), false
+                )
+                sampledFileMatch -> matches += TwinSenseMatch(
+                    first, second, TwinSenseMatchKind.EXACT_AUDIO, 99,
+                    listOf("Matching file size", "Matching SHA-256 signature of sampled beginning, middle and ending bytes"), false
+                )
+                else -> {
+                    val firstFingerprint = preparedFingerprints[first.id]
+                    val secondFingerprint = preparedFingerprints[second.id]
+                    val audioSimilarity = if (advanced && firstFingerprint != null && secondFingerprint != null) {
+                        TwinSenseFingerprintComparator.compare(firstFingerprint, secondFingerprint)
+                    } else null
+                    if (audioSimilarity != null && audioSimilarity >= 0.90) {
                         val metadataMatch = compareMetadata(first, second)
-                        val combinedMatch = if (metadataMatch != null) {
-                            audioMatch.copy(
-                                confidence = max(audioMatch.confidence, metadataMatch.confidence),
-                                reasons = (audioMatch.reasons + metadataMatch.reasons).distinct()
-                            )
-                        } else audioMatch
-                        matches += combinedMatch
-                        continue
+                        matches += TwinSenseMatch(
+                            first, second, TwinSenseMatchKind.ACOUSTIC,
+                            (audioSimilarity * 100.0).toInt().coerceIn(90, 99),
+                            (listOf("Matching decoded audio fingerprint", "Similar spectral fingerprint across the track") +
+                                metadataMatch?.reasons.orEmpty()).distinct(),
+                            metadataMatch?.versionWarning ?: false
+                        )
+                    } else {
+                        compareMetadata(first, second)?.let(matches::add)
                     }
                 }
             }
-            compareMetadata(first, second)?.let(matches::add)
-            if ((candidateIndex + 1) % compareStride == 0 || candidateIndex == candidatePairs.lastIndex) {
-                val compared = candidateIndex + 1
-                val percent = twinSenseScanPercent(compared.toDouble(), candidatePairs.size, preparationEnd, 100)
+            val compared = candidateIndex + 1
+            if (compared % compareStride == 0 || compared == candidatePairs.size) {
                 onProgress(
                     TwinSenseScanProgress(
-                        completed = tracks.size,
-                        total = tracks.size,
-                        currentTitle = "",
+                        scanCompleted = tracks.size,
+                        scanTotal = tracks.size,
+                        comparisonCompleted = compared,
+                        comparisonTotal = candidatePairs.size,
+                        scanFinished = true,
+                        comparisonStarted = true,
+                        advanced = advanced,
                         fingerprintsReused = reused.get(),
-                        failed = failedIds.size,
-                        percentOverride = percent,
-                        phase = TwinSenseScanPhase.COMPARING_TRACKS,
-                        phaseCompleted = compared,
-                        phaseTotal = candidatePairs.size
+                        failed = failedIds.size
                     )
                 )
             }
-        }
-        if (candidatePairs.isEmpty()) {
-            onProgress(
-                TwinSenseScanProgress(
-                    completed = tracks.size,
-                    total = tracks.size,
-                    currentTitle = "",
-                    fingerprintsReused = reused.get(),
-                    failed = failedIds.size,
-                    percentOverride = 100,
-                    phase = TwinSenseScanPhase.COMPARING_TRACKS,
-                    phaseCompleted = 0,
-                    phaseTotal = 0
-                )
-            )
         }
 
         matches.sortWith(compareByDescending<TwinSenseMatch> { it.kind == TwinSenseMatchKind.EXACT_AUDIO }
@@ -1136,15 +1089,16 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
         saveResult(result)
         onProgress(
             TwinSenseScanProgress(
-                completed = tracks.size,
-                total = tracks.size,
-                currentTitle = "",
+                scanCompleted = tracks.size,
+                scanTotal = tracks.size,
+                comparisonCompleted = candidatePairs.size,
+                comparisonTotal = candidatePairs.size,
+                scanFinished = true,
+                comparisonStarted = true,
+                comparisonFinished = true,
+                advanced = advanced,
                 fingerprintsReused = reused.get(),
-                failed = failedIds.size,
-                percentOverride = 100,
-                phase = TwinSenseScanPhase.COMPARING_TRACKS,
-                phaseCompleted = candidatePairs.size,
-                phaseTotal = candidatePairs.size
+                failed = failedIds.size
             )
         )
         return result
