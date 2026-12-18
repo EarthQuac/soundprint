@@ -133,8 +133,7 @@ internal fun TwinSenseScanProgressCard(
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                         color = scheme.primary,
-                        trackColor = scheme.outlineVariant.copy(alpha = 0.45f),
-                        drawStopIndicator = {}
+                        trackColor = scheme.outlineVariant.copy(alpha = 0.45f)
                     )
                 } else {
                     LinearProgressIndicator(
