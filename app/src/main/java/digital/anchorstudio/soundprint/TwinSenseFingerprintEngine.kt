@@ -975,7 +975,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
             listOf(normalizedTitle(track), normalizedFileName(track))
                 .filter { it.isNotBlank() }
                 .distinct()
-                .forEach { name -> nameGroups.getOrPut(it) { mutableListOf() }.add(track) }
+                .forEach { name -> nameGroups.getOrPut(name) { mutableListOf() }.add(track) }
         }
         val estimatedPairWork = (
             fingerprintGroups.values.sumOf { it.size.toLong() * (it.size - 1L) / 2L } +

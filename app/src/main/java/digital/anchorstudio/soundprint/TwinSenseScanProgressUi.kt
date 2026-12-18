@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -99,7 +100,7 @@ internal fun TwinSenseScanProgressCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (progress.failed > 0 || progress.fingerprintsReused > 0) {
-                    Spacer(Modifier.padding(start = 6.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         buildString {
                             if (progress.failed > 0) append("${progress.failed} skipped")
