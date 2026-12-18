@@ -34,8 +34,20 @@ class SoundprintTimeAwareIntelligenceTest {
     @Test fun noMatchEvaluationsAreThrottledButLibraryScansForceRefresh() {
         assertTrue(shouldRunIntelligenceEvaluation(0L, 100L, false))
         assertFalse(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 2L * 60 * 60 * 1000, false))
-        assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 3L * 60 * 60 * 1000, false))
+        assertFalse(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 9L * 60 * 1000, false))
+        assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 10L * 60 * 1000, false))
         assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_001L, true))
+    }
+
+    @Test fun learnedRoutineLeadTimeUsesTheConfiguredMinutesAndHandlesMidnight() {
+        val calendar = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, 18, 6, 50, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val now = calendar.timeInMillis
+        assertTrue(routineLeadTimeWindowMatches(now, routineMinuteOfDay = 7 * 60, leadMinutes = 10))
+        assertFalse(routineLeadTimeWindowMatches(now, routineMinuteOfDay = 7 * 60, leadMinutes = 20))
+        assertTrue(routineLeadTimeWindowMatches(now, routineMinuteOfDay = 0 * 60 + 5, leadMinutes = 15))
     }
 
     @Test fun intelligenceNudgesAreThrottledAcrossLocalDaysAndClockChanges() {
