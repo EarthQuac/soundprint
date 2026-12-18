@@ -582,9 +582,9 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
     }
 
     /**
-     * Basic Scan hashes sampled file bytes serially with a short pacing interval.
-     * Advanced Scan parallelizes signature reads and then runs four local audio decoders.
-     * Exact sampled signatures are independent from the optional acoustic analysis.
+     * Basic Scan hashes sampled file bytes serially with its intentional 150 ms pacing.
+     * Advanced Scan runs bounded parallel file checks and creates/reuses decoded-PCM
+     * spectral fingerprints for the whole library before cross-track acoustic matching.
      */
     private suspend fun sampledSignature(track: MusicTrack): String = withContext(Dispatchers.IO) {
         val scanContext = coroutineContext
