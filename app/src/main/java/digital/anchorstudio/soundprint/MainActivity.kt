@@ -2494,7 +2494,8 @@ private fun HomeScreen(
                         val selectedSession = rediscoverySession
                         if (selectedSession != null) {
                             homeScope.launch {
-                                withContext(Dispatchers.IO) {
+                                // While the design preview is forced, "Not now" only hides the card until the next launch.
+                                if (!SOUNDPRINT_REDISCOVERY_FORCE_PREVIEW) withContext(Dispatchers.IO) {
                                     libraryManager.dismissRediscovery(selectedSession.id)
                                 }
                                 rediscoverySession = null

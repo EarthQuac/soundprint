@@ -334,7 +334,6 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
             "SELECT session_id,dismissed_at FROM rediscovery_daily_state WHERE day_key=?",arrayOf(day)
         ).use { c -> if (c.moveToFirst()) c.getString(0) to (if(c.isNull(1)) null else c.getLong(1)) else null }
         if (daily != null) {
-            if (preview) return true // design preview: always show, even after "Not now"
             if (daily.second != null) return false
             return daily.first == sessionId
         }
