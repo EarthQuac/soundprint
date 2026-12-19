@@ -4,14 +4,14 @@ Soundprint uses an optional OpenTelemetry tracing SDK. Collection is disabled by
 
 ## Cloudflare deployment
 
-The dedicated `soundprint-telemetry` Worker receives bounded JSON span batches at `/telemetry/v1/spans` and writes aggregate timing/status dimensions to the `soundprint_telemetry` Workers Analytics Engine dataset.
+The dedicated `soundprint-telemetry` Worker receives bounded JSON span batches at `/telemetry/v1/spans` and writes aggregate timing/status dimensions to the `soundprint_telemetry` Workers Analytics Engine dataset. The Android app instruments startup restoration, playback starts, offline CLAP analysis, device and watched-folder scans, queued folder/file/URL imports, and lyrics search/discovery.
 
 - Binding: `SOUNDPRINT_TELEMETRY`
 - Dataset: `soundprint_telemetry`
 - Health check: `GET /health`
 - Ingest: `POST /telemetry/v1/spans`
 
-The receiver caps request bodies at 64 KiB and batches at 50 spans. It accepts a small operation allowlist and stores operation, status, span kind, platform and duration. It deliberately drops trace IDs, arbitrary attributes, exceptions, account identifiers, device identifiers, track metadata and file paths.
+The receiver caps request bodies at 64 KiB and batches at 50 spans. It accepts a small operation allowlist and stores operation, status, span kind, platform and duration. There is no IP-based rate limit: mobile carrier NAT can group many legitimate Soundprint users behind one address, so a blunt IP limit could block them. The payload-size and batch limits are enforced; revisit abuse controls if traffic warrants a per-install design that does not add a persistent device identifier. It deliberately drops trace IDs, arbitrary attributes, exceptions, account identifiers, device identifiers, track metadata and file paths.
 
 Workers Analytics Engine is an aggregate time-series store, not a full-fidelity trace viewer. The current integration exports privacy-limited span measurements rather than retaining full distributed traces.
 
@@ -33,3 +33,7 @@ ORDER BY samples DESC
 - Export runs through the OpenTelemetry batch processor, never on the playback/audio thread.
 - Export failures are best-effort and must not interrupt playback or other app operations.
 - Do not add song names, artists, file paths, listening history, authentication data or user identifiers to telemetry.
+
+## Validation
+
+The Android GitHub Actions workflow runs on pull requests to `main` and executes unit tests, debug APK assembly and Android test APK assembly. A live public Worker request could not be verified from the integration environment; deployment and the Analytics Engine binding were confirmed through the Cloudflare API. Do not treat successful deployment metadata as proof of end-to-end ingestion.
