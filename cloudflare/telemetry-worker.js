@@ -109,7 +109,7 @@ function dashboardUnauthorized() {
   });
 }
 
-async function dashboardData(request) {
+async function dashboardData(request, env) {
   const token = readDashboardToken(request);
   if (!token) return dashboardUnauthorized();
 
@@ -118,7 +118,7 @@ async function dashboardData(request) {
   const ranges = { "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY" };
   if (!ranges[range]) return json({ error: "invalid_range" }, 400);
 
-  const endpoint = "https://api.cloudflare.com/client/v4/accounts/" + ACCOUNT_ID + "/analytics_engine/sql";
+  const endpoint = "https://api.cloudflare.com/client/v4/accounts/" + (env.ACCOUNT_ID || ACCOUNT_ID) + "/analytics_engine/sql";
   const headers = { "Authorization": "Bearer " + token, "Content-Type": "text/plain" };
   const summarySql =
     "SELECT blob1 AS operation, blob2 AS status, COUNT() AS samples, " +
@@ -238,7 +238,7 @@ export default {
     }
     if (url.pathname === "/dashboard/data") {
       if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-      return dashboardData(request);
+      return dashboardData(request, env);
     }
     return json({ error: "not_found" }, 404);
   }
