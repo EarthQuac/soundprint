@@ -161,7 +161,67 @@ internal fun parseSoundprintLrc(value: String): List<SoundprintLyricLine> {
         val plainText = if (words.isNotEmpty()) words.joinToString("") { it.text } else lyricText
         lineTimes.forEach { (_, timeMs) -> result += SoundprintLyricLine(timeMs, plainText, words) }
     }
-    return result.sortedBy { it.timeMs }
+    return regroupSoundprintLyricFragments(result.sortedBy { it.timeMs })
+}
+
+private val soundprintLyricSplitRegex = Regex("""\s+""")
+private fun soundprintLyricWordCount(text: String): Int =
+    text.trim().split(soundprintLyricSplitRegex).count { it.isNotEmpty() }
+
+/**
+ * Some providers deliver word-by-word or syllable-by-syllable rows. Spotify-style lyrics
+ * show whole phrases, so when most rows are tiny fragments they are merged back into
+ * natural lines. Ordinary line-per-lyric sources are returned unchanged.
+ */
+internal fun regroupSoundprintLyricFragments(lines: List<SoundprintLyricLine>): List<SoundprintLyricLine> {
+    if (lines.size < 6) return lines
+    val fragments = lines.count { soundprintLyricWordCount(it.text) <= 2 }
+    if (fragments * 100 < lines.size * 60) return lines
+
+    val maxWords = 8
+    val maxChars = 44
+    val pauseMs = 1_400L
+    fun startsNewPhrase(group: List<SoundprintLyricLine>, next: SoundprintLyricLine): Boolean {
+        val words = group.sumOf { soundprintLyricWordCount(it.text) }
+        val chars = group.sumOf { it.text.trim().length + 1 }
+        val previous = group.last()
+        val firstWord = next.text.trim().takeWhile { !it.isWhitespace() }
+        val nextIsPronounI = firstWord == "I" || firstWord.startsWith("I'") || firstWord.startsWith("I\u2019")
+        return words >= maxWords || chars >= maxChars ||
+            next.timeMs - previous.timeMs >= pauseMs ||
+            (words >= 3 && previous.text.trimEnd().lastOrNull()?.let { it in ".!?,;:…" } == true) ||
+            (words >= 4 && !nextIsPronounI && firstWord.firstOrNull()?.isUpperCase() == true)
+    }
+
+    fun merge(group: List<SoundprintLyricLine>): SoundprintLyricLine {
+        if (group.size == 1) return group.first()
+        val text = group.joinToString(" ") { it.text.trim() }.trim()
+        val allTimed = group.all { it.words.isNotEmpty() }
+        val words = if (allTimed) {
+            group.flatMapIndexed { index, line ->
+                if (index == group.lastIndex) line.words
+                else line.words.mapIndexed { wordIndex, word ->
+                    if (wordIndex == line.words.lastIndex && !word.text.last().isWhitespace()) word.copy(text = word.text + " ")
+                    else word
+                }
+            }
+        } else {
+            emptyList()
+        }
+        return SoundprintLyricLine(group.first().timeMs, text, words)
+    }
+
+    val merged = mutableListOf<SoundprintLyricLine>()
+    var group = mutableListOf<SoundprintLyricLine>()
+    lines.forEach { line ->
+        if (group.isNotEmpty() && startsNewPhrase(group, line)) {
+            merged += merge(group)
+            group = mutableListOf()
+        }
+        group += line
+    }
+    if (group.isNotEmpty()) merged += merge(group)
+    return merged
 }
 
 private fun alignSoundprintLyricTime(time: Long, anchors: List<SoundprintLyricAnchor>): Long {
