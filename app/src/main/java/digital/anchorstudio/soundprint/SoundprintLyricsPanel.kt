@@ -1055,7 +1055,14 @@ Column(
                 )
                 if (error.isNotBlank()) Text(error, Modifier.padding(top = 12.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                 if (matches.isNotEmpty()) {
-                    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Scores use the same metadata evidence as ranking. Confidence also considers how close the next result is.",
+                        Modifier.fillMaxWidth().padding(top = 10.dp),
+                        fontSize = 10.sp, lineHeight = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Start
+                    )
+                    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         matches.forEachIndexed { index, match ->
                             val evidence = match.matchEvidence
                             Column(
@@ -1098,7 +1105,7 @@ Column(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        if (index == 0) match.matchConfidence else "Ranked",
+                                        match.matchConfidence,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = when (match.matchConfidence) {
