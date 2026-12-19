@@ -117,4 +117,23 @@ class LyricsLookupRepositoryTest {
         assertEquals(12, assessment.maximumScore)
     }
 
+    @Test
+    fun selectedCatalogueFallbackRejectsDifferentRecordings() {
+        val selected = LyricsLookupCandidate(
+            title = "Daylight", artist = "David Kushner", album = "The Dichotomy",
+            durationSeconds = 212.0, syncedLyrics = null, plainLyrics = null,
+            provider = "Music catalog", providerTrackId = "deezer:123"
+        )
+        val exact = LyricsLookupResult(
+            lyrics = "lyrics", source = "LRCLIB", synced = false,
+            matchedTitle = "Daylight", matchedArtist = "David Kushner",
+            matchedAlbum = "The Dichotomy", durationSeconds = 216.0
+        )
+        assertTrue(matchesSelectedLyricsRecording(selected, exact))
+        assertTrue(!matchesSelectedLyricsRecording(selected, exact.copy(matchedArtist = "Another Artist")))
+        assertTrue(!matchesSelectedLyricsRecording(selected, exact.copy(matchedAlbum = "Other Album")))
+        assertTrue(!matchesSelectedLyricsRecording(selected, exact.copy(durationSeconds = 240.0)))
+        assertTrue(!matchesSelectedLyricsRecording(selected, exact.copy(matchedTitle = "Daylight (Live)")))
+    }
+
 }
