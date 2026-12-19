@@ -116,13 +116,8 @@ private val smartFields = listOf(
     SmartField.TEMPO to ("Tempo (BPM)" to "number")
 )
 
-private val smartPlaylistMoodOptions = listOf(
-    "workout" to "Workout", "chill" to "Chill", "focus" to "Focus", "happy" to "Happy",
-    "sad" to "Sad", "party" to "Party", "sleep" to "Sleep", "driving" to "Driving",
-    "romantic" to "Romantic", "angry" to "Angry", "upbeat" to "Upbeat", "intense" to "Intense",
-    "peaceful" to "Peaceful", "dreamy" to "Dreamy", "nostalgic" to "Nostalgic", "instrumental" to "Instrumental",
-    "late-night" to "Late Night", "melancholy" to "Melancholy", "confident" to "Confident"
-).plus(SoundprintMood.entries.map { it.id to it.title }).distinctBy { it.first }
+internal val smartPlaylistMoodOptions: List<Pair<String, String>> =
+    SoundprintMood.entries.map { it.id to it.title }
 
 private fun smartFieldLabel(field: SmartField) = smartFields.first { it.first == field }.second.first
 private fun smartFieldType(field: SmartField) = smartFields.first { it.first == field }.second.second
