@@ -243,6 +243,15 @@ class LyricsLookupRepository(
         artist: String,
         album: String = "",
         durationMs: Long = 0L
+    ): LyricsLookupResult? = SoundprintTelemetry.record("lyrics.lookup") {
+        searchInternal(title, artist, album, durationMs)
+    }
+
+    private fun searchInternal(
+        title: String,
+        artist: String,
+        album: String = "",
+        durationMs: Long = 0L
     ): LyricsLookupResult? {
         val cleanTitle = cleanLyricsTrackText(title)
         val cleanArtist = cleanLyricsArtist(artist)
@@ -346,6 +355,16 @@ class LyricsLookupRepository(
     }
 
     fun discover(
+        query: String,
+        title: String = "",
+        artist: String = "",
+        album: String = "",
+        durationMs: Long = 0L
+    ): List<LyricsLookupCandidate> = SoundprintTelemetry.record("lyrics.lookup") {
+        discoverInternal(query, title, artist, album, durationMs)
+    }
+
+    private fun discoverInternal(
         query: String,
         title: String = "",
         artist: String = "",
