@@ -212,6 +212,7 @@ class SoundprintMusicImportWorker(
             ?: return Result.failure()
         val requestFile = SoundprintMusicImportQueue.requestFile(applicationContext, requestId)
         val notifications = SoundprintImportNotifications(applicationContext)
+        val telemetrySpan = SoundprintTelemetry.startSpan("library.import")
 
         return try {
             if (!requestFile.isFile) {
@@ -325,9 +326,13 @@ class SoundprintMusicImportWorker(
             notifications.dismiss()
             throw cancelled
         } catch (error: Exception) {
+            telemetrySpan?.recordException(error)
+            telemetrySpan?.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR)
             requestFile.delete()
             notifications.failed(error.message ?: "Soundprint couldn't finish importing your music.")
             Result.failure(workDataOf("error" to (error.message ?: "Music import failed.")))
+        } finally {
+            telemetrySpan?.end()
         }
     }
 }
