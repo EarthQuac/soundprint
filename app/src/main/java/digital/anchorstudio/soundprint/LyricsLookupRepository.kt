@@ -169,7 +169,7 @@ internal fun lyricsMatchConfidence(
     val ratio = normalizedLyricsMatchScore(score, maximumScore)
     return when {
         hasIdentityMismatch -> "Uncertain"
-        hasRunnerUp && margin < 750 -> "Ambiguous"
+        hasRunnerUp && margin < 400 -> "Ambiguous"
         ratio >= 0.85 && (!hasRunnerUp || margin >= 750) -> "Strong"
         ratio >= 0.60 && (!hasRunnerUp || margin >= 400) -> "Good"
         else -> "Uncertain"
