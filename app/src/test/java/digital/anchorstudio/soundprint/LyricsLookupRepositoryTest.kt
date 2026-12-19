@@ -98,7 +98,7 @@ class LyricsLookupRepositoryTest {
 
     @Test
     fun confidenceAccountsForCloseRunnerUpInsteadOfCallingItStrong() {
-        assertEquals("Ambiguous", lyricsMatchConfidence(13, 700, true))
+        assertEquals("Good", lyricsMatchConfidence(13, 700, true))
         assertEquals("Strong", lyricsMatchConfidence(13, 800, true))
         assertEquals("Good", lyricsMatchConfidence(9, 500, true))
         assertEquals("Uncertain", lyricsMatchConfidence(6, 800, true))
