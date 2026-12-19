@@ -95,8 +95,12 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     val hasLyrics = !candidate.syncedLyrics.isNullOrBlank() || !candidate.plainLyrics.isNullOrBlank() || candidate.instrumental
     val lp = if (hasLyrics) 1 else 0; score += lp
     evidence += LyricsMatchEvidence("Lyrics", when { candidate.instrumental -> "Instrumental record"; !candidate.syncedLyrics.isNullOrBlank() -> "Synced lyrics attached"; !candidate.plainLyrics.isNullOrBlank() -> "Plain lyrics attached"; else -> "Must retrieve" }, lp)
-    val maximum = (if (wt.isNotBlank()) 5 else 0) + (if (wa.isNotBlank() && wa != "unknown artist") 5 else 0) +
-        (if (wb.isNotBlank()) 1 else 0) + (if (durationMs > 0L) 2 else 0) + 1
+    // The denominator only includes comparisons the provider actually supplied.
+    // Missing catalogue metadata is neutral: it must not silently lower confidence.
+    val maximum = (if (wt.isNotBlank() && ft.isNotBlank()) 5 else 0) +
+        (if (wa.isNotBlank() && wa != "unknown artist" && fa.isNotBlank()) 5 else 0) +
+        (if (wb.isNotBlank() && fb.isNotBlank()) 1 else 0) +
+        (if (durationMs > 0L && candidate.durationSeconds > 0.0) 2 else 0) + 1
     return LyricsMatchAssessment(score, maximum, evidence)
 }
 internal fun scoreLyricsCandidate(candidate: LyricsLookupCandidate, title: String, artist: String, album: String = "", durationMs: Long = 0L): Int =
