@@ -83,4 +83,15 @@ class SoundprintLyricsParserTest {
             normalized
         )
     }
+
+    @Test
+    fun findsLastLineAtOrBeforePlaybackPosition() {
+        val times = longArrayOf(1_000L, 3_000L, 3_000L, 8_000L)
+        assertEquals(-1, soundprintLastLineAtOrBefore(times, 0L))
+        assertEquals(0, soundprintLastLineAtOrBefore(times, 1_000L))
+        assertEquals(0, soundprintLastLineAtOrBefore(times, 2_999L))
+        assertEquals(2, soundprintLastLineAtOrBefore(times, 3_000L))
+        assertEquals(3, soundprintLastLineAtOrBefore(times, 60_000L))
+        assertEquals(-1, soundprintLastLineAtOrBefore(longArrayOf(), 5_000L))
+    }
 }
