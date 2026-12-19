@@ -541,34 +541,18 @@ class LyricsLookupRepository(
         artist: String,
         album: String,
         durationMs: Long
-    ): Int {
-        val foundTitle = normalize(item.optString("trackName"))
-        val foundArtist = normalize(item.optString("artistName"))
-        val foundAlbum = normalize(item.optString("albumName"))
-        val wantedTitle = normalize(title)
-        val wantedArtist = normalize(artist)
-        val wantedAlbum = normalize(album)
-        var points = 0
-        if (foundTitle == wantedTitle) points += 5
-        else if (foundTitle.isNotBlank() && wantedTitle.isNotBlank() &&
-            (foundTitle.contains(wantedTitle) || wantedTitle.contains(foundTitle))) points += 3
-        if (wantedArtist.isBlank()) points += 2
-        else if (foundArtist == wantedArtist) points += 5
-        else if (foundArtist.isNotBlank() && (foundArtist.contains(wantedArtist) || wantedArtist.contains(foundArtist))) points += 3
-        if (wantedAlbum.isNotBlank() && foundAlbum == wantedAlbum) points += 1
-        val foundDuration = item.optDouble("duration", -1.0)
-        if (durationMs > 0L && foundDuration >= 0.0) {
-            val difference = abs(foundDuration - durationMs / 1000.0)
-            points += when {
-                difference <= 3.0 -> 2
-                difference <= 8.0 -> 1
-                else -> 0
-            }
-        }
-        if (item.optString("syncedLyrics").isNotBlank()) points += 1
-        else if (item.optString("plainLyrics").isNotBlank()) points += 1
-        return points
-    }
+    ): Int = assessLyricsCandidate(
+        LyricsLookupCandidate(
+            title = item.optString("trackName"),
+            artist = item.optString("artistName"),
+            album = item.optString("albumName"),
+            durationSeconds = item.optDouble("duration", 0.0).coerceAtLeast(0.0),
+            syncedLyrics = item.optString("syncedLyrics").takeIf { it.isNotBlank() },
+            plainLyrics = item.optString("plainLyrics").takeIf { it.isNotBlank() },
+            instrumental = item.optBoolean("instrumental", false)
+        ),
+        title, artist, album, durationMs
+    ).score
 
     private fun parseTrack(item: JSONObject): LyricsLookupResult? {
         val synced = item.optString("syncedLyrics").takeIf { it.isNotBlank() }
