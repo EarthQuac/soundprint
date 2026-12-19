@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -19,9 +20,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -36,7 +41,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -46,12 +58,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
@@ -214,6 +229,117 @@ internal fun soundprintLyricsSearchLabel(title: String, artist: String): String 
     return "$cleanTitle - $cleanArtist"
 }
 
+/** Highlight lands this far ahead of the sung line so the eased animation arrives on the beat. */
+private const val SOUNDPRINT_LYRIC_FOCUS_LEAD_MS = 150L
+
+/** Binary search for the last line that starts at or before [positionMs]; -1 before the first line. */
+internal fun soundprintLastLineAtOrBefore(startTimes: LongArray, positionMs: Long): Int {
+    var low = 0
+    var high = startTimes.lastIndex
+    var found = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (startTimes[mid] <= positionMs) {
+            found = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return found
+}
+
+/**
+ * Centres the lyric item using its real measured bounds, so wrapped multi-line lyrics
+ * and animated viewport heights stay exactly centred.
+ */
+private suspend fun LazyListState.centreLyricItem(itemIndex: Int, animate: Boolean) {
+    if (layoutInfo.viewportSize.height <= 0) return
+    var target = layoutInfo.visibleItemsInfo.firstOrNull { it.index == itemIndex }
+    if (target == null) {
+        // Far jump (seek, new track): snap close first, then fine-tune below.
+        scrollToItem(itemIndex)
+        target = layoutInfo.visibleItemsInfo.firstOrNull { it.index == itemIndex } ?: return
+    }
+    val viewportCentre = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+    val delta = target.offset + target.size / 2f - viewportCentre
+    if (abs(delta) < 1f) return
+    if (animate) {
+        animateScrollBy(delta, tween(durationMillis = 520, easing = CubicBezierEasing(.22f, 1f, .36f, 1f)))
+    } else {
+        scrollBy(delta)
+    }
+}
+
+private fun Modifier.soundprintFadingVerticalEdges(fade: Dp = 40.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val edge = fade.toPx().coerceAtMost(size.height / 3f)
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = edge),
+            size = Size(size.width, edge),
+            blendMode = BlendMode.DstIn
+        )
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - edge, endY = size.height),
+            topLeft = Offset(0f, size.height - edge),
+            size = Size(size.width, edge),
+            blendMode = BlendMode.DstIn
+        )
+    }
+
+/**
+ * One synced lyric row. Type size, weight and line height never change, so nothing reflows
+ * while the highlight moves; emphasis is colour, opacity and a draw-phase scale only.
+ * [relative] is the distance from the focused line, clamped to -3..3.
+ */
+@Composable
+private fun SoundprintLyricListLine(
+    text: String,
+    relative: Int,
+    startMs: Long,
+    onSeek: (Long) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ease = tween<Float>(420, easing = CubicBezierEasing(.22f, 1f, .36f, 1f))
+    val emphasis by animateFloatAsState(if (relative == 0) 1f else 0f, ease, label = "lyric-line-emphasis")
+    val presence by animateFloatAsState(
+        targetValue = when {
+            relative == 0 -> 1f
+            relative == 1 -> .86f
+            relative == 2 -> .66f
+            relative > 2 -> .52f
+            relative == -1 -> .5f
+            else -> .38f
+        },
+        animationSpec = ease,
+        label = "lyric-line-presence"
+    )
+    Surface(
+        color = scheme.primary.copy(alpha = .10f * emphasis),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+            .graphicsLayer {
+                val scale = 1f + .06f * emphasis
+                scaleX = scale
+                scaleY = scale
+                alpha = presence
+            }
+            .clickable { onSeek(startMs) }
+    ) {
+        Text(
+            text.ifBlank { "♪" },
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = lerp(scheme.onSurface, scheme.primary, emphasis),
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
 @Composable
 fun SoundprintLyricsPanel(
     trackId: String,
@@ -265,23 +391,31 @@ fun SoundprintLyricsPanel(
         animationSpec = tween(240, easing = FastOutSlowInEasing),
         label = "lyrics-panel-height"
     )
-    val density = LocalDensity.current
-    val centreScrollOffsetPx = with(density) { (if (expanded) 448.dp else 256.dp).roundToPx() / 2 - 24.dp.roundToPx() }
-    val centreSpacerHeight = (lyricsViewportHeight / 2 - 24.dp).coerceAtLeast(0.dp)
+    // Half of the tallest viewport. Fixed, so item offsets never shift while the panel
+    // expands or collapses; centring reads the live viewport so either height works.
+    val centreSpacerHeight = 224.dp
     val lines = remember(lyrics) { parseSoundprintLrc(lyrics) }
     val safeSyncAnchors = remember(syncAnchors, lines, duration) { normalizeSoundprintLyricAnchors(syncAnchors, lines, duration) }
     // Playback position is sampled frequently by Now Playing. Keep its latest
     // value without making the derived lyric state change until a lyric boundary.
     val latestPosition = rememberUpdatedState(position)
-    val activeIndex by remember(lines, syncOffset, safeSyncAnchors) {
+    // Resolve every line's start time (anchors + offset) once, not on each playback tick.
+    val lineStartTimes = remember(lines, syncOffset, safeSyncAnchors) {
+        val offsetMs = (syncOffset * 1000f).toLong()
+        LongArray(lines.size) { alignSoundprintLyricTime(lines[it].timeMs, safeSyncAnchors) + offsetMs }
+    }
+    val activeIndex by remember(lineStartTimes) {
+        derivedStateOf { soundprintLastLineAtOrBefore(lineStartTimes, latestPosition.value) }
+    }
+    // The scrolling list focuses a hair early so its eased animation lands on the beat.
+    val focusIndex by remember(lineStartTimes) {
         derivedStateOf {
-            val playbackMs = latestPosition.value
-            lines.indexOfLast {
-                alignSoundprintLyricTime(it.timeMs, safeSyncAnchors) +
-                    (syncOffset * 1000f).toLong() <= playbackMs
-            }
+            soundprintLastLineAtOrBefore(lineStartTimes, latestPosition.value + SOUNDPRINT_LYRIC_FOCUS_LEAD_MS)
         }
     }
+    fun lineStartMs(index: Int): Long = lineStartTimes.getOrNull(index)?.coerceAtLeast(0L) ?: 0L
+    val latestSeek = rememberUpdatedState(seek)
+    val seekToLine = remember { { ms: Long -> latestSeek.value(ms) } }
     val activeLine = lines.getOrNull(activeIndex)
     val activeWordIndex by remember(activeLine, syncOffset, safeSyncAnchors) {
         derivedStateOf {
@@ -356,16 +490,45 @@ fun SoundprintLyricsPanel(
         }
     }
 
-    LaunchedEffect(activeIndex, lines.size, karaokeMode, expanded) {
-        if (!karaokeMode && activeIndex >= 0 && lines.isNotEmpty()) {
-            // A leading/trailing spacer gives the first and last lines enough
-            // scroll range to stay centred, not just the middle of the list.
+    // Auto-follow pauses while the listener browses the lyrics by hand and glides back
+    // to the current line shortly after they let go.
+    var userBrowsing by remember { mutableStateOf(false) }
+    var followResumeAt by remember { mutableLongStateOf(0L) }
+    var followEpoch by remember { mutableIntStateOf(0) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> userBrowsing = true
+                is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    userBrowsing = false
+                    followResumeAt = SystemClock.uptimeMillis() + 2_500L
+                    followEpoch += 1
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    LaunchedEffect(lines, karaokeMode, listState) {
+        if (lines.isEmpty() || karaokeMode) return@LaunchedEffect
+        var lastFocus = Int.MIN_VALUE
+        var lastEpoch = followEpoch
+        snapshotFlow {
+            Triple(focusIndex.coerceAtLeast(0), listState.layoutInfo.viewportSize.height, followEpoch)
+        }.collectLatest { (index, _, epoch) ->
+            val firstPass = lastFocus == Int.MIN_VALUE
+            val glide = !firstPass && (index != lastFocus || epoch != lastEpoch)
+            lastFocus = index
+            lastEpoch = epoch
+            while (userBrowsing || SystemClock.uptimeMillis() < followResumeAt) delay(100)
             try {
-                listState.animateScrollToItem((activeIndex + 1).coerceIn(1, lines.size), scrollOffset = -centreScrollOffsetPx)
-            } catch (error: IllegalArgumentException) {
-                // Lines changed while the list was animating; the next tick re-centres.
-            } catch (error: IllegalStateException) {
-                // List was not attached yet (panel scrolled away); nothing to centre.
+                listState.centreLyricItem(index + 1, animate = glide)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                // Lines changed while scrolling; the next emission re-centres.
+            } catch (_: IllegalStateException) {
+                // List is not attached (panel scrolled away or editor open).
             }
         }
     }
@@ -792,123 +955,60 @@ fun SoundprintLyricsPanel(
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (matchedTitle.isNotBlank()) {
-                        TextButton(
-                            onClick = { clearLyrics(); searchQuery = soundprintLyricsSearchLabel(title, artist) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
-                        ) { Text("Change match", fontSize = 11.sp, fontWeight = FontWeight.Medium) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (matchedTitle.isNotBlank()) {
+                            TextButton(
+                                onClick = { clearLyrics(); searchQuery = soundprintLyricsSearchLabel(title, artist) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                            ) { Text("Change match", fontSize = 11.sp, fontWeight = FontWeight.Medium) }
+                        }
+                        if (lines.isNotEmpty() && SoundprintProGate.hasPro) {
+                            ProFeatureGate(Modifier, featureKey = "lyrics_karaoke_action") {
+                                IconButton(
+                                    onClick = { if (SoundprintProGate.require("Synced lyrics & karaoke")) openKaraoke() },
+                                    enabled = !karaokeLoading,
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    if (karaokeLoading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.8.dp)
+                                    else SoundprintIcon(
+                                        SoundprintIcons.Maximize, "Karaoke mode",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
                 if (lines.isNotEmpty() && SoundprintProGate.hasPro) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxWidth().height(lyricsViewportHeight)
-                            .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.background),
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        Modifier.fillMaxWidth().height(lyricsViewportHeight)
+                            .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.background)
                     ) {
-                        // Match Cadence's complete lyrics sheet: every timestamped line stays
-                        // in the scroll container, while the active line is kept near its centre.
-                        // Half-height spacers let the first and last lines reach that same position.
-                        item(key = "lyrics-centre-spacer-top") {
-                            Spacer(Modifier.height(centreSpacerHeight))
-                        }
-                        itemsIndexed(
-                            lines,
-                            key = { _, lyricIndex -> "lyric-$lyricIndex" }
-                        ) { index, line ->
-                            val active = index == activeIndex
-                            val upcoming = index == activeIndex + 1
-                            val previous = index == activeIndex - 1
-                            val background by animateColorAsState(
-                                when {
-                                    active -> MaterialTheme.colorScheme.primary.copy(alpha = .10f)
-                                    upcoming -> MaterialTheme.colorScheme.primary.copy(alpha = .045f)
-                                    else -> Color.Transparent
-                                },
-                                tween(500, easing = FastOutSlowInEasing), label = "lyrics-line-background"
-                            )
-                            val color by animateColorAsState(
-                                when {
-                                    active -> MaterialTheme.colorScheme.primary
-                                    upcoming -> MaterialTheme.colorScheme.onSurface.copy(alpha = .90f)
-                                    previous -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f)
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f)
-                                },
-                                tween(500, easing = FastOutSlowInEasing), label = "lyrics-line-color"
-                            )
-                            val lineScale by animateFloatAsState(
-                                targetValue = when {
-                                    active -> 1.035f
-                                    upcoming -> 1.01f
-                                    else -> 1f
-                                },
-                                animationSpec = tween(500, easing = FastOutSlowInEasing),
-                                label = "lyrics-line-scale"
-                            )
-                            val lineFontSize by animateFloatAsState(
-                                targetValue = when {
-                                    active -> 19f
-                                    upcoming -> 16f
-                                    else -> 14f
-                                },
-                                animationSpec = tween(500, easing = FastOutSlowInEasing),
-                                label = "lyrics-line-font-size"
-                            )
-                            val lineHeight by animateFloatAsState(
-                                targetValue = when {
-                                    active -> 28f
-                                    upcoming -> 24f
-                                    else -> 22f
-                                },
-                                animationSpec = tween(500, easing = FastOutSlowInEasing),
-                                label = "lyrics-line-height"
-                            )
-                            Surface(
-                                color = background,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                                    .graphicsLayer { scaleX = lineScale; scaleY = lineScale }
-                                    .clickable { seek(line.timeMs) }
-                            ) {
-                                Text(
-                                    line.text.ifBlank { "♪" },
-                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                    fontSize = lineFontSize.sp,
-                                    lineHeight = lineHeight.sp,
-                                    fontWeight = when {
-                                        active -> FontWeight.Bold
-                                        upcoming -> FontWeight.SemiBold
-                                        else -> FontWeight.Normal
-                                    },
-                                    color = color,
-                                    textAlign = TextAlign.Center
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize().soundprintFadingVerticalEdges(),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Spacers let the first and last lines reach the viewport centre too.
+                            item(key = "lyrics-centre-spacer-top") {
+                                Spacer(Modifier.height(centreSpacerHeight))
+                            }
+                            itemsIndexed(
+                                lines,
+                                key = { index, _ -> "lyric-$index" }
+                            ) { index, line ->
+                                SoundprintLyricListLine(
+                                    text = line.text,
+                                    relative = (index - focusIndex).coerceIn(-3, 3),
+                                    startMs = lineStartMs(index),
+                                    onSeek = seekToLine
                                 )
                             }
-                        }
-                        item(key = "lyrics-centre-spacer-bottom") {
-                            Spacer(Modifier.height(centreSpacerHeight))
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Synced lyrics · ${lines.size} lines", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        ProFeatureGate(Modifier, featureKey = "lyrics_karaoke_action") {
-                            TextButton(
-                                onClick = { if (SoundprintProGate.require("Synced lyrics & karaoke")) openKaraoke() },
-                                enabled = !karaokeLoading,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                if (karaokeLoading) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.8.dp)
-                                else SoundprintIcon(SoundprintIcons.Maximize, null, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = if (karaokeLoading) "Finding timed lyrics…" else "Karaoke mode",
-                                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                                    )
-                                    if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) ProFeatureBadge()
-                                }
+                            item(key = "lyrics-centre-spacer-bottom") {
+                                Spacer(Modifier.height(centreSpacerHeight))
                             }
                         }
                     }
@@ -921,19 +1021,13 @@ fun SoundprintLyricsPanel(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        lines.forEachIndexed { index, line ->
-                            val upcoming = index == activeIndex + 1
+                        lines.forEach { line ->
                             Text(
                                 line.text.ifBlank { "♪" },
-                                Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (upcoming) MaterialTheme.colorScheme.primary.copy(alpha = .045f) else Color.Transparent)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                fontSize = if (upcoming) 16.sp else 14.sp,
-                                lineHeight = if (upcoming) 24.sp else 22.sp,
-                                fontWeight = if (upcoming) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (upcoming) MaterialTheme.colorScheme.onSurface.copy(alpha = .90f)
-                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                fontSize = 14.sp,
+                                lineHeight = 22.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f),
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -1323,7 +1417,7 @@ Column(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                onClick = { if (activeIndex > 0) seek(lines[activeIndex - 1].timeMs) },
+                                onClick = { if (activeIndex > 0) seek(lineStartMs(activeIndex - 1)) },
                                 enabled = activeIndex > 0,
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surface
@@ -1335,7 +1429,7 @@ Column(
                                 }
                             }
                             Surface(
-                                onClick = { if (activeIndex >= 0 && activeIndex < lines.lastIndex) seek(lines[activeIndex + 1].timeMs) },
+                                onClick = { if (activeIndex >= 0 && activeIndex < lines.lastIndex) seek(lineStartMs(activeIndex + 1)) },
                                 enabled = activeIndex >= 0 && activeIndex < lines.lastIndex,
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surface
