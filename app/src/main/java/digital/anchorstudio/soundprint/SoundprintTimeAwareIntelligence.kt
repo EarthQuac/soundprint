@@ -189,8 +189,8 @@ internal object SoundprintIntelligenceStore {
 internal fun timeBasedVibeIds(hour: Int): List<String> = when (hour.coerceIn(0, 23)) {
     in 5..9 -> listOf("energize", "hype", "feel_good")
     in 10..15 -> listOf("studying", "focus", "feel_good", "energize")
-    in 16..20 -> listOf("after_work", "wind_down", "winding_down", "peaceful")
-    else -> listOf("sleep", "peaceful", "night_walking", "wind_down")
+    in 16..20 -> listOf("after_work", "romantic", "winding_down", "peaceful")
+    else -> listOf("sleep", "peaceful", "night_walking", "romantic")
 }
 
 internal fun hasStrongRoutineEvidence(distinctDays: Int, plays: Int, share: Float): Boolean =
@@ -574,7 +574,7 @@ class SoundprintIntelligenceWorker(
         "work_out" -> "Workout Mix"
         "feel_good" -> "Feel-Good Mix"
         "energize" -> "Energize Mix"
-        "wind_down" -> "Wind Down Mix"
+        "romantic" -> "Romantic Mix"
         "focus" -> "Focus Mix"
         "sleep" -> "Sleep Mix"
         "peaceful" -> "Peaceful Mix"
@@ -595,7 +595,7 @@ class SoundprintIntelligenceWorker(
         "work_out" -> "workout music"
         "feel_good" -> "feel-good music"
         "energize" -> "energizing music"
-        "wind_down" -> "wind-down music"
+        "romantic" -> "romantic music"
         "focus" -> "focus music"
         "sleep" -> "sleep music"
         "peaceful" -> "peaceful music"

@@ -19,7 +19,7 @@ class DiscoverMoodGroupsTest {
         }
         assertEquals(realVibeIds, choices.map { it.id }.toSet())
         assertEquals(
-            setOf("feel_good", "energize", "wind_down", "focus", "sleep", "peaceful", "sad_melancholy", "party", "hype"),
+            setOf("feel_good", "energize", "romantic", "focus", "sleep", "peaceful", "sad_melancholy", "party", "hype"),
             discoverMainMoods.map { it.id }.toSet()
         )
         assertEquals(
@@ -28,6 +28,7 @@ class DiscoverMoodGroupsTest {
         )
         assertEquals("Sad", discoverMainMoods.first { it.id == "sad_melancholy" }.title)
         assertEquals("Hype", discoverMainMoods.first { it.id == "hype" }.title)
+        assertEquals("Romantic", SoundprintMood.ROMANTIC.title)
         assertTrue(discoverMoments.all { it.description.isNotBlank() })
         assertEquals("Working out", discoverMoments.first { it.id == "work_out" }.title)
         assertEquals("Moment", SoundprintMood.WORK_OUT.category)

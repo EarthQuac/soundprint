@@ -31,7 +31,7 @@ object SoundprintGenreInference {
         "work_out" to listOf("Hip-Hop", "Rock", "Electronic", "Metal"),
         "feel_good" to listOf("Pop", "Soul", "Funk", "Disco"),
         "energize" to listOf("Dance", "Electronic", "House", "Techno"),
-        "wind_down" to listOf("R&B", "Soul", "Indie", "Folk"),
+        "romantic" to listOf("Pop", "R&B", "Soul", "Latin", "Indie"),
         "focus" to listOf("Ambient", "Electronic", "Classical", "Hip-Hop"),
         "sleep" to listOf("Ambient", "Classical", "Soundtrack"),
         "peaceful" to listOf("Ambient", "Classical", "Folk", "Soundtrack"),

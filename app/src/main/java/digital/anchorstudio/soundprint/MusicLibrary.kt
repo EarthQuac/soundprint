@@ -713,14 +713,14 @@ class MusicLibraryDatabase(context: Context) :
         fingerprint: String,
         profileJson: String,
         track: MusicTrack,
-        modelVersion: String,
+        audioModelVersion: String,
         embedding: FloatArray
     ) {
         val database = writableDatabase
         database.beginTransaction()
         try {
             saveAnalysis(fingerprint, profileJson, track.sizeBytes, track.mimeType)
-            saveClapEmbedding(track, modelVersion, embedding)
+            saveClapEmbedding(track, audioModelVersion, embedding)
             database.setTransactionSuccessful()
         } finally {
             database.endTransaction()
@@ -1882,15 +1882,21 @@ class MusicLibraryRepository(context:Context) {
         db.deleteTwinSenseAudioAnalysis(trackId)
         db.saveAnalysis(fingerprint,profileJson,size,mime)
     }
-    fun saveClapMoodProfile(track:MusicTrack,modelVersion:String,scores:Map<String,Float>,embedding:FloatArray) {
+    fun saveClapMoodProfile(
+        track: MusicTrack,
+        profileVersion: String,
+        scores: Map<String, Float>,
+        embedding: FloatArray,
+        audioModelVersion: String = profileVersion
+    ) {
         require(scores.values.all { it.isFinite() && it in 0f..1f }) { "CLAP2 returned invalid mood scores." }
         val contentHash=track.contentHash.orEmpty()
         val payload=JSONObject().put("trackId",track.id).put("sourceSize",track.sizeBytes)
-            .put("sourceModifiedAt",track.modifiedAt).put("contentHash",contentHash).put("modelVersion",modelVersion)
+            .put("sourceModifiedAt",track.modifiedAt).put("contentHash",contentHash).put("modelVersion",profileVersion)
             .put("analyzedAt",System.currentTimeMillis()).put("scores",JSONObject().apply { scores.forEach { (key,value) -> put(key,value.toDouble()) } })
         db.saveClapProfile(
-            "clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$modelVersion",
-            payload.toString(), track, modelVersion, embedding
+            "clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$profileVersion",
+            payload.toString(), track, audioModelVersion, embedding
         )
     }
     fun clapAudioEmbedding(track: MusicTrack, modelVersion: String): FloatArray? = db.clapEmbedding(track, modelVersion)

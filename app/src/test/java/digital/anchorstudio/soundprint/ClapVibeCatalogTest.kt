@@ -32,7 +32,7 @@ class ClapVibeCatalogTest {
         assertNotEquals(catalog.vibe("morning_run").prompt, catalog.vibe("road_trip").prompt)
         assertNotEquals(catalog.vibe("night_walking").prompt, catalog.vibe("rainy_night_drive").prompt)
         assertNotEquals(catalog.vibe("work_out").prompt, catalog.vibe("energize").prompt)
-        assertNotEquals(catalog.vibe("wind_down").prompt, catalog.vibe("sleep").prompt)
+        assertNotEquals(catalog.vibe("romantic").prompt, catalog.vibe("sleep").prompt)
         assertNotEquals(catalog.vibe("peaceful").prompt, catalog.vibe("sad_melancholy").prompt)
         assertNotEquals(catalog.vibe("party").prompt, catalog.vibe("energize").prompt)
         assertNotEquals(catalog.vibe("hype").prompt, catalog.vibe("energize").prompt)
@@ -47,5 +47,7 @@ class ClapVibeCatalogTest {
         assertEquals("On the road", catalog.vibe("road_trip").mood.title)
         assertEquals("Moment", catalog.vibe("studying").mood.category)
         assertEquals("Moment", catalog.vibe("winding_down").mood.category)
+        assertEquals("Main Mood", catalog.vibe("romantic").mood.category)
+        assertEquals("Romantic", catalog.vibe("romantic").mood.title)
     }
 }

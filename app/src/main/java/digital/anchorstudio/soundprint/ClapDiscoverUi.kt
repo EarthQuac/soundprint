@@ -579,7 +579,7 @@ private fun moodIcon(mood: SoundprintMood): Int = when (mood.id) {
     "work_out" -> SoundprintIcons.Dumbbell
     "feel_good" -> SoundprintIcons.Smile
     "energize" -> SoundprintIcons.Zap
-    "wind_down" -> SoundprintIcons.Sunset
+    "romantic" -> SoundprintIcons.Rose
     "focus" -> SoundprintIcons.Brain
     "sleep" -> SoundprintIcons.MoonStar
     "peaceful" -> SoundprintIcons.Cloud
@@ -600,7 +600,7 @@ private fun discoverChoiceIcon(id: String): Int = when (id) {
     "work_out" -> SoundprintIcons.Dumbbell
     "feel_good" -> SoundprintIcons.Smile
     "energize" -> SoundprintIcons.Zap
-    "wind_down" -> SoundprintIcons.Sunset
+    "romantic" -> SoundprintIcons.Rose
     "focus" -> SoundprintIcons.Brain
     "sleep" -> SoundprintIcons.MoonStar
     "peaceful" -> SoundprintIcons.Cloud

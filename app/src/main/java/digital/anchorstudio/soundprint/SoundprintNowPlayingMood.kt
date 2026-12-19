@@ -63,7 +63,7 @@ private data class PlayerMoodChoice(
     val icon: String
 )
 
-// Keep Find by mood bound to the same 14 curated choices used by Discover and Vibe Blender.
+// Keep Find by mood bound to the same 17 curated choices used by Discover and Vibe Blender.
 private val playerMoodChoices = SoundprintMood.entries.map { mood ->
     PlayerMoodChoice(
         id = mood.id,
@@ -74,7 +74,7 @@ private val playerMoodChoices = SoundprintMood.entries.map { mood ->
             "work_out" -> "zap"
             "feel_good" -> "heart"
             "energize" -> "zap"
-            "wind_down" -> "waves"
+            "romantic" -> "rose"
             "focus" -> "brain"
             "sleep" -> "moon"
             "peaceful" -> "cloud"
@@ -304,7 +304,11 @@ fun SoundprintNowPlayingMoodSection(
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    CadenceMoodGlyph(mood.icon, MaterialTheme.colorScheme.primary, Modifier.size(17.dp))
+                                    if (mood.icon == "rose") {
+                                        SoundprintIcon(SoundprintIcons.Rose, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                                    } else {
+                                        CadenceMoodGlyph(mood.icon, MaterialTheme.colorScheme.primary, Modifier.size(17.dp))
+                                    }
                                     Spacer(Modifier.width(9.dp))
                                     Text(
                                         mood.label,

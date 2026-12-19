@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export CLAP2-S audio ONNX and the 17 curated Soundprint mood and moment embeddings."""
 from __future__ import annotations
-import hashlib,json
+import hashlib,json,sys
 from pathlib import Path
 from types import MethodType
 import onnxruntime as ort
@@ -21,7 +21,7 @@ MOODS=[
  ("work_out","Working out","Moment","Functional training music for lifting, strength sessions and demanding exercise sets: hard rock, metal, gym-focused hip-hop and trap with a strong repeatable pulse, weighty kick-and-snare impacts, thick bass, clear rhythmic accents and a steady groove that can carry repeated sets. The sound should feel physical, muscular and forceful, with consistent beat impact and momentum. Prioritize a dependable training drive over lyrical storytelling, cinematic tension, rebellious swagger or dramatic anthem-style builds. Avoid bright dance-pop, celebratory party grooves and the lighter continuous four-on-the-floor pulse of cardio music."),
  ("feel_good","Feel good","Main Mood","Warm, optimistic songs that feel immediately happy and easy to sing along with: bright major-key pop, soul, funk, disco, sunny Afrobeats and melodic indie with clear tuneful vocals, memorable choruses, buoyant bass, handclaps or light live drums and rich warm chords. Prioritize friendly melody, emotional lift and positive warmth. Avoid aggressive distorted training music, dark minor-key tension, beatless ambience and hard festival drops."),
  ("energize","Energize","Main Mood","High-motion electronic dance music that creates an immediate surge of energy: house, techno, EDM and dance-pop with a steady four-on-the-floor kick, crisp electronic claps, fast hi-hats, pulsing synth bass, bright arpeggiators, rising risers, sidechain movement and dramatic drops. The defining sound is continuous dance-floor propulsion and electronic excitement, not heavy half-time rap or metal for strength training, and not a light melodic singalong."),
- ("wind_down","Wind down","Main Mood","Unhurried, comfortable songs for relaxing while staying awake: mellow acoustic pop, soft singer-songwriter, gentle soul and easy-listening R&B with warm guitar or Rhodes chords, rounded bass, light brushed or restrained live drums and relaxed human vocals. Keep a soft, song-shaped melody and a gentle groove at an easy pace. Avoid beatless drone ambience, strong dance beats, heavy bass impacts and the sparse no-rhythm sound of sleep music."),
+ ("romantic","Romantic","Main Mood","Romantic songs with an affectionate, intimate love-song mood: tender expressive vocals, warm major or gently bittersweet chords, memorable melodic phrasing, soft piano or acoustic guitar, smooth R&B and soul textures, rounded bass, restrained drums and subtle strings or warm sustained pads. Use a relaxed slow-to-midtempo pulse and close, warm production that feels devoted, caring and emotionally close. Include romantic pop, soul, R&B, acoustic ballads, soft rock, mellow Latin and other song-based styles; focus on musical tenderness and chemistry rather than the word 'love' alone. Keep this distinct from sorrowful breakup ballads, general peaceful music without an affectionate theme, sleepy ambient sound and energetic party or dance music."),
  ("focus","Focus","Main Mood","Functional background music for concentration: mostly instrumental lo-fi beat tapes, minimal hip-hop loops, restrained electronic pulses and repetitive piano or guitar patterns with low dynamic range, simple harmony, soft muted percussion and very few melodic changes. The track should be steady and unobtrusive, with no prominent lead singer, no dramatic chorus, no big drop and no sudden transition. Prefer a quiet repeating work rhythm over emotional storytelling or spacious sleep ambience."),
  ("sleep","Sleep","Main Mood","Sleep-oriented sound with minimal stimulation: very slow lullaby, sparse solo piano, soft music-box notes, gentle sustained strings and smooth ambient pads with no drums, no bass groove, no prominent vocals, no sharp transients and almost no rhythmic pulse. Notes should be widely spaced and dynamics should remain quiet and even, creating a drifting bedtime atmosphere. Avoid the awake vocal groove of Wind down, the repetitive beat of Focus and all energetic percussion."),
  ("peaceful","Peaceful","Main Mood","Serene, emotionally settled music for feeling calm and at ease while fully awake: gentle acoustic guitar or piano, soft ambient textures, delicate strings, warm sustained chords and unhurried natural melodies. Keep the dynamics smooth and the rhythm light or absent, with a sense of openness, safety and quiet contentment. This is not sorrowful or heartbreak-focused, not beat-driven concentration music and not near-silent bedtime lullaby music."),
@@ -92,6 +92,33 @@ class AudioOnly(torch.nn.Module):
 def normalize_rows(x):
  x=F.normalize(x.float(),p=2,dim=-1).cpu()
  return [[float(v) for v in row] for row in x.tolist()]
+
+def encode_text_rows(model,tokenizer,prompts):
+ with torch.inference_mode(): text_features=model.encode_text(tokenizer(prompts),normalize=True)
+ if hasattr(text_features,"pooler_output"): text_features=text_features.pooler_output
+ elif hasattr(text_features,"text_embeds"): text_features=text_features.text_embeds
+ elif isinstance(text_features,(tuple,list)): text_features=text_features[0]
+ return normalize_rows(text_features)
+
+def export_mood_embeddings_only():
+ print(f"Loading {MODEL_ID} text encoder through official OpenCLIP API",flush=True)
+ model,_=open_clip.create_model_from_pretrained(f"hf-hub:{MODEL_ID}"); model=model.cpu().eval()
+ tokenizer=open_clip.get_tokenizer(f"hf-hub:{MODEL_ID}")
+ old=json.loads(MOOD_PATH.read_text(encoding="utf-8"))
+ old_by_id={item["id"]:item for item in old}
+ romantic=next(item for item in MOODS if item[0]=="romantic")
+ romantic_vector=encode_text_rows(model,tokenizer,[romantic[3]])[0]
+ legacy_ids={"romantic":"wind_down"}
+ payload=[]
+ for mood in MOODS:
+  previous=old_by_id.get(mood[0]) or old_by_id.get(legacy_ids.get(mood[0],""))
+  if mood[0]!="romantic" and previous is None:
+   raise RuntimeError(f"Existing CLAP2 embedding is missing for {mood[0]}")
+  vector=romantic_vector if mood[0]=="romantic" else previous["vector"]
+  payload.append({"id":mood[0],"label":mood[1],"category":mood[2],"prompt":mood[3],"vector":vector})
+ if len(payload)!=len(MOODS): raise RuntimeError("Mood embedding count does not match the curated catalog")
+ MOOD_PATH.write_text(json.dumps(payload,indent=2)+"\n",encoding="utf-8")
+ print(f"Regenerated the Romantic CLAP2 embedding; preserved {len(payload)-1} unchanged vectors",flush=True)
 def make_export_friendly(model):
  def rms_norm(module,values):
   dims=tuple(range(values.ndim-len(module.normalized_shape),values.ndim))
@@ -201,6 +228,9 @@ def patch_dynamic_rope(model):
  print("Installed dynamic coordinate-gather RoPE (index grid)",flush=True)
 
 def main():
+ if "--embeddings-only" in sys.argv[1:]:
+  export_mood_embeddings_only()
+  return
  MODEL_DIR.mkdir(parents=True,exist_ok=True); MOOD_PATH.parent.mkdir(parents=True,exist_ok=True)
  print(f"Loading {MODEL_ID} through official OpenCLIP API",flush=True)
  model,_=open_clip.create_model_from_pretrained(f"hf-hub:{MODEL_ID}"); model=model.cpu().eval()
@@ -219,11 +249,7 @@ def main():
   dynamic_axes={"audio":{0:"batch",1:"samples"},"audio_embedding":{0:"batch"}},
   opset_version=17,do_constant_folding=True,dynamo=False)
  strip_intermediate_value_info(FP32_PATH)
- with torch.inference_mode(): text_features=model.encode_text(tokenizer([item[3] for item in MOODS]),normalize=True)
- if hasattr(text_features,"pooler_output"): text_features=text_features.pooler_output
- elif hasattr(text_features,"text_embeds"): text_features=text_features.text_embeds
- elif isinstance(text_features,(tuple,list)): text_features=text_features[0]
- vectors=normalize_rows(text_features); dim=len(vectors[0])
+ vectors=encode_text_rows(model,tokenizer,[item[3] for item in MOODS]); dim=len(vectors[0])
  onnx.checker.check_model(str(FP32_PATH))
  print("Validating unquantized ONNX in ONNX Runtime",flush=True)
  validate_dynamic(audio_model,FP32_PATH,dim)

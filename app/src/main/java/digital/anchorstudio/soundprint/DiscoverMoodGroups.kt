@@ -18,7 +18,7 @@ internal data class DiscoverMood(
 internal val discoverMainMoods = listOf(
     DiscoverMood("feel_good", "Feel good", listOf("feel_good")),
     DiscoverMood("energize", "Energize", listOf("energize")),
-    DiscoverMood("wind_down", "Wind down", listOf("wind_down")),
+    DiscoverMood("romantic", "Romantic", listOf("romantic"), "Tender love songs with warm melodies and intimate vocals."),
     DiscoverMood("focus", "Focus", listOf("focus")),
     DiscoverMood("sleep", "Sleep", listOf("sleep")),
     DiscoverMood("peaceful", "Peaceful", listOf("peaceful")),
