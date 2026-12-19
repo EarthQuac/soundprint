@@ -69,11 +69,18 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
 }
 internal fun scoreLyricsCandidate(candidate: LyricsLookupCandidate, title: String, artist: String, album: String = "", durationMs: Long = 0L): Int =
     assessLyricsCandidate(candidate, title, artist, album, durationMs).score
+private fun normalizeSelectedRecordingIdentity(value: String): String =
+    cleanLyricsTrackText(value).lowercase(Locale.ROOT)
+        .replace(Regex("""[^\\p{L}\\p{N}]+"""), " ")
+        .trim().replace(Regex("""\\s+"""), " ")
+
 internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, result: LyricsLookupResult): Boolean {
-    if (normalizeLyricsMatchText(result.matchedTitle) != normalizeLyricsMatchText(candidate.title)) return false
-    if (normalizeLyricsMatchText(result.matchedArtist) != normalizeLyricsMatchText(candidate.artist)) return false
+    // Preserve meaningful recording qualifiers such as Live, Remix, Acoustic and Remastered.
+    // The looser ranking normalizer intentionally strips bracketed text; it is unsafe for identity.
+    if (normalizeSelectedRecordingIdentity(result.matchedTitle) != normalizeSelectedRecordingIdentity(candidate.title)) return false
+    if (normalizeSelectedRecordingIdentity(result.matchedArtist) != normalizeSelectedRecordingIdentity(candidate.artist)) return false
     if (candidate.album.isNotBlank() && result.matchedAlbum.isNotBlank() &&
-        normalizeLyricsMatchText(result.matchedAlbum) != normalizeLyricsMatchText(candidate.album)) return false
+        normalizeSelectedRecordingIdentity(result.matchedAlbum) != normalizeSelectedRecordingIdentity(candidate.album)) return false
     if (candidate.durationSeconds > 0.0 && result.durationSeconds > 0.0 &&
         abs(candidate.durationSeconds - result.durationSeconds) > 8.0) return false
     return true
