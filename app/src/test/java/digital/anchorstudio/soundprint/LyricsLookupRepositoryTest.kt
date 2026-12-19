@@ -117,7 +117,7 @@ class LyricsLookupRepositoryTest {
         assertEquals("Not supplied", assessment.evidence.first { it.label == "Album" }.result)
         assertEquals("Not supplied", assessment.evidence.first { it.label == "Duration" }.result)
         assertEquals(11, assessment.maximumScore)
-        assertEquals(11, assessment.score + 1)
+        assertEquals(10, assessment.score)
     }
 
     @Test
@@ -172,6 +172,22 @@ class LyricsLookupRepositoryTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun unknownProviderArtistAndAlbumAreNotCountedAsMismatches() {
+        val candidate = LyricsLookupCandidate(
+            title = "Daylight", artist = "Unknown artist", album = "Unknown",
+            durationSeconds = 0.0, syncedLyrics = null, plainLyrics = null
+        )
+        val assessment = assessLyricsCandidate(
+            candidate, "Daylight", "David Kushner", "The Dichotomy", 212_000L
+        )
+        assertEquals("Not supplied", assessment.evidence.first { it.label == "Artist" }.result)
+        assertEquals("Not supplied", assessment.evidence.first { it.label == "Album" }.result)
+        assertEquals("Not supplied", assessment.evidence.first { it.label == "Duration" }.result)
+        assertEquals(6, assessment.maximumScore)
+        assertEquals(5, assessment.score)
     }
 
 }
