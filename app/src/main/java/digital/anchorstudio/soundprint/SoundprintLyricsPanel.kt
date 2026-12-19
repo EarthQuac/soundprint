@@ -1079,87 +1079,28 @@ Column(
                 )
                 if (error.isNotBlank()) Text(error, Modifier.padding(top = 12.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                 if (matches.isNotEmpty()) {
-                    Text(
-                        "Scores use the same metadata evidence as ranking. Confidence also considers how close the next result is.",
-                        Modifier.fillMaxWidth().padding(top = 10.dp),
-                        fontSize = 10.sp, lineHeight = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Start
-                    )
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         matches.forEachIndexed { index, match ->
-                            val evidence = match.matchEvidence
                             Column(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                     
                                     .background(MaterialTheme.colorScheme.surface).clickable(enabled = !loading) { findLyrics(match) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(match.title, Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (index == 0) {
-                                        Text(
-                                            if (match.matchConfidence == "Strong" || match.matchConfidence == "Good") "Strongest match" else "Top result",
-                                            fontSize = 10.sp,
-                                            color = Color(0xFF16865B),
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
+                                if (index == 0) {
+                                    Text(
+                                        "Top match",
+                                        Modifier.padding(bottom = 3.dp),
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF16865B),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
+                                Text(match.title, Modifier.fillMaxWidth(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     match.artist + (if (match.album.isNotBlank()) " · ${match.album}" else "") +
                                         (if (match.durationSeconds > 0) " · ${soundprintLyricClock((match.durationSeconds * 1000).toLong())}" else ""),
                                     Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(
-                                    Modifier.fillMaxWidth().padding(top = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "Match score",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                    Text(
-                                        "${match.matchScore} / ${match.matchMaximumScore}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        match.matchConfidence,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = when (match.matchConfidence) {
-                                            "Strong" -> Color(0xFF16865B)
-                                            "Ambiguous" -> MaterialTheme.colorScheme.tertiary
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                                evidence.forEach { item ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(top = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(item.label, Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(item.result, fontSize = 10.sp, color = if (item.points > 0) Color(0xFF16865B) else MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (item.points > 0) {
-                                            Text("  +${item.points}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                }
-                                Text(
-                                    when {
-                                        match.instrumental -> "Instrumental recording"
-                                        !match.syncedLyrics.isNullOrBlank() -> "Synced lyrics available"
-                                        !match.plainLyrics.isNullOrBlank() -> "Plain lyrics available"
-                                        else -> "Lyrics will be fetched after selection"
-                                    },
-                                    Modifier.padding(top = 5.dp), fontSize = 10.sp,
-                                    color = if (!match.syncedLyrics.isNullOrBlank() || !match.plainLyrics.isNullOrBlank()) Color(0xFF16865B) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
