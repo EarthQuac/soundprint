@@ -98,12 +98,12 @@ class LyricsLookupRepositoryTest {
 
     @Test
     fun confidenceAccountsForCloseRunnerUpInsteadOfCallingItStrong() {
-        assertEquals("Ambiguous", lyricsMatchConfidence(13, 1, true))
-        assertEquals("Strong", lyricsMatchConfidence(13, 4, true))
-        assertEquals("Good", lyricsMatchConfidence(9, 2, true))
+        assertEquals("Ambiguous", lyricsMatchConfidence(13, 700, true))
+        assertEquals("Strong", lyricsMatchConfidence(13, 800, true))
+        assertEquals("Good", lyricsMatchConfidence(9, 500, true))
         assertEquals("Uncertain", lyricsMatchConfidence(6, 8, true))
         assertEquals("Strong", lyricsMatchConfidence(13, Int.MAX_VALUE, false))
-        assertEquals("Uncertain", lyricsMatchConfidence(13, 8, true, hasIdentityMismatch = true))
+        assertEquals("Uncertain", lyricsMatchConfidence(13, 8_000, true, hasIdentityMismatch = true))
         assertEquals("Strong", lyricsMatchConfidence(6, Int.MAX_VALUE, false, maximumScore = 6))
     }
 
@@ -207,6 +207,12 @@ class LyricsLookupRepositoryTest {
             wrongArtist.copy(matchedArtist = "David Kushner"),
             "Daylight", "David Kushner"
         ))
+    }
+
+    @Test
+    fun normalizedScoreRanksCandidatesFairlyWhenProvidersOmitMetadata() {
+        assertTrue(normalizedLyricsMatchScore(10, 11) > normalizedLyricsMatchScore(12, 14))
+        assertTrue(normalizedLyricsMatchScore(12, 14) > normalizedLyricsMatchScore(10, 14))
     }
 
 }
