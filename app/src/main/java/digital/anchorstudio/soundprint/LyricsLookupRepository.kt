@@ -119,6 +119,15 @@ internal data class LyricsWordTimedResult(val lyrics: String, val source: String
 internal fun lyricsRetryDelayMillis(retryAfterSeconds: Long?): Long? =
     retryAfterSeconds?.takeIf { it in 1L..2L }?.times(1_000L)
 
+private inline fun <T> lyricsProviderAttempt(block: () -> T): T? = try {
+    block()
+} catch (interrupted: InterruptedException) {
+    Thread.currentThread().interrupt()
+    throw interrupted
+} catch (_: Exception) {
+    null
+}
+
 private const val MAX_LYRICS_RESPONSE_CHARS = 1_000_000
 
 private fun readBoundedLyricsResponse(stream: java.io.InputStream?): String {
@@ -522,7 +531,13 @@ class LyricsLookupRepository(
                     val key = normalizeSelectedRecordingIdentity(trackTitle) + "|" + normalizeSelectedRecordingIdentity(trackArtist) + "|" + normalizeSelectedRecordingIdentity(trackAlbum)
                     found.putIfAbsent(key, candidate)
                 }
-            }.onFailure { lastFailure = it }
+            }.onFailure {
+                if (it is InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw it
+                }
+                lastFailure = it
+            }
         }
 
         if (successfulRequests == 0 && found.isEmpty()) {
@@ -562,10 +577,9 @@ class LyricsLookupRepository(
         if (candidate.instrumental) return LyricsLookupResult("", candidate.provider, false, candidate.title, candidate.artist, candidate.album,
             candidate.releaseYear, candidate.durationSeconds, instrumental = true)
         if (!candidate.providerTrackId.isNullOrBlank() && candidate.provider == "LRCLIB") {
-            runCatching { parseTrack(JSONObject(request(baseUrl.trimEnd('/') + "/get/" + encode(candidate.providerTrackId)))) }
-                .getOrNull()
-                ?.takeIf { matchesSelectedLyricsRecording(candidate, it) }
-                ?.let { return it }
+            lyricsProviderAttempt {
+                parseTrack(JSONObject(request(baseUrl.trimEnd('/') + "/get/" + encode(candidate.providerTrackId))))
+            }?.takeIf { matchesSelectedLyricsRecording(candidate, it) }?.let { return it }
         }
         val plain = fetchLyricsOvh(candidate.title, candidate.artist)
         if (!plain.isNullOrBlank()) return LyricsLookupResult(plain, "Lyrics.ovh · selected catalogue match", false,
@@ -588,17 +602,17 @@ class LyricsLookupRepository(
 
         // Better Lyrics exposes line- and word-level TTML first. Keep its text
         // nodes between timed spans so words never collapse together in karaoke.
-        runCatching {
+        lyricsProviderAttempt {
             val payload = JSONObject(request("https://api.betterlyrics.org/ttml/getLyrics?$params"))
             val ttml = payload.optString("lyrics").ifBlank { payload.optString("ttml") }
             parseBetterLyricsTtml(ttml)
-        }.getOrNull()?.let { return LyricsWordTimedResult(it, "Better Lyrics") }
+        }?.let { return LyricsWordTimedResult(it, "Better Lyrics") }
 
         // QQ's QRC endpoint is the fallback when TTML is unavailable or malformed.
-        runCatching {
+        lyricsProviderAttempt {
             val payload = JSONObject(request("https://api.betterlyrics.org/qq/getLyrics?$params"))
             parseBetterLyricsQrc(payload.optString("lyrics"))
-        }.getOrNull()?.let { return LyricsWordTimedResult(it, "Better Lyrics · QQ") }
+        }?.let { return LyricsWordTimedResult(it, "Better Lyrics · QQ") }
 
         return null
     }
@@ -720,10 +734,10 @@ class LyricsLookupRepository(
     private fun fetchLyricsOvh(title: String, artist: String): String? {
         val artistPath = encode(artist).replace("+", "%20")
         val titlePath = encode(title).replace("+", "%20")
-        return runCatching {
+        return lyricsProviderAttempt {
             val payload = JSONObject(request("https://api.lyrics.ovh/v1/$artistPath/$titlePath"))
             payload.optString("lyrics").trim().takeIf { it.length > 20 }
-        }.getOrNull()
+        }
     }
 
     private fun requestJsonArray(url: String): JSONArray {
