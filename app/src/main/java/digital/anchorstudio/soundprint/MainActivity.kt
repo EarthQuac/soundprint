@@ -433,7 +433,7 @@ class MainActivity : ComponentActivity() {
                 libraryTrackCount = snapshot.first
                 librarySources = snapshot.second
             }
-            suspend fun scanDeviceAndSavedMusic() {
+            suspend fun scanDeviceAndSavedMusic() = SoundprintTelemetry.recordSuspend("library.import") {
                 libraryStatus = "Scanning music on this device…"
                 try {
                     val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio() }
