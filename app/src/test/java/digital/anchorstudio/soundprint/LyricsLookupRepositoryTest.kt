@@ -139,4 +139,36 @@ class LyricsLookupRepositoryTest {
         assertTrue(!matchesSelectedLyricsRecording(selected, exact.copy(matchedTitle = "Daylight (Live)")))
     }
 
+    @Test
+    fun liveAndRemixQualifiersRemainPartOfTheRecordingIdentity() {
+        val studio = LyricsLookupCandidate(
+            title = "Daylight", artist = "David Kushner", album = "The Dichotomy",
+            durationSeconds = 212.0, syncedLyrics = "[00:01.00]line", plainLyrics = null
+        )
+        assertTrue(
+            scoreLyricsCandidate(studio.copy(title = "Daylight (Live)"), "Daylight", "David Kushner") <
+                scoreLyricsCandidate(studio, "Daylight", "David Kushner")
+        )
+        assertTrue(
+            !matchesSelectedLyricsRecording(
+                studio,
+                LyricsLookupResult(
+                    lyrics = "live lyrics", source = "LRCLIB", synced = false,
+                    matchedTitle = "Daylight (Live)", matchedArtist = "David Kushner",
+                    matchedAlbum = "The Dichotomy", durationSeconds = 212.0
+                )
+            )
+        )
+        assertTrue(
+            matchesSelectedLyricsRecording(
+                studio,
+                LyricsLookupResult(
+                    lyrics = "lyrics", source = "LRCLIB", synced = false,
+                    matchedTitle = "Daylight (Official Audio)", matchedArtist = "David Kushner",
+                    matchedAlbum = "The Dichotomy", durationSeconds = 212.0
+                )
+            )
+        )
+    }
+
 }
