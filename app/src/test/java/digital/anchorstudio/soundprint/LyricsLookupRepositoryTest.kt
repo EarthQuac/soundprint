@@ -55,4 +55,66 @@ class LyricsLookupRepositoryTest {
                 scoreLyricsCandidate(wrongRecording, "Daylight", "David Kushner", "The Dichotomy", 212_000L)
         )
     }
+    @Test
+    fun matchAssessmentIsTheSingleSourceForScoreAndVisibleEvidence() {
+        val candidate = LyricsLookupCandidate(
+            title = "Midnight City", artist = "M83", album = "Hurry Up, We're Dreaming",
+            durationSeconds = 244.0, syncedLyrics = "[00:01.00]line", plainLyrics = null
+        )
+        val assessment = assessLyricsCandidate(
+            candidate, "Midnight City", "M83", "Hurry Up, We're Dreaming", 244_000L
+        )
+        assertEquals(14, assessment.score)
+        assertEquals(14, assessment.maximumScore)
+        assertEquals(assessment.score, scoreLyricsCandidate(candidate, "Midnight City", "M83", "Hurry Up, We're Dreaming", 244_000L))
+        assertEquals(
+            listOf("Exact match", "Exact match", "Match", "Within 3 seconds", "Synced lyrics attached"),
+            assessment.evidence.map { it.result }
+        )
+    }
+
+    @Test
+    fun shortSubstringTitlesDoNotBecomeFalseSimilarMatches() {
+        val candidate = LyricsLookupCandidate(
+            title = "Loverboy", artist = "A-Wall", album = "",
+            durationSeconds = 0.0, syncedLyrics = null, plainLyrics = null
+        )
+        val assessment = assessLyricsCandidate(candidate, "Love", "A-Wall")
+        assertEquals(0, assessment.evidence.first { it.label == "Title" }.points)
+        assertEquals("Different", assessment.evidence.first { it.label == "Title" }.result)
+    }
+
+    @Test
+    fun wrongArtistIsExplicitAndCannotReceiveArtistSimilarityPoints() {
+        val candidate = LyricsLookupCandidate(
+            title = "The Search", artist = "Another Artist", album = "",
+            durationSeconds = 0.0, syncedLyrics = null, plainLyrics = null
+        )
+        val assessment = assessLyricsCandidate(candidate, "The Search", "NF")
+        val artistEvidence = assessment.evidence.first { it.label == "Artist" }
+        assertEquals(0, artistEvidence.points)
+        assertEquals("Different artist", artistEvidence.result)
+    }
+
+    @Test
+    fun confidenceAccountsForCloseRunnerUpInsteadOfCallingItStrong() {
+        assertEquals("Ambiguous", lyricsMatchConfidence(13, 1, true))
+        assertEquals("Strong", lyricsMatchConfidence(13, 4, true))
+        assertEquals("Good", lyricsMatchConfidence(9, 2, true))
+        assertEquals("Uncertain", lyricsMatchConfidence(6, 8, true))
+        assertEquals("Strong", lyricsMatchConfidence(13, Int.MAX_VALUE, false))
+    }
+
+    @Test
+    fun missingComparisonMetadataDoesNotPretendToBeAZeroSecondMatch() {
+        val candidate = LyricsLookupCandidate(
+            title = "Daylight", artist = "David Kushner", album = "",
+            durationSeconds = 0.0, syncedLyrics = null, plainLyrics = null
+        )
+        val assessment = assessLyricsCandidate(candidate, "Daylight", "David Kushner", "The Dichotomy", 212_000L)
+        assertTrue(assessment.evidence.none { it.label == "Duration" })
+        assertEquals("Not supplied", assessment.evidence.first { it.label == "Album" }.result)
+        assertEquals(11, assessment.maximumScore)
+    }
+
 }
