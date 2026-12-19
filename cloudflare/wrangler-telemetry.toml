@@ -1,0 +1,8 @@
+name = "soundprint-telemetry"
+main = "telemetry-worker.js"
+compatibility_date = "2026-12-19"
+workers_dev = true
+
+[[analytics_engine_datasets]]
+binding = "SOUNDPRINT_TELEMETRY"
+dataset = "soundprint_telemetry"
