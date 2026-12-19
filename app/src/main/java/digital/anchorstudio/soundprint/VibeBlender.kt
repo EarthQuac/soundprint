@@ -1,8 +1,9 @@
 package digital.anchorstudio.soundprint
 
 import android.content.Context
+import kotlin.math.sqrt
 
-/** One track ranked against a blended CLAP2 vibe vector. */
+/** One track ranked against a weighted blend of its saved CLAP2 Main Mood profile scores. */
 data class ScoredTrack(
     val track: MusicTrack,
     val score: Float
@@ -14,9 +15,36 @@ data class VibeBlendEvaluation(
 )
 
 /**
- * Builds on-device playlists by blending the same normalized CLAP2 text/audio space
- * used by Mood Discovery. Only source-validated cached song embeddings are considered.
+ * Builds on-device playlists from saved, source-validated CLAP2 mood profiles.
+ * Vibe Blender accepts only the nine current Main Moods; Moments stay in Discover.
  */
+/**
+ * Weighted mean of the selected Main Mood cosine similarities stored in a song's
+ * current CLAP profile, normalized by the magnitude of the combined mood vector.
+ * Missing scores contribute neutral (zero) similarity so a track can still match
+ * the other selected moods.
+ */
+internal fun weightedMainMoodProfileScore(
+    profile: ClapMoodProfile?,
+    moodWeights: Map<String, Float>,
+    blendedMoodVectorMagnitude: Float = 1f
+): Float? {
+    if (profile == null || moodWeights.isEmpty()) return null
+    if (!blendedMoodVectorMagnitude.isFinite() || blendedMoodVectorMagnitude <= 1e-12f) return null
+    val totalWeight = moodWeights.values.sumOf { it.toDouble() }
+    if (!totalWeight.isFinite() || totalWeight <= 0.0) return null
+
+    var weightedScore = 0.0
+    for ((id, weight) in moodWeights) {
+        if (!weight.isFinite() || weight < 0f) return null
+        val mood = SoundprintMood.entries.firstOrNull { it.id == id && it.category == "Main Mood" } ?: return null
+        val similarity = profile.similarity(mood)?.takeIf { it.isFinite() && it in -1f..1f } ?: 0f
+        weightedScore += similarity.toDouble() * weight.toDouble()
+    }
+    return (weightedScore / totalWeight / blendedMoodVectorMagnitude.toDouble())
+        .toFloat().takeIf(Float::isFinite)?.coerceIn(-1f, 1f)
+}
+
 class VibeBlender(
     context: Context,
     private val library: MusicLibraryManager
@@ -26,8 +54,26 @@ class VibeBlender(
     fun blendVectors(vibeA: FloatArray, vibeB: FloatArray, weightB: Float): FloatArray =
         ClapVibeMath.blendVectors(vibeA, vibeB, weightB)
 
-    fun blendVectors(moodWeights: Map<String, Float>): FloatArray =
-        ClapVibeMath.blendWeightedVectors(moodWeights.map { (id, weight) -> catalog.vibe(id).vector to weight })
+    fun blendVectors(moodWeights: Map<String, Float>): FloatArray {
+        require(moodWeights.keys.all { id ->
+            SoundprintMood.entries.any { it.id == id && it.category == "Main Mood" }
+        }) { "Vibe Blender only supports the nine current Main Moods. Moments are not blend inputs." }
+        return ClapVibeMath.blendWeightedVectors(
+            moodWeights.map { (id, weight) -> catalog.vibe(id).vector to weight }
+        )
+    }
+
+    private fun blendedMoodVectorMagnitude(moodWeights: Map<String, Float>): Float {
+        val weightedVectors = moodWeights.map { (id, weight) -> catalog.vibe(id).vector to weight }
+        val totalWeight = weightedVectors.sumOf { it.second.toDouble() }
+        val dimension = weightedVectors.first().first.size
+        val mixed = FloatArray(dimension) { index ->
+            weightedVectors.sumOf { (vector, weight) ->
+                vector[index].toDouble() * weight.toDouble() / totalWeight
+            }.toFloat()
+        }
+        return sqrt(mixed.sumOf { it.toDouble() * it.toDouble() }).toFloat()
+    }
 
     fun generateBlendedPlaylist(
         vibeAId: String, vibeBId: String, weightB: Float,
@@ -44,7 +90,7 @@ class VibeBlender(
         limit: Int = 30, minScore: Float = DEFAULT_MIN_SCORE
     ): VibeBlendEvaluation = evaluateBlend(linkedMapOf(vibeAId to (1f - weightB), vibeBId to weightB), limit, minScore)
 
-    /** Scores a normalized weighted combination of 2–6 distinct catalog moods. */
+    /** Scores a weighted combination of 2–6 distinct current Main Moods using saved per-track profiles. */
     fun evaluateBlend(
         moodWeights: Map<String, Float>,
         limit: Int = 30,
@@ -55,19 +101,26 @@ class VibeBlender(
         require(moodWeights.keys.all { it.isNotBlank() } && moodWeights.values.all { it.isFinite() && it >= 0f }) {
             "Mood IDs must be valid and weights must be finite and non-negative."
         }
+        require(moodWeights.keys.all { id ->
+            SoundprintMood.entries.any { it.id == id && it.category == "Main Mood" }
+        }) { "Vibe Blender only supports the nine current Main Moods. Moments are not blend inputs." }
         require(moodWeights.values.sumOf { it.toDouble() } > 0.0) { "At least one mood must have a positive blend weight." }
         require(limit in 0..MAX_RESULTS) { "Playlist limit must be between 0 and $MAX_RESULTS." }
         require(minScore.isFinite() && minScore in -1f..1f) {
             "Minimum cosine similarity must be between -1 and 1."
         }
-        val blended = blendVectors(moodWeights)
-        // Keep only the best requested results in memory. SQLite streams one validated
-        // active track/vector at a time; large libraries never create a second full vector map.
+        val blendMagnitude = blendedMoodVectorMagnitude(moodWeights)
+        require(blendMagnitude.isFinite() && blendMagnitude > 1e-12f) {
+            "These moods cannot form a stable blend. Choose a different combination."
+        }
+        // Read source-validated saved mood profiles one track at a time.
+        // Missing scores contribute neutral similarity, so one absent mood does not discard a track.
         val ordering = compareBy<ScoredTrack> { it.score }.thenByDescending { it.track.title }
         val top = java.util.PriorityQueue<ScoredTrack>(limit.coerceAtLeast(1), ordering)
         var count = 0
-        library.forEachClapAudioEmbedding { track, embedding ->
-            val score = ClapVibeMath.cosineSimilarity(blended, embedding) ?: return@forEachClapAudioEmbedding
+        library.forEachClapMoodProfile { track, profile ->
+            val score = weightedMainMoodProfileScore(profile, moodWeights, blendMagnitude)
+                ?: return@forEachClapMoodProfile
             if (score >= minScore) {
                 count++
                 if (limit > 0) {
@@ -86,7 +139,7 @@ class VibeBlender(
         return VibeBlendEvaluation(ranked, count)
     }
 
-    /** Count uses the same active-track filter and similarity calculation as playlist generation. */
+    /** Count uses the same active-track filter and saved-profile scoring as playlist generation. */
     fun previewMatchCount(
         vibeAId: String,
         vibeBId: String,
