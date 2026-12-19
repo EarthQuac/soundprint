@@ -600,7 +600,19 @@ fun SoundprintLyricsPanel(
         scope.launch {
             try {
                 val found = withContext(Dispatchers.IO) {
-                    repository.discover(clean, title, artist, album, duration)
+                    // Only rank against the playing track when the listener kept the
+                    // default query. A manually entered song/soundtrack must rank against
+                    // its own query, not inherit unrelated track metadata.
+                    val isCurrentTrackQuery = clean.equals(
+                        soundprintLyricsSearchLabel(title, artist), ignoreCase = true
+                    )
+                    repository.discover(
+                        clean,
+                        title = if (isCurrentTrackQuery) title else "",
+                        artist = if (isCurrentTrackQuery) artist else "",
+                        album = if (isCurrentTrackQuery) album else "",
+                        durationMs = if (isCurrentTrackQuery) duration else 0L
+                    )
                 }
                 if (requestId != lookupRequestId) return@launch
                 matches = found
