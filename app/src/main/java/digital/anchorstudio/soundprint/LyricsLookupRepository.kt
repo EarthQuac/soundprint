@@ -323,10 +323,12 @@ class LyricsLookupRepository(
                 val exact = JSONObject(request(exactUrl)).let(::parseTrack)
                     ?.takeIf { it.lyrics.isNotBlank() || it.instrumental }
                 if (exact != null) return exact
-            } catch (failure: IllegalStateException) {
-                // A strict exact miss falls through to ranked search and the second provider.
-                // Exact endpoint failures are not terminal: search and Lyrics.ovh
-                // remain useful when LRCLIB is offline or local tags differ.
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            } catch (failure: Exception) {
+                // A strict exact miss or provider/network/JSON failure falls through to
+                // ranked search and Lyrics.ovh. Do not swallow thread cancellation.
             }
         }
 
@@ -370,7 +372,12 @@ class LyricsLookupRepository(
                         (cleanArtist.isBlank() || normalize(result.matchedArtist) == normalize(cleanArtist))
                 }
                 if (exactHit) return candidates.maxByOrNull { it.first }?.second
-            } catch (failure: IllegalStateException) {
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            } catch (failure: Exception) {
+                // IOException, malformed JSON and provider HTTP errors must not prevent
+                // the Lyrics.ovh fallback from being attempted.
                 lastSearchFailure = failure
                 if (failure.message?.contains("rate limit", true) == true) break
             }
@@ -476,7 +483,13 @@ class LyricsLookupRepository(
                         found[key] = candidate
                     }
                 }
-            }.onFailure { lastFailure = it }
+            }.onFailure {
+                if (it is InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw it
+                }
+                lastFailure = it
+            }
 
             runCatching {
                 val body = request("https://api.lyrics.ovh/suggest/" + encode(variant))
