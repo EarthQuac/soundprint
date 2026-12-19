@@ -642,7 +642,7 @@ class LyricsLookupRepository(
             } else Int.MAX_VALUE
             candidate.copy(matchScore = assessment.score, matchMaximumScore = assessment.maximumScore,
                 matchConfidence = lyricsMatchConfidence(
-                    assessment.score, margin, nextScore != null,
+                    assessment.score, margin, nextAssessment != null,
                     assessment.evidence.any { it.result == "Different" || it.result == "Different artist" || it.result == "Different version" },
                     assessment.maximumScore
                 ),
