@@ -79,7 +79,7 @@ internal object SoundprintTelemetry {
                 val previous = sdk
                 sdk = null
                 tracer = io.opentelemetry.api.trace.TracerProvider.noop().get("soundprint")
-                previous?.tracerProvider?.close()
+                previous?.getSdkTracerProvider()?.shutdown()
             }
         }
     }
