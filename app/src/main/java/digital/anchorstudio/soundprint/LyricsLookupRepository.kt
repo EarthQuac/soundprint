@@ -155,6 +155,9 @@ internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, re
     return true
 }
 
+internal fun normalizedLyricsMatchScore(score: Int, maximumScore: Int): Double =
+    if (maximumScore > 0) score.toDouble() / maximumScore.toDouble() else 0.0
+
 internal fun lyricsMatchConfidence(
     score: Int,
     margin: Int,
@@ -162,12 +165,13 @@ internal fun lyricsMatchConfidence(
     hasIdentityMismatch: Boolean = false,
     maximumScore: Int = 14
 ): String {
-    val ratio = if (maximumScore > 0) score.toDouble() / maximumScore.toDouble() else 0.0
+    // margin is the difference between normalized scores scaled to 10,000.
+    val ratio = normalizedLyricsMatchScore(score, maximumScore)
     return when {
         hasIdentityMismatch -> "Uncertain"
-        hasRunnerUp && margin < 2 -> "Ambiguous"
-        ratio >= 0.85 && (!hasRunnerUp || margin >= 2) -> "Strong"
-        ratio >= 0.60 && (!hasRunnerUp || margin >= 1) -> "Good"
+        hasRunnerUp && margin < 750 -> "Ambiguous"
+        ratio >= 0.85 && (!hasRunnerUp || margin >= 750) -> "Strong"
+        ratio >= 0.60 && (!hasRunnerUp || margin >= 400) -> "Good"
         else -> "Uncertain"
     }
 }
@@ -623,11 +627,19 @@ class LyricsLookupRepository(
         }
         val ranked = found.values.map { candidate ->
             candidate to assessLyricsCandidate(candidate, queryTitle, queryArtist, album, durationMs)
-        }.sortedWith(compareByDescending<Pair<LyricsLookupCandidate, LyricsMatchAssessment>> { it.second.score }
-            .thenByDescending { it.first.syncedLyrics != null }.thenByDescending { it.first.plainLyrics != null })
+        }.sortedWith(
+            compareByDescending<Pair<LyricsLookupCandidate, LyricsMatchAssessment>> {
+                normalizedLyricsMatchScore(it.second.score, it.second.maximumScore)
+            }.thenByDescending { it.second.score }
+                .thenByDescending { it.first.syncedLyrics != null }
+                .thenByDescending { it.first.plainLyrics != null }
+        )
         return ranked.take(10).mapIndexed { index, (candidate, assessment) ->
-            val nextScore = ranked.getOrNull(index + 1)?.second?.score
-            val margin = if (nextScore != null) assessment.score - nextScore else Int.MAX_VALUE
+            val nextAssessment = ranked.getOrNull(index + 1)?.second
+            val margin = if (nextAssessment != null) {
+                ((normalizedLyricsMatchScore(assessment.score, assessment.maximumScore) -
+                    normalizedLyricsMatchScore(nextAssessment.score, nextAssessment.maximumScore)) * 10_000.0).toInt()
+            } else Int.MAX_VALUE
             candidate.copy(matchScore = assessment.score, matchMaximumScore = assessment.maximumScore,
                 matchConfidence = lyricsMatchConfidence(
                     assessment.score, margin, nextScore != null,
