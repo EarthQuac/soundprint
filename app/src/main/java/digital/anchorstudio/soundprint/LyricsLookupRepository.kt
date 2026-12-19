@@ -504,7 +504,7 @@ class LyricsLookupRepository(
             .thenByDescending { it.first.syncedLyrics != null }.thenByDescending { it.first.plainLyrics != null })
         return ranked.take(10).mapIndexed { index, (candidate, assessment) ->
             val nextScore = ranked.getOrNull(index + 1)?.second?.score
-            val margin = if (index == 0 && nextScore != null) assessment.score - nextScore else Int.MAX_VALUE
+            val margin = if (nextScore != null) assessment.score - nextScore else Int.MAX_VALUE
             candidate.copy(matchScore = assessment.score, matchMaximumScore = assessment.maximumScore,
                 matchConfidence = lyricsMatchConfidence(
                     assessment.score, margin, nextScore != null,
