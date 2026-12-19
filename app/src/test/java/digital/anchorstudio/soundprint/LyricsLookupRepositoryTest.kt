@@ -103,6 +103,7 @@ class LyricsLookupRepositoryTest {
         assertEquals("Good", lyricsMatchConfidence(9, 2, true))
         assertEquals("Uncertain", lyricsMatchConfidence(6, 8, true))
         assertEquals("Strong", lyricsMatchConfidence(13, Int.MAX_VALUE, false))
+        assertEquals("Uncertain", lyricsMatchConfidence(13, 8, true, hasIdentityMismatch = true))
     }
 
     @Test
