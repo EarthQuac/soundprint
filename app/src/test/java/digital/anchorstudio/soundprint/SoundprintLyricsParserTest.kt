@@ -94,4 +94,24 @@ class SoundprintLyricsParserTest {
         assertEquals(3, soundprintLastLineAtOrBefore(times, 60_000L))
         assertEquals(-1, soundprintLastLineAtOrBefore(longArrayOf(), 5_000L))
     }
+
+    @Test
+    fun regroupsWordPerRowLyricsIntoPhrases() {
+        val words = "Hello darkness my old friend I've come to talk with you again".split(" ")
+        val lrc = words.mapIndexed { index, word ->
+            val total = 1_000 + index * 300
+            "[00:%02d.%02d]%s".format(total / 1_000, (total % 1_000) / 10, word)
+        }.joinToString("\n")
+        val lines = parseSoundprintLrc(lrc)
+        assertEquals(2, lines.size)
+        assertEquals("Hello darkness my old friend I've come to", lines[0].text)
+        assertEquals("talk with you again", lines[1].text)
+        assertEquals(1_000L, lines[0].timeMs)
+    }
+
+    @Test
+    fun leavesOrdinaryLinePerLyricSourcesUntouched() {
+        val lrc = (0 until 8).joinToString("\n") { "[00:%02d.00]This is ordinary lyric line %d".format(it * 4, it) }
+        assertEquals(8, parseSoundprintLrc(lrc).size)
+    }
 }
