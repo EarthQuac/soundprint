@@ -3894,6 +3894,9 @@ private fun SettingsScreen(
     var seekSeconds by remember { mutableIntStateOf(playbackPrefs.getInt("double_tap_seek_seconds", 10).coerceIn(5, 60)) }
     var replaceQueue by remember { mutableStateOf(playbackPrefs.getBoolean("replace_queue_on_play", false)) }
     var customArtwork by remember { mutableStateOf(artworkPreferences.getBoolean("custom_artwork_enabled", false)) }
+    var lyricsAutofillEnabled by remember {
+        mutableStateOf(artworkPreferences.getBoolean("lyrics_metadata_autofill_enabled", true))
+    }
     var policiesOpen by remember { mutableStateOf(false) }
     val listeningPreferences = remember(settingsContext) { SoundprintListeningPreferences.preferences(settingsContext) }
     var historyEnabled by remember { mutableStateOf(SoundprintListeningPreferences.historyEnabled(settingsContext)) }
@@ -3911,8 +3914,13 @@ private fun SettingsScreen(
     LaunchedEffect(scanner) { scanner.refreshSummary() }
     DisposableEffect(artworkPreferences) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "custom_artwork_enabled") {
-                customArtwork = artworkPreferences.getBoolean("custom_artwork_enabled", false)
+            when (key) {
+                "custom_artwork_enabled" -> {
+                    customArtwork = artworkPreferences.getBoolean("custom_artwork_enabled", false)
+                }
+                "lyrics_metadata_autofill_enabled" -> {
+                    lyricsAutofillEnabled = artworkPreferences.getBoolean("lyrics_metadata_autofill_enabled", true)
+                }
             }
         }
         artworkPreferences.registerOnSharedPreferenceChangeListener(listener)
@@ -3929,7 +3937,7 @@ private fun SettingsScreen(
         soundprintSearchMatches(needle, *words)
     val settingRequesters = remember {
         listOf(
-            "theme", "palette", "lock-screen-player", "gapless", "fade", "loudness", "equalizer", "crossfade", "mood-scan",
+            "theme", "palette", "lock-screen-player", "gapless", "fade", "loudness", "equalizer", "crossfade", "lyrics-autofill", "mood-scan",
             "resume", "remember-position", "double-tap", "replace-queue", "auto-add",
             "folder-watch", "history-enabled", "music-recommendations", "playlist-recommendations",
             "automatic-playlists", "background-activity", "custom-artwork", "your-music", "rescan", "tag-editor",
@@ -3954,6 +3962,7 @@ private fun SettingsScreen(
         Triple("Loudness leveling", "loudness", "audio volume consistent"),
         Triple("Equalizer", "equalizer", "audio eq bass treble sound"),
         Triple("Crossfade", "crossfade", "audio transition seconds"),
+        Triple("Song info autofill", "lyrics-autofill", "lyrics automatic auto-fill autofill metadata title artist album song details pro"),
         Triple("Background mood scan", "mood-scan", "music intelligence background offline CLAP2 analysis progress"),
         Triple("Listening history", "history-enabled", "history recently played play count listening stats tracking privacy"),
         Triple("Music recommendations", "music-recommendations", "discover recommendations personalized music suggestions disable"),
@@ -4150,6 +4159,24 @@ private fun SettingsScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if (matches("lyrics song info metadata autofill auto fill")) {
+                SettingsSection("LYRICS") {
+                    SettingsToggleRow(
+                        "Song info autofill",
+                        "Automatically fill in the title, artist and album after you select a lyrics match",
+                        SoundprintProGate.isResolved && SoundprintProGate.hasPro && lyricsAutofillEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("lyrics-autofill")),
+                        proFeature = true
+                    ) { enabled ->
+                        if (SoundprintProGate.require("Automatic song-info autofill")) {
+                            lyricsAutofillEnabled = enabled
+                            artworkPreferences.edit()
+                                .putBoolean("lyrics_metadata_autofill_enabled", enabled)
+                                .apply()
                         }
                     }
                 }

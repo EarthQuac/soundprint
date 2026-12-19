@@ -226,7 +226,7 @@ fun SoundprintLyricsPanel(
     onExpandedChange: (Boolean) -> Unit,
     seek: (Long) -> Unit,
     onLyricsChanged: (String) -> Unit,
-    onMetadataMatch: (String, String, String, Int) -> Unit
+    onMetadataMatch: (String, String, String, Int) -> Boolean
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val context = LocalContext.current
@@ -391,13 +391,18 @@ fun SoundprintLyricsPanel(
         matchedAlbum = foundAlbum
         draft = value
         onLyricsChanged(value)
-        if (foundTitle.isNotBlank() || foundArtist.isNotBlank() || foundAlbum.isNotBlank() || foundYear > 0) {
-            if (proAccess.entitled) onMetadataMatch(foundTitle, foundArtist, foundAlbum, foundYear)
+        val metadataAutofilled = if (
+            proAccess.entitled &&
+            (foundTitle.isNotBlank() || foundArtist.isNotBlank() || foundAlbum.isNotBlank() || foundYear > 0)
+        ) {
+            onMetadataMatch(foundTitle, foundArtist, foundAlbum, foundYear)
+        } else {
+            false
         }
-        // If Pro metadata autofill updates the visible title/artist, save against the
-        // metadata that will identify the re-imported file after that update.
-        val identityTitle = if (proAccess.entitled && foundTitle.isNotBlank()) foundTitle else title
-        val identityArtist = if (proAccess.entitled && foundArtist.isNotBlank()) foundArtist else artist
+        // Keep the lyrics cache identity aligned only when metadata was really updated.
+        // If the user disabled autofill, the lyrics remain attached to the original track identity.
+        val identityTitle = if (metadataAutofilled && foundTitle.isNotBlank()) foundTitle else title
+        val identityArtist = if (metadataAutofilled && foundArtist.isNotBlank()) foundArtist else artist
         val savePrefix = "lyrics-v2:${soundprintLyricsIdentity(identityTitle, identityArtist, duration)}"
         val editor = prefs.edit()
         if (savePrefix != stableLyricsPrefix) {
@@ -1068,16 +1073,12 @@ Column(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(match.title, Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (index == 0) {
-                                        ProFeatureGate(Modifier, featureKey = "lyrics_strongest_match_autofill") {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                            ) {
-                                                Text("Strongest match", fontSize = 10.sp, color = Color(0xFF16865B), fontWeight = FontWeight.SemiBold)
-                                                Text("Auto-fill", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                ProFeatureBadge()
-                                            }
-                                        }
+                                        Text(
+                                            "Strongest match",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF16865B),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                 }
                                 Text(

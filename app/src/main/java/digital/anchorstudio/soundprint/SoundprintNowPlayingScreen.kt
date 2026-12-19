@@ -127,6 +127,9 @@ fun SoundprintNowPlayingScreen(
     val scope = rememberCoroutineScope()
     val lyricsPanelRequester = remember { BringIntoViewRequester() }
     val playerPrefs = remember { context.getSharedPreferences("soundprint_now_playing", 0) }
+    val metadataAutofillPreferences = remember(context) {
+        context.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
+    }
     val discoverShufflePrefs = remember { context.getSharedPreferences("soundprint_clap_scan", 0) }
     val queueStore = remember(context) { PlaybackQueueStore(context) }
     var shuffleContextKey by remember { mutableStateOf(queueStore.shuffleContextKey()) }
@@ -1008,13 +1011,68 @@ fun SoundprintNowPlayingScreen(
                         seek = { target -> controller?.seekTo(target) },
                         onLyricsChanged = { lyricsForGenre = it },
                         onMetadataMatch = { matchedTitle, matchedArtist, matchedAlbum, matchedYear ->
-                            if (SoundprintProGate.require("Automatic song-info autofill")) {
-                                val nextTitle = matchedTitle.ifBlank { title }
-                                val nextArtist = matchedArtist.ifBlank { artist }
-                                val nextAlbum = matchedAlbum.ifBlank { album }
-                                val nextYear = matchedYear.takeIf { it in 1000..2100 } ?: year
-                                library.updateSongMetadata(trackId, nextTitle, nextArtist, nextAlbum, genre, nextYear)
-                                title = nextTitle; artist = nextArtist; album = nextAlbum; year = nextYear
+                            val enabledForThisAccount =
+                                proAccess.entitled &&
+                                    SoundprintProGate.isResolved &&
+                                    SoundprintProGate.hasPro &&
+                                    metadataAutofillPreferences.getBoolean("lyrics_metadata_autofill_enabled", true)
+                            val previousTrack = if (enabledForThisAccount) library.song(trackId) else null
+                            if (previousTrack == null) {
+                                false
+                            } else {
+                                val nextTitle = matchedTitle.ifBlank { previousTrack.title }.trim()
+                                val nextArtist = matchedArtist.ifBlank { previousTrack.artist }.trim()
+                                val nextAlbum = matchedAlbum.ifBlank { previousTrack.album }.trim()
+                                val nextYear = matchedYear.takeIf { it in 1000..2100 } ?: previousTrack.year
+                                val changed = nextTitle != previousTrack.title ||
+                                    nextArtist != previousTrack.artist ||
+                                    nextAlbum != previousTrack.album ||
+                                    nextYear != previousTrack.year
+                                if (!changed) {
+                                    false
+                                } else {
+                                    runCatching {
+                                        library.updateSongMetadata(
+                                            trackId, nextTitle, nextArtist, nextAlbum,
+                                            previousTrack.genre, nextYear
+                                        )
+                                        title = nextTitle
+                                        artist = nextArtist
+                                        album = nextAlbum
+                                        year = nextYear
+                                        SoundprintNotificationCenter.successWithAction("Song details autofilled", "Undo") {
+                                            scope.launch {
+                                                runCatching {
+                                                    withContext(Dispatchers.IO) {
+                                                        library.updateSongMetadata(previousTrack)
+                                                    }
+                                                }.onSuccess {
+                                                    if (trackId == previousTrack.id) {
+                                                        title = previousTrack.title
+                                                        artist = previousTrack.artist
+                                                        album = previousTrack.album
+                                                        year = previousTrack.year
+                                                    }
+                                                    SoundprintNotificationCenter.success("Song details restored")
+                                                }.onFailure { failure ->
+                                                    SoundprintNotificationCenter.error(
+                                                        "Couldn't undo song details",
+                                                        failure.message ?: "Please try again."
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }.fold(
+                                        onSuccess = { true },
+                                        onFailure = { failure ->
+                                            SoundprintNotificationCenter.error(
+                                                "Couldn't autofill song details",
+                                                failure.message ?: "Please try again."
+                                            )
+                                            false
+                                        }
+                                    )
+                                }
                             }
                         }
                     )
