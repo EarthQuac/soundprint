@@ -370,6 +370,19 @@ class LyricsLookupRepository(
             try {
                 val exact = JSONObject(request(exactUrl)).let(::parseTrack)
                     ?.takeIf { it.lyrics.isNotBlank() || it.instrumental }
+                    ?.takeIf {
+                        matchesSelectedLyricsRecording(
+                            LyricsLookupCandidate(
+                                title = cleanTitle,
+                                artist = cleanArtist,
+                                album = album,
+                                durationSeconds = durationMs / 1000.0,
+                                syncedLyrics = null,
+                                plainLyrics = null
+                            ),
+                            it
+                        )
+                    }
                 if (exact != null) return exact
             } catch (interrupted: InterruptedException) {
                 Thread.currentThread().interrupt()
@@ -415,11 +428,13 @@ class LyricsLookupRepository(
                     if (parsed.lyrics.isBlank() && !parsed.instrumental) continue
                     candidates += score(item, cleanTitle, cleanArtist, album, durationMs) to parsed
                 }
-                val exactHit = candidates.any { (_, result) ->
-                    normalize(result.matchedTitle) == normalize(cleanTitle) &&
-                        (cleanArtist.isBlank() || normalize(result.matchedArtist) == normalize(cleanArtist))
-                }
-                if (exactHit) return candidates.maxByOrNull { it.first }?.second
+                val exactHit = candidates
+                    .filter { (_, result) ->
+                        normalize(result.matchedTitle) == normalize(cleanTitle) &&
+                            (cleanArtist.isBlank() || normalize(result.matchedArtist) == normalize(cleanArtist))
+                    }
+                    .maxByOrNull { it.first }
+                if (exactHit != null) return exactHit.second
             } catch (interrupted: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw interrupted
