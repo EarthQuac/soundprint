@@ -3669,11 +3669,7 @@ private fun PlaylistsScreen(onBack: () -> Unit) {
 
 @Composable
 private fun DiscoverScreen(onBack: () -> Unit) {
-    val moods = listOf(
-        "Workout", "Driving", "Chill", "Focus", "Party", "Upbeat",
-        "Happy", "Sad", "Romantic", "Sleep", "Late Night", "Angry",
-        "Dreamy", "Peaceful", "Melancholy", "Confident", "Nostalgic", "Intense"
-    )
+    val moods = SoundprintMood.entries.map { it.title }
     var selectedMood by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxSize()) {
         PageTitle("Discover", "Your music, in a different light", onBack)
@@ -3699,7 +3695,7 @@ private fun DiscoverScreen(onBack: () -> Unit) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 Column {
-                    Text("Choose a mood", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Choose a mood or Moment", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text("Tap one to jump straight to matching songs.", modifier = Modifier.padding(top = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 moods.chunked(3).forEach { group ->
@@ -3718,7 +3714,7 @@ private fun DiscoverScreen(onBack: () -> Unit) {
                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
                         .padding(16.dp)
                 ) {
-                    Text("PICKED FOR THIS MOMENT", fontSize = 10.sp, letterSpacing = 1.3.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text("PICKED VIBE", fontSize = 10.sp, letterSpacing = 1.3.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     Text(selectedMood.orEmpty(), modifier = Modifier.padding(top = 5.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text("0 tracks", modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
