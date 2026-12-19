@@ -94,6 +94,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     androidTestImplementation(composeBom)
 
+    // OpenTelemetry SDK; telemetry is initialized only after explicit user opt-in.
+    implementation(platform("io.opentelemetry:opentelemetry-bom:1.69.1"))
+    implementation("io.opentelemetry:opentelemetry-sdk")
+
     implementation("androidx.core:core:1.17.0") // NotificationCompat progress notifications
     implementation("androidx.palette:palette-ktx:1.0.0") // Apache 2.0 album-art colour extraction
     implementation("androidx.core:core-ktx:1.17.0")
