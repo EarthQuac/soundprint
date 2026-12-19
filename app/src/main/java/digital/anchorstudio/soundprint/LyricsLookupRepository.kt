@@ -33,6 +33,15 @@ private fun normalizeLyricsMatchText(value: String): String = cleanLyricsTrackTe
     .lowercase(Locale.ROOT)
     .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
     .trim().replace(Regex("""\s+"""), " ")
+private val lyricsRecordingQualifierRegex = Regex(
+    """(?:\(|\[)\s*(live|remix(?:ed)?|acoustic|instrumental|karaoke|demo|remaster(?:ed)?|radio edit|extended|alternate version|sped up|slowed)\s*(?:\)|\])$|\s[-–—]\s*(live|remix(?:ed)?|acoustic|instrumental|karaoke|demo|remaster(?:ed)?|radio edit|extended|alternate version|sped up|slowed)\s*$""",
+    RegexOption.IGNORE_CASE
+)
+private fun lyricsRecordingQualifiers(value: String): Set<String> =
+    lyricsRecordingQualifierRegex.findAll(value).mapNotNull {
+        (it.groupValues[1].ifBlank { it.groupValues[2] }).lowercase(Locale.ROOT).takeIf { tag -> tag.isNotBlank() }
+    }.toSet()
+
 private fun lyricsTokenSimilarity(left: String, right: String): Double {
     val a = left.split(" ").filter { it.isNotBlank() }.toSet()
     val b = right.split(" ").filter { it.isNotBlank() }.toSet()
@@ -45,8 +54,21 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     val fb = normalizeLyricsMatchText(candidate.album); val wb = normalizeLyricsMatchText(album)
     val evidence = mutableListOf<LyricsMatchEvidence>(); var score = 0
     if (wt.isNotBlank()) {
-        val p = when { ft == wt -> 5; ft.isNotBlank() && lyricsTokenSimilarity(ft, wt) >= .60 -> 3; else -> 0 }
-        score += p; evidence += LyricsMatchEvidence("Title", when (p) { 5 -> "Exact match"; 3 -> "Similar wording"; else -> if (ft.isBlank()) "Missing" else "Different" }, p)
+        val qualifierMismatch = lyricsRecordingQualifiers(candidate.title) != lyricsRecordingQualifiers(title)
+        val p = when {
+            ft == wt -> 5
+            qualifierMismatch -> 0
+            ft.isNotBlank() && lyricsTokenSimilarity(ft, wt) >= .60 -> 3
+            else -> 0
+        }
+        score += p
+        evidence += LyricsMatchEvidence("Title", when {
+            p == 5 -> "Exact match"
+            p == 3 -> "Similar wording"
+            qualifierMismatch -> "Different version"
+            ft.isBlank() -> "Missing"
+            else -> "Different"
+        }, p)
     }
     if (wa.isNotBlank() && wa != "unknown artist") {
         val p = when { fa == wa -> 5; fa.isNotBlank() && lyricsTokenSimilarity(fa, wa) >= .60 -> 3; else -> 0 }
@@ -81,8 +103,8 @@ internal fun scoreLyricsCandidate(candidate: LyricsLookupCandidate, title: Strin
     assessLyricsCandidate(candidate, title, artist, album, durationMs).score
 private fun normalizeSelectedRecordingIdentity(value: String): String =
     cleanLyricsTrackText(value).lowercase(Locale.ROOT)
-        .replace(Regex("""[^\\p{L}\\p{N}]+"""), " ")
-        .trim().replace(Regex("""\\s+"""), " ")
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+        .trim().replace(Regex("""\s+"""), " ")
 
 internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, result: LyricsLookupResult): Boolean {
     // Preserve meaningful recording qualifiers such as Live, Remix, Acoustic and Remastered.
@@ -118,6 +140,15 @@ internal data class LyricsWordTimedResult(val lyrics: String, val source: String
 /** Retry only when the provider's requested wait is short enough for an interactive lookup. */
 internal fun lyricsRetryDelayMillis(retryAfterSeconds: Long?): Long? =
     retryAfterSeconds?.takeIf { it in 1L..2L }?.times(1_000L)
+
+private inline fun <T> lyricsProviderAttempt(block: () -> T): T? = try {
+    block()
+} catch (interrupted: InterruptedException) {
+    Thread.currentThread().interrupt()
+    throw interrupted
+} catch (_: Exception) {
+    null
+}
 
 private const val MAX_LYRICS_RESPONSE_CHARS = 1_000_000
 
@@ -332,10 +363,12 @@ class LyricsLookupRepository(
                 val exact = JSONObject(request(exactUrl)).let(::parseTrack)
                     ?.takeIf { it.lyrics.isNotBlank() || it.instrumental }
                 if (exact != null) return exact
-            } catch (failure: IllegalStateException) {
-                // A strict exact miss falls through to ranked search and the second provider.
-                // Exact endpoint failures are not terminal: search and Lyrics.ovh
-                // remain useful when LRCLIB is offline or local tags differ.
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            } catch (failure: Exception) {
+                // A strict exact miss or provider/network/JSON failure falls through to
+                // ranked search and Lyrics.ovh. Do not swallow thread cancellation.
             }
         }
 
@@ -379,7 +412,12 @@ class LyricsLookupRepository(
                         (cleanArtist.isBlank() || normalize(result.matchedArtist) == normalize(cleanArtist))
                 }
                 if (exactHit) return candidates.maxByOrNull { it.first }?.second
-            } catch (failure: IllegalStateException) {
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            } catch (failure: Exception) {
+                // IOException, malformed JSON and provider HTTP errors must not prevent
+                // the Lyrics.ovh fallback from being attempted.
                 lastSearchFailure = failure
                 if (failure.message?.contains("rate limit", true) == true) break
             }
@@ -495,7 +533,13 @@ class LyricsLookupRepository(
                         found[key] = candidate
                     }
                 }
-            }.onFailure { lastFailure = it }
+            }.onFailure {
+                if (it is InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw it
+                }
+                lastFailure = it
+            }
 
             runCatching {
                 val body = request("https://api.lyrics.ovh/suggest/" + encode(variant))
@@ -528,7 +572,13 @@ class LyricsLookupRepository(
                     val key = normalizeSelectedRecordingIdentity(trackTitle) + "|" + normalizeSelectedRecordingIdentity(trackArtist) + "|" + normalizeSelectedRecordingIdentity(trackAlbum)
                     found.putIfAbsent(key, candidate)
                 }
-            }.onFailure { lastFailure = it }
+            }.onFailure {
+                if (it is InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw it
+                }
+                lastFailure = it
+            }
         }
 
         if (successfulRequests == 0 && found.isEmpty()) {
@@ -544,7 +594,7 @@ class LyricsLookupRepository(
             candidate.copy(matchScore = assessment.score, matchMaximumScore = assessment.maximumScore,
                 matchConfidence = lyricsMatchConfidence(
                     assessment.score, margin, nextScore != null,
-                    assessment.evidence.any { it.result == "Different" || it.result == "Different artist" },
+                    assessment.evidence.any { it.result == "Different" || it.result == "Different artist" || it.result == "Different version" },
                     assessment.maximumScore
                 ),
                 matchEvidence = assessment.evidence)
@@ -568,10 +618,9 @@ class LyricsLookupRepository(
         if (candidate.instrumental) return LyricsLookupResult("", candidate.provider, false, candidate.title, candidate.artist, candidate.album,
             candidate.releaseYear, candidate.durationSeconds, instrumental = true)
         if (!candidate.providerTrackId.isNullOrBlank() && candidate.provider == "LRCLIB") {
-            runCatching { parseTrack(JSONObject(request(baseUrl.trimEnd('/') + "/get/" + encode(candidate.providerTrackId)))) }
-                .getOrNull()
-                ?.takeIf { matchesSelectedLyricsRecording(candidate, it) }
-                ?.let { return it }
+            lyricsProviderAttempt {
+                parseTrack(JSONObject(request(baseUrl.trimEnd('/') + "/get/" + encode(candidate.providerTrackId))))
+            }?.takeIf { matchesSelectedLyricsRecording(candidate, it) }?.let { return it }
         }
         val plain = fetchLyricsOvh(candidate.title, candidate.artist)
         if (!plain.isNullOrBlank()) return LyricsLookupResult(plain, "Lyrics.ovh · selected catalogue match", false,
@@ -594,17 +643,17 @@ class LyricsLookupRepository(
 
         // Better Lyrics exposes line- and word-level TTML first. Keep its text
         // nodes between timed spans so words never collapse together in karaoke.
-        runCatching {
+        lyricsProviderAttempt {
             val payload = JSONObject(request("https://api.betterlyrics.org/ttml/getLyrics?$params"))
             val ttml = payload.optString("lyrics").ifBlank { payload.optString("ttml") }
             parseBetterLyricsTtml(ttml)
-        }.getOrNull()?.let { return LyricsWordTimedResult(it, "Better Lyrics") }
+        }?.let { return LyricsWordTimedResult(it, "Better Lyrics") }
 
         // QQ's QRC endpoint is the fallback when TTML is unavailable or malformed.
-        runCatching {
+        lyricsProviderAttempt {
             val payload = JSONObject(request("https://api.betterlyrics.org/qq/getLyrics?$params"))
             parseBetterLyricsQrc(payload.optString("lyrics"))
-        }.getOrNull()?.let { return LyricsWordTimedResult(it, "Better Lyrics · QQ") }
+        }?.let { return LyricsWordTimedResult(it, "Better Lyrics · QQ") }
 
         return null
     }
@@ -726,10 +775,10 @@ class LyricsLookupRepository(
     private fun fetchLyricsOvh(title: String, artist: String): String? {
         val artistPath = encode(artist).replace("+", "%20")
         val titlePath = encode(title).replace("+", "%20")
-        return runCatching {
+        return lyricsProviderAttempt {
             val payload = JSONObject(request("https://api.lyrics.ovh/v1/$artistPath/$titlePath"))
             payload.optString("lyrics").trim().takeIf { it.length > 20 }
-        }.getOrNull()
+        }
     }
 
     private fun requestJsonArray(url: String): JSONArray {
@@ -778,12 +827,7 @@ class LyricsLookupRepository(
 
     private fun extractReleaseYear(value: String): Int = Regex("""(19|20)\d{2}""").find(value)?.value?.toIntOrNull() ?: 0
 
-    private fun normalize(value: String): String = value
-        .lowercase(Locale.ROOT)
-        .replace(Regex("\\([^)]*\\)|\\[[^]]*\\]"), " ")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-        .trim()
-        .replace(Regex("\\s+"), " ")
+    private fun normalize(value: String): String = normalizeLyricsMatchText(value)
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 }
