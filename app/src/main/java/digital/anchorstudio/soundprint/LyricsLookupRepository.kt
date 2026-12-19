@@ -29,8 +29,9 @@ internal fun cleanLyricsArtist(value: String): String = cleanLyricsTrackText(val
 
 data class LyricsMatchEvidence(val label: String, val result: String, val points: Int)
 internal data class LyricsMatchAssessment(val score: Int, val maximumScore: Int, val evidence: List<LyricsMatchEvidence>)
-private fun normalizeLyricsMatchText(value: String): String = value.lowercase(Locale.ROOT)
-    .replace(Regex("""\([^)]*\)|\[[^]]*]"""), " ").replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+private fun normalizeLyricsMatchText(value: String): String = cleanLyricsTrackText(value)
+    .lowercase(Locale.ROOT)
+    .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
     .trim().replace(Regex("""\s+"""), " ")
 private fun lyricsTokenSimilarity(left: String, right: String): Double {
     val a = left.split(" ").filter { it.isNotBlank() }.toSet()
@@ -549,7 +550,9 @@ class LyricsLookupRepository(
             candidate.releaseYear, candidate.durationSeconds, instrumental = true)
         if (!candidate.providerTrackId.isNullOrBlank() && candidate.provider == "LRCLIB") {
             runCatching { parseTrack(JSONObject(request(baseUrl.trimEnd('/') + "/get/" + encode(candidate.providerTrackId)))) }
-                .getOrNull()?.let { return it }
+                .getOrNull()
+                ?.takeIf { matchesSelectedLyricsRecording(candidate, it) }
+                ?.let { return it }
         }
         val plain = fetchLyricsOvh(candidate.title, candidate.artist)
         if (!plain.isNullOrBlank()) return LyricsLookupResult(plain, "Lyrics.ovh · selected catalogue match", false,
