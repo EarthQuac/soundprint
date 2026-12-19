@@ -938,25 +938,6 @@ fun SoundprintLyricsPanel(
                             )
                         }
                     }
-                    ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "lyrics_sync_preview") {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Synced lyrics", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                    ProFeatureBadge()
-                                }
-                                Text(
-                                    "Lyrics are shown without timestamp codes. Upgrade to follow playback, tap lines to seek and use karaoke.",
-                                    Modifier.padding(top = 4.dp), fontSize = 11.sp, lineHeight = 16.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
                 } else {
                     Text(
                         lyrics,
