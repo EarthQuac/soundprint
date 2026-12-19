@@ -69,6 +69,16 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
 }
 internal fun scoreLyricsCandidate(candidate: LyricsLookupCandidate, title: String, artist: String, album: String = "", durationMs: Long = 0L): Int =
     assessLyricsCandidate(candidate, title, artist, album, durationMs).score
+internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, result: LyricsLookupResult): Boolean {
+    if (normalizeLyricsMatchText(result.matchedTitle) != normalizeLyricsMatchText(candidate.title)) return false
+    if (normalizeLyricsMatchText(result.matchedArtist) != normalizeLyricsMatchText(candidate.artist)) return false
+    if (candidate.album.isNotBlank() && result.matchedAlbum.isNotBlank() &&
+        normalizeLyricsMatchText(result.matchedAlbum) != normalizeLyricsMatchText(candidate.album)) return false
+    if (candidate.durationSeconds > 0.0 && result.durationSeconds > 0.0 &&
+        abs(candidate.durationSeconds - result.durationSeconds) > 8.0) return false
+    return true
+}
+
 internal fun lyricsMatchConfidence(score: Int, margin: Int, hasRunnerUp: Boolean): String = when {
     hasRunnerUp && margin < 2 -> "Ambiguous"
     score >= 11 && (!hasRunnerUp || margin >= 3) -> "Strong"
@@ -500,13 +510,7 @@ class LyricsLookupRepository(
             candidate.title, candidate.artist, candidate.album,
             if (candidate.durationSeconds > 0.0) (candidate.durationSeconds * 1000.0).toLong() else 0L
         ) ?: return null
-        if (normalizeLyricsMatchText(result.matchedTitle) != normalizeLyricsMatchText(candidate.title)) return null
-        if (normalizeLyricsMatchText(result.matchedArtist) != normalizeLyricsMatchText(candidate.artist)) return null
-        if (candidate.album.isNotBlank() && result.matchedAlbum.isNotBlank() &&
-            normalizeLyricsMatchText(result.matchedAlbum) != normalizeLyricsMatchText(candidate.album)) return null
-        if (candidate.durationSeconds > 0.0 && result.durationSeconds > 0.0 &&
-            abs(candidate.durationSeconds - result.durationSeconds) > 8.0) return null
-        return result
+        return result.takeIf { matchesSelectedLyricsRecording(candidate, it) }
     }
 
     /** Fetch the exact selected catalogue row; never launch another discovery search. */
