@@ -200,6 +200,7 @@ class ClapMoodScanWorker(
             }
         }
 
+        val telemetrySpan = SoundprintTelemetry.startSpan("clap.analyze")
         return try {
             scanner.startScanInProcess(
                 retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
@@ -229,6 +230,8 @@ class ClapMoodScanWorker(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            telemetrySpan?.recordException(error)
+            telemetrySpan?.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR)
             if (scanner.state.value.scanStartedAt > 0L) notifications.failed(error.message.orEmpty(), id.toString())
             Result.failure(
                 Data.Builder()
@@ -241,6 +244,7 @@ class ClapMoodScanWorker(
             scanner.close()
             reporterScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             notifications.dismiss()
+            telemetrySpan?.end()
         }
     }
 }
