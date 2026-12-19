@@ -63,7 +63,7 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     val hasLyrics = !candidate.syncedLyrics.isNullOrBlank() || !candidate.plainLyrics.isNullOrBlank() || candidate.instrumental
     val lp = if (hasLyrics) 1 else 0; score += lp
     evidence += LyricsMatchEvidence("Lyrics", when { candidate.instrumental -> "Instrumental record"; candidate.syncedLyrics != null -> "Synced lyrics attached"; candidate.plainLyrics != null -> "Plain lyrics attached"; else -> "Must retrieve" }, lp)
-    val maximum = 5 + (if (wa.isNotBlank() && wa != "unknown artist") 5 else 0) +
+    val maximum = (if (wt.isNotBlank()) 5 else 0) + (if (wa.isNotBlank() && wa != "unknown artist") 5 else 0) +
         (if (wb.isNotBlank()) 1 else 0) + (if (durationMs > 0L && candidate.durationSeconds > 0.0) 2 else 0) + 1
     return LyricsMatchAssessment(score, maximum, evidence)
 }
@@ -486,7 +486,7 @@ class LyricsLookupRepository(
             val nextScore = ranked.getOrNull(index + 1)?.second?.score
             val margin = if (index == 0 && nextScore != null) assessment.score - nextScore else Int.MAX_VALUE
             candidate.copy(matchScore = assessment.score, matchMaximumScore = assessment.maximumScore,
-                matchConfidence = if (index == 0) lyricsMatchConfidence(assessment.score, margin, nextScore != null) else "Ranked",
+                matchConfidence = lyricsMatchConfidence(assessment.score, margin, nextScore != null),
                 matchEvidence = assessment.evidence)
         }
     }
