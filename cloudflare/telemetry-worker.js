@@ -230,7 +230,7 @@ export default {
         ? json({ service: "soundprint-telemetry", status: "ok" })
         : json({ error: "method_not_allowed" }, 405);
     }
-    if (url.pathname === "/dashboard" || url.pathname === "/dashboard/") {
+    if (url.pathname === "/" || url.pathname === "/dashboard" || url.pathname === "/dashboard/") {
       if (!readDashboardToken(request)) return dashboardUnauthorized();
       return new Response(DASHBOARD_HTML, {
         headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
