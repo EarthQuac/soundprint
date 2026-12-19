@@ -152,7 +152,7 @@ internal fun SoundprintRediscoveryMixScreen(
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface)
-                        .clickable { playback.playTracks(tracks, index, replaceQueue = true) }
+                        .clickable { playback.playTracks(tracks, index, replaceQueue = true, openNowPlayingIfSameTrackIsPlaying = true) }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

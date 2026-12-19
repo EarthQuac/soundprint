@@ -2616,7 +2616,7 @@ private fun HomeScreen(
                             items(recentlyPlayedTracks, key = { it.id }) { track ->
                                 Column(
                                     Modifier.width(128.dp).clickable {
-                                        playback.playTracks(listOf(track) + libraryTracks.filterNot { it.id == track.id })
+                                        playback.playTracks(listOf(track) + libraryTracks.filterNot { it.id == track.id }, openNowPlayingIfSameTrackIsPlaying = true)
                                     }
                                 ) {
                                     NativeArtwork(track.artworkUri, track.id, Modifier.size(128.dp), 16)
@@ -2653,7 +2653,7 @@ private fun HomeScreen(
                         recentAddedTracks.forEachIndexed { index, track ->
                             HomeRecentlyAddedRow(
                                 track = track,
-                                onClick = { playback.playTracks(listOf(track) + libraryTracks.filterNot { it.id == track.id }) },
+                                onClick = { playback.playTracks(listOf(track) + libraryTracks.filterNot { it.id == track.id }, openNowPlayingIfSameTrackIsPlaying = true) },
                                 onAction = { action ->
                                     when (action) {
                                         "Play next" -> playback.enqueue(listOf(track), next = true)
@@ -3008,7 +3008,7 @@ private fun ArtistHomeScreen(
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surface)
-                            .clickable { playback.playTracks(currentTracks, currentTracks.indexOf(track)) }
+                            .clickable { playback.playTracks(currentTracks, currentTracks.indexOf(track), openNowPlayingIfSameTrackIsPlaying = true) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -3349,7 +3349,7 @@ private fun HomeSearchScreen(library: MusicLibraryManager, playback: SoundprintP
                 if (songs.isNotEmpty()) {
                     item { Text("SONGS · ${songs.size}", Modifier.padding(start = 4.dp, top = 8.dp), fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(songs, key = { it.id }) { track ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { playback.playTracks(songs, songs.indexOfFirst { it.id == track.id }) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { playback.playTracks(songs, songs.indexOfFirst { it.id == track.id }, openNowPlayingIfSameTrackIsPlaying = true) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             NativeArtwork(track.artworkUri, track.id, Modifier.size(42.dp), 9)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {

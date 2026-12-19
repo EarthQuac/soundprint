@@ -262,7 +262,7 @@ private fun AlbumDetailNative(
             Spacer(Modifier.height(17.dp))
             tracks.forEachIndexed { index, track ->
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).clickable { playback.playTracks(tracks, index) }.padding(horizontal = 8.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).clickable { playback.playTracks(tracks, index, openNowPlayingIfSameTrackIsPlaying = true) }.padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text((index + 1).toString(), Modifier.width(27.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)

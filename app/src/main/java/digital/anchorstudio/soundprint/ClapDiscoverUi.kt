@@ -1301,7 +1301,7 @@ fun ClapDiscoverScreen(
                 }
             } else {
                 recommendations.forEachIndexed { index, (track, score) ->
-                    Row(Modifier.fillMaxWidth().clickable { playback.playTracks(recommendations.map { it.first }, startIndex = index, shuffleContextKey = activeShuffleContextKey) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { playback.playTracks(recommendations.map { it.first }, startIndex = index, shuffleContextKey = activeShuffleContextKey, openNowPlayingIfSameTrackIsPlaying = true) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         TrackArtwork(track.artworkUri, track.title, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), seed = track.id)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {

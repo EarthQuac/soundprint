@@ -336,7 +336,7 @@ internal fun SoundprintSongsLibraryScreen(
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(androidx.compose.ui.graphics.Color.Transparent)
-                            .combinedClickable(onClick = { if (selectionMode) toggleSelection(track) else playback.playTracks(visibleTracks, visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)) }, onLongClick = { toggleSelection(track) })
+                            .combinedClickable(onClick = { if (selectionMode) toggleSelection(track) else playback.playTracks(visibleTracks, visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0), openNowPlayingIfSameTrackIsPlaying = true) }, onLongClick = { toggleSelection(track) })
                             .background(if (track.id in selectedIds) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically

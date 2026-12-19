@@ -492,7 +492,7 @@ fun SoundprintPlaylistsScreen(
                                 track = track,
                                 onClick = {
                                     val index = current?.tracks.orEmpty().indexOfFirst { it.id == track.id }
-                                    if (index >= 0) playback.playTracks(current?.tracks.orEmpty(), index)
+                                    if (index >= 0) playback.playTracks(current?.tracks.orEmpty(), index, openNowPlayingIfSameTrackIsPlaying = true)
                                 }
                             )
                         }
@@ -986,7 +986,7 @@ private fun PlaylistDetailNative(
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         NativeTrackRow(
                             track = track,
-                            onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, playlistPreset = preset) else playback.playTracks(tracks, index) },
+                            onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, playlistPreset = preset, openNowPlayingIfSameTrackIsPlaying = true) else playback.playTracks(tracks, index, openNowPlayingIfSameTrackIsPlaying = true) },
                             modifier = Modifier.weight(1f),
                             trailing = {
                                 SoundprintThreeDotMenu(track = track, context = SoundprintSongMenuContext.PLAYLIST) { action ->
@@ -1534,7 +1534,7 @@ private fun SmartPlaylistDetailNative(
             } else tracks.forEachIndexed { index, track ->
                 NativeTrackRow(
                     track,
-                    onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset) else playback.playTracks(tracks, index) },
+                    onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, index, shuffle = preset.shuffle, playlistPreset = preset, openNowPlayingIfSameTrackIsPlaying = true) else playback.playTracks(tracks, index, openNowPlayingIfSameTrackIsPlaying = true) },
                     playbackMarker = smartPlaylistPlaybackMarker(track, playbackStats[track.id])
                 )
             }

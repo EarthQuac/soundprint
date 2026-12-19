@@ -1751,7 +1751,8 @@ class SoundprintPlaybackConnection(
         playlistPreset: PlaylistPlaybackPreset? = null,
         randomStart: Boolean = false,
         replaceQueue: Boolean? = null,
-        shuffleContextKey: String? = null
+        shuffleContextKey: String? = null,
+        openNowPlayingIfSameTrackIsPlaying: Boolean = false
     ) {
         if (tracks.isEmpty() || closed) return
         connectionFailure?.let { message ->
@@ -1769,11 +1770,20 @@ class SoundprintPlaybackConnection(
             return
         }
 
+        val mappedStartIndex = eligible.indexOfFirst { it.index >= requestedIndex }.takeIf { it >= 0 } ?: eligible.lastIndex
+        val selectedTrackId = eligible[mappedStartIndex].value.id
+        val activePlayer = controller
+        if (openNowPlayingIfSameTrackIsPlaying && activePlayer?.isPlaying == true &&
+            activePlayer.currentMediaItem?.mediaId == selectedTrackId
+        ) {
+            mainHandler.post { if (!closed) onPlayRequested() }
+            return
+        }
+
         // Do not mutate global playback settings until a playable queue is guaranteed.
         if (playlistPreset != null && presetEntitled) applyPlaylistPreset(playlistPreset)
         else restorePlaylistPreset()
 
-        val mappedStartIndex = eligible.indexOfFirst { it.index >= requestedIndex }.takeIf { it >= 0 } ?: eligible.lastIndex
         // Playlist sound profiles must never turn shuffle on automatically. Shuffle is
         // enabled only by an explicit Shuffle action or this Discover mood's saved choice.
         val savedMoodShuffle = shuffleContextKey?.let { key ->
@@ -1783,7 +1793,6 @@ class SoundprintPlaybackConnection(
         if (shuffle && shuffleContextKey != null) {
             appContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE).edit().putBoolean(shuffleContextKey, true).apply()
         }
-        val selectedTrackId = eligible[mappedStartIndex].value.id
         val playbackTracks = if (effectiveShuffle) eligible.map { it.value }.distinctBy { it.id } else eligible.map { it.value }
         val playbackStartIndex = if (effectiveShuffle && randomStart) {
             val previousShuffleStart = pausePreferences.getString(KEY_LAST_SHUFFLE_START_TRACK, null)
