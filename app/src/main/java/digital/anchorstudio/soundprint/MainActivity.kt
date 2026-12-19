@@ -460,10 +460,10 @@ class MainActivity : ComponentActivity() {
                 if (granted) scope.launch { scanDeviceAndSavedMusic() }
                 else libraryStatus = "Music access was not allowed. You can still add music by choosing a folder or individual audio files."
             }
-            suspend fun importPendingWatchedFolderSongs(): Int {
+            suspend fun importPendingWatchedFolderSongs(): Int = SoundprintTelemetry.recordSuspend("library.import") {
                 val pending = watchedFolderPendingUris.distinct()
-                if (pending.isEmpty()) return 0
-                val watchedTreeUri = Uri.parse(watchedFolderUri ?: return 0)
+                if (pending.isEmpty()) return@recordSuspend 0
+                val watchedTreeUri = Uri.parse(watchedFolderUri ?: return@recordSuspend 0)
                 val scan = withContext(Dispatchers.IO) {
                     libraryRepository.importDiscoveredWatchedFolderFiles(
                         watchedTreeUri,
@@ -482,7 +482,7 @@ class MainActivity : ComponentActivity() {
                     withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
                 }
                 refreshLibraryState()
-                return scan.imported
+                scan.imported
             }
             fun enqueueMusicImport(label: String, enqueue: () -> Unit) {
                 try {
