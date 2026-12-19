@@ -35,6 +35,10 @@ internal object ClapMoodScanWork {
     const val PROGRESS_FAILED = "failed"
     const val PROGRESS_PENDING = "pending"
     const val PROGRESS_MODEL_PERCENT = "model_percent"
+    const val PROGRESS_RUNNING = "running"
+    const val PROGRESS_DOWNLOADING_MODEL = "downloading_model"
+    const val PROGRESS_MODEL_REQUIRED = "model_download_required"
+    const val PROGRESS_MODEL_DOWNLOAD_BYTES = "model_download_bytes"
     const val PROGRESS_LAST_COMPLETED_TRACK_ID = "last_completed_track_id"
     const val PROGRESS_SCAN_STARTED_AT = "scan_started_at"
 
@@ -48,6 +52,10 @@ internal object ClapMoodScanWork {
         PROGRESS_FAILED to state.failed,
         PROGRESS_PENDING to state.pending,
         PROGRESS_MODEL_PERCENT to state.modelPercent,
+        PROGRESS_RUNNING to state.running,
+        PROGRESS_DOWNLOADING_MODEL to state.downloadingModel,
+        PROGRESS_MODEL_REQUIRED to state.modelDownloadRequired,
+        PROGRESS_MODEL_DOWNLOAD_BYTES to (state.modelDownloadBytes ?: -1L),
         PROGRESS_LAST_COMPLETED_TRACK_ID to state.lastCompletedTrackId,
         PROGRESS_SCAN_STARTED_AT to state.scanStartedAt
     )
@@ -193,15 +201,6 @@ class ClapMoodScanWorker(
         }
 
         return try {
-            setForeground(
-                notifications.foregroundInfo(
-                    ClapLibraryScanState(
-                        running = true,
-                        stage = "Preparing",
-                        message = "Preparing offline music intelligence…"
-                    )
-                )
-            )
             scanner.startScanInProcess(
                 retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
                 allowModelDownload = inputData.getBoolean(ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD, false)

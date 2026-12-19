@@ -158,10 +158,18 @@ class ClapLibraryScanner(
                     val data = active.progress
                     val stage = data.getString(ClapMoodScanWork.PROGRESS_STAGE)
                         ?: if (active.state == WorkInfo.State.ENQUEUED) "Queued" else "Preparing"
+                    val fallbackRunning = stage.isNotBlank() && stage !in setOf(
+                        "Queued", "Preparing", "Model download required", "Ready", "Paused", "Error"
+                    )
                     mutableState.value = mutableState.value.copy(
-                        running = true,
-                        downloadingModel = stage == "Downloading offline model",
-                        modelDownloadRequired = false,
+                        running = data.getBoolean(ClapMoodScanWork.PROGRESS_RUNNING, fallbackRunning),
+                        downloadingModel = data.getBoolean(
+                            ClapMoodScanWork.PROGRESS_DOWNLOADING_MODEL,
+                            stage == "Downloading offline model"
+                        ),
+                        modelDownloadRequired = data.getBoolean(ClapMoodScanWork.PROGRESS_MODEL_REQUIRED, false),
+                        modelDownloadBytes = data.getLong(ClapMoodScanWork.PROGRESS_MODEL_DOWNLOAD_BYTES, -1L)
+                            .takeIf { it > 0L },
                         modelPercent = data.getInt(ClapMoodScanWork.PROGRESS_MODEL_PERCENT, 0),
                         scanStartedAt = data.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, 0L),
                         completed = data.getInt(ClapMoodScanWork.PROGRESS_COMPLETED, mutableState.value.completed),
@@ -299,11 +307,11 @@ class ClapLibraryScanner(
             .build()
         WorkManager.getInstance(app).enqueueUniqueWork(ClapMoodScanWork.WORK_NAME, policy, request)
         mutableState.value = mutableState.value.copy(
-            running = true,
+            running = false,
             modelDownloadRequired = false,
             scanStartedAt = 0L,
             stage = "Queued",
-            message = "Your offline mood scan will continue in the background."
+            message = "Checking whether new songs need the offline model."
         )
     }
 
@@ -723,7 +731,7 @@ fun ClapDiscoverScreen(
     androidx.compose.runtime.LaunchedEffect(libraryLoaded, tracks.size, scan.running, scan.pending, scan.stage, backgroundActivityEnabled) {
         // Resume only genuinely pending work. Failed tracks stay available for manual
         // correction or an explicit retry instead of causing an automatic retry loop.
-        if (libraryLoaded && tracks.isNotEmpty() && scan.pending > 0 && !scan.running && scan.stage != "Error" && scan.stage != "Paused" && !scan.modelDownloadRequired &&
+        if (libraryLoaded && tracks.isNotEmpty() && scan.pending > 0 && !scan.running && scan.stage != "Queued" && scan.stage != "Error" && scan.stage != "Paused" && !scan.modelDownloadRequired &&
             backgroundActivityEnabled && !scanner.isPausedByUser()
         ) {
             scanner.startScanAutomatically()
@@ -1002,7 +1010,10 @@ fun ClapDiscoverScreen(
                 else -> "success"
             }
             val statusText = when {
+                scan.running && scan.downloadingModel -> "Downloading model · ${scan.modelPercent}%"
+                scan.running && scan.stage == "Preparing" -> "Checking model availability"
                 scan.running -> "Scanning · ${(scan.completed + scan.failed).coerceAtMost(scan.total)} of ${scan.total} songs"
+                scan.modelDownloadRequired -> "Model download required · ${scan.pending} songs waiting"
                 scan.stage == "Paused" -> "Scan paused · ${scan.pending} songs waiting"
                 scan.failed > 0 -> "${scan.failed} ${if (scan.failed == 1) "song" else "songs"} couldn't be scanned"
                 scan.pending > 0 -> "${scan.pending} ${if (scan.pending == 1) "song" else "songs"} waiting to be scanned"
@@ -1065,7 +1076,9 @@ fun ClapDiscoverScreen(
                         Text("LIBRARY SCAN", fontSize = 10.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Text(
                             when {
+                                scan.modelDownloadRequired -> "Download the model to continue"
                                 scan.running && scan.currentTitle.isNotBlank() -> "Analysing your songs"
+                                scan.running && scan.stage == "Preparing" -> "Checking model availability"
                                 scan.running -> "Preparing your library"
                                 scan.failed > 0 -> "Needs attention"
                                 percent == 100 -> "Your library is ready"
