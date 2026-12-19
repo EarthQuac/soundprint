@@ -145,10 +145,13 @@ class LyricsLookupRepositoryTest {
             title = "Daylight", artist = "David Kushner", album = "The Dichotomy",
             durationSeconds = 212.0, syncedLyrics = "[00:01.00]line", plainLyrics = null
         )
-        assertTrue(
-            scoreLyricsCandidate(studio.copy(title = "Daylight (Live)"), "Daylight", "David Kushner") <
-                scoreLyricsCandidate(studio, "Daylight", "David Kushner")
-        )
+        val liveAssessment = assessLyricsCandidate(studio.copy(title = "Daylight (Live)"), "Daylight", "David Kushner")
+        assertTrue(liveAssessment.score < assessLyricsCandidate(studio, "Daylight", "David Kushner").score)
+        assertEquals("Different version", liveAssessment.evidence.first { it.label == "Title" }.result)
+        assertEquals("Uncertain", lyricsMatchConfidence(
+            liveAssessment.score, Int.MAX_VALUE, false,
+            hasIdentityMismatch = true, maximumScore = liveAssessment.maximumScore
+        ))
         assertTrue(
             !matchesSelectedLyricsRecording(
                 studio,
