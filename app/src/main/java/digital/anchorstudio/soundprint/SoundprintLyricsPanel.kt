@@ -483,9 +483,10 @@ fun SoundprintLyricsPanel(
                 val found = withContext(Dispatchers.IO) {
                     if (!candidate?.syncedLyrics.isNullOrBlank() || !candidate?.plainLyrics.isNullOrBlank()) {
                         LyricsLookupResult(
-                            lyrics = candidate.syncedLyrics ?: candidate.plainLyrics.orEmpty(),
+                            lyrics = candidate.syncedLyrics?.takeIf { it.isNotBlank() }
+                                ?: candidate.plainLyrics?.takeIf { it.isNotBlank() }.orEmpty(),
                             source = candidate.provider,
-                            synced = candidate.syncedLyrics != null,
+                            synced = !candidate.syncedLyrics.isNullOrBlank(),
                             matchedTitle = candidate.title,
                             matchedArtist = candidate.artist,
                             matchedAlbum = candidate.album,
