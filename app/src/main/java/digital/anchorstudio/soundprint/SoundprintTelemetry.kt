@@ -104,6 +104,19 @@ internal object SoundprintTelemetry {
         }
     }
 
+    suspend fun <T> recordSuspend(operation: String, block: suspend () -> T): T {
+        val span = startSpan(operation)
+        return try {
+            block()
+        } catch (error: Throwable) {
+            span?.recordException(error)
+            span?.setStatus(StatusCode.ERROR)
+            throw error
+        } finally {
+            span?.end()
+        }
+    }
+
     private class CloudflareSpanExporter : SpanExporter {
         override fun export(spans: Collection<SpanData>): CompletableResultCode {
             if (spans.isEmpty()) return CompletableResultCode.ofSuccess()
