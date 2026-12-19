@@ -1807,6 +1807,8 @@ class SoundprintPlaybackConnection(
         shuffleContextKey: String? = null,
         openNowPlayingIfSameTrackIsPlaying: Boolean = false
     ) {
+        val telemetrySpan = SoundprintTelemetry.startSpan("playback.start")
+        try {
         if (tracks.isEmpty() || closed) return
         connectionFailure?.let { message ->
             mainHandler.post { if (!closed) onPlayFailed(message) }
@@ -1875,6 +1877,13 @@ class SoundprintPlaybackConnection(
                 startPlayback(connected, request)
             }
         } else startPlayback(player, request)
+        } catch (error: Throwable) {
+            telemetrySpan?.recordException(error)
+            telemetrySpan?.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR)
+            throw error
+        } finally {
+            telemetrySpan?.end()
+        }
     }
 
     private fun startPlayback(player: MediaController, request: PendingPlay) {
