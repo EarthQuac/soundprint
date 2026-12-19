@@ -808,12 +808,7 @@ class LyricsLookupRepository(
 
     private fun extractReleaseYear(value: String): Int = Regex("""(19|20)\d{2}""").find(value)?.value?.toIntOrNull() ?: 0
 
-    private fun normalize(value: String): String = value
-        .lowercase(Locale.ROOT)
-        .replace(Regex("\\([^)]*\\)|\\[[^]]*\\]"), " ")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-        .trim()
-        .replace(Regex("\\s+"), " ")
+    private fun normalize(value: String): String = normalizeLyricsMatchText(value)
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 }
