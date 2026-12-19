@@ -437,8 +437,11 @@ fun SoundprintLyricsPanel(
     }
 
     fun clearLyrics() {
+        // Invalidate both independent network workflows so neither can resurrect cleared lyrics.
         lookupRequestId += 1
+        karaokeRequestId += 1
         loading = false
+        karaokeLoading = false
         lyrics = ""
         onLyricsChanged("")
         source = ""
@@ -625,6 +628,12 @@ fun SoundprintLyricsPanel(
                 if (imported.isBlank()) {
                     error = "That file is empty or unavailable."
                 } else {
+                    // A late lookup or word-sync response must not overwrite an explicit import.
+                    lookupRequestId += 1
+                    karaokeRequestId += 1
+                    loading = false
+                    karaokeLoading = false
+                    matches = emptyList()
                     saveLyrics(imported, "Imported file", "", "", "", 0)
                     editorOpen = false
                     error = ""
@@ -732,6 +741,12 @@ fun SoundprintLyricsPanel(
                         onClick = {
                             if (draft.isBlank()) error = "Add some lyrics first."
                             else {
+                                // Manual edits take precedence over any outstanding provider response.
+                                lookupRequestId += 1
+                                karaokeRequestId += 1
+                                loading = false
+                                karaokeLoading = false
+                                matches = emptyList()
                                 saveLyrics(draft, "Edited locally", "", "", "", 0)
                                 editorOpen = false
                                 error = ""
