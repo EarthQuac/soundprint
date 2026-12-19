@@ -55,16 +55,25 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
         val p = if (fb.isNotBlank() && fb == wb) 1 else 0
         score += p; evidence += LyricsMatchEvidence("Album", if (p > 0) "Match" else if (fb.isBlank()) "Not supplied" else "Different", p)
     }
-    if (durationMs > 0L && candidate.durationSeconds > 0.0) {
-        val delta = abs(candidate.durationSeconds - durationMs / 1000.0)
-        val p = when { delta <= 3.0 -> 2; delta <= 8.0 -> 1; else -> 0 }
-        score += p; evidence += LyricsMatchEvidence("Duration", when { delta <= 3.0 -> "Within 3 seconds"; delta <= 8.0 -> "Within 8 seconds"; else -> "${delta.toInt()} seconds apart" }, p)
+    if (durationMs > 0L) {
+        if (candidate.durationSeconds > 0.0) {
+            val delta = abs(candidate.durationSeconds - durationMs / 1000.0)
+            val p = when { delta <= 3.0 -> 2; delta <= 8.0 -> 1; else -> 0 }
+            score += p
+            evidence += LyricsMatchEvidence("Duration", when {
+                delta <= 3.0 -> "Within 3 seconds"
+                delta <= 8.0 -> "Within 8 seconds"
+                else -> "${delta.toInt()} seconds apart"
+            }, p)
+        } else {
+            evidence += LyricsMatchEvidence("Duration", "Not supplied", 0)
+        }
     }
     val hasLyrics = !candidate.syncedLyrics.isNullOrBlank() || !candidate.plainLyrics.isNullOrBlank() || candidate.instrumental
     val lp = if (hasLyrics) 1 else 0; score += lp
     evidence += LyricsMatchEvidence("Lyrics", when { candidate.instrumental -> "Instrumental record"; candidate.syncedLyrics != null -> "Synced lyrics attached"; candidate.plainLyrics != null -> "Plain lyrics attached"; else -> "Must retrieve" }, lp)
     val maximum = (if (wt.isNotBlank()) 5 else 0) + (if (wa.isNotBlank() && wa != "unknown artist") 5 else 0) +
-        (if (wb.isNotBlank()) 1 else 0) + (if (durationMs > 0L && candidate.durationSeconds > 0.0) 2 else 0) + 1
+        (if (wb.isNotBlank()) 1 else 0) + (if (durationMs > 0L) 2 else 0) + 1
     return LyricsMatchAssessment(score, maximum, evidence)
 }
 internal fun scoreLyricsCandidate(candidate: LyricsLookupCandidate, title: String, artist: String, album: String = "", durationMs: Long = 0L): Int =
@@ -459,7 +468,7 @@ class LyricsLookupRepository(
                         lyricsFile = lyricsFile,
                         providerTrackId = item.optString("id").takeIf { it.isNotBlank() && it != "null" }
                     )
-                    val key = normalize(trackTitle) + "|" + normalize(trackArtist) + "|" + normalize(candidate.album)
+                    val key = normalizeSelectedRecordingIdentity(trackTitle) + "|" + normalizeSelectedRecordingIdentity(trackArtist) + "|" + normalizeSelectedRecordingIdentity(candidate.album)
                     val previous = found[key]
                     if (previous == null || (previous.syncedLyrics == null && candidate.syncedLyrics != null) ||
                         (previous.plainLyrics == null && candidate.plainLyrics != null)) {
@@ -496,7 +505,7 @@ class LyricsLookupRepository(
                             }
                         )
                     )
-                    val key = normalize(trackTitle) + "|" + normalize(trackArtist) + "|" + normalize(trackAlbum)
+                    val key = normalizeSelectedRecordingIdentity(trackTitle) + "|" + normalizeSelectedRecordingIdentity(trackArtist) + "|" + normalizeSelectedRecordingIdentity(trackAlbum)
                     found.putIfAbsent(key, candidate)
                 }
             }.onFailure { lastFailure = it }
