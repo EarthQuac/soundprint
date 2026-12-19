@@ -1,8 +1,5 @@
 package digital.anchorstudio.soundprint
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +46,8 @@ import kotlin.math.sin
 private const val ARM_PLAY_DEGREES = 112f
 private const val ARM_REST_DEGREES = 84f
 private const val ARM_PLAY_THRESHOLD_DEGREES = 98f
+private const val ARM_MIN_DRAG_DEGREES = 65f
+private const val ARM_MAX_DRAG_DEGREES = 170f
 
 @Composable
 internal fun SoundprintVinylDeck(
@@ -66,6 +65,9 @@ internal fun SoundprintVinylDeck(
 ) {
     val seconds = spinSeconds.coerceAtLeast(1)
     var angle by remember { mutableFloatStateOf(0f) }
+    var armDegrees by remember(trackId) {
+        mutableFloatStateOf(if (playing) ARM_PLAY_DEGREES else ARM_REST_DEGREES)
+    }
     LaunchedEffect(spin, playing, seconds) {
         if (spin && playing) {
             var last = withFrameNanos { it }
@@ -77,15 +79,8 @@ internal fun SoundprintVinylDeck(
         }
     }
 
-    val animatedArmDegrees by animateFloatAsState(
-        targetValue = if (playing) ARM_PLAY_DEGREES else ARM_REST_DEGREES,
-        animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
-        label = "tonearm-angle"
-    )
     var draggingArm by remember { mutableStateOf(false) }
-    var draggedArmDegrees by remember { mutableFloatStateOf(if (playing) ARM_PLAY_DEGREES else ARM_REST_DEGREES) }
-    val armDegrees = if (draggingArm) draggedArmDegrees else animatedArmDegrees
-    // Pointer input is long-lived; always read the latest animated angle and callback
+    // Pointer input is long-lived; always read the latest arm angle and callback
     // rather than retaining values from the composition in which the gesture began.
     val latestArmDegrees = rememberUpdatedState(armDegrees)
     val latestPlaybackChange = rememberUpdatedState(onPlaybackChange)
@@ -139,7 +134,7 @@ internal fun SoundprintVinylDeck(
                                 hypot(point.x - pivot.x, point.y - pivot.y) <= s * 0.105f
                             ) {
                                 draggingArm = true
-                                draggedArmDegrees = latestArmDegrees.value
+                                armDegrees = latestArmDegrees.value
                             }
                         },
                         onDrag = { change, _ ->
@@ -148,13 +143,13 @@ internal fun SoundprintVinylDeck(
                                 val s = minOf(size.width, size.height).toFloat()
                                 val pivot = Offset(s * 0.90f, s * 0.12f)
                                 val vector = change.position - pivot
-                                draggedArmDegrees = Math.toDegrees(atan2(vector.y.toDouble(), vector.x.toDouble()))
-                                    .toFloat().coerceIn(65f, 135f)
+                                armDegrees = Math.toDegrees(atan2(vector.y.toDouble(), vector.x.toDouble()))
+                                    .toFloat().coerceIn(ARM_MIN_DRAG_DEGREES, ARM_MAX_DRAG_DEGREES)
                             }
                         },
                         onDragEnd = {
                             if (draggingArm) {
-                                val shouldPlay = draggedArmDegrees >= ARM_PLAY_THRESHOLD_DEGREES
+                                val shouldPlay = armDegrees >= ARM_PLAY_THRESHOLD_DEGREES
                                 draggingArm = false
                                 latestPlaybackChange.value(shouldPlay)
                             }

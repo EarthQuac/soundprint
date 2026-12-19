@@ -1174,19 +1174,6 @@ fun ClapDiscoverScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        if (scan.lastCompletedTrackId == track.id && !scan.running) {
-                                            Text(
-                                                "LAST SCANNED",
-                                                modifier = Modifier.padding(start = 7.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                                                fontSize = 8.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.4.sp,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        }
                                     }
                                     Text(
                                         when {
