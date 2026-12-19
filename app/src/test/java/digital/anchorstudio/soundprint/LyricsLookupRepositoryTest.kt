@@ -190,4 +190,23 @@ class LyricsLookupRepositoryTest {
         assertEquals(5, assessment.score)
     }
 
+    @Test
+    fun searchFallbackCannotTradeWrongArtistForAlbumOrDurationPoints() {
+        val wrongArtist = LyricsLookupResult(
+            lyrics = "lyrics", source = "LRCLIB", synced = false,
+            matchedTitle = "Daylight", matchedArtist = "Another Artist",
+            matchedAlbum = "The Dichotomy", durationSeconds = 212.0
+        )
+        assertTrue(!lyricsSearchIdentityCompatible(wrongArtist, "Daylight", "David Kushner"))
+        assertTrue(lyricsSearchIdentityCompatible(wrongArtist, "Daylight", ""))
+        assertTrue(!lyricsSearchIdentityCompatible(
+            wrongArtist.copy(matchedTitle = "Daylight (Live)", matchedArtist = "David Kushner"),
+            "Daylight", "David Kushner"
+        ))
+        assertTrue(lyricsSearchIdentityCompatible(
+            wrongArtist.copy(matchedArtist = "David Kushner"),
+            "Daylight", "David Kushner"
+        ))
+    }
+
 }
