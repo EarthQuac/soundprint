@@ -2,6 +2,7 @@ package digital.anchorstudio.soundprint
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,4 +77,37 @@ class VibeBlenderTest {
             ClapVibeMath.blendWeightedVectors(listOf(floatArrayOf(1f) to Float.NaN, floatArrayOf(0f) to 1f))
         }
     }
+
+    @Test fun weightedBlendUsesSavedMainMoodProfileScores() {
+        val profile = ClapMoodProfile(
+            trackId = "track",
+            sourceSize = 1L,
+            sourceModifiedAt = 1L,
+            modelVersion = CLAP_PROFILE_VERSION,
+            analyzedAt = 1L,
+            scores = mapOf("feel_good" to 0.80f, "romantic" to 0.60f)
+        )
+        val weights = linkedMapOf("feel_good" to 0.25f, "romantic" to 0.75f)
+        assertEquals(0.30f, weightedMainMoodProfileScore(profile, weights)!!, 0.00001f)
+        assertEquals(0.60f, weightedMainMoodProfileScore(profile, weights, 0.5f)!!, 0.00001f)
+    }
+
+    @Test fun savedProfileBlendRejectsMomentsAndTreatsMissingMoodScoresAsNeutral() {
+        val profile = ClapMoodProfile(
+            trackId = "track",
+            sourceSize = 1L,
+            sourceModifiedAt = 1L,
+            modelVersion = CLAP_PROFILE_VERSION,
+            analyzedAt = 1L,
+            scores = mapOf("feel_good" to 0.80f)
+        )
+        assertNull(weightedMainMoodProfileScore(profile, mapOf("work_out" to 1f, "feel_good" to 1f)))
+        assertEquals(0.30f, weightedMainMoodProfileScore(profile, mapOf("feel_good" to 0.5f, "romantic" to 0.5f))!!, 0.00001f)
+        assertNull(weightedMainMoodProfileScore(null, mapOf("feel_good" to 1f, "romantic" to 1f)))
+        assertEquals(9, SoundprintMood.entries.count { it.category == "Main Mood" })
+        assertTrue(SoundprintMood.entries.filter { it.category == "Main Mood" }.all { it.id in setOf(
+            "feel_good", "energize", "romantic", "focus", "sleep", "peaceful", "sad_melancholy", "party", "hype"
+        ) })
+    }
+
 }
