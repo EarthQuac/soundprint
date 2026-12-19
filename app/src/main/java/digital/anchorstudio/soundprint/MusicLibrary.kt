@@ -758,6 +758,25 @@ class MusicLibraryDatabase(context: Context) :
             }
         }
 
+    /** Streams active tracks with a current, source-validated saved CLAP mood profile. */
+    fun forEachClapMoodProfile(profileVersion: String, action: (MusicTrack, ClapMoodProfile) -> Unit): Int {
+        var visited = 0
+        readableDatabase.rawQuery(
+            """SELECT t.* FROM tracks t
+               WHERE t.is_available=1
+                 AND t.id NOT IN(SELECT track_id FROM soundprint_trash)""",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val track = cursor.toMusicTrack()
+                val profile = clapMoodProfile(track, profileVersion) ?: continue
+                action(track, profile)
+                visited++
+            }
+        }
+        return visited
+    }
+
     /** Streams validated active-track embeddings one row at a time to avoid a library-sized FloatArray map. */
     fun forEachClapEmbedding(modelVersion: String, action: (MusicTrack, FloatArray) -> Unit): Int {
         var visited = 0
