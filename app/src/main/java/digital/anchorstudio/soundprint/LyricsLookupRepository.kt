@@ -34,11 +34,13 @@ private fun normalizeLyricsMatchText(value: String): String = cleanLyricsTrackTe
     .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
     .trim().replace(Regex("""\s+"""), " ")
 private val lyricsRecordingQualifierRegex = Regex(
-    """\\b(live|remix(?:ed)?|acoustic|instrumental|karaoke|demo|remaster(?:ed)?|radio edit|extended|alternate version|sped up|slowed)\\b""",
+    """(?:\(|\[)\s*(live|remix(?:ed)?|acoustic|instrumental|karaoke|demo|remaster(?:ed)?|radio edit|extended|alternate version|sped up|slowed)\s*(?:\)|\])$|\s[-–—]\s*(live|remix(?:ed)?|acoustic|instrumental|karaoke|demo|remaster(?:ed)?|radio edit|extended|alternate version|sped up|slowed)\s*$""",
     RegexOption.IGNORE_CASE
 )
 private fun lyricsRecordingQualifiers(value: String): Set<String> =
-    lyricsRecordingQualifierRegex.findAll(value).map { it.value.lowercase(Locale.ROOT) }.toSet()
+    lyricsRecordingQualifierRegex.findAll(value).mapNotNull {
+        (it.groupValues[1].ifBlank { it.groupValues[2] }).lowercase(Locale.ROOT).takeIf { tag -> tag.isNotBlank() }
+    }.toSet()
 
 private fun lyricsTokenSimilarity(left: String, right: String): Double {
     val a = left.split(" ").filter { it.isNotBlank() }.toSet()
@@ -101,8 +103,8 @@ internal fun scoreLyricsCandidate(candidate: LyricsLookupCandidate, title: Strin
     assessLyricsCandidate(candidate, title, artist, album, durationMs).score
 private fun normalizeSelectedRecordingIdentity(value: String): String =
     cleanLyricsTrackText(value).lowercase(Locale.ROOT)
-        .replace(Regex("""[^\\p{L}\\p{N}]+"""), " ")
-        .trim().replace(Regex("""\\s+"""), " ")
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+        .trim().replace(Regex("""\s+"""), " ")
 
 internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, result: LyricsLookupResult): Boolean {
     // Preserve meaningful recording qualifiers such as Live, Remix, Acoustic and Remastered.
