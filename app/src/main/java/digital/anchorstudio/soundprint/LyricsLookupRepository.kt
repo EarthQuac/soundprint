@@ -33,6 +33,13 @@ private fun normalizeLyricsMatchText(value: String): String = cleanLyricsTrackTe
     .lowercase(Locale.ROOT)
     .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
     .trim().replace(Regex("""\s+"""), " ")
+private val lyricsRecordingQualifierRegex = Regex(
+    """\\b(live|remix(?:ed)?|acoustic|instrumental|karaoke|demo|remaster(?:ed)?|radio edit|extended|alternate version|sped up|slowed)\\b""",
+    RegexOption.IGNORE_CASE
+)
+private fun lyricsRecordingQualifiers(value: String): Set<String> =
+    lyricsRecordingQualifierRegex.findAll(value).map { it.value.lowercase(Locale.ROOT) }.toSet()
+
 private fun lyricsTokenSimilarity(left: String, right: String): Double {
     val a = left.split(" ").filter { it.isNotBlank() }.toSet()
     val b = right.split(" ").filter { it.isNotBlank() }.toSet()
@@ -45,8 +52,21 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     val fb = normalizeLyricsMatchText(candidate.album); val wb = normalizeLyricsMatchText(album)
     val evidence = mutableListOf<LyricsMatchEvidence>(); var score = 0
     if (wt.isNotBlank()) {
-        val p = when { ft == wt -> 5; ft.isNotBlank() && lyricsTokenSimilarity(ft, wt) >= .60 -> 3; else -> 0 }
-        score += p; evidence += LyricsMatchEvidence("Title", when (p) { 5 -> "Exact match"; 3 -> "Similar wording"; else -> if (ft.isBlank()) "Missing" else "Different" }, p)
+        val qualifierMismatch = lyricsRecordingQualifiers(candidate.title) != lyricsRecordingQualifiers(title)
+        val p = when {
+            ft == wt -> 5
+            qualifierMismatch -> 0
+            ft.isNotBlank() && lyricsTokenSimilarity(ft, wt) >= .60 -> 3
+            else -> 0
+        }
+        score += p
+        evidence += LyricsMatchEvidence("Title", when {
+            p == 5 -> "Exact match"
+            p == 3 -> "Similar wording"
+            qualifierMismatch -> "Different version"
+            ft.isBlank() -> "Missing"
+            else -> "Different"
+        }, p)
     }
     if (wa.isNotBlank() && wa != "unknown artist") {
         val p = when { fa == wa -> 5; fa.isNotBlank() && lyricsTokenSimilarity(fa, wa) >= .60 -> 3; else -> 0 }
