@@ -27,35 +27,51 @@ internal fun cleanLyricsArtist(value: String): String = cleanLyricsTrackText(val
     .replace(Regex("""\s*\((?:feat(?:uring)?\.?|ft\.?|with)\s+[^)]+\)\s*$""", RegexOption.IGNORE_CASE), "")
     .trim()
 
-internal fun scoreLyricsCandidate(
-    candidate: LyricsLookupCandidate,
-    title: String,
-    artist: String,
-    album: String = "",
-    durationMs: Long = 0L
-): Int {
-    fun normalized(value: String) = value.lowercase(Locale.ROOT)
-        .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim().replace(Regex("""\s+"""), " ")
-    val foundTitle = normalized(candidate.title)
-    val wantedTitle = normalized(title)
-    val foundArtist = normalized(candidate.artist)
-    val wantedArtist = normalized(artist)
-    val foundAlbum = normalized(candidate.album)
-    val wantedAlbum = normalized(album)
-    var points = 0
-    if (wantedTitle.isNotBlank() && foundTitle == wantedTitle) points += 5
-    else if (wantedTitle.isNotBlank() && foundTitle.isNotBlank() &&
-        (foundTitle.contains(wantedTitle) || wantedTitle.contains(foundTitle))) points += 3
-    if (wantedArtist.isBlank()) points += 2
-    else if (foundArtist == wantedArtist) points += 5
-    else if (foundArtist.isNotBlank() && (foundArtist.contains(wantedArtist) || wantedArtist.contains(foundArtist))) points += 3
-    if (wantedAlbum.isNotBlank() && foundAlbum == wantedAlbum) points += 1
+internal data class LyricsMatchEvidence(val label: String, val result: String, val points: Int)
+internal data class LyricsMatchAssessment(val score: Int, val maximumScore: Int, val evidence: List<LyricsMatchEvidence>)
+private fun normalizeLyricsMatchText(value: String): String = value.lowercase(Locale.ROOT)
+    .replace(Regex("""\([^)]*\)|\[[^]]*]"""), " ").replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+    .trim().replace(Regex("""\s+"""), " ")
+private fun lyricsTokenSimilarity(left: String, right: String): Double {
+    val a = left.split(" ").filter { it.isNotBlank() }.toSet()
+    val b = right.split(" ").filter { it.isNotBlank() }.toSet()
+    if (a.isEmpty() || b.isEmpty()) return 0.0
+    return a.intersect(b).size.toDouble() / a.union(b).size.toDouble()
+}
+internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: String, artist: String, album: String = "", durationMs: Long = 0L): LyricsMatchAssessment {
+    val ft = normalizeLyricsMatchText(candidate.title); val wt = normalizeLyricsMatchText(title)
+    val fa = normalizeLyricsMatchText(candidate.artist); val wa = normalizeLyricsMatchText(artist)
+    val fb = normalizeLyricsMatchText(candidate.album); val wb = normalizeLyricsMatchText(album)
+    val evidence = mutableListOf<LyricsMatchEvidence>(); var score = 0
+    if (wt.isNotBlank()) {
+        val p = when { ft == wt -> 5; ft.isNotBlank() && lyricsTokenSimilarity(ft, wt) >= .60 -> 3; else -> 0 }
+        score += p; evidence += LyricsMatchEvidence("Title", when (p) { 5 -> "Exact match"; 3 -> "Similar wording"; else -> if (ft.isBlank()) "Missing" else "Different" }, p)
+    }
+    if (wa.isNotBlank() && wa != "unknown artist") {
+        val p = when { fa == wa -> 5; fa.isNotBlank() && lyricsTokenSimilarity(fa, wa) >= .60 -> 3; else -> 0 }
+        score += p; evidence += LyricsMatchEvidence("Artist", when (p) { 5 -> "Exact match"; 3 -> "Similar"; else -> if (fa.isBlank()) "Missing" else "Different artist" }, p)
+    }
+    if (wb.isNotBlank()) {
+        val p = if (fb.isNotBlank() && fb == wb) 1 else 0
+        score += p; evidence += LyricsMatchEvidence("Album", if (p > 0) "Match" else if (fb.isBlank()) "Not supplied" else "Different", p)
+    }
     if (durationMs > 0L && candidate.durationSeconds > 0.0) {
         val delta = abs(candidate.durationSeconds - durationMs / 1000.0)
-        points += when { delta <= 3.0 -> 2; delta <= 8.0 -> 1; else -> 0 }
+        val p = when { delta <= 3.0 -> 2; delta <= 8.0 -> 1; else -> 0 }
+        score += p; evidence += LyricsMatchEvidence("Duration", when { delta <= 3.0 -> "Within 3 seconds"; delta <= 8.0 -> "Within 8 seconds"; else -> "\${delta.toInt()} seconds apart" }, p)
     }
-    if (candidate.syncedLyrics != null) points += 1 else if (candidate.plainLyrics != null) points += 1
-    return points
+    val hasLyrics = !candidate.syncedLyrics.isNullOrBlank() || !candidate.plainLyrics.isNullOrBlank() || candidate.instrumental
+    val lp = if (hasLyrics) 1 else 0; score += lp
+    evidence += LyricsMatchEvidence("Lyrics", when { candidate.instrumental -> "Instrumental record"; candidate.syncedLyrics != null -> "Synced lyrics attached"; candidate.plainLyrics != null -> "Plain lyrics attached"; else -> "Must retrieve" }, lp)
+    return LyricsMatchAssessment(score, 14, evidence)
+}
+internal fun scoreLyricsCandidate(candidate: LyricsLookupCandidate, title: String, artist: String, album: String = "", durationMs: Long = 0L): Int =
+    assessLyricsCandidate(candidate, title, artist, album, durationMs).score
+internal fun lyricsMatchConfidence(score: Int, margin: Int, hasRunnerUp: Boolean): String = when {
+    hasRunnerUp && margin < 2 -> "Ambiguous"
+    score >= 11 && (!hasRunnerUp || margin >= 3) -> "Strong"
+    score >= 8 && (!hasRunnerUp || margin >= 2) -> "Good"
+    else -> "Uncertain"
 }
 
 internal data class LyricsWordTimedResult(val lyrics: String, val source: String)
@@ -214,7 +230,12 @@ data class LyricsLookupResult(
     val durationSeconds: Double = 0.0,
     val instrumental: Boolean = false,
     val hasWordSync: Boolean = false,
-    val lyricsFile: String? = null
+    val lyricsFile: String? = null,
+    val providerTrackId: String? = null,
+    val matchScore: Int = 0,
+    val matchMaximumScore: Int = 14,
+    val matchConfidence: String = "Uncertain",
+    val matchEvidence: List<LyricsMatchEvidence> = emptyList()
 )
 
 data class LyricsLookupCandidate(
@@ -406,7 +427,8 @@ class LyricsLookupRepository(
                         provider = "LRCLIB",
                         instrumental = item.optBoolean("instrumental", false),
                         hasWordSync = item.optBoolean("hasWordSync", false) || wordTimed != null,
-                        lyricsFile = lyricsFile
+                        lyricsFile = lyricsFile,
+                        providerTrackId = item.optString("id").takeIf { it.isNotBlank() && it != "null" }
                     )
                     val key = normalize(trackTitle) + "|" + normalize(trackArtist) + "|" + normalize(candidate.album)
                     val previous = found[key]
@@ -438,6 +460,7 @@ class LyricsLookupRepository(
                         syncedLyrics = null,
                         plainLyrics = null,
                         provider = "Music catalog",
+                        providerTrackId = item.optString("id").takeIf { it.isNotBlank() && it != "null" },
                         releaseYear = extractReleaseYear(
                             item.optString("release_date").ifBlank {
                                 item.optString("releaseDate").ifBlank { albumInfo?.optString("release_date").orEmpty() }
@@ -453,12 +476,31 @@ class LyricsLookupRepository(
         if (successfulRequests == 0 && found.isEmpty()) {
             throw IllegalStateException(lastFailure?.message ?: "Couldn't search for lyrics. Check your connection.")
         }
-        return found.values.sortedWith(
-            compareByDescending<LyricsLookupCandidate> {
-                scoreLyricsCandidate(it, queryTitle, queryArtist, album, durationMs)
-            }.thenByDescending { it.syncedLyrics != null }
-                .thenByDescending { it.plainLyrics != null }
-        ).take(10)
+        val ranked = found.values.map { candidate ->
+            candidate to assessLyricsCandidate(candidate, queryTitle, queryArtist, album, durationMs)
+        }.sortedWith(compareByDescending<Pair<LyricsLookupCandidate, LyricsMatchAssessment>> { it.second.score }
+            .thenByDescending { it.first.syncedLyrics != null }.thenByDescending { it.first.plainLyrics != null })
+        return ranked.take(10).mapIndexed { index, (candidate, assessment) ->
+            val nextScore = ranked.getOrNull(index + 1)?.second?.score
+            val margin = if (index == 0 && nextScore != null) assessment.score - nextScore else Int.MAX_VALUE
+            candidate.copy(matchScore = assessment.score, matchMaximumScore = assessment.maximumScore,
+                matchConfidence = if (index == 0) lyricsMatchConfidence(assessment.score, margin, nextScore != null) else "Ranked",
+                matchEvidence = assessment.evidence)
+        }
+    }
+
+    /** Fetch the exact selected catalogue row; never launch another discovery search. */
+    fun fetchSelectedCandidate(candidate: LyricsLookupCandidate): LyricsLookupResult? {
+        if (candidate.instrumental) return LyricsLookupResult("", candidate.provider, false, candidate.title, candidate.artist, candidate.album,
+            candidate.releaseYear, candidate.durationSeconds, instrumental = true)
+        if (!candidate.providerTrackId.isNullOrBlank() && candidate.provider == "LRCLIB") {
+            runCatching { parseTrack(JSONObject(request(baseUrl.trimEnd('/') + "/get/" + encode(candidate.providerTrackId)))) }
+                .getOrNull()?.let { return it }
+        }
+        val plain = fetchLyricsOvh(candidate.title, candidate.artist)
+        if (!plain.isNullOrBlank()) return LyricsLookupResult(plain, "Lyrics.ovh · selected catalogue match", false,
+            candidate.title, candidate.artist, candidate.album, candidate.releaseYear, candidate.durationSeconds)
+        return null
     }
 
     internal fun fetchWordTimedLyrics(
