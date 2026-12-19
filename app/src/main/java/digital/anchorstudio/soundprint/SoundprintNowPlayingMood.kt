@@ -63,7 +63,7 @@ private data class PlayerMoodChoice(
     val icon: String
 )
 
-// Keep Find by mood bound to the same 17 curated choices used by Discover and Vibe Blender.
+// Find by mood uses the current 17 Discover choices, with Main Moods and Moments kept in separate categories.
 private val playerMoodChoices = SoundprintMood.entries.map { mood ->
     PlayerMoodChoice(
         id = mood.id,
