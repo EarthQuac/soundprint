@@ -115,7 +115,7 @@ async function dashboardData(request, env) {
 
   const url = new URL(request.url);
   const range = url.searchParams.get("range") || "24h";
-  const ranges = { "24h": "24 HOUR", "7d": "7 DAY", "30d": "30 DAY" };
+  const ranges = { "24h": "'24' HOUR", "7d": "'7' DAY", "30d": "'30' DAY" };
   if (!ranges[range]) return json({ error: "invalid_range" }, 400);
 
   const endpoint = "https://api.cloudflare.com/client/v4/accounts/" + (env.ACCOUNT_ID || ACCOUNT_ID) + "/analytics_engine/sql";
@@ -123,12 +123,12 @@ async function dashboardData(request, env) {
   const summarySql =
     "SELECT blob1 AS operation, blob2 AS status, COUNT() AS samples, " +
     "ROUND(AVG(double1), 1) AS average_duration_ms, MAX(double1) AS max_duration_ms " +
-    "FROM soundprint_telemetry WHERE timestamp > NOW() - INTERVAL '" + ranges[range] + "' " +
+    "FROM soundprint_telemetry WHERE timestamp > NOW() - INTERVAL " + ranges[range] + " " +
     "GROUP BY operation, status ORDER BY samples DESC FORMAT JSON";
   const trendSql =
     "SELECT toStartOfHour(timestamp) AS hour, COUNT() AS samples, " +
     "ROUND(AVG(double1), 1) AS average_duration_ms " +
-    "FROM soundprint_telemetry WHERE timestamp > NOW() - INTERVAL '" + ranges[range] + "' " +
+    "FROM soundprint_telemetry WHERE timestamp > NOW() - INTERVAL " + ranges[range] + " " +
     "GROUP BY hour ORDER BY hour FORMAT JSON";
 
   try {
