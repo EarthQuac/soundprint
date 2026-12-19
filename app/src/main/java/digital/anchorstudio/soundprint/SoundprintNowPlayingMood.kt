@@ -63,6 +63,13 @@ private data class PlayerMoodChoice(
     val icon: String
 )
 
+private data class PlayerMoodSnapshot(
+    val tracks: List<MusicTrack>,
+    val profiledTrackIds: Set<String>,
+    val corrections: Map<String, String>,
+    val recommendations: List<Pair<MusicTrack, Float>>
+)
+
 // Find by mood uses the current 17 Discover choices, with Main Moods and Moments kept in separate categories.
 private val playerMoodChoices = SoundprintMood.entries.map { mood ->
     PlayerMoodChoice(
@@ -120,8 +127,9 @@ fun SoundprintNowPlayingMoodSection(
     var selectedMood by remember { mutableStateOf<PlayerMoodChoice?>(null) }
     var selectedMoodCategory by remember { mutableStateOf("Main Mood") }
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
-    var profiles by remember { mutableStateOf(emptyMap<String, ClapMoodProfile>()) }
+    var profiledTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var corrections by remember { mutableStateOf(emptyMap<String, String>()) }
+    var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
     var moodStatus by remember { mutableStateOf<String?>(null) }
     var showSongStatuses by remember { mutableStateOf(false) }
 
@@ -130,34 +138,50 @@ fun SoundprintNowPlayingMoodSection(
         corrections = scanner.moodCorrections()
     }
 
-    // Read the same saved CLAP profiles and correction records used by Discover.
-    // Each completed scan is therefore immediately available here without a second model.
-    LaunchedEffect(library, scanner) {
+    // Stream saved profiles from SQLite and retain only matching tracks, not a second
+    // library-sized map of every profile. These are the same current CLAP2 profiles used by Discover.
+    LaunchedEffect(library, scanner, selectedMood?.id, musicRecommendationsEnabled) {
+        val selectedMoodId = selectedMood?.clapMoodId
         while (true) {
             val snapshot = withContext(Dispatchers.IO) {
                 val songs = library.allSongs()
-                val savedProfiles = songs.mapNotNull { song ->
-                    library.clapMoodProfile(song)?.let { song.id to it }
-                }.toMap()
-                Triple(songs, savedProfiles, scanner.moodCorrections())
+                val savedCorrections = scanner.moodCorrections()
+                val savedProfileIds = LinkedHashSet<String>()
+                val ranked = LinkedHashMap<String, Pair<MusicTrack, Float>>()
+
+                // Manual corrections take precedence over model-generated profile scores.
+                if (musicRecommendationsEnabled && selectedMoodId != null) {
+                    songs.forEach { song ->
+                        val correction = savedCorrections[song.id] ?: return@forEach
+                        clapMoodMatchScore(null, correction, selectedMoodId)
+                            ?.let { ranked[song.id] = song to it }
+                    }
+                }
+
+                library.forEachClapMoodProfile { song, profile ->
+                    savedProfileIds += song.id
+                    if (musicRecommendationsEnabled && selectedMoodId != null && savedCorrections[song.id] == null) {
+                        clapMoodMatchScore(profile, null, selectedMoodId)
+                            ?.let { ranked[song.id] = song to it }
+                    }
+                }
+
+                PlayerMoodSnapshot(
+                    tracks = songs,
+                    profiledTrackIds = savedProfileIds,
+                    corrections = savedCorrections,
+                    recommendations = ranked.values
+                        .sortedWith(compareByDescending<Pair<MusicTrack, Float>> { it.second }
+                            .thenBy { it.first.title }.thenBy { it.first.artist })
+                        .take(30)
+                )
             }
-            tracks = snapshot.first
-            profiles = snapshot.second
-            corrections = snapshot.third
+            tracks = snapshot.tracks
+            profiledTrackIds = snapshot.profiledTrackIds
+            corrections = snapshot.corrections
+            recommendations = snapshot.recommendations
             delay(1400L)
         }
-    }
-
-    val recommendations = remember(musicRecommendationsEnabled, selectedMood, tracks, profiles, corrections) {
-        val selectedMoodId = selectedMood?.clapMoodId
-        if (!musicRecommendationsEnabled || selectedMoodId == null) emptyList()
-        else tracks.mapNotNull { song ->
-            clapMoodMatchScore(
-                profile = profiles[song.id],
-                correction = corrections[song.id],
-                selectedMoodId = selectedMoodId
-            )?.let { song to it }
-        }.sortedByDescending { it.second }.take(30)
     }
     val queueRecommendations = recommendations.filter { it.first.id != currentTrackId }
     val recommendationIds = queueRecommendations.map { it.first.id }
@@ -189,7 +213,7 @@ fun SoundprintNowPlayingMoodSection(
     LaunchedEffect(selectedMood?.id, recommendationIds, scan.pending, scan.running, scan.modelDownloadRequired, scan.failed) {
         val mood = selectedMood ?: return@LaunchedEffect
         val unanalysed = tracks.count { song ->
-            profiles[song.id] == null &&
+            song.id !in profiledTrackIds &&
                 corrections[song.id] == null &&
                 scan.failureMessages[song.id] == null
         }
@@ -209,7 +233,7 @@ fun SoundprintNowPlayingMoodSection(
         }
     }
 
-    val completeCount = tracks.count { profiles.containsKey(it.id) || corrections.containsKey(it.id) }
+    val completeCount = tracks.count { it.id in profiledTrackIds || corrections.containsKey(it.id) }
     val failedCount = tracks.count { scan.failureMessages.containsKey(it.id) }
     val scanningCount = tracks.count { scan.currentTrackId == it.id }
     val pendingCount = (tracks.size - completeCount - failedCount - scanningCount).coerceAtLeast(0)
@@ -487,7 +511,7 @@ fun SoundprintNowPlayingMoodSection(
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                             tracks.forEach { song ->
                                 val failure = scan.failureMessages[song.id]
-                                val isComplete = profiles.containsKey(song.id) || corrections.containsKey(song.id)
+                                val isComplete = song.id in profiledTrackIds || corrections.containsKey(song.id)
                                 val isCurrent = scan.currentTrackId == song.id
                                 val markColor = when {
                                     failure != null -> Color(0xFFD97968)

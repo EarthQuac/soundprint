@@ -758,18 +758,49 @@ class MusicLibraryDatabase(context: Context) :
             }
         }
 
-    /** Streams active tracks with a current, source-validated saved CLAP mood profile. */
+    /**
+     * Streams active tracks joined to their exact current CLAP profile in one indexed query.
+     * The fingerprint join validates source size, modified time, content hash, MIME type and
+     * profile version before JSON is parsed; no per-track follow-up SELECT is needed.
+     */
     fun forEachClapMoodProfile(profileVersion: String, action: (MusicTrack, ClapMoodProfile) -> Unit): Int {
         var visited = 0
         readableDatabase.rawQuery(
-            """SELECT t.* FROM tracks t
+            """SELECT t.*, a.profile_json
+               FROM tracks t
+               INNER JOIN audio_analysis_cache a
+                 ON a.fingerprint = (
+                    'clap:' || t.id || ':' || t.size_bytes || ':' || t.modified_at || ':' ||
+                    COALESCE(t.content_hash,'') || ':' || t.mime_type || ':' || ?
+                 )
+                AND a.source_size = t.size_bytes
+                AND a.source_mime = t.mime_type
                WHERE t.is_available=1
                  AND t.id NOT IN(SELECT track_id FROM soundprint_trash)""",
-            null
+            arrayOf(profileVersion)
         ).use { cursor ->
+            val profileIndex = cursor.getColumnIndexOrThrow("profile_json")
             while (cursor.moveToNext()) {
                 val track = cursor.toMusicTrack()
-                val profile = clapMoodProfile(track, profileVersion) ?: continue
+                val profile = runCatching {
+                    val root = JSONObject(cursor.getString(profileIndex))
+                    require(root.getString("trackId") == track.id)
+                    require(root.getLong("sourceSize") == track.sizeBytes)
+                    require(root.getLong("sourceModifiedAt") == track.modifiedAt)
+                    require(root.optString("contentHash") == track.contentHash.orEmpty())
+                    require(root.getString("modelVersion") == profileVersion)
+                    val scoreJson = root.getJSONObject("scores")
+                    val scores = scoreJson.keys().asSequence().associateWith { scoreJson.getDouble(it).toFloat() }
+                    require(scores.values.all { it.isFinite() && it in 0f..1f })
+                    ClapMoodProfile(
+                        trackId = track.id,
+                        sourceSize = track.sizeBytes,
+                        sourceModifiedAt = track.modifiedAt,
+                        modelVersion = profileVersion,
+                        analyzedAt = root.getLong("analyzedAt"),
+                        scores = scores
+                    )
+                }.getOrNull() ?: continue
                 action(track, profile)
                 visited++
             }

@@ -777,8 +777,15 @@ class MusicLibraryManager(context:Context) {
     fun forEachClapMoodProfile(action:(MusicTrack,ClapMoodProfile)->Unit):Int =
         repository.forEachClapMoodProfile(CLAP_PROFILE_VERSION,action)
     fun clearClapMoodProfile(trackId:String) = repository.clearClapMoodProfile(trackId)
-    fun clapMoodProfiles(tracks:List<MusicTrack> = repository.tracks()):Map<String,ClapMoodProfile> =
-        tracks.mapNotNull { track -> repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)?.let { track.id to it } }.toMap()
+    fun clapMoodProfiles(tracks:List<MusicTrack> = repository.tracks()):Map<String,ClapMoodProfile> {
+        if (tracks.isEmpty()) return emptyMap()
+        val requestedIds = tracks.asSequence().map { it.id }.toHashSet()
+        val profiles = LinkedHashMap<String,ClapMoodProfile>()
+        repository.forEachClapMoodProfile(CLAP_PROFILE_VERSION) { track, profile ->
+            if (track.id in requestedIds) profiles[track.id] = profile
+        }
+        return profiles
+    }
     fun clapAudioRuleProfiles(tracks:List<MusicTrack> = repository.tracks()):Map<String,AudioRuleProfile> {
         val result = clapMoodProfiles(tracks).mapValues { (_, profile) ->
             // CLAP2 stores every credible new-vibe similarity in (cosine + 1) / 2

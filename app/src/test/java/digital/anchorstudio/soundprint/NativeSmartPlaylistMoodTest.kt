@@ -1,11 +1,20 @@
 package digital.anchorstudio.soundprint
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 
 class NativeSmartPlaylistMoodTest {
+    @Test fun smartPlaylistMoodChoicesUseOnlyTheCurrentDiscoverCatalog() {
+        assertEquals(SoundprintMood.entries.map { it.id to it.title }, smartPlaylistMoodOptions)
+        assertTrue(smartPlaylistMoodOptions.any { it.first == "romantic" })
+        assertFalse(smartPlaylistMoodOptions.any { it.first == "nostalgic" })
+        assertFalse(smartPlaylistMoodOptions.any { it.first == "dreamy" })
+        assertFalse(smartPlaylistMoodOptions.any { it.first == "angry" })
+    }
+
     private fun track(uri: String) = MusicTrack(
         id = UUID.nameUUIDFromBytes(uri.toByteArray()).toString(),
         uri = uri, title = uri.substringAfterLast('/'), artist = "Artist", album = "Album",
