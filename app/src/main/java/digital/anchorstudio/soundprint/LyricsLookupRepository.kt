@@ -27,7 +27,7 @@ internal fun cleanLyricsArtist(value: String): String = cleanLyricsTrackText(val
     .replace(Regex("""\s*\((?:feat(?:uring)?\.?|ft\.?|with)\s+[^)]+\)\s*$""", RegexOption.IGNORE_CASE), "")
     .trim()
 
-internal data class LyricsMatchEvidence(val label: String, val result: String, val points: Int)
+data class LyricsMatchEvidence(val label: String, val result: String, val points: Int)
 internal data class LyricsMatchAssessment(val score: Int, val maximumScore: Int, val evidence: List<LyricsMatchEvidence>)
 private fun normalizeLyricsMatchText(value: String): String = value.lowercase(Locale.ROOT)
     .replace(Regex("""\([^)]*\)|\[[^]]*]"""), " ").replace(Regex("""[^\p{L}\p{N}]+"""), " ")
