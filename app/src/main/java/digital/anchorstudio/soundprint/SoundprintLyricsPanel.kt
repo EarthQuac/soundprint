@@ -189,7 +189,7 @@ internal fun regroupSoundprintLyricFragments(lines: List<SoundprintLyricLine>): 
         val nextIsPronounI = firstWord == "I" || firstWord.startsWith("I'") || firstWord.startsWith("I\u2019")
         return words >= maxWords || chars >= maxChars ||
             next.timeMs - previous.timeMs >= pauseMs ||
-            (words >= 3 && previous.text.trimEnd().lastOrNull() in ".!?,;:…") ||
+            (words >= 3 && previous.text.trimEnd().lastOrNull()?.let { it in ".!?,;:…" } == true) ||
             (words >= 4 && !nextIsPronounI && firstWord.firstOrNull()?.isUpperCase() == true)
     }
 
