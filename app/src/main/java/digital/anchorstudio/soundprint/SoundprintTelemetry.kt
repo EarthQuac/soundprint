@@ -15,7 +15,6 @@ import io.opentelemetry.sdk.trace.export.SpanExporter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
-import java.util.Collection
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
@@ -80,7 +79,7 @@ internal object SoundprintTelemetry {
                 val previous = sdk
                 sdk = null
                 tracer = io.opentelemetry.api.trace.TracerProvider.noop().get("soundprint")
-                previous?.tracerProvider?.shutdown()
+                previous?.tracerProvider?.close()
             }
         }
     }
@@ -105,7 +104,7 @@ internal object SoundprintTelemetry {
     }
 
     private class CloudflareSpanExporter : SpanExporter {
-        override fun export(spans: Collection<SpanData>): CompletableResultCode {
+        override fun export(spans: MutableCollection<SpanData>): CompletableResultCode {
             if (spans.isEmpty()) return CompletableResultCode.ofSuccess()
             var connection: HttpURLConnection? = null
             return try {
