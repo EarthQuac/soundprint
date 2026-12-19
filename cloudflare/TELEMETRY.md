@@ -4,7 +4,7 @@ Soundprint uses an optional OpenTelemetry tracing SDK. Collection is disabled by
 
 ## Cloudflare deployment
 
-The dedicated `soundprint-telemetry` Worker receives bounded JSON span batches at `/telemetry/v1/spans` and writes aggregate timing/status dimensions to the `soundprint_telemetry` Workers Analytics Engine dataset. The Android app instruments startup restoration, playback starts, offline CLAP analysis, device and watched-folder scans, queued folder/file/URL imports, and lyrics search/discovery.
+The dedicated `soundprint-telemetry` Worker receives bounded JSON span batches at `/telemetry/v1/spans` and writes aggregate timing/status dimensions to the `soundprint_telemetry` Workers Analytics Engine dataset. The Android app instruments cached Pro-entitlement startup restoration, playback request dispatch, offline CLAP analysis, device and watched-folder scans, queued folder/file/URL imports, and lyrics search/discovery.
 
 - Binding: `SOUNDPRINT_TELEMETRY`
 - Dataset: `soundprint_telemetry`
