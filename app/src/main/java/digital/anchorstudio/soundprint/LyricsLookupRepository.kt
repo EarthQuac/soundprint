@@ -94,7 +94,7 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     }
     val hasLyrics = !candidate.syncedLyrics.isNullOrBlank() || !candidate.plainLyrics.isNullOrBlank() || candidate.instrumental
     val lp = if (hasLyrics) 1 else 0; score += lp
-    evidence += LyricsMatchEvidence("Lyrics", when { candidate.instrumental -> "Instrumental record"; candidate.syncedLyrics != null -> "Synced lyrics attached"; candidate.plainLyrics != null -> "Plain lyrics attached"; else -> "Must retrieve" }, lp)
+    evidence += LyricsMatchEvidence("Lyrics", when { candidate.instrumental -> "Instrumental record"; !candidate.syncedLyrics.isNullOrBlank() -> "Synced lyrics attached"; !candidate.plainLyrics.isNullOrBlank() -> "Plain lyrics attached"; else -> "Must retrieve" }, lp)
     val maximum = (if (wt.isNotBlank()) 5 else 0) + (if (wa.isNotBlank() && wa != "unknown artist") 5 else 0) +
         (if (wb.isNotBlank()) 1 else 0) + (if (durationMs > 0L) 2 else 0) + 1
     return LyricsMatchAssessment(score, maximum, evidence)
@@ -108,7 +108,7 @@ private fun normalizeSelectedRecordingIdentity(value: String): String =
 
 internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, result: LyricsLookupResult): Boolean {
     // Preserve meaningful recording qualifiers such as Live, Remix, Acoustic and Remastered.
-    // The looser ranking normalizer intentionally strips bracketed text; it is unsafe for identity.
+    // Identity requires full normalized equality, not the looser token-overlap ranking score.
     if (normalizeSelectedRecordingIdentity(result.matchedTitle) != normalizeSelectedRecordingIdentity(candidate.title)) return false
     if (normalizeSelectedRecordingIdentity(result.matchedArtist) != normalizeSelectedRecordingIdentity(candidate.artist)) return false
     if (candidate.album.isNotBlank() && result.matchedAlbum.isNotBlank() &&
