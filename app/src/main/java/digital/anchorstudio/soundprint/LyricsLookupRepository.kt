@@ -79,7 +79,8 @@ internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, re
     return true
 }
 
-internal fun lyricsMatchConfidence(score: Int, margin: Int, hasRunnerUp: Boolean): String = when {
+internal fun lyricsMatchConfidence(score: Int, margin: Int, hasRunnerUp: Boolean, hasIdentityMismatch: Boolean = false): String = when {
+    hasIdentityMismatch -> "Uncertain"
     hasRunnerUp && margin < 2 -> "Ambiguous"
     score >= 11 && (!hasRunnerUp || margin >= 3) -> "Strong"
     score >= 8 && (!hasRunnerUp || margin >= 2) -> "Good"
@@ -496,7 +497,10 @@ class LyricsLookupRepository(
             val nextScore = ranked.getOrNull(index + 1)?.second?.score
             val margin = if (index == 0 && nextScore != null) assessment.score - nextScore else Int.MAX_VALUE
             candidate.copy(matchScore = assessment.score, matchMaximumScore = assessment.maximumScore,
-                matchConfidence = lyricsMatchConfidence(assessment.score, margin, nextScore != null),
+                matchConfidence = lyricsMatchConfidence(
+                    assessment.score, margin, nextScore != null,
+                    assessment.evidence.any { it.result == "Different" || it.result == "Different artist" }
+                ),
                 matchEvidence = assessment.evidence)
         }
     }
