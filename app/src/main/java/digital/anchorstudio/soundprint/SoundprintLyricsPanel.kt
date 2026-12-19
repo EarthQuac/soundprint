@@ -492,13 +492,18 @@ fun SoundprintLyricsPanel(
                             hasWordSync = candidate.hasWordSync,
                             lyricsFile = candidate.lyricsFile
                         )
-                    } else {
-                        repository.search(
-                            candidate?.title ?: title,
-                            candidate?.artist ?: artist,
-                            candidate?.album ?: album,
-                            if (candidate != null && candidate.durationSeconds > 0.0) (candidate.durationSeconds * 1000).toLong() else duration
+                    } else if (candidate != null) {
+                        // First retrieve from the exact catalogue row the listener chose.
+                        // Only fall back to a fresh, tightly-scoped lookup if that provider
+                        // cannot resolve the selected record directly.
+                        repository.fetchSelectedCandidate(candidate) ?: repository.search(
+                            candidate.title,
+                            candidate.artist,
+                            candidate.album,
+                            if (candidate.durationSeconds > 0.0) (candidate.durationSeconds * 1000).toLong() else duration
                         )
+                    } else {
+                        repository.search(title, artist, album, duration)
                     }
                 }
                 if (requestId != lookupRequestId) return@launch
@@ -1052,18 +1057,7 @@ Column(
                 if (matches.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         matches.forEachIndexed { index, match ->
-                            val evidence = buildList {
-                                if (title.isNotBlank() && match.title.equals(title, true)) add("Title ✓")
-                                else if (title.isNotBlank() && (match.title.contains(title, true) || title.contains(match.title, true))) add("Title similar")
-                                if (artist.isNotBlank() && !artist.equals("Unknown artist", true) && match.artist.equals(artist, true)) add("Artist ✓")
-                                else if (artist.isNotBlank() && !artist.equals("Unknown artist", true) && (match.artist.contains(artist, true) || artist.contains(match.artist, true))) add("Artist similar")
-                                if (album.isNotBlank() && match.album.equals(album, true)) add("Album ✓")
-                                if (duration > 0L && match.durationSeconds > 0.0) {
-                                    val delta = abs(match.durationSeconds - duration / 1000.0)
-                                    if (delta <= 3.0) add("Duration match")
-                                    else add("Duration ${if (match.durationSeconds > duration / 1000.0) "+" else ""}${(match.durationSeconds - duration / 1000.0).toInt()}s")
-                                }
-                            }
+                            val evidence = match.matchEvidence
                             Column(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                     
@@ -1086,11 +1080,46 @@ Column(
                                         (if (match.durationSeconds > 0) " · ${soundprintLyricClock((match.durationSeconds * 1000).toLong())}" else ""),
                                     Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Text(
-                                    if (evidence.isNotEmpty()) evidence.joinToString(" · ") else "Limited metadata to verify this match",
-                                    Modifier.padding(top = 6.dp), fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Match score",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        "${match.matchScore} / ${match.matchMaximumScore}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        if (index == 0) match.matchConfidence else "Ranked",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = when (match.matchConfidence) {
+                                            "Strong" -> Color(0xFF16865B)
+                                            "Ambiguous" -> MaterialTheme.colorScheme.tertiary
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                evidence.forEach { item ->
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(top = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(item.label, Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(item.result, fontSize = 10.sp, color = if (item.points > 0) Color(0xFF16865B) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (item.points > 0) {
+                                            Text("  +${item.points}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
                                 Text(
                                     when {
                                         match.syncedLyrics != null -> "Synced lyrics available"
