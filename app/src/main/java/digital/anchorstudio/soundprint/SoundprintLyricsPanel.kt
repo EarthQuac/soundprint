@@ -481,7 +481,7 @@ fun SoundprintLyricsPanel(
         scope.launch {
             try {
                 val found = withContext(Dispatchers.IO) {
-                    if (candidate?.syncedLyrics != null || candidate?.plainLyrics != null) {
+                    if (!candidate?.syncedLyrics.isNullOrBlank() || !candidate?.plainLyrics.isNullOrBlank()) {
                         LyricsLookupResult(
                             lyrics = candidate.syncedLyrics ?: candidate.plainLyrics.orEmpty(),
                             source = candidate.provider,
@@ -1086,7 +1086,7 @@ Column(
                                     Text(match.title, Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (index == 0) {
                                         Text(
-                                            "Strongest match",
+                                            if (match.matchConfidence == "Strong" || match.matchConfidence == "Good") "Strongest match" else "Top result",
                                             fontSize = 10.sp,
                                             color = Color(0xFF16865B),
                                             fontWeight = FontWeight.SemiBold
@@ -1140,12 +1140,13 @@ Column(
                                 }
                                 Text(
                                     when {
-                                        match.syncedLyrics != null -> "Synced lyrics available"
-                                        match.plainLyrics != null -> "Plain lyrics available"
+                                        match.instrumental -> "Instrumental recording"
+                                        !match.syncedLyrics.isNullOrBlank() -> "Synced lyrics available"
+                                        !match.plainLyrics.isNullOrBlank() -> "Plain lyrics available"
                                         else -> "Lyrics will be fetched after selection"
                                     },
                                     Modifier.padding(top = 5.dp), fontSize = 10.sp,
-                                    color = if (match.syncedLyrics != null || match.plainLyrics != null) Color(0xFF16865B) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (!match.syncedLyrics.isNullOrBlank() || !match.plainLyrics.isNullOrBlank()) Color(0xFF16865B) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
