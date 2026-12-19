@@ -123,6 +123,26 @@ private fun normalizeSelectedRecordingIdentity(value: String): String =
         .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
         .trim().replace(Regex("""\s+"""), " ")
 
+internal fun lyricsSearchIdentityCompatible(result: LyricsLookupResult, title: String, artist: String): Boolean {
+    val assessment = assessLyricsCandidate(
+        LyricsLookupCandidate(
+            title = result.matchedTitle,
+            artist = result.matchedArtist,
+            album = result.matchedAlbum,
+            durationSeconds = result.durationSeconds,
+            syncedLyrics = result.lyrics.takeIf { result.synced },
+            plainLyrics = result.lyrics.takeIf { !result.synced && it.isNotBlank() },
+            instrumental = result.instrumental
+        ),
+        title,
+        artist
+    )
+    val titleEvidence = assessment.evidence.firstOrNull { it.label == "Title" }
+    val artistEvidence = assessment.evidence.firstOrNull { it.label == "Artist" }
+    return (titleEvidence?.points ?: 0) >= 3 &&
+        (artist.isBlank() || (artistEvidence?.points ?: 0) >= 3)
+}
+
 internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, result: LyricsLookupResult): Boolean {
     // Preserve meaningful recording qualifiers such as Live, Remix, Acoustic and Remastered.
     // Identity requires full normalized equality, not the looser token-overlap ranking score.
@@ -446,7 +466,11 @@ class LyricsLookupRepository(
             }
         }
 
-        val best = candidates.maxByOrNull { it.first }
+        // Never let a high duration/album score compensate for a different artist
+        // or a different recording title.
+        val best = candidates
+            .filter { (_, result) -> lyricsSearchIdentityCompatible(result, cleanTitle, cleanArtist) }
+            .maxByOrNull { it.first }
         if (best != null && best.first >= 7) return best.second
 
         // LRCLIB does not cover every recording. Try Lyrics.ovh's direct endpoint
