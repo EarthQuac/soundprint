@@ -79,12 +79,21 @@ internal fun matchesSelectedLyricsRecording(candidate: LyricsLookupCandidate, re
     return true
 }
 
-internal fun lyricsMatchConfidence(score: Int, margin: Int, hasRunnerUp: Boolean, hasIdentityMismatch: Boolean = false): String = when {
-    hasIdentityMismatch -> "Uncertain"
-    hasRunnerUp && margin < 2 -> "Ambiguous"
-    score >= 11 && (!hasRunnerUp || margin >= 3) -> "Strong"
-    score >= 8 && (!hasRunnerUp || margin >= 2) -> "Good"
-    else -> "Uncertain"
+internal fun lyricsMatchConfidence(
+    score: Int,
+    margin: Int,
+    hasRunnerUp: Boolean,
+    hasIdentityMismatch: Boolean = false,
+    maximumScore: Int = 14
+): String {
+    val ratio = if (maximumScore > 0) score.toDouble() / maximumScore.toDouble() else 0.0
+    return when {
+        hasIdentityMismatch -> "Uncertain"
+        hasRunnerUp && margin < 2 -> "Ambiguous"
+        ratio >= 0.85 && (!hasRunnerUp || margin >= 2) -> "Strong"
+        ratio >= 0.60 && (!hasRunnerUp || margin >= 1) -> "Good"
+        else -> "Uncertain"
+    }
 }
 
 internal data class LyricsWordTimedResult(val lyrics: String, val source: String)
@@ -499,7 +508,8 @@ class LyricsLookupRepository(
             candidate.copy(matchScore = assessment.score, matchMaximumScore = assessment.maximumScore,
                 matchConfidence = lyricsMatchConfidence(
                     assessment.score, margin, nextScore != null,
-                    assessment.evidence.any { it.result == "Different" || it.result == "Different artist" }
+                    assessment.evidence.any { it.result == "Different" || it.result == "Different artist" },
+                    assessment.maximumScore
                 ),
                 matchEvidence = assessment.evidence)
         }
