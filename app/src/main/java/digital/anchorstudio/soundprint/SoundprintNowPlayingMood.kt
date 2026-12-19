@@ -147,14 +147,24 @@ fun SoundprintNowPlayingMoodSection(
                 val songs = library.allSongs()
                 val savedCorrections = scanner.moodCorrections()
                 val savedProfileIds = LinkedHashSet<String>()
-                val ranked = LinkedHashMap<String, Pair<MusicTrack, Float>>()
+                val ordering = compareBy<Pair<MusicTrack, Float>> { it.second }
+                    .thenByDescending { it.first.title }
+                val topMatches = java.util.PriorityQueue<Pair<MusicTrack, Float>>(30, ordering)
+                fun retainMatch(song: MusicTrack, score: Float) {
+                    val candidate = song to score
+                    if (topMatches.size < 30) topMatches.add(candidate)
+                    else if (ordering.compare(candidate, topMatches.peek()) > 0) {
+                        topMatches.poll()
+                        topMatches.add(candidate)
+                    }
+                }
 
                 // Manual corrections take precedence over model-generated profile scores.
                 if (musicRecommendationsEnabled && selectedMoodId != null) {
                     songs.forEach { song ->
                         val correction = savedCorrections[song.id] ?: return@forEach
                         clapMoodMatchScore(null, correction, selectedMoodId)
-                            ?.let { ranked[song.id] = song to it }
+                            ?.let { retainMatch(song, it) }
                     }
                 }
 
@@ -162,7 +172,7 @@ fun SoundprintNowPlayingMoodSection(
                     savedProfileIds += song.id
                     if (musicRecommendationsEnabled && selectedMoodId != null && savedCorrections[song.id] == null) {
                         clapMoodMatchScore(profile, null, selectedMoodId)
-                            ?.let { ranked[song.id] = song to it }
+                            ?.let { retainMatch(song, it) }
                     }
                 }
 
@@ -170,10 +180,9 @@ fun SoundprintNowPlayingMoodSection(
                     tracks = songs,
                     profiledTrackIds = savedProfileIds,
                     corrections = savedCorrections,
-                    recommendations = ranked.values
+                    recommendations = topMatches.toList()
                         .sortedWith(compareByDescending<Pair<MusicTrack, Float>> { it.second }
                             .thenBy { it.first.title }.thenBy { it.first.artist })
-                        .take(30)
                 )
             }
             tracks = snapshot.tracks
