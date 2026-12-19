@@ -320,8 +320,10 @@ class MainActivity : ComponentActivity() {
         val systemSplash = installSplashScreen()
         systemSplash.setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
+        // Telemetry is strictly opt-in and its exporter runs on the SDK batch worker, never the audio thread.
+        SoundprintTelemetry.setEnabled(applicationContext, SoundprintTelemetry.isEnabled(applicationContext))
         // Restore the last server-verified account-bound Pro grant before Compose evaluates gates.
-        SoundprintProGate.restoreCached(applicationContext)
+        SoundprintTelemetry.record("app.startup") { SoundprintProGate.restoreCached(applicationContext) }
         SoundprintTimeAwareIntelligence.schedule(applicationContext)
         cleanupRetiredAudioSeparationData()
         handleAccountReturnIntent(intent)
@@ -3883,6 +3885,9 @@ private fun SettingsScreen(
     val lockScreenPrefs by SoundprintPreferences.themeSettings(settingsContext).collectAsState(
         initial = SoundprintThemeSettings(lockScreenPlayerEnabled = false)
     )
+    var telemetryEnabled by remember(settingsContext) {
+        mutableStateOf(SoundprintTelemetry.isEnabled(settingsContext))
+    }
     val artworkPreferences = remember(settingsContext) { settingsContext.getSharedPreferences("soundprint_native_preferences", 0) }
     val playbackPrefs = remember(settingsContext) { settingsContext.getSharedPreferences("soundprint_playback_options", 0) }
     var gapless by remember { mutableStateOf(playbackPrefs.getBoolean("gapless_enabled", false)) }
@@ -3937,7 +3942,7 @@ private fun SettingsScreen(
         soundprintSearchMatches(needle, *words)
     val settingRequesters = remember {
         listOf(
-            "theme", "palette", "lock-screen-player", "gapless", "fade", "loudness", "equalizer", "crossfade", "lyrics-autofill", "mood-scan",
+            "theme", "palette", "lock-screen-player", "telemetry", "gapless", "fade", "loudness", "equalizer", "crossfade", "lyrics-autofill", "mood-scan",
             "resume", "remember-position", "double-tap", "replace-queue", "auto-add",
             "folder-watch", "history-enabled", "music-recommendations", "playlist-recommendations",
             "automatic-playlists", "background-activity", "custom-artwork", "your-music", "rescan", "tag-editor",
@@ -4511,6 +4516,19 @@ private fun SettingsScreen(
                     SettingsActionRow("Soundprint Pro", "Explore Pro features", "View Pro", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("pro")), onClick = onOpenPro)
                     SettingsActionRow("About & Legal", "Privacy, Terms, Pro terms, refunds and copyright", "View policies", onClick = { policiesOpen = true })
                     SettingsActionRow("Version", "Soundprint 1.0 · offline-first player", "1.0.0", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("version")))
+                }
+            }
+            if (matches("diagnostics telemetry anonymous performance error reports privacy")) {
+                SettingsSection("DIAGNOSTICS") {
+                    SettingsToggleRow(
+                        "Share anonymous diagnostics",
+                        "Send limited app operation timings and error status to help improve Soundprint. No song titles, file paths, account details, device identifiers or listening history are sent.",
+                        telemetryEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("telemetry"))
+                    ) { enabled ->
+                        telemetryEnabled = enabled
+                        SoundprintTelemetry.setEnabled(settingsContext, enabled)
+                    }
                 }
             }
         }
