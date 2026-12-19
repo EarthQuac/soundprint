@@ -58,12 +58,14 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     if (durationMs > 0L && candidate.durationSeconds > 0.0) {
         val delta = abs(candidate.durationSeconds - durationMs / 1000.0)
         val p = when { delta <= 3.0 -> 2; delta <= 8.0 -> 1; else -> 0 }
-        score += p; evidence += LyricsMatchEvidence("Duration", when { delta <= 3.0 -> "Within 3 seconds"; delta <= 8.0 -> "Within 8 seconds"; else -> "\${delta.toInt()} seconds apart" }, p)
+        score += p; evidence += LyricsMatchEvidence("Duration", when { delta <= 3.0 -> "Within 3 seconds"; delta <= 8.0 -> "Within 8 seconds"; else -> "${delta.toInt()} seconds apart" }, p)
     }
     val hasLyrics = !candidate.syncedLyrics.isNullOrBlank() || !candidate.plainLyrics.isNullOrBlank() || candidate.instrumental
     val lp = if (hasLyrics) 1 else 0; score += lp
     evidence += LyricsMatchEvidence("Lyrics", when { candidate.instrumental -> "Instrumental record"; candidate.syncedLyrics != null -> "Synced lyrics attached"; candidate.plainLyrics != null -> "Plain lyrics attached"; else -> "Must retrieve" }, lp)
-    return LyricsMatchAssessment(score, 14, evidence)
+    val maximum = 5 + (if (wa.isNotBlank() && wa != "unknown artist") 5 else 0) +
+        (if (wb.isNotBlank()) 1 else 0) + (if (durationMs > 0L && candidate.durationSeconds > 0.0) 2 else 0) + 1
+    return LyricsMatchAssessment(score, maximum, evidence)
 }
 internal fun scoreLyricsCandidate(candidate: LyricsLookupCandidate, title: String, artist: String, album: String = "", durationMs: Long = 0L): Int =
     assessLyricsCandidate(candidate, title, artist, album, durationMs).score
@@ -231,11 +233,6 @@ data class LyricsLookupResult(
     val instrumental: Boolean = false,
     val hasWordSync: Boolean = false,
     val lyricsFile: String? = null,
-    val providerTrackId: String? = null,
-    val matchScore: Int = 0,
-    val matchMaximumScore: Int = 14,
-    val matchConfidence: String = "Uncertain",
-    val matchEvidence: List<LyricsMatchEvidence> = emptyList()
 )
 
 data class LyricsLookupCandidate(
@@ -249,7 +246,12 @@ data class LyricsLookupCandidate(
     val releaseYear: Int = 0,
     val instrumental: Boolean = false,
     val hasWordSync: Boolean = false,
-    val lyricsFile: String? = null
+    val lyricsFile: String? = null,
+    val providerTrackId: String? = null,
+    val matchScore: Int = 0,
+    val matchMaximumScore: Int = 14,
+    val matchConfidence: String = "Uncertain",
+    val matchEvidence: List<LyricsMatchEvidence> = emptyList()
 )
 
 /**
