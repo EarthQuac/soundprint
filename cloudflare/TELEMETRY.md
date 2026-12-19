@@ -29,7 +29,7 @@ ORDER BY samples DESC
 ## Privacy and playback guarantees
 
 - Opt-in is off by default.
-- Disabling diagnostics shuts down the SDK provider.
+- Disabling diagnostics shuts down the SDK provider and discards queued batches instead of flushing them after opt-out.
 - Export runs through the OpenTelemetry batch processor, never on the playback/audio thread.
 - Export failures are best-effort and must not interrupt playback or other app operations.
 - Do not add song names, artists, file paths, listening history, authentication data or user identifiers to telemetry.
