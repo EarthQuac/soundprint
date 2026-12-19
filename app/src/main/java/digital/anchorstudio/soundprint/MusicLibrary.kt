@@ -1953,6 +1953,10 @@ class MusicLibraryRepository(context:Context) {
     fun clapAudioEmbeddings(modelVersion: String): Map<String, FloatArray> = db.clapEmbeddings(modelVersion)
     fun forEachClapAudioEmbedding(modelVersion: String, action: (MusicTrack, FloatArray) -> Unit): Int =
         db.forEachClapEmbedding(modelVersion, action)
+    fun forEachClapMoodProfile(
+        profileVersion: String,
+        action: (MusicTrack, ClapMoodProfile) -> Unit
+    ): Int = db.forEachClapMoodProfile(profileVersion, action)
 
     fun clapMoodProfile(track:MusicTrack,modelVersion:String):ClapMoodProfile? {
         val key="clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:${track.contentHash.orEmpty()}:${track.mimeType}:$modelVersion"

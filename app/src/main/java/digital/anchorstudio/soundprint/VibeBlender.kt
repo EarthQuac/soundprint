@@ -15,10 +15,6 @@ data class VibeBlendEvaluation(
 )
 
 /**
- * Builds on-device playlists from saved, source-validated CLAP2 mood profiles.
- * Vibe Blender accepts only the nine current Main Moods; Moments stay in Discover.
- */
-/**
  * Weighted mean of the selected Main Mood cosine similarities stored in a song's
  * current CLAP profile, normalized by the magnitude of the combined mood vector.
  * Missing scores contribute neutral (zero) similarity so a track can still match
@@ -45,6 +41,10 @@ internal fun weightedMainMoodProfileScore(
         .toFloat().takeIf(Float::isFinite)?.coerceIn(-1f, 1f)
 }
 
+/**
+ * Builds on-device playlists from saved, source-validated CLAP2 mood profiles.
+ * Vibe Blender accepts only the nine current Main Moods; Moments stay in Discover.
+ */
 class VibeBlender(
     context: Context,
     private val library: MusicLibraryManager
