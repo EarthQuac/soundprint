@@ -49,6 +49,44 @@ internal fun hasUnprocessedAuraDspReset(currentGeneration: Int, handledGeneratio
 internal fun shouldApplySoundprintEq(enabled: Boolean, compareReference: Boolean): Boolean =
     enabled && !compareReference
 
+/** Auto-EQ preference keys are scoped to one track, independently of EQ memory scope. */
+internal fun soundprintAutoEqPreferenceKey(trackId: String): String =
+    "audio_lab_auto_song:$trackId"
+
+/**
+ * Per-mood ten-band EQ offsets. Values use the EQ fader range (-1..1), where 1 is +12 dB.
+ * Each CLAP2 main mood and moment has its own tonal contour; no artist or genre state is stored.
+ */
+private val SOUNDPRINT_AUTO_EQ_CURVES = mapOf(
+    "work_out" to listOf(0.12f, 0.20f, 0.16f, 0.05f, -0.04f, 0.04f, 0.14f, 0.16f, 0.08f, 0.02f),
+    "feel_good" to listOf(0.08f, 0.11f, 0.08f, 0.04f, 0.02f, 0.05f, 0.10f, 0.11f, 0.07f, 0.04f),
+    "energize" to listOf(0.12f, 0.18f, 0.14f, 0.04f, -0.05f, 0.02f, 0.12f, 0.18f, 0.14f, 0.08f),
+    "romantic" to listOf(0.09f, 0.12f, 0.09f, 0.08f, 0.04f, 0.07f, 0.10f, 0.08f, 0.03f, -0.02f),
+    "focus" to listOf(-0.08f, -0.06f, -0.03f, 0.02f, 0.05f, 0.09f, 0.11f, 0.08f, 0.02f, -0.03f),
+    "sleep" to listOf(-0.08f, -0.06f, -0.03f, 0.02f, 0.03f, 0.01f, -0.04f, -0.09f, -0.13f, -0.16f),
+    "peaceful" to listOf(0.04f, 0.06f, 0.06f, 0.05f, 0.03f, 0.02f, -0.01f, -0.04f, -0.07f, -0.09f),
+    "sad_melancholy" to listOf(0.06f, 0.08f, 0.07f, 0.04f, 0.02f, 0f, -0.03f, -0.07f, -0.10f, -0.12f),
+    "party" to listOf(0.17f, 0.20f, 0.14f, 0.02f, -0.06f, 0.02f, 0.11f, 0.17f, 0.15f, 0.10f),
+    "hype" to listOf(0.19f, 0.22f, 0.16f, 0.04f, -0.07f, 0.03f, 0.15f, 0.19f, 0.14f, 0.07f),
+    "morning_run" to listOf(0.13f, 0.19f, 0.15f, 0.05f, -0.02f, 0.06f, 0.14f, 0.14f, 0.09f, 0.04f),
+    "after_work" to listOf(0.08f, 0.10f, 0.08f, 0.06f, 0.04f, 0.04f, 0.02f, -0.02f, -0.06f, -0.08f),
+    "rainy_night_drive" to listOf(0.09f, 0.11f, 0.08f, 0.03f, 0.02f, 0.02f, 0f, -0.04f, -0.08f, -0.11f),
+    "night_walking" to listOf(0.08f, 0.12f, 0.10f, 0.06f, 0.03f, 0.04f, 0.06f, 0.02f, -0.03f, -0.06f),
+    "road_trip" to listOf(0.10f, 0.14f, 0.10f, 0.02f, -0.02f, 0.05f, 0.11f, 0.12f, 0.08f, 0.04f),
+    "studying" to listOf(-0.07f, -0.05f, -0.02f, 0.03f, 0.06f, 0.08f, 0.06f, 0.01f, -0.05f, -0.08f),
+    "winding_down" to listOf(0.06f, 0.08f, 0.07f, 0.06f, 0.04f, 0.02f, -0.02f, -0.06f, -0.10f, -0.13f)
+)
+
+internal fun soundprintAutoEqCurve(moodId: String?): List<Float> =
+    moodId?.let(SOUNDPRINT_AUTO_EQ_CURVES::get) ?: List(10) { 0f }
+
+internal fun soundprintAutoEqEffectiveLevels(manualLevels: List<Float>, autoEqCurve: List<Float>): List<Float> =
+    List(10) { index ->
+        val manual = manualLevels.getOrNull(index)?.takeIf(Float::isFinite) ?: 0f
+        val automatic = autoEqCurve.getOrNull(index)?.takeIf(Float::isFinite) ?: 0f
+        (manual + automatic).coerceIn(-1f, 1f)
+    }
+
 internal fun soundprintEqBandGainDb(
     enabled: Boolean,
     level: Float,

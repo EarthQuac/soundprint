@@ -359,7 +359,9 @@ fun SoundprintNowPlayingScreen(
     var customEqPresets by remember { mutableStateOf(decodeCustomEqPresets(playbackOptionsPrefs.getString("audio_lab_custom_presets", null))) }
     var newEqPresetName by remember { mutableStateOf("") }
     var eqCompareReference by remember { mutableStateOf(false) }
-    var autoEqEnabled by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("audio_lab_auto", false)) }
+    var autoEqEnabled by remember(trackId) {
+        mutableStateOf(playbackOptionsPrefs.getBoolean(soundprintAutoEqPreferenceKey(trackId), false))
+    }
     var outputRoute by remember { mutableStateOf("speaker") }
     var loadedEqProfileKey by remember { mutableStateOf("") }
     var eqMemoryScope by remember { mutableStateOf(playbackOptionsPrefs.getString("audio_lab_memory_scope", "Song") ?: "Song") }
@@ -421,8 +423,9 @@ fun SoundprintNowPlayingScreen(
     DisposableEffect(Unit) {
         onDispose { playbackOptionsPrefs.edit().putBoolean("audio_lab_ab_reference", false).apply() }
     }
-    LaunchedEffect(autoEqEnabled, eqMemoryScope) {
-        playbackOptionsPrefs.edit().putBoolean("audio_lab_auto", autoEqEnabled)
+    LaunchedEffect(autoEqEnabled, trackId, eqMemoryScope) {
+        playbackOptionsPrefs.edit()
+            .putBoolean(soundprintAutoEqPreferenceKey(trackId), autoEqEnabled)
             .putString("audio_lab_memory_scope", eqMemoryScope)
             .apply()
     }
@@ -608,13 +611,12 @@ fun SoundprintNowPlayingScreen(
     // Aura bass, reverb and optional virtualizer are owned by PlaybackService so
     // both the active and standby crossfade audio sessions receive the same effects.
 
-    val autoEqCurve = if (autoEqEnabled) when (clapGenreProfile?.primaryMood?.category) {
-        "Main Character", "Groove" -> listOf(0.30f, 0.24f, 0.16f, 0.06f, 0f, 0f, 0f, 0f, 0f, 0f)
-        "Chill", "Late Night", "Feels" -> listOf(0.10f, 0.08f, 0.05f, 0.08f, 0.10f, 0.08f, 0.02f, -0.04f, -0.08f, -0.10f)
-        "Focus" -> listOf(0.04f, 0.02f, 0f, 0.02f, 0.06f, 0.10f, 0.08f, 0.02f, 0f, 0f)
-        else -> List(10) { 0f }
-    } else List(10) { 0f }
-    val effectiveEqLevels = List(10) { i -> (eqLevels[i] + autoEqCurve[i]).coerceIn(-1f, 1f) }
+    val autoEqCurve = if (autoEqEnabled) {
+        soundprintAutoEqCurve(clapGenreProfile?.primaryMood?.id)
+    } else {
+        List(10) { 0f }
+    }
+    val effectiveEqLevels = soundprintAutoEqEffectiveLevels(eqLevels, autoEqCurve)
     // PlaybackEngine owns the session-bound Equalizer; publish the composed curve once.
     LaunchedEffect(eqEnabled, effectiveEqLevels, bass, treble, preamp) {
         playbackOptionsPrefs.edit()
@@ -1665,11 +1667,12 @@ fun SoundprintNowPlayingScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             AudioLabBandFader(
-                                value = eqLevels[index],
+                                value = effectiveEqLevels[index],
                                 label = "$label Hz",
                                 enabled = eqEnabled,
                                 onValueChange = { value ->
-                                    eqLevels = eqLevels.toMutableList().also { it[index] = value }
+                                    val manualValue = if (autoEqEnabled) value - autoEqCurve[index] else value
+                                    eqLevels = eqLevels.toMutableList().also { it[index] = manualValue.coerceIn(-1f, 1f) }
                                     selectedEqPreset = "Custom"
                                 }
                             )
@@ -1681,9 +1684,22 @@ fun SoundprintNowPlayingScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Auto-EQ", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Text(clapGenreProfile?.primaryMood?.title?.let { "Tuned for " + it } ?: "Analyzes this song's mood", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        when {
+                            !autoEqEnabled -> "Off for this song"
+                            clapGenreProfile?.primaryMood != null -> "For this song · ${clapGenreProfile?.primaryMood?.title}"
+                            else -> "Waiting for this song's CLAP2 mood scan"
+                        },
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                SoundprintSwitch(checked = autoEqEnabled, onCheckedChange = { autoEqEnabled = it })
+                SoundprintSwitch(checked = autoEqEnabled, onCheckedChange = {
+                    autoEqEnabled = it
+                    playbackOptionsPrefs.edit()
+                        .putBoolean(soundprintAutoEqPreferenceKey(trackId), it)
+                        .apply()
+                })
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
