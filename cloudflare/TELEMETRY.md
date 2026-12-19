@@ -10,21 +10,15 @@ The dedicated `soundprint-telemetry` Worker receives bounded JSON span batches a
 - Dataset: `soundprint_telemetry`
 - Health check: `GET /health`
 - Ingest: `POST /telemetry/v1/spans`
+- Dashboard: `/dashboard`
 
-The receiver caps request bodies at 64 KiB and batches at 50 spans. It accepts a small operation allowlist and stores operation, status, span kind, platform and duration. There is no IP-based rate limit: mobile carrier NAT can group many legitimate Soundprint users behind one address, so a blunt IP limit could block them. The payload-size and batch limits are enforced; revisit abuse controls if traffic warrants a per-install design that does not add a persistent device identifier. It deliberately drops trace IDs, arbitrary attributes, exceptions, account identifiers, device identifiers, track metadata and file paths.
+The receiver caps request bodies at 64 KiB and batches at 50 spans. It accepts a small operation allowlist and stores operation, status, span kind, platform and duration. It deliberately drops trace IDs, arbitrary attributes, exceptions, account identifiers, device identifiers, track metadata and file paths.
 
-Workers Analytics Engine is an aggregate time-series store, not a full-fidelity trace viewer. The current integration exports privacy-limited span measurements rather than retaining full distributed traces.
+## Viewing telemetry
 
-## Query example
+Open `https://soundprint-telemetry.alphatichie.workers.dev/dashboard`. The dashboard uses the Cloudflare Workers Analytics Engine SQL API and does not store the API token. Your browser will ask for HTTP Basic authentication: enter `soundprint` as the username and a Cloudflare API token with **Account / Account Analytics / Read** permission as the password. The token is sent only to the dashboard Worker, which forwards it to Cloudflare's SQL API. Do not put the token in a URL or share it.
 
-```sql
-SELECT blob1 AS operation, blob2 AS status, COUNT() AS samples,
-       AVG(double1) AS average_duration_ms, MAX(double1) AS max_duration_ms
-FROM soundprint_telemetry
-WHERE timestamp > NOW() - INTERVAL '24' HOUR
-GROUP BY operation, status
-ORDER BY samples DESC
-```
+The dashboard shows total recorded operations, weighted average duration, error count, hourly activity, and operation/status breakdowns over 24 hours, 7 days or 30 days. It only displays aggregate measurements.
 
 ## Privacy and playback guarantees
 
@@ -36,4 +30,4 @@ ORDER BY samples DESC
 
 ## Validation
 
-The Android GitHub Actions workflow runs on pull requests to `main` and executes unit tests, debug APK assembly and Android test APK assembly. A live public Worker request could not be verified from the integration environment; deployment and the Analytics Engine binding were confirmed through the Cloudflare API. Do not treat successful deployment metadata as proof of end-to-end ingestion.
+The Android GitHub Actions workflow runs on pull requests to `main` and executes unit tests, debug APK assembly and Android test APK assembly. A live public Worker request still needs end-to-end verification after deployment. Analytics Engine stores aggregate measurements, not full-fidelity distributed traces.
