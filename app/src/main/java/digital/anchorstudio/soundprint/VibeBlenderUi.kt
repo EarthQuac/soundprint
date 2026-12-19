@@ -88,16 +88,16 @@ internal fun VibeBlenderPanel(
     val blender = remember(context, libraryManager) { VibeBlender(context, libraryManager) }
     val selectedMoods = remember {
         mutableStateListOf(
-            BlenderMoodSelection("work_out"),
             BlenderMoodSelection("feel_good"),
-            BlenderMoodSelection("energize")
+            BlenderMoodSelection("energize"),
+            BlenderMoodSelection("romantic")
         )
     }
     var addMoodOpen by remember { mutableStateOf(false) }
     var matches by remember { mutableStateOf(emptyList<ScoredTrack>()) }
     var matchCount by remember { mutableStateOf(0) }
     var saving by remember { mutableStateOf(false) }
-    var playlistName by remember { mutableStateOf("Work out × Feel good × Energize") }
+    var playlistName by remember { mutableStateOf("Feel good × Energize × Romantic") }
     var savedName by remember { mutableStateOf<String?>(null) }
     var confirmSavePlaylist by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -109,7 +109,7 @@ internal fun VibeBlenderPanel(
     val totalWeight = selectedMoods.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.0001f)
     val normalizedWeights = selectedMoods.associate { it.id to (it.weight / totalWeight) }
     val selectedDefinitions = selectedMoods.mapNotNull { selection ->
-        SoundprintMood.entries.firstOrNull { it.id == selection.id }?.let { it to selection.weight }
+        SoundprintMood.entries.firstOrNull { it.id == selection.id && it.category == "Main Mood" }?.let { it to selection.weight }
     }
 
     LaunchedEffect(blender, expanded, selectionSignature, scanPending > 0) {
@@ -162,7 +162,7 @@ internal fun VibeBlenderPanel(
                     }
                     Text("Blend your own sound.", Modifier.padding(top = 9.dp), fontSize = 21.sp,
                         fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Layer up to six moods. Shape the balance. Get a mix from your library.",
+                    Text("Blend up to six Main Moods. Shape the balance. Get a mix from your library.",
                         Modifier.padding(top = 4.dp), fontSize = 11.sp, lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -189,7 +189,7 @@ internal fun VibeBlenderPanel(
                             Text("＋ Add mood", fontSize = 11.sp)
                         }
                         SoundprintDropdownMenu(expanded = addMoodOpen, onDismissRequest = { addMoodOpen = false }) {
-                            SoundprintMood.entries.filter { it.id !in selectedIds }.forEach { mood ->
+                            SoundprintMood.entries.filter { it.category == "Main Mood" && it.id !in selectedIds }.forEach { mood ->
                                 DropdownMenuItem(
                                     text = { Text(mood.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     onClick = { selectedMoods.add(BlenderMoodSelection(mood.id)); addMoodOpen = false }
@@ -233,7 +233,7 @@ internal fun VibeBlenderPanel(
                 Column(Modifier.weight(1f)) {
                     Text(if (loading) "Crafting your mix…" else "$matchCount tracks in your blend",
                         fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Top 30 ranked against the combined CLAP2 vibe",
+                    Text("Top 30 ranked using your saved CLAP2 mood profiles",
                         Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (scanPending > 0) Text("SCAN IN PROGRESS", fontSize = 9.sp, fontWeight = FontWeight.Bold,
@@ -249,7 +249,7 @@ internal fun VibeBlenderPanel(
                         loading -> "Finding the tracks that fit your recipe…"
                         errorMessage != null -> "The mix could not be updated. Adjust the recipe or try again."
                         scanPending > 0 -> "Your blend will fill in as the library scan finishes."
-                        else -> "No cached tracks fit this recipe yet. Try different moods or let the library scan finish."
+                        else -> "No saved mood profiles match this blend yet. Run or retry the offline mood scan, or try another combination."
                     }, fontSize = 11.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
