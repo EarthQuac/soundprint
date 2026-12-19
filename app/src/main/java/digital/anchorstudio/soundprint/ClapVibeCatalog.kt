@@ -59,7 +59,7 @@ class ClapVibeCatalog(context: Context) {
         ClapVibeMath.cosineSimilarity(audioEmbedding, vibe(mood.id).vector)
 }
 
-/** Shared, unit-tested vector operations for Mood Discovery and Vibe Blender. */
+/** Shared, unit-tested CLAP2 vector operations used by mood discovery and blend normalization. */
 object ClapVibeMath {
     fun normalize(values: FloatArray): FloatArray {
         require(values.isNotEmpty() && values.all(Float::isFinite)) {
