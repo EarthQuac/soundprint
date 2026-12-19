@@ -496,12 +496,8 @@ fun SoundprintLyricsPanel(
                         // First retrieve from the exact catalogue row the listener chose.
                         // Only fall back to a fresh, tightly-scoped lookup if that provider
                         // cannot resolve the selected record directly.
-                        repository.fetchSelectedCandidate(candidate) ?: repository.search(
-                            candidate.title,
-                            candidate.artist,
-                            candidate.album,
-                            if (candidate.durationSeconds > 0.0) (candidate.durationSeconds * 1000).toLong() else duration
-                        )
+                        repository.fetchSelectedCandidate(candidate)
+                            ?: repository.searchSelectedCandidateFallback(candidate)
                     } else {
                         repository.search(title, artist, album, duration)
                     }
