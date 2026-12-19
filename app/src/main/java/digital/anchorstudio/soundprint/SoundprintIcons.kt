@@ -18,12 +18,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -233,55 +231,6 @@ internal fun SoundprintFavoriteIcon(
                     }
                     drawPath(liquid, liquidRed)
                 }
-            }
-
-            // A tiny tilted bottle pours a continuous red stream into the heart as it fills.
-            // It leaves smoothly once the liquid level has risen, keeping the resting icon clean.
-            if (filled && fillFraction < 0.42f) {
-                val bottleAlpha = (1f - fillFraction / 0.42f).coerceIn(0f, 1f)
-                val bottleCenter = Offset(w * 0.79f, h * 0.10f)
-                rotate(degrees = 34f, pivot = bottleCenter) {
-                    val bottle = Path().apply {
-                        moveTo(w * 0.72f, h * 0.015f)
-                        lineTo(w * 0.86f, h * 0.015f)
-                        lineTo(w * 0.86f, h * 0.075f)
-                        lineTo(w * 0.90f, h * 0.105f)
-                        lineTo(w * 0.90f, h * 0.25f)
-                        quadraticTo(w * 0.90f, h * 0.29f, w * 0.86f, h * 0.29f)
-                        lineTo(w * 0.72f, h * 0.29f)
-                        quadraticTo(w * 0.68f, h * 0.29f, w * 0.68f, h * 0.25f)
-                        lineTo(w * 0.68f, h * 0.105f)
-                        lineTo(w * 0.72f, h * 0.075f)
-                        close()
-                    }
-                    drawPath(
-                        bottle,
-                        liquidRed.copy(alpha = bottleAlpha),
-                        style = Stroke(width = size.minDimension * 0.045f)
-                    )
-                    drawLine(
-                        liquidRed.copy(alpha = bottleAlpha),
-                        Offset(w * 0.72f, h * 0.015f),
-                        Offset(w * 0.86f, h * 0.015f),
-                        strokeWidth = size.minDimension * 0.05f,
-                        cap = StrokeCap.Round
-                    )
-                }
-                // The bottle's lower-left lip lands here after the tilt transform.
-                val streamStart = Offset(w * 0.62f, h * 0.20f)
-                val streamEnd = Offset(w * 0.60f, h * 0.29f)
-                drawLine(
-                    liquidRed.copy(alpha = bottleAlpha),
-                    streamStart,
-                    streamEnd,
-                    strokeWidth = size.minDimension * 0.035f,
-                    cap = StrokeCap.Round
-                )
-                drawCircle(
-                    liquidRed.copy(alpha = bottleAlpha),
-                    radius = size.minDimension * 0.035f,
-                    center = Offset(w * 0.70f, h * (0.24f + fillFraction * 0.12f))
-                )
             }
 
             drawPath(
