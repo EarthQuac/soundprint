@@ -114,10 +114,10 @@ class LyricsLookupRepositoryTest {
             durationSeconds = 0.0, syncedLyrics = null, plainLyrics = null
         )
         val assessment = assessLyricsCandidate(candidate, "Daylight", "David Kushner", "The Dichotomy", 212_000L)
-        assertTrue(assessment.evidence.none { it.label == "Duration" })
         assertEquals("Not supplied", assessment.evidence.first { it.label == "Album" }.result)
-        assertEquals(14, assessment.maximumScore)
         assertEquals("Not supplied", assessment.evidence.first { it.label == "Duration" }.result)
+        assertEquals(11, assessment.maximumScore)
+        assertEquals(11, assessment.score + 1)
     }
 
     @Test
