@@ -52,6 +52,8 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     val ft = normalizeLyricsMatchText(candidate.title); val wt = normalizeLyricsMatchText(title)
     val fa = normalizeLyricsMatchText(candidate.artist); val wa = normalizeLyricsMatchText(artist)
     val fb = normalizeLyricsMatchText(candidate.album); val wb = normalizeLyricsMatchText(album)
+    val candidateArtistKnown = fa.isNotBlank() && fa != "unknown artist"
+    val candidateAlbumKnown = fb.isNotBlank() && fb != "unknown"
     val evidence = mutableListOf<LyricsMatchEvidence>(); var score = 0
     if (wt.isNotBlank()) {
         val qualifierMismatch = lyricsRecordingQualifiers(candidate.title) != lyricsRecordingQualifiers(title)
@@ -71,12 +73,23 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
         }, p)
     }
     if (wa.isNotBlank() && wa != "unknown artist") {
-        val p = when { fa == wa -> 5; fa.isNotBlank() && lyricsTokenSimilarity(fa, wa) >= .60 -> 3; else -> 0 }
-        score += p; evidence += LyricsMatchEvidence("Artist", when (p) { 5 -> "Exact match"; 3 -> "Similar"; else -> if (fa.isBlank()) "Missing" else "Different artist" }, p)
+        val p = when {
+            !candidateArtistKnown -> 0
+            fa == wa -> 5
+            lyricsTokenSimilarity(fa, wa) >= .60 -> 3
+            else -> 0
+        }
+        score += p
+        evidence += LyricsMatchEvidence("Artist", when (p) {
+            5 -> "Exact match"
+            3 -> "Similar"
+            else -> if (!candidateArtistKnown) "Not supplied" else "Different artist"
+        }, p)
     }
     if (wb.isNotBlank()) {
-        val p = if (fb.isNotBlank() && fb == wb) 1 else 0
-        score += p; evidence += LyricsMatchEvidence("Album", if (p > 0) "Match" else if (fb.isBlank()) "Not supplied" else "Different", p)
+        val p = if (candidateAlbumKnown && fb == wb) 1 else 0
+        score += p
+        evidence += LyricsMatchEvidence("Album", if (p > 0) "Match" else if (!candidateAlbumKnown) "Not supplied" else "Different", p)
     }
     if (durationMs > 0L) {
         if (candidate.durationSeconds > 0.0) {
@@ -98,8 +111,8 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     // The denominator only includes comparisons the provider actually supplied.
     // Missing catalogue metadata is neutral: it must not silently lower confidence.
     val maximum = (if (wt.isNotBlank() && ft.isNotBlank()) 5 else 0) +
-        (if (wa.isNotBlank() && wa != "unknown artist" && fa.isNotBlank()) 5 else 0) +
-        (if (wb.isNotBlank() && fb.isNotBlank()) 1 else 0) +
+        (if (wa.isNotBlank() && wa != "unknown artist" && candidateArtistKnown) 5 else 0) +
+        (if (wb.isNotBlank() && candidateAlbumKnown) 1 else 0) +
         (if (durationMs > 0L && candidate.durationSeconds > 0.0) 2 else 0) + 1
     return LyricsMatchAssessment(score, maximum, evidence)
 }
