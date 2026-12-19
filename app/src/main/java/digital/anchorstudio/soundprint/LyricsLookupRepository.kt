@@ -491,6 +491,24 @@ class LyricsLookupRepository(
         }
     }
 
+    /**
+     * Last-resort search scoped to the selected catalogue metadata. Reject a
+     * different recording rather than silently replacing the user's selection.
+     */
+    fun searchSelectedCandidateFallback(candidate: LyricsLookupCandidate): LyricsLookupResult? {
+        val result = search(
+            candidate.title, candidate.artist, candidate.album,
+            if (candidate.durationSeconds > 0.0) (candidate.durationSeconds * 1000.0).toLong() else 0L
+        ) ?: return null
+        if (normalizeLyricsMatchText(result.matchedTitle) != normalizeLyricsMatchText(candidate.title)) return null
+        if (normalizeLyricsMatchText(result.matchedArtist) != normalizeLyricsMatchText(candidate.artist)) return null
+        if (candidate.album.isNotBlank() && result.matchedAlbum.isNotBlank() &&
+            normalizeLyricsMatchText(result.matchedAlbum) != normalizeLyricsMatchText(candidate.album)) return null
+        if (candidate.durationSeconds > 0.0 && result.durationSeconds > 0.0 &&
+            abs(candidate.durationSeconds - result.durationSeconds) > 8.0) return null
+        return result
+    }
+
     /** Fetch the exact selected catalogue row; never launch another discovery search. */
     fun fetchSelectedCandidate(candidate: LyricsLookupCandidate): LyricsLookupResult? {
         if (candidate.instrumental) return LyricsLookupResult("", candidate.provider, false, candidate.title, candidate.artist, candidate.album,
