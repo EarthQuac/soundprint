@@ -34,6 +34,7 @@ internal object SoundprintTelemetry {
 
     private val lock = Any()
     @Volatile private var sdk: OpenTelemetrySdk? = null
+    @Volatile private var collectionEnabled = false
     @Volatile private var tracer = io.opentelemetry.api.trace.TracerProvider.noop().get("soundprint")
 
     private val allowedOperations = setOf(
@@ -51,6 +52,9 @@ internal object SoundprintTelemetry {
             .edit().putBoolean(ENABLED_KEY, enabled).apply()
 
         synchronized(lock) {
+            // Set this before shutdown: BatchSpanProcessor flushes during shutdown, and
+            // queued spans must be discarded rather than exported after the user opts out.
+            collectionEnabled = enabled
             if (enabled) {
                 if (sdk != null) return
                 val resource = Resource.getDefault().merge(
@@ -118,7 +122,7 @@ internal object SoundprintTelemetry {
 
     private class CloudflareSpanExporter : SpanExporter {
         override fun export(spans: MutableCollection<SpanData>): CompletableResultCode {
-            if (spans.isEmpty()) return CompletableResultCode.ofSuccess()
+            if (!collectionEnabled || spans.isEmpty()) return CompletableResultCode.ofSuccess()
             var connection: HttpURLConnection? = null
             return try {
                 val payload = JSONObject().put("spans", JSONArray().apply {
