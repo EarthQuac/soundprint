@@ -239,10 +239,7 @@ class SoundprintMusicImportWorker(
                             SoundprintProGate.hasVerifiedProAccess()
                         } else {
                             val verifiedStatus = SoundprintProAccess.refresh()
-                            SoundprintProGate.updateEntitlement(
-                                verifiedStatus.hasPro,
-                                verifiedStatus.canWriteSoundprintArtworkToFile
-                            )
+                            SoundprintProGate.updateEntitlement(verifiedStatus)
                             verifiedStatus.hasPro
                         }
                     }.getOrElse {
