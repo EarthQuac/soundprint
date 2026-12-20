@@ -683,7 +683,15 @@ internal fun SoundprintAccountScreen(
                                 message = "Choose 3–20 characters using letters, numbers or underscores."
                                 messageError = true
                             } else perform {
+                                val initiatingUserId = userId
+                                    ?: error("Sign in again before choosing your username.")
+                                check(SoundprintProAccess.currentUserId() == initiatingUserId) {
+                                    "Your account changed. Sign in again before choosing a username."
+                                }
                                 supabase.auth.updateUser { data { put("username", clean) } }
+                                check(SoundprintProAccess.currentUserId() == initiatingUserId) {
+                                    "Your account changed before the username update could finish."
+                                }
                                 username = clean
                                 displayName = clean
                                 nameDraft = clean
