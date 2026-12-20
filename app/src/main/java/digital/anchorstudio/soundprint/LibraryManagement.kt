@@ -444,12 +444,22 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
             put("playlist_id",id);put("track_id",trackId);put("position",index)
         },SQLiteDatabase.CONFLICT_IGNORE) }
     }
-    fun playlists():List<ManagedPlaylist> = readableDatabase.rawQuery("SELECT id,name,created_at,updated_at FROM managed_playlists ORDER BY name COLLATE NOCASE",null).use { c ->
-        buildList { while(c.moveToNext()) {
-            val id=c.getString(0)
-            val ids=readableDatabase.rawQuery("SELECT track_id FROM managed_playlist_tracks WHERE playlist_id=? ORDER BY position",arrayOf(id)).use { q -> buildList { while(q.moveToNext()) add(q.getString(0)) } }
-            add(ManagedPlaylist(id,c.getString(1),ids,c.getLong(2),c.getLong(3)))
-        } }
+    fun playlists():List<ManagedPlaylist> {
+        data class PlaylistRows(val name:String,val createdAt:Long,val updatedAt:Long,val trackIds:MutableList<String>)
+        val grouped=LinkedHashMap<String,PlaylistRows>()
+        readableDatabase.rawQuery(
+            """SELECT p.id,p.name,p.created_at,p.updated_at,pt.track_id
+               FROM managed_playlists p
+               LEFT JOIN managed_playlist_tracks pt ON pt.playlist_id=p.id
+               ORDER BY p.name COLLATE NOCASE,pt.position""",null
+        ).use { cursor ->
+            while(cursor.moveToNext()) {
+                val id=cursor.getString(0)
+                val row=grouped.getOrPut(id) { PlaylistRows(cursor.getString(1),cursor.getLong(2),cursor.getLong(3),mutableListOf()) }
+                if(!cursor.isNull(4)) row.trackIds+=cursor.getString(4)
+            }
+        }
+        return grouped.map { (id,row) -> ManagedPlaylist(id,row.name,row.trackIds,row.createdAt,row.updatedAt) }
     }
     fun renamePlaylist(id:String,name:String) {
         require(name.isNotBlank()) { "Playlist name cannot be empty." }
@@ -474,9 +484,16 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         val db=writableDatabase;db.beginTransaction()
         try {
             db.delete("managed_playlist_tracks","track_id=?",arrayOf(trackId))
+            val existingPlaylists=if(memberships.isEmpty()) emptySet() else {
+                memberships.keys.toList().chunked(900).flatMap { batch ->
+                    val placeholders=batch.joinToString(",") { "?" }
+                    db.rawQuery("SELECT id FROM managed_playlists WHERE id IN ($placeholders)",batch.toTypedArray()).use { cursor ->
+                        buildList { while(cursor.moveToNext()) add(cursor.getString(0)) }
+                    }
+                }.toSet()
+            }
             memberships.forEach { (playlistId,position) ->
-                val exists=db.rawQuery("SELECT 1 FROM managed_playlists WHERE id=?",arrayOf(playlistId)).use { it.moveToFirst() }
-                if(exists) {
+                if(playlistId in existingPlaylists) {
                     db.execSQL("UPDATE managed_playlist_tracks SET position=position+1 WHERE playlist_id=? AND position>=?",arrayOf(playlistId,position.coerceAtLeast(0)))
                     db.insertOrThrow("managed_playlist_tracks",null,ContentValues().apply {
                         put("playlist_id",playlistId);put("track_id",trackId);put("position",position.coerceAtLeast(0))
@@ -624,9 +641,16 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
     fun removeRecycleBinEntry(id:String) { writableDatabase.delete("recycle_bin","track_id=?",arrayOf(id)) }
     fun clearRecycleBin() { writableDatabase.delete("recycle_bin",null,null) }
     fun purgeRecycleBin(cutoff:Long):List<String> {
-        val ids=mutableListOf<String>();val db=writableDatabase;db.beginTransaction()
-        try { db.rawQuery("SELECT track_id FROM recycle_bin WHERE removed_at<=?",arrayOf(cutoff.toString())).use { c -> while(c.moveToNext()) ids+=c.getString(0) };ids.forEach { db.delete("recycle_bin","track_id=?",arrayOf(it)) };db.setTransactionSuccessful() }
-        finally { db.endTransaction() }
+        val ids=mutableListOf<String>()
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            db.rawQuery("SELECT track_id FROM recycle_bin WHERE removed_at<=?",arrayOf(cutoff.toString())).use { cursor ->
+                while(cursor.moveToNext()) ids+=cursor.getString(0)
+            }
+            db.delete("recycle_bin","removed_at<=?",arrayOf(cutoff.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
         return ids
     }
 }
@@ -898,387 +922,3 @@ class MusicLibraryManager(context:Context) {
     /** Refresh file identity data after Audio Tag Editor rewrites the tag container. */
     fun addTaggedCopyToLibrary(track: MusicTrack) {
         require(track.uri.isNotBlank()) { "The saved copy has no file location." }
-        require(repository.tracks().none { it.uri == track.uri }) { "This audio copy is already in your Soundprint library." }
-        repository.upsert(track)
-        notifyMetadataChanged()
-    }
-    fun removeTaggedCopyFromLibrary(id: String) {
-        state.removeTrackReferences(id)
-        repository.removeTrackRecord(id)
-        notifyMetadataChanged()
-    }
-    fun updateAudioTagFileStats(id:String, sizeBytes:Long) {
-        val current = repository.track(id) ?: return
-        repository.updateTrack(current.copy(
-            sizeBytes = sizeBytes.coerceAtLeast(0L),
-            modifiedAt = System.currentTimeMillis(),
-            contentHash = null
-        ))
-        notifyMetadataChanged()
-    }
-
-    fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null):Int =
-        repository.updateSongsMetadata(ids,title,artist,album,genre)
-
-    fun albums():List<LibraryAlbum> {
-        // First isolate releases by album title. Within a release, Album Artist is the
-        // canonical identity when present. If only one explicit Album Artist exists,
-        // tracks with missing Album Artist tags inherit it (common on featured tracks).
-        // If the release has no Album Artist tags, keep the track-artist fallback so
-        // unrelated albums that happen to share a title are never merged.
-        val byAlbum=repository.tracks().groupBy {
-            it.album.trim().ifBlank { "Unknown album" }.lowercase(java.util.Locale.ROOT)
-        }
-        return byAlbum.values.flatMap { albumTracks ->
-            val explicitArtists=albumTracks.map { it.albumArtist.trim() }
-                .filter { it.isNotBlank() }
-                .distinctBy { it.lowercase(java.util.Locale.ROOT) }
-            val groups=albumTracks.groupBy { track ->
-                val explicit=track.albumArtist.trim()
-                when {
-                    explicit.isNotBlank() -> explicit.lowercase(java.util.Locale.ROOT)
-                    explicitArtists.size==1 -> explicitArtists.single().lowercase(java.util.Locale.ROOT)
-                    else -> track.artist.trim().ifBlank { "Unknown artist" }.lowercase(java.util.Locale.ROOT)
-                }
-            }
-            groups.values.map { group ->
-                val ordered=group.sortedWith(
-                    compareBy<MusicTrack> { if(it.discNumber>0) it.discNumber else Int.MAX_VALUE }
-                        .thenBy { if(it.trackNumber>0) it.trackNumber else Int.MAX_VALUE }
-                        .thenBy { it.title.lowercase(java.util.Locale.ROOT) }
-                )
-                val first=ordered.first()
-                val displayArtist=first.albumArtist.trim().ifBlank {
-                    if(explicitArtists.size==1) explicitArtists.single()
-                    else first.artist.trim().ifBlank { "Unknown artist" }
-                }
-                val displayAlbum=first.album.trim().ifBlank { "Unknown album" }
-                val id=displayAlbum.lowercase(java.util.Locale.ROOT)+"::"+displayArtist.lowercase(java.util.Locale.ROOT)
-                LibraryAlbum(id,displayAlbum,displayArtist,ordered,ordered.firstNotNullOfOrNull { it.artworkUri },ordered.sumOf { it.durationMs })
-            }
-        }.sortedWith(compareBy<LibraryAlbum> { it.name.lowercase() }.thenBy { it.artist.lowercase() })
-    }
-    fun albumTracks(albumId:String)=albums().firstOrNull { it.id==albumId }?.tracks.orEmpty()
-    fun artists():List<LibraryArtist> = repository.tracks().groupBy { it.artist.trim().ifBlank { "Unknown artist" } }
-        .map { (name,tracks) -> LibraryArtist(name,tracks.sortedBy { it.title.lowercase() },tracks.map { it.album.lowercase() }.distinct().size) }.sortedBy { it.name.lowercase() }
-    fun artistTracks(artist:String)=repository.tracks().filter { it.artist.equals(artist,true)||it.albumArtist.equals(artist,true) }
-        .sortedWith(compareBy<MusicTrack> { it.album.lowercase() }.thenBy { it.discNumber }.thenBy { it.trackNumber })
-    fun genres()=categories { it.genre }
-    fun genreTracks(genre:String)=repository.tracks().filter { it.genre.equals(genre,true) }.sortedBy { it.title.lowercase() }
-    fun folders()=categories { it.folder }
-    fun folderTracks(folder:String)=repository.tracks().filter { it.folder==folder }.sortedBy { it.title.lowercase() }
-    private fun categories(key:(MusicTrack)->String):List<LibraryCategory> = repository.tracks().groupBy { key(it).trim().ifBlank { "Unknown" } }
-        .map { (name,tracks) -> LibraryCategory(name,tracks.sortedBy { it.title.lowercase() }) }.sortedBy { it.name.lowercase() }
-
-    fun favorites()=repository.favorites()
-    fun isFavorite(id:String)=repository.track(id)?.isFavorite==true
-    fun toggleFavorite(id:String)=repository.toggleFavorite(id)
-
-    private fun recordHistory(id:String,type:HistoryEventType,positionMs:Long,durationMs:Long) {
-        if (!SoundprintListeningPreferences.historyEnabled(appContext)) return
-        val owner=activeStatsUserId()
-        state.addHistory(id,type,positionMs,durationMs,ownerUserId=owner)
-        if(owner!=null) runCatching { ListeningStatsSync.enqueue(appContext,owner) }
-    }
-    fun recordPlay(id:String,positionMs:Long,durationMs:Long) {
-        require(repository.track(id)!=null) { "Song not found." }
-        if (!SoundprintListeningPreferences.historyEnabled(appContext)) return
-        repository.markPlayed(id)
-        recordHistory(id,HistoryEventType.PLAY,positionMs,durationMs)
-    }
-    fun recordSkip(id:String,positionMs:Long,durationMs:Long) {
-        require(repository.track(id)!=null) { "Song not found." }
-        recordHistory(id,HistoryEventType.SKIP,positionMs,durationMs)
-    }
-    fun recordListeningTime(id:String,listenedMs:Long,durationMs:Long) {
-        if(listenedMs<=0L || !SoundprintListeningPreferences.historyEnabled(appContext)) return
-        require(repository.track(id)!=null) { "Song not found." }
-        val bounded = listenedMs.coerceAtMost(durationMs.takeIf { it>0L } ?: listenedMs)
-        recordHistory(id,HistoryEventType.LISTEN,bounded,durationMs)
-        if (state.recordRediscoveryListening(id,bounded,durationMs,System.currentTimeMillis())) {
-            rediscoveryRevisionState.value = rediscoveryRevisionState.value + 1
-        }
-    }
-    fun pendingListeningEvents(userId:String,limit:Int=500)=state.pendingHistory(userId,limit)
-    fun markListeningEventsSynced(syncIds:List<String>)=state.markHistorySynced(syncIds)
-    fun mergeRemoteListeningEvent(event:LibraryHistoryEvent)=state.mergeRemoteHistory(event)
-    fun listeningHistory(limit:Int=100):List<Pair<LibraryHistoryEvent,MusicTrack?>> = state.history(limit).map { it to repository.track(it.trackId) }.filter { it.second!=null }
-    fun trackHistory(id:String,limit:Int=100)=state.history(limit,id)
-    fun listeningStats()=state.stats()
-    fun listeningEvents(limit:Int=10000)=state.history(limit.coerceIn(1,10000))
-    fun allListeningEvents():List<LibraryHistoryEvent> = state.allHistory()
-    fun clearListeningHistory() {
-        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
-            val owner=activeStatsUserId()
-            SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(appContext)
-            RoutineIntelligenceSync.forgetEverything(appContext)
-            state.clearHistory();repository.tracks().forEach { repository.resetPlayStats(it.id) }
-            if(owner!=null) {
-                accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()
-                runCatching { ListeningStatsSync.enqueue(appContext,owner) }
-            }
-        }
-    }
-    fun restoreListeningHistoryUndoBackup(input:java.io.InputStream) {
-        val root = JSONObject(readLibraryBackup(input).toString(Charsets.UTF_8))
-        val tables = root.optJSONObject("tables") ?: JSONObject()
-        val management = root.optJSONObject("managementTables") ?: JSONObject()
-        // Restore only the event rows and play counters cleared by Clear History.
-        // Song metadata, playlists, sources, favourites and unrelated library records are untouched.
-        repository.restoreListeningStatsUndoRows(tables.optJSONArray("tracks") ?: JSONArray())
-        state.restoreBackupTables(management, replaceExisting = false)
-        val owner = activeStatsUserId() ?: return
-        state.markHistoryPending(owner)
-        accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()
-        runCatching { ListeningStatsSync.enqueue(appContext, owner) }
-    }
-    fun hasLibraryDataToClear(): Boolean =
-        repository.hasLibraryDataToClear() || state.hasLibraryDataToClear()
-
-    fun clearAllLibraryData() {
-        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
-            SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
-            repository.clearLibrary()
-            state.clearAllLibraryData()
-        }
-    }
-
-    fun writeBackup(output:java.io.OutputStream) = repository.writeBackup(output, state.exportBackupTables())
-
-    private fun restoreBackupInternal(input:java.io.InputStream, replaceExisting:Boolean, preserveAvailability:Boolean):Int {
-        val bytes = readLibraryBackup(input)
-        val root = JSONObject(bytes.toString(Charsets.UTF_8))
-        return synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
-            if (replaceExisting) SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
-            val restoredLibrary = repository.restoreBackup(root, replaceExisting, preserveAvailability)
-            val restoredManagement = state.restoreBackupTables(root.optJSONObject("managementTables") ?: JSONObject(), replaceExisting)
-            restoredLibrary + restoredManagement
-        }
-    }
-    fun restoreBackup(input:java.io.InputStream, replaceExisting:Boolean=false):Int =
-        restoreBackupInternal(input, replaceExisting, preserveAvailability = false)
-    /** Restore a just-captured in-app snapshot without marking previously available tracks missing. */
-    fun restoreUndoBackup(input:java.io.InputStream):Int =
-        restoreBackupInternal(input, replaceExisting = true, preserveAvailability = true)
-
-    /** Merge back only the deleted Recycle Bin records; unrelated library rows are untouched. */
-    fun restoreRecycleBinUndoBackup(input:java.io.InputStream):Int =
-        restoreBackupInternal(input, replaceExisting = false, preserveAvailability = true)
-
-    fun createPlaylist(name:String,trackIds:List<String> = emptyList()):String {
-        require(trackIds.distinct().all { repository.track(it)!=null }) { "A selected song no longer exists in the library." }
-        return state.createPlaylist(name,trackIds)
-    }
-    fun playlists()=state.playlists()
-    fun restorePlaylist(playlist:ManagedPlaylist)=state.restorePlaylist(playlist)
-    fun playlistMemberships(trackId:String)=state.playlistMemberships(trackId)
-    fun restorePlaylistMemberships(trackId:String,memberships:Map<String,Int>)=state.restorePlaylistMemberships(trackId,memberships)
-    fun renamePlaylist(id:String,name:String)=state.renamePlaylist(id,name)
-    fun deletePlaylist(id:String)=state.deletePlaylist(id)
-    fun addToPlaylist(id:String,trackIds:List<String>) {
-        require(trackIds.all { repository.track(it)!=null }) { "A selected song no longer exists in the library." };state.addToPlaylist(id,trackIds)
-    }
-    fun removeFromPlaylist(id:String,trackId:String)=state.removeFromPlaylist(id,trackId)
-    fun moveTrackToPlaylist(id:String,trackId:String) {
-        require(repository.track(trackId)!=null) { "Song not found." }
-        state.moveTrackToPlaylist(id,trackId)
-    }
-    fun reorderPlaylist(id:String,from:Int,to:Int)=state.reorderPlaylist(id,from,to)
-    fun playlistTracks(id:String):List<MusicTrack> {
-        val ids=state.playlists().firstOrNull { it.id==id }?.trackIds ?: return emptyList()
-        val byId=repository.tracks().associateBy { it.id };return ids.mapNotNull { byId[it] }
-    }
-
-    fun saveSmartPlaylist(playlist:NativeSmartPlaylist)=state.saveSmartPlaylist(playlist)
-    fun smartPlaylists()=nativeSmartPlaylistPresets()+state.smartPlaylists().filterNot { saved -> nativeSmartPlaylistPresets().any { it.id==saved.id } }
-    fun deleteSmartPlaylist(id:String)=state.deleteSmartPlaylist(id)
-    fun evaluateSmartPlaylist(id:String,profiles:Map<String,AudioRuleProfile> = emptyMap()):List<MusicTrack> {
-        if (!SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext)) return emptyList()
-        val playlist=smartPlaylists().firstOrNull { it.id==id } ?: return emptyList()
-        val snapshot = smartPlaylistContext()
-        val context = if (profiles.isEmpty()) snapshot else snapshot.copy(audioProfiles = snapshot.audioProfiles + profiles)
-        return evaluateSmartPlaylistResults(
-            SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext),
-            listOf(playlist),
-            context
-        )[id].orEmpty()
-    }
-    fun evaluateSmartPlaylists(context:SmartPlaylistContext):Map<String,List<MusicTrack>> =
-        evaluateSmartPlaylistResults(
-            SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext),
-            smartPlaylists(),
-            context
-        )
-
-    fun saveTwinSenseFingerprint(fingerprint:TwinSenseFingerprint)=repository.saveTwinSenseFingerprint(fingerprint)
-    fun twinSenseFingerprint(trackId:String,size:Long,modifiedAt:Long)=repository.twinSenseFingerprint(trackId,size,modifiedAt)
-    fun deleteTwinSenseFingerprint(trackId:String)=repository.deleteTwinSenseFingerprint(trackId)
-    fun cachedTwinSenseAnalysis(key:String)=repository.cachedAnalysis(key)
-    fun saveTwinSenseAnalysis(trackId:String,key:String,profileJson:String,size:Long,mime:String)=
-        repository.saveTwinSenseAudioAnalysis(trackId,key,profileJson,size,mime)
-
-    /**
-     * Older TwinSense builds mirrored trash metadata into a second SQLite database.
-     * Import those records once into the library database, which is now the single source
-     * of truth for the hidden track and its Recycle Bin entry.
-     */
-    private fun migrateLegacyRecycleBinEntries() {
-        state.recycleBin().forEach { (id,removedAt,reason) ->
-            if (repository.track(id) != null) repository.ensureTwinSenseTrashEntry(id,removedAt,reason)
-            state.removeRecycleBinEntry(id)
-        }
-    }
-
-    fun moveToRecycleBin(id:String,reason:String="user") {
-        require(repository.track(id)!=null) { "Song not found." }
-        repository.moveToTwinSenseTrash(id,reason)
-    }
-    fun recycleBin():List<RecycleBinEntry> {
-        migrateLegacyRecycleBinEntries()
-        purgeExpiredRecycleBin()
-        return repository.twinSenseTrashRecords().mapNotNull { (id,removed,reason) ->
-            repository.track(id)?.let { RecycleBinEntry(it,removed,reason) }
-        }
-    }
-    fun restoreFromRecycleBin(id:String) {
-        migrateLegacyRecycleBinEntries()
-        check(repository.twinSenseTrashRecords().any { it.first==id }) { "Recycle Bin item not found." }
-        repository.restoreFromTwinSenseTrash(id)
-        state.removeRecycleBinEntry(id)
-    }
-    /** Removes Soundprint's record only. The original audio file in Android storage is untouched. */
-    fun permanentlyRemoveFromLibrary(id:String) {
-        state.removeRecycleBinEntry(id)
-        state.removeTrackReferences(id)
-        repository.removeTrackRecord(id)
-    }
-    fun emptyRecycleBin() {
-        migrateLegacyRecycleBinEntries()
-        val removed=repository.emptyTwinSenseTrash()
-        removed.forEach { state.removeTrackReferences(it) }
-        state.clearRecycleBin()
-    }
-    fun purgeExpiredRecycleBin(now:Long=System.currentTimeMillis()):Int {
-        migrateLegacyRecycleBinEntries()
-        val expired=repository.purgeExpiredTwinSenseTrash(now-RECYCLE_BIN_RETENTION_MS)
-        expired.forEach { state.removeTrackReferences(it) }
-        state.clearRecycleBin()
-        return expired.size
-    }
-    fun searchSongs(query:String,favoritesOnly:Boolean=false,sort:TrackSort=TrackSort.TITLE,ascending:Boolean=true)=
-        repository.tracks(query,sort,ascending).filter { !favoritesOnly||it.isFavorite }
-
-    companion object {
-        private val holder = ContextScopedSingleton { MusicLibraryManager(it) }
-        fun getInstance(context: Context): MusicLibraryManager = holder.get(context)
-    }
-}
-
-internal fun evaluateSmartPlaylistResults(
-    automaticPlaylistsEnabled:Boolean,
-    playlists:List<NativeSmartPlaylist>,
-    context:SmartPlaylistContext
-):Map<String,List<MusicTrack>> {
-    if (!automaticPlaylistsEnabled) return playlists.associate { it.id to emptyList() }
-    return playlists.associate { it.id to evaluateNativeSmartPlaylist(it, context) }
-}
-
-fun evaluateNativeSmartPlaylist(playlist:NativeSmartPlaylist,context:SmartPlaylistContext):List<MusicTrack> {
-    if(playlist.groups.isEmpty()||playlist.groups.any { it.conditions.isEmpty()||it.conditions.any { c -> c.value.isBlank() } }) return emptyList()
-    val usualHours=context.history.filter { it.type==HistoryEventType.PLAY }.groupBy { it.trackId }.mapValues { (_,events) ->
-        events.groupingBy { java.util.Calendar.getInstance().apply { timeInMillis=it.timestamp }.get(java.util.Calendar.HOUR_OF_DAY) }.eachCount().maxByOrNull { it.value }?.key ?: -1
-    }
-    fun value(track:MusicTrack,field:SmartField):Any? {
-        val stats=context.stats[track.id];val profile=context.audioProfiles[track.id]
-        return when(field) {
-            SmartField.PLAY_COUNT -> stats?.plays ?: track.playCount
-            SmartField.LAST_PLAYED_DAYS_AGO -> stats?.lastPlayedAt?.let { ((context.now-it)/86400000L).toInt() } ?: 999999
-            SmartField.NEVER_PLAYED -> (stats?.plays ?: track.playCount)==0
-            SmartField.SKIP_COUNT -> stats?.skips ?: 0
-            SmartField.USUAL_HOUR -> usualHours[track.id] ?: -1
-            SmartField.DATE_ADDED -> ((context.now-track.addedAt)/86400000L).toInt()
-            SmartField.GENRE -> track.genre
-            SmartField.ARTIST -> track.artist
-            SmartField.ALBUM -> track.album
-            SmartField.FOLDER -> track.folder
-            SmartField.YEAR -> track.year
-            SmartField.DURATION -> track.durationMs/1000.0
-            SmartField.FAVORITE -> track.isFavorite
-            SmartField.HAS_LYRICS -> profile?.hasLyrics
-            SmartField.MOOD_LABEL -> profile?.let { (it.moodLabels + it.moodIds + listOfNotNull(it.moodLabel)).distinct() }.orEmpty()
-            SmartField.ENERGY -> profile?.energy ?: 0.0
-            SmartField.TEMPO -> profile?.tempo
-        }
-    }
-    fun matches(actual:Any?,condition:SmartCondition):Boolean {
-        if (actual == null) return false
-        val expected=condition.value.trim()
-        if (actual is Iterable<*>) {
-            val values = actual.filterNotNull().map { it.toString() }
-            return when (condition.operator) {
-                SmartOperator.EQ -> values.any { it.equals(expected, true) }
-                SmartOperator.NEQ -> values.none { it.equals(expected, true) }
-                SmartOperator.CONTAINS -> values.any { it.contains(expected, true) }
-                SmartOperator.NOT_CONTAINS -> values.none { it.contains(expected, true) }
-                else -> false
-            }
-        }
-        val numeric=expected.toDoubleOrNull()
-        return when(condition.operator) {
-            SmartOperator.EQ -> if(actual is Number) numeric!=null&&actual.toDouble()==numeric else actual.toString().equals(expected,true)
-            SmartOperator.NEQ -> if(actual is Number) numeric==null||actual.toDouble()!=numeric else !actual.toString().equals(expected,true)
-            SmartOperator.CONTAINS -> actual.toString().contains(expected,true)
-            SmartOperator.NOT_CONTAINS -> !actual.toString().contains(expected,true)
-            SmartOperator.GT -> actual is Number&&numeric!=null&&actual.toDouble()>numeric
-            SmartOperator.GTE -> actual is Number&&numeric!=null&&actual.toDouble()>=numeric
-            SmartOperator.LT -> actual is Number&&numeric!=null&&actual.toDouble()<numeric
-            SmartOperator.LTE -> actual is Number&&numeric!=null&&actual.toDouble()<=numeric
-        }
-    }
-    val filtered=context.tracks.filter { track ->
-        val groups=playlist.groups.map { group ->
-            val outcomes=group.conditions.map { matches(value(track,it.field),it) }
-            if(group.join==SmartJoin.AND) outcomes.all { it } else outcomes.any { it }
-        }
-        if(playlist.groupsJoin==SmartJoin.AND) groups.all { it } else groups.any { it }
-    }
-    fun sortValue(track:MusicTrack):Any {
-        val stats=context.stats[track.id];val profile=context.audioProfiles[track.id]
-        return when(playlist.sortField) {
-            SmartSortField.TITLE -> track.title
-            SmartSortField.ARTIST -> track.artist
-            SmartSortField.ALBUM -> track.album
-            SmartSortField.PLAY_COUNT -> stats?.plays ?: track.playCount
-            SmartSortField.LAST_PLAYED_DAYS_AGO -> stats?.lastPlayedAt?.let { context.now-it } ?: Long.MAX_VALUE
-            SmartSortField.SKIP_COUNT -> stats?.skips ?: 0
-            SmartSortField.DURATION -> track.durationMs
-            SmartSortField.DATE_ADDED -> track.addedAt
-            SmartSortField.TEMPO -> profile?.tempo ?: 0.0
-            SmartSortField.ENERGY -> profile?.energy ?: 0.0
-        }
-    }
-    val sorted=filtered.sortedWith { a,b ->
-        val left=sortValue(a);val right=sortValue(b)
-        val result=if(left is Number&&right is Number) left.toDouble().compareTo(right.toDouble()) else left.toString().compareTo(right.toString(),true)
-        if(playlist.ascending) result else -result
-    }
-    return playlist.limit?.takeIf { it>0 }?.let { sorted.take(it) } ?: sorted
-}
-
-fun nativeSmartPlaylistPresets():List<NativeSmartPlaylist> = listOf(
-    NativeSmartPlaylist(id="preset-night-drive",name="Night drive",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
-        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="rainy_night_drive")
-    ))),sortField=SmartSortField.ENERGY,ascending=false),
-    NativeSmartPlaylist(id="preset-workout",name="Workout",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
-        SmartCondition(field=SmartField.MOOD_LABEL,operator=SmartOperator.EQ,value="work_out")
-    ))),sortField=SmartSortField.ENERGY,ascending=false),
-    NativeSmartPlaylist(id="preset-rediscover",name="Rediscover",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
-        SmartCondition(field=SmartField.PLAY_COUNT,operator=SmartOperator.LTE,value="2")
-    ))),sortField=SmartSortField.LAST_PLAYED_DAYS_AGO,ascending=false,limit=50),
-    NativeSmartPlaylist(id="preset-fresh",name="Fresh",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
-        SmartCondition(field=SmartField.DATE_ADDED,operator=SmartOperator.LTE,value="30")
-    ))),sortField=SmartSortField.DATE_ADDED,ascending=false,limit=50),
-    NativeSmartPlaylist(id="preset-heavy-rotation",name="Heavy rotation",preset=true,groups=listOf(SmartConditionGroup(conditions=listOf(
-        SmartCondition(field=SmartField.PLAY_COUNT,operator=SmartOperator.GTE,value="5")
-    ))),sortField=SmartSortField.PLAY_COUNT,ascending=false,limit=50)
-)
