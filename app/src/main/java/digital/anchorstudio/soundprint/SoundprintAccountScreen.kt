@@ -64,6 +64,16 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
 
+private fun accountEmailValidationMessage(value: String): String? {
+    val candidate = value.trim()
+    return when {
+        candidate.isBlank() -> "Enter your email address."
+        !android.util.Patterns.EMAIL_ADDRESS.matcher(candidate).matches() ->
+            "That doesn't look like a valid email address. Check the spelling and try again."
+        else -> null
+    }
+}
+
 private fun accountFriendlyError(error: Throwable, googleSignIn: Boolean = false): String {
     val details = generateSequence(error) { it.cause }
         .flatMap { sequenceOf(it.message.orEmpty(), it.javaClass.simpleName) }
@@ -1034,78 +1044,96 @@ internal fun SoundprintAccountScreen(
                 if (!otpRequested && (mode == "forgot" || emailPasswordExpanded)) Button(
                     onClick = {
                         when (mode) {
-                            "forgot" -> if (!email.contains("@")) {
-                                message = "Enter the email address on your account."
-                                messageError = true
-                            } else perform {
-                                val requestedEmail = email.trim().lowercase()
-                                val resetEmailSent = requestPasswordResetForKnownAccount(requestedEmail)
-                                otpIsRecovery = true
-                                otpIsSignup = false
-                                resetOtpVerified = false
-                                otpRequested = resetEmailSent
-                                otpCode = ""
-                                password = ""
-                                confirmPassword = ""
-                                if (resetEmailSent) {
-                                    message = "If an account exists for $requestedEmail, a password recovery code will be sent. Enter it below if you receive one."
-                                    messageError = false
-                                } else {
-                                    otpRequested = false
-                                    message = "If an account exists for $requestedEmail, a password recovery code will be sent. Check your email and try again shortly."
+                            "forgot" -> {
+                                val emailError = accountEmailValidationMessage(email)
+                                if (emailError != null) {
+                                    message = if (emailError == "Enter your email address.") {
+                                        "Enter the email address on your account."
+                                    } else emailError
                                     messageError = true
-                                }
-                            }
-                            "sign-up" -> if (!email.contains("@") || password.length < 8 || password != confirmPassword) {
-                                message = "Enter a valid email, matching passwords and at least 8 password characters."
-                                messageError = true
-                            } else perform {
-                                supabase.auth.signUpWith(Email, redirectUrl = SoundprintSupabase.AUTH_REDIRECT) {
-                                    this.email = email.trim()
-                                    this.password = password
-                                }
-                                otpIsSignup = true
-                                otpRequested = true
-                                otpCode = ""
-                                message = "Verification code sent. Enter it below to finish creating your account."
-                                messageError = false
-                            }
-                            else -> if (!email.contains("@")) {
-                                message = "Enter your email address."
-                                messageError = true
-                            } else if (!usePassword) perform {
-                                try {
-                                    supabase.auth.signInWith(OTP) {
-                                        this.email = email.trim()
-                                        createUser = true
-                                    }
-                                    startOtpCooldown(email)
+                                } else perform {
+                                    val requestedEmail = email.trim().lowercase()
+                                    val resetEmailSent = requestPasswordResetForKnownAccount(requestedEmail)
+                                    otpIsRecovery = true
                                     otpIsSignup = false
-                                    otpIsRecovery = false
-                                    otpRequested = true
+                                    resetOtpVerified = false
+                                    otpRequested = resetEmailSent
                                     otpCode = ""
-                                    message = "Code sent. Enter it below to continue."
-                                    messageError = false
-                                } catch (error: Exception) {
-                                    if (isRateLimitError(error)) {
-                                        startOtpCooldown(email)
-                                        message = "Please wait 60 seconds before requesting another code."
+                                    password = ""
+                                    confirmPassword = ""
+                                    if (resetEmailSent) {
+                                        message = "If an account exists for $requestedEmail, a password recovery code will be sent. Enter it below if you receive one."
+                                        messageError = false
+                                    } else {
+                                        otpRequested = false
+                                        message = "If an account exists for $requestedEmail, a password recovery code will be sent. Check your email and try again shortly."
                                         messageError = true
-                                    } else throw error
+                                    }
                                 }
-                            } else if (password.isBlank()) {
-                                message = "Enter your SoundPrint password, or use an email code instead."
-                                messageError = true
-                            } else perform {
-                                supabase.auth.signInWith(Email) {
-                                    this.email = email.trim()
-                                    this.password = password
+                            }
+                            "sign-up" -> {
+                                val emailError = accountEmailValidationMessage(email)
+                                when {
+                                    emailError != null -> {
+                                        message = emailError
+                                        messageError = true
+                                    }
+                                    password.length < 8 || password != confirmPassword -> {
+                                        message = "Use matching passwords with at least 8 characters."
+                                        messageError = true
+                                    }
+                                    else -> perform {
+                                        supabase.auth.signUpWith(Email, redirectUrl = SoundprintSupabase.AUTH_REDIRECT) {
+                                            this.email = email.trim()
+                                            this.password = password
+                                        }
+                                        otpIsSignup = true
+                                        otpRequested = true
+                                        otpCode = ""
+                                        message = "Verification code sent. Enter it below to finish creating your account."
+                                        messageError = false
+                                    }
                                 }
-                                refreshAccount()
-                                rememberAuthMethod("email")
-                                password = ""
-                                message = "You're signed in."
-                                messageError = false
+                            }
+                            else -> {
+                                val emailError = accountEmailValidationMessage(email)
+                                if (emailError != null) {
+                                    message = emailError
+                                    messageError = true
+                                } else if (!usePassword) perform {
+                                    try {
+                                        supabase.auth.signInWith(OTP) {
+                                            this.email = email.trim()
+                                            createUser = true
+                                        }
+                                        startOtpCooldown(email)
+                                        otpIsSignup = false
+                                        otpIsRecovery = false
+                                        otpRequested = true
+                                        otpCode = ""
+                                        message = "Code sent. Enter it below to continue."
+                                        messageError = false
+                                    } catch (error: Exception) {
+                                        if (isRateLimitError(error)) {
+                                            startOtpCooldown(email)
+                                            message = "Please wait 60 seconds before requesting another code."
+                                            messageError = true
+                                        } else throw error
+                                    }
+                                } else if (password.isBlank()) {
+                                    message = "Enter your SoundPrint password, or use an email code instead."
+                                    messageError = true
+                                } else perform {
+                                    supabase.auth.signInWith(Email) {
+                                        this.email = email.trim()
+                                        this.password = password
+                                    }
+                                    refreshAccount()
+                                    rememberAuthMethod("email")
+                                    password = ""
+                                    message = "You're signed in."
+                                    messageError = false
+                                }
                             }
                         }
                     },
