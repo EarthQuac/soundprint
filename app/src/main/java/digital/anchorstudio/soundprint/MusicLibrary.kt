@@ -1393,7 +1393,8 @@ class MusicLibraryRepository(context:Context) {
             currentTitle = title
         )
         coroutineScope {
-            selectedAudio.map { uri ->
+            selectedAudio.chunked(importParallelism()).forEach { batch ->
+                batch.map { uri ->
                 async {
                     importGate.withPermit {
                         coroutineContext.ensureActive()
@@ -1425,7 +1426,8 @@ class MusicLibraryRepository(context:Context) {
                         throttle.publish(snapshot(currentTitle))
                     }
                 }
-            }.awaitAll()
+                }.awaitAll()
+            }
         }
         throttle.publish(snapshot(lastTitle),force=true)
         LibraryScanResult(aVisited.get(),aImported.get(),aUpdated.get(),aSkipped.get(),0,errors.toList())
@@ -1643,7 +1645,8 @@ class MusicLibraryRepository(context:Context) {
             currentTitle = title
         )
         coroutineScope {
-            audioFiles.map { child ->
+            audioFiles.chunked(importParallelism()).forEach { batch ->
+                batch.map { child ->
                 async {
                     importGate.withPermit {
                         coroutineContext.ensureActive()
@@ -1685,7 +1688,8 @@ class MusicLibraryRepository(context:Context) {
                         throttle.publish(snapshot(currentTitle))
                     }
                 }
-            }.awaitAll()
+                }.awaitAll()
+            }
         }
         throttle.publish(snapshot(lastTitle),force=true)
 
