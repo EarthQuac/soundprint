@@ -1,0 +1,42 @@
+# Soundprint
+
+Soundprint is an offline-first Android music player built with **Kotlin** and **Jetpack Compose**. It is designed for people who want to enjoy and organize the music already stored on their devices, without needing a streaming service or an account.
+
+The goal is to bring your music library together in one clean experience, with music discovery based on your own collection.
+
+## Features
+
+- Local library: import folders or individual files; the original audio files are never modified or deleted.
+- Background playback with a media notification, lock-screen controls, queue restore, gapless playback and optional crossfade.
+- Background music import that keeps running when you rotate the phone or leave the app.
+- Albums, artists, playlists and smart playlists, plus listening statistics.
+- Mood discovery: on-device CLAP2 audio embeddings are compared against 17 curated descriptions: nine Main Moods (Feel good, Energize, Romantic, Focus, Sleep, Peaceful, Sad, Party and Hype) and eight Moments (Running in the morning, Unwinding after work, Driving on a rainy night, Walking at night, On the road, Working out, Studying and Winding down). Each scanned song stores its saved mood-profile scores for quick insights. Source-bound profiles are validated against the current audio metadata. No audio leaves the device.
+- Vibe Blender (included with the Discover Pro unlock): blend two to six of the nine current Main Moods with adjustable weights, using each song's saved CLAP2 mood-profile scores. Moments are intentionally excluded. Preview matching-library counts, rank tracks, play the top 30 or save them as a playlist.
+- Twinsense: finds duplicate and alternate versions of tracks with on-device audio fingerprints. Removed tracks go to a Recycle Bin for 30 days.
+- Optional lyrics lookup. This is the only feature that uses the network. It contacts LRCLIB (lrclib.net) and, as fallbacks, api.lyrics.ovh and api.betterlyrics.org (word-timed lyrics), sending the song title, artist, album and length.
+
+## Project status
+
+Soundprint is under active development. Features and the app experience are still being built.
+
+## Tech stack
+
+- Kotlin, Jetpack Compose, Material 3
+- AndroidX Media3 (ExoPlayer, MediaSession)
+- WorkManager for durable background music imports and mood scans
+- SQLite (write-ahead logging) for the library
+- ONNX Runtime for on-device audio analysis
+- Google Play Asset Delivery for the quantized CLAP2 audio encoder
+
+## Building
+
+```
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+```
+
+CLAP2 uses the `laion/clap2-small-audioxl-s1B` audio tower exported to ONNX and dynamically quantized to int8. The exporter also computes all 17 normalized curated mood and moment prompt vectors, which are bundled directly in the APK. The ONNX waveform input supports dynamic batch and sample axes; the export workflow validates multiple lengths and batch sizes against the reference model. Android decodes each track to 32 kHz mono float audio, selects a centered 20-second window (or the full track when shorter), and compares the normalized audio embedding to the selected vibe vector using cosine similarity. Mood Discovery scores the 17 curated descriptions independently and stores each song's saved CLAP2 mood-profile scores. Find by mood and smart playlists use the current catalog and saved profiles. A profile-version bump triggers reclassification from cached audio embeddings when the prompt catalog or scoring contract changes, without re-decoding tracks or downloading the ONNX model. Audio inference stays on-device. Vibe Blender blends two to six of the nine current Main Moods using relative user weights and each song's saved per-mood cosine similarities, normalized by the magnitude of the combined mood vector. Moments are not blend inputs. It streams current, source-validated profiles from SQLite and retains only the requested top results in memory, without running a second audio-inference pass. Mood Discovery and Vibe Blender share the same Discover Pro entitlement; Blender is a tool inside Discover, not a separate Pro-page feature. Run `python scripts/export_clap2.py` when refreshing the generated model; Gradle verifies its pinned SHA-256 and packages it in the on-demand Play asset pack for release builds (`./gradlew bundleRelease`). The exporter uses the validated CLAP2 OpenCLIP audio tower and text encoder.
+
+## App icon
+
+The launcher icon is an adaptive icon (background, foreground and monochrome layers) in `app/src/main/res/mipmap-*`. The 512 px Play Store version is `app/src/main/ic_launcher-playstore.png`.

@@ -1,0 +1,151 @@
+package digital.anchorstudio.soundprint
+
+import android.app.Notification
+import android.content.Context
+import android.os.Build
+import android.content.pm.ServiceInfo
+import androidx.core.app.NotificationCompat
+import androidx.work.ForegroundInfo
+
+/** Foreground-service notification for the durable WorkManager music importer. */
+class SoundprintImportNotifications(context: Context) {
+    private val app = context.applicationContext
+
+    init {
+        SoundprintNotificationCenter.ensureChannel(
+            app,
+            CHANNEL_ID,
+            "Music import progress",
+            "Quiet progress while Soundprint adds music to your library",
+            android.app.NotificationManager.IMPORTANCE_LOW,
+            silent = true
+        )
+        SoundprintNotificationCenter.ensureChannel(
+            app,
+            RESULT_CHANNEL_ID,
+            "Music import updates",
+            "Completion and error updates when Soundprint finishes importing music",
+            android.app.NotificationManager.IMPORTANCE_DEFAULT
+        )
+    }
+
+    fun foregroundInfo(label: String, total: Int, completed: Int, indeterminate: Boolean): ForegroundInfo {
+        val notification = ongoingNotification(
+            label,
+            if (total > 0) "Preparing · $total left" else "Getting things ready",
+            total,
+            completed,
+            indeterminate
+        )
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                SoundprintMusicImportQueue.NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(SoundprintMusicImportQueue.NOTIFICATION_ID, notification)
+        }
+    }
+
+
+    fun queued(type: String) {
+        val label = if (type == "folder") "Folder scan queued" else "Music import queued"
+        post(ongoingNotification(label, "Waiting for Soundprint to start importing", 0, 0, true))
+    }
+
+    fun update(progress: LibraryScanProgress) {
+        val total = progress.total
+        val completed = progress.visited.coerceAtLeast(0)
+        val finished = (progress.imported + progress.updated).coerceAtLeast(0)
+        val left = (total - progress.visited).coerceAtLeast(0)
+        val percent = if (total > 0) (progress.visited * 100 / total).coerceIn(0, 100) else 0
+        val title = when (progress.stage) {
+            "Scanning folders" -> "Finding music"
+            "Importing tracks" -> progress.currentTitle.ifBlank { progress.sourceName.ifBlank { "Your music" } }
+            else -> progress.stage
+        }
+        val summary = if (total <= 0) {
+            progress.currentTitle.ifBlank { "Preparing your music library…" }
+        } else {
+            "$percent% · ✓ $finished added or updated · $left left" +
+                if (progress.skipped > 0) " · ${progress.skipped} skipped" else ""
+        }
+        post(ongoingNotification(title, summary, total, completed, total <= 0))
+    }
+
+    fun complete(result: LibraryScanResult) {
+        // The in-app card already reports this while Soundprint is on screen.
+        val state = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(state)
+        if (state.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
+            SoundprintNotificationCenter.cancel(app, COMPLETION_NOTIFICATION_ID)
+            return
+        }
+        val done = result.imported + result.updated
+        val noMusicFound = done == 0 && result.errors.isEmpty()
+        val message = if (noMusicFound) "No music was found in the selected files or folder."
+            else "✓ $done ${if (done == 1) "song" else "songs"} added"
+        post(
+            NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_notification)
+                .setColor(SoundprintNotificationCenter.accentColor(app))
+                .setContentTitle(if (noMusicFound) "No music found" else "Music ready")
+                .setContentText(message)
+                .setSubText(if (noMusicFound) "Choose audio files or a folder containing music." else if (result.skipped > 0) "${result.skipped} files skipped" else "Your library is up to date")
+                .setProgress(0, 0, false)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .build(),
+            COMPLETION_NOTIFICATION_ID
+        )
+    }
+
+    fun failed(message: String) {
+        post(
+            NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_notification)
+                .setColor(SoundprintNotificationCenter.accentColor(app))
+                .setContentTitle("Music import stopped")
+                .setContentText(message.ifBlank { "Soundprint couldn't finish importing your music." })
+                .setAutoCancel(true)
+                .setOngoing(false)
+                .build(),
+            COMPLETION_NOTIFICATION_ID
+        )
+    }
+
+    fun dismiss() {
+        SoundprintNotificationCenter.cancel(app, SoundprintMusicImportQueue.NOTIFICATION_ID)
+    }
+
+    private fun ongoingNotification(
+        title: String,
+        summary: String,
+        total: Int,
+        completed: Int,
+        indeterminate: Boolean
+    ): Notification =
+        NotificationCompat.Builder(app, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_notification)
+            .setColor(SoundprintNotificationCenter.accentColor(app))
+            .setContentTitle("Adding music")
+            .setContentText(title)
+            .setSubText(summary)
+            .setProgress(total.coerceAtLeast(0), completed.coerceAtLeast(0), indeterminate)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .build()
+
+    private fun post(notification: Notification, id: Int = SoundprintMusicImportQueue.NOTIFICATION_ID) {
+        SoundprintNotificationCenter.post(app, id, notification)
+    }
+
+    private companion object {
+        const val CHANNEL_ID = "soundprint_music_import"
+        const val RESULT_CHANNEL_ID = "soundprint_music_import_updates"
+        const val COMPLETION_NOTIFICATION_ID = 4108
+    }
+}

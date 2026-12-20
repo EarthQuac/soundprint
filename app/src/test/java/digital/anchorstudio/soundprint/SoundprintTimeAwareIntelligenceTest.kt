@@ -1,0 +1,133 @@
+package digital.anchorstudio.soundprint
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SoundprintTimeAwareIntelligenceTest {
+    @Test fun timeBasedIntelligenceUsesDistinctLocalDaypartsWithoutAssumingExercise() {
+        assertEquals(listOf("energize", "hype", "feel_good"), timeBasedVibeIds(7))
+        assertTrue(timeBasedVibeIds(13).contains("studying"))
+        assertTrue(timeBasedVibeIds(18).contains("after_work"))
+        assertTrue(timeBasedVibeIds(23).contains("sleep"))
+    }
+
+    @Test fun workoutAndMorningRunAreNeverClockOnlySuggestions() {
+        val clockOnlyIds = (0..23).flatMap(::timeBasedVibeIds).toSet()
+        assertFalse("work_out" in clockOnlyIds)
+        assertFalse("morning_run" in clockOnlyIds)
+    }
+
+    @Test fun everyTimeBasedCandidateIsARealCuratedMoodOrMoment() {
+        val ids = (0..23).flatMap(::timeBasedVibeIds).distinct()
+        assertTrue(ids.isNotEmpty())
+        assertTrue(ids.all { id -> SoundprintMood.entries.any { it.id == id } })
+    }
+
+    @Test fun routineEvidenceRejectsImpossibleOrInvalidShares() {
+        assertFalse(hasStrongRoutineEvidence(4, 3, 0.5f))
+        assertFalse(hasStrongRoutineEvidence(4, 8, Float.NaN))
+        assertFalse(hasStrongRoutineEvidence(4, 8, 1.1f))
+    }
+
+    @Test fun noMatchEvaluationsAreThrottledButLibraryScansForceRefresh() {
+        assertTrue(shouldRunIntelligenceEvaluation(0L, 100L, false))
+        assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 2L * 60 * 60 * 1000, false))
+        assertFalse(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 9L * 60 * 1000, false))
+        assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_000L + 10L * 60 * 1000, false))
+        assertTrue(shouldRunIntelligenceEvaluation(1_000L, 1_001L, true))
+    }
+
+    @Test fun learnedRoutineLeadTimeUsesTheConfiguredMinutesAndHandlesMidnight() {
+        val calendar = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.DECEMBER, 18, 6, 50, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val now = calendar.timeInMillis
+        assertTrue(routineLeadTimeWindowMatches(now, routineMinuteOfDay = 7 * 60, leadMinutes = 10))
+        assertFalse(routineLeadTimeWindowMatches(now, routineMinuteOfDay = 7 * 60, leadMinutes = 20))
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 23)
+        calendar.set(java.util.Calendar.MINUTE, 50)
+        assertTrue(routineLeadTimeWindowMatches(calendar.timeInMillis, routineMinuteOfDay = 5, leadMinutes = 15))
+    }
+
+    @Test fun intelligenceNudgesAreThrottledAcrossLocalDaysAndClockChanges() {
+        assertTrue(shouldThrottleIntelligenceNudge(1_000L, 2_000L, "2026-12-15", "2026-12-15"))
+        assertTrue(shouldThrottleIntelligenceNudge(1_000L, 1_000L + 19L * 60 * 60 * 1000, null, "2026-12-16"))
+        assertFalse(shouldThrottleIntelligenceNudge(1_000L, 1_000L + 21L * 60 * 60 * 1000, null, "2026-12-16"))
+        assertTrue(shouldThrottleIntelligenceNudge(10_000L, 1_000L, null, "2026-12-16"))
+        assertTrue(shouldRunIntelligenceEvaluation(10_000L, 1_000L, false))
+    }
+
+    @Test fun privateRecommendationsExpireAndRejectFutureTimestamps() {
+        val now = 2_000_000_000_000L
+        assertTrue(isPrivateRecommendationFresh(now, now))
+        assertTrue(isPrivateRecommendationFresh(now - 29L * 24 * 60 * 60 * 1000, now))
+        assertFalse(isPrivateRecommendationFresh(now - 31L * 24 * 60 * 60 * 1000, now))
+        assertFalse(isPrivateRecommendationFresh(now + 10L * 60 * 1000, now))
+        assertFalse(isPrivateRecommendationFresh(0L, now))
+    }
+
+    @Test fun personalRoutineRequiresRepeatedEvidenceAcrossDays() {
+        assertFalse(hasStrongRoutineEvidence(distinctDays = 1, plays = 8, share = 0.8f))
+        assertFalse(hasStrongRoutineEvidence(distinctDays = 3, plays = 3, share = 0.8f))
+        assertFalse(hasStrongRoutineEvidence(distinctDays = 4, plays = 8, share = 0.2f))
+        assertTrue(hasStrongRoutineEvidence(distinctDays = 4, plays = 8, share = 0.4f))
+    }
+}
+
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35])
+class SoundprintIntelligenceStoreTest {
+    private lateinit var context: android.content.Context
+
+    @org.junit.Before fun resetStore() {
+        context = org.robolectric.RuntimeEnvironment.getApplication()
+        SoundprintIntelligenceStore.clearAll(context)
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, true)
+            .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, true)
+            .commit()
+    }
+
+    private fun recommendation(source: String) = SoundprintPrivateRecommendation(
+        id = java.util.UUID.randomUUID().toString(),
+        title = "Focus Mix",
+        moodId = "focus",
+        trackIds = listOf("track-a", "track-b", "track-c", "track-d"),
+        createdAt = System.currentTimeMillis(),
+        source = source,
+        reason = "A useful mix."
+    )
+
+    @Test fun savingARecommendationIsIdempotentAndCanBeResetAfterPlaylistDeletion() {
+        val item = recommendation("TIME_BASED")
+        assertTrue(SoundprintIntelligenceStore.save(context, item))
+        assertTrue(SoundprintIntelligenceStore.markSaved(context, item.id, "playlist-a"))
+        assertEquals("playlist-a", SoundprintIntelligenceStore.savedPlaylistId(context, item.id))
+        assertFalse(SoundprintIntelligenceStore.markSaved(context, item.id, "playlist-b"))
+        assertTrue(SoundprintIntelligenceStore.clearSaved(context, item.id))
+        assertTrue(SoundprintIntelligenceStore.savedPlaylistId(context, item.id) == null)
+    }
+
+    @Test fun recommendationRetrievalRequiresResolvedProAndHonorsPersonalizationOptOuts() {
+        val routine = recommendation("PERSONAL_ROUTINE")
+        assertTrue(SoundprintIntelligenceStore.save(context, routine))
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, false)
+            .commit()
+        assertTrue(SoundprintIntelligenceStore.get(context, routine.id) == null)
+
+        val timeBased = recommendation("TIME_BASED")
+        assertTrue(SoundprintIntelligenceStore.save(context, timeBased))
+        // No authenticated Pro session exists in this test, so retrieval must remain locked.
+        assertTrue(SoundprintIntelligenceStore.get(context, timeBased.id) == null)
+
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, false)
+            .commit()
+        assertTrue(SoundprintIntelligenceStore.get(context, timeBased.id) == null)
+    }
+}
