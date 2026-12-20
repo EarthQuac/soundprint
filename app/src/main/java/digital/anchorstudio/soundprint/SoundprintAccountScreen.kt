@@ -387,10 +387,16 @@ internal fun SoundprintAccountScreen(
         }
     }
 
-    suspend fun callDeleteAccountFunction(payload: String): String {
+    suspend fun callDeleteAccountFunction(payload: String, expectedUserId: String): String {
+        check(supabase.auth.currentUserOrNull()?.id == expectedUserId) {
+            "Your signed-in account changed. Restart account deletion and verify the correct account."
+        }
         val accessToken = supabase.auth.currentAccessTokenOrNull()
             ?: error("Your session has expired. Sign in again and restart account deletion.")
         return withContext(Dispatchers.IO) {
+            check(supabase.auth.currentUserOrNull()?.id == expectedUserId) {
+                "Your signed-in account changed. Restart account deletion and verify the correct account."
+            }
             val connection = (URL("${SoundprintSupabase.SUPABASE_URL}/functions/v1/delete-account").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15_000
@@ -412,6 +418,9 @@ internal fun SoundprintAccountScreen(
                         429 -> "Too many attempts. Please wait a little before trying again."
                         else -> "We couldn't complete the account request. Please try again."
                     })
+                }
+                check(supabase.auth.currentUserOrNull()?.id == expectedUserId) {
+                    "Your signed-in account changed while account verification was running."
                 }
                 body
             } finally {
@@ -461,8 +470,12 @@ internal fun SoundprintAccountScreen(
                 put("email", deletionEmail)
                 put("token", deletionCode)
             }.toString()
-            callDeleteAccountFunction(payload)
-            val verifiedUserId = userId ?: error("Sign in again to continue.")
+            val expectedUserId = deletionOriginalUserId
+                ?: error("Restart account deletion and verify the correct account.")
+            callDeleteAccountFunction(payload, expectedUserId)
+            val verifiedUserId = supabase.auth.currentUserOrNull()?.id
+                ?.takeIf { it == expectedUserId }
+                ?: error("Your signed-in account changed. Restart account deletion and verify the correct account.")
             context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
                 .edit()
                 .putLong("delete_verified_at_$verifiedUserId", System.currentTimeMillis())
@@ -514,7 +527,7 @@ internal fun SoundprintAccountScreen(
                 put("action", "delete")
                 put("confirmation", "SOUNDPRINT/DELETE")
             }.toString()
-            val response = org.json.JSONObject(callDeleteAccountFunction(payload))
+            val response = org.json.JSONObject(callDeleteAccountFunction(payload, verifiedUserId))
             if (!response.optBoolean("success", false)) {
                 error("The account deletion service did not confirm deletion. Please try again.")
             }
