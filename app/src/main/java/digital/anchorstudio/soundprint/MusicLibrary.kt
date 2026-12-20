@@ -244,12 +244,13 @@ class MusicLibraryDatabase(context: Context) :
             put("is_available", if (track.isAvailable) 1 else 0)
             put("last_seen_scan_id", scanId)
         }
-        val inserted = findByUri(track.uri) == null
-        if (inserted) writableDatabase.insertOrThrow("tracks", null, values)
-        else {
+        val db = writableDatabase
+        // Avoid a SELECT-before-write for every imported track.
+        val inserted = db.insertWithOnConflict("tracks", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        if (!inserted) {
             values.remove("id"); values.remove("added_at"); values.remove("is_favorite")
             values.remove("play_count"); values.remove("last_played_at"); values.remove("source_uri")
-            writableDatabase.update("tracks", values, "uri=?", arrayOf(track.uri))
+            db.update("tracks", values, "uri=?", arrayOf(track.uri))
         }
         if (!track.sourceUri.isNullOrBlank()) recordTrackSource(track.id,track.sourceUri,track.uri,scanId,true)
         return inserted
@@ -279,6 +280,23 @@ class MusicLibraryDatabase(context: Context) :
         readableDatabase.rawQuery("SELECT * FROM tracks WHERE uri=?",arrayOf(uri)).use { if(it.moveToFirst()) it.toMusicTrack() else null }
     fun findById(id:String):MusicTrack? =
         readableDatabase.rawQuery("SELECT * FROM tracks WHERE id=?",arrayOf(id)).use { if(it.moveToFirst()) it.toMusicTrack() else null }
+
+    /** Fetch many tracks with bounded IN queries instead of one SELECT per ID. */
+    fun findByIds(ids: List<String>): Map<String, MusicTrack> {
+        val selected = ids.asSequence().filter { it.isNotBlank() }.distinct().toList()
+        if (selected.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<String, MusicTrack>(selected.size)
+        selected.chunked(900).forEach { batch ->
+            val placeholders = batch.joinToString(",") { "?" }
+            readableDatabase.rawQuery("SELECT * FROM tracks WHERE id IN ($placeholders)", batch.toTypedArray()).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val track = cursor.toMusicTrack()
+                    result[track.id] = track
+                }
+            }
+        }
+        return result
+    }
     fun restoreListeningStatsUndoRows(rows:JSONArray) {
         val db=writableDatabase
         db.beginTransaction()
@@ -428,15 +446,21 @@ class MusicLibraryDatabase(context: Context) :
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    fun playlists():List<MusicPlaylist> =
-        readableDatabase.rawQuery("SELECT id,name FROM playlists ORDER BY name COLLATE NOCASE",null).use { c ->
-            buildList { while(c.moveToNext()) {
-                val id=c.getString(0)
-                val ids=readableDatabase.rawQuery("SELECT track_id FROM playlist_tracks WHERE playlist_id=? ORDER BY position",arrayOf(id))
-                    .use { q -> buildList { while(q.moveToNext()) add(q.getString(0)) } }
-                add(MusicPlaylist(id,c.getString(1),ids))
-            } }
+    fun playlists():List<MusicPlaylist> {
+        val grouped = LinkedHashMap<String, Pair<String, MutableList<String>>>()
+        readableDatabase.rawQuery(
+            """SELECT p.id,p.name,pt.track_id
+               FROM playlists p LEFT JOIN playlist_tracks pt ON pt.playlist_id=p.id
+               ORDER BY p.name COLLATE NOCASE,pt.position""", null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                val entry = grouped.getOrPut(id) { cursor.getString(1) to mutableListOf() }
+                if (!cursor.isNull(2)) entry.second += cursor.getString(2)
+            }
         }
+        return grouped.map { (id, value) -> MusicPlaylist(id, value.first, value.second) }
+    }
 
     fun saveSource(uri:String,name:String,scanId:String?=null) {
         writableDatabase.insertWithOnConflict("library_sources",null,ContentValues().apply {
@@ -454,15 +478,22 @@ class MusicLibraryDatabase(context: Context) :
         if(traversalSucceeded) markUnseenUnavailable(sourceUri,scanId) else 0
 
     fun markUnseenUnavailable(sourceUri:String,scanId:String):Int {
-        val previouslyAvailable=mutableListOf<String>()
-        readableDatabase.rawQuery("SELECT DISTINCT track_id FROM track_sources WHERE source_uri=? AND is_available=1",arrayOf(sourceUri)).use { c ->
-            while(c.moveToNext()) previouslyAvailable+=c.getString(0)
-        }
-        writableDatabase.execSQL("UPDATE track_sources SET is_available=0 WHERE source_uri=? AND (last_seen_scan_id IS NULL OR last_seen_scan_id<>?)",arrayOf(sourceUri,scanId))
-        refreshAvailabilityForSource(sourceUri)
-        return previouslyAvailable.count { id ->
-            readableDatabase.rawQuery("SELECT is_available FROM tracks WHERE id=?",arrayOf(id)).use { it.moveToFirst() && it.getInt(0)==0 }
-        }
+        val newlyUnavailable = readableDatabase.rawQuery(
+            """SELECT COUNT(*) FROM tracks t
+               WHERE t.is_available=1
+                 AND t.id IN (SELECT track_id FROM track_sources WHERE source_uri=? AND is_available=1)
+                 AND NOT EXISTS (SELECT 1 FROM track_sources other
+                                 WHERE other.track_id=t.id AND other.source_uri<>? AND other.is_available=1)""",
+            arrayOf(sourceUri, sourceUri)
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("UPDATE track_sources SET is_available=0 WHERE source_uri=? AND (last_seen_scan_id IS NULL OR last_seen_scan_id<>?)", arrayOf(sourceUri, scanId))
+            refreshAvailabilityForSource(sourceUri)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return newlyUnavailable
     }
     private fun refreshAvailabilityForSource(sourceUri:String) {
         writableDatabase.execSQL("""UPDATE tracks SET is_available=CASE
@@ -475,10 +506,14 @@ class MusicLibraryDatabase(context: Context) :
         try {
             db.rawQuery("SELECT DISTINCT track_id FROM track_sources WHERE source_uri=?",arrayOf(sourceUri)).use { c -> while(c.moveToNext()) affected+=c.getString(0) }
             db.delete("track_sources","source_uri=?",arrayOf(sourceUri));db.delete("library_sources","uri=?",arrayOf(sourceUri));db.delete("library_file_sources","uri=?",arrayOf(sourceUri))
-            affected.forEach { id ->
-                val hasAvailable=db.rawQuery("SELECT 1 FROM track_sources WHERE track_id=? AND is_available=1 LIMIT 1",arrayOf(id)).use { it.moveToFirst() }
-                if(hasAvailable) db.execSQL("UPDATE tracks SET is_available=1 WHERE id=?",arrayOf(id))
-                else db.execSQL("UPDATE tracks SET is_available=0 WHERE id=?",arrayOf(id))
+            affected.chunked(900).forEach { batch ->
+                val placeholders = batch.joinToString(",") { "?" }
+                db.execSQL(
+                    """UPDATE tracks SET is_available=CASE
+                         WHEN EXISTS(SELECT 1 FROM track_sources ts WHERE ts.track_id=tracks.id AND ts.is_available=1)
+                         THEN 1 ELSE 0 END WHERE id IN ($placeholders)""",
+                    batch.toTypedArray()
+                )
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -511,9 +546,10 @@ class MusicLibraryDatabase(context: Context) :
         root.put("library_sources",rows("library_sources","uri=?"))
         root.put("library_file_sources",rows("library_file_sources","uri=?"))
         val availability=JSONArray()
-        ids.distinct().forEach { id ->
-            readableDatabase.rawQuery("SELECT id,is_available FROM tracks WHERE id=?",arrayOf(id)).use { c ->
-                if(c.moveToFirst()) availability.put(JSONObject().put("id",c.getString(0)).put("is_available",c.getInt(1)))
+        ids.distinct().chunked(900).forEach { batch ->
+            val placeholders = batch.joinToString(",") { "?" }
+            readableDatabase.rawQuery("SELECT id,is_available FROM tracks WHERE id IN ($placeholders)", batch.toTypedArray()).use { cursor ->
+                while (cursor.moveToNext()) availability.put(JSONObject().put("id",cursor.getString(0)).put("is_available",cursor.getInt(1)))
             }
         }
         root.put("track_availability",availability)
@@ -1798,209 +1834,3 @@ class MusicLibraryRepository(context:Context) {
             } catch (_:Exception) {
             }
         }
-        changed
-    }
-
-    /** Gives every song that currently has no cover its Custom artwork, when the setting is on. */
-    suspend fun repairMissingArtwork():Int = withContext(Dispatchers.IO) {
-        if (!isCustomArtworkEnabled()) return@withContext 0
-        var changed=0
-        db.tracks().filter { it.artworkUri.isNullOrBlank() }.forEach { track ->
-            coroutineContext.ensureActive()
-            try {
-                if (applyArtworkFor(track)) changed++
-            } catch (cancel:CancellationException) {
-                throw cancel
-            } catch (_:Exception) {
-            }
-        }
-        changed
-    }
-
-    private suspend fun applyArtworkFor(track:MusicTrack):Boolean {
-        val before = track.artworkUri
-        val recovered = ensureArtwork(track.id) ?: track
-        if (recovered.artworkUri.isNullOrBlank()) {
-            db.updateTrack(recovered.copy(artworkUri=SoundprintArtwork.uri(app,track.id)))
-        }
-        return db.findById(track.id)?.artworkUri != before
-    }
-
-    private fun cacheArtwork(bytes:ByteArray,uri:String):String? = runCatching {
-        if(!artworkDir.exists()) artworkDir.mkdirs()
-        val key=MessageDigest.getInstance("SHA-256").digest(uri.toByteArray()).joinToString("") { "%02x".format(it) }
-        val target=java.io.File(artworkDir,"${key}.jpg")
-        if(!target.exists()) target.writeBytes(bytes)
-        target.absolutePath
-    }.getOrNull()
-
-    fun tracks(query:String="",sort:TrackSort=TrackSort.TITLE,ascending:Boolean=true)=db.tracks(query,sort,ascending)
-    fun favorites()=db.tracks(favoritesOnly=true)
-    fun count()=db.count()
-    fun playlists()=db.playlists()
-    fun albums()=db.albums()
-    fun artists()=db.artists()
-    fun recentlyPlayed(limit:Int=50)=db.recentlyPlayed(limit)
-    fun track(id:String)=db.findById(id)
-    fun updateTrack(track:MusicTrack)=db.updateTrack(track)
-    fun upsert(track:MusicTrack)=db.upsert(track)
-    fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null)=
-        db.updateTracksMetadata(ids,title,artist,album,genre)
-    fun resetPlayStats(id:String)=db.resetPlayStats(id)
-    fun toggleFavorite(id:String)=db.toggleFavorite(id)
-    fun setFavorite(id:String,favorite:Boolean)=db.setFavorite(id,favorite)
-    fun markPlayed(id:String)=db.markPlayed(id)
-    fun createPlaylist(name:String)=db.createPlaylist(name)
-    fun addToPlaylist(playlistId:String,trackId:String)=db.addToPlaylist(playlistId,trackId)
-    fun moveToTwinSenseTrash(id:String,reason:String="soundprint") {
-        val track=db.findById(id) ?: throw IllegalArgumentException("Song not found.")
-        val backup=createTwinSenseTrashBackup(track)
-        try {
-            db.moveToTrash(id,reason)
-        } catch(error:Exception) {
-            backup.delete()
-            throw error
-        }
-    }
-    fun restoreFromTwinSenseTrash(id:String) {
-        val track=db.findById(id) ?: throw IllegalStateException("Recycle Bin item not found.")
-        val backup=twinSenseTrashBackup(id)
-        val originalReadable=runCatching {
-            app.contentResolver.openInputStream(Uri.parse(track.uri))?.use { it.read() >= 0 } ?: false
-        }.getOrDefault(false)
-        if(!originalReadable) {
-            check(backup.isFile) { "The original audio file is unavailable and its Recycle Bin recovery copy is missing." }
-            db.updateTrackUriForRestore(id,Uri.fromFile(backup).toString())
-        }
-        db.restoreFromTrash(id)
-    }
-    fun ensureTwinSenseTrashEntry(id:String,removedAt:Long,reason:String) {
-        val track=db.findById(id)
-        if(track!=null && !twinSenseTrashBackup(id).isFile) runCatching { createTwinSenseTrashBackup(track) }
-        db.ensureTrashEntry(id,removedAt,reason)
-    }
-    fun twinSenseTrashRecords()=db.recycleBinRecords()
-    fun emptyTwinSenseTrash():List<String> = db.emptyTrashAndDeleteTracks().also { ids ->
-        ids.forEach { twinSenseTrashBackup(it).delete() }
-    }
-    fun purgeExpiredTwinSenseTrash(cutoff:Long):List<String> = db.purgeExpiredTrashAndDeleteTracks(cutoff).also { ids ->
-        ids.forEach { twinSenseTrashBackup(it).delete() }
-    }
-    fun pruneExpiredTrash()=db.pruneTrash()
-    fun sources()=db.sources()
-    fun fileSources()=db.fileSources()
-    fun allSources():List<MusicLibrarySource> = sources() + fileSources().map { MusicLibrarySource(it.first,it.second,0L) }
-    fun captureSourceUndoSnapshot(sourceUri:String):ByteArray = db.captureSourceUndoSnapshot(sourceUri)
-    fun restoreSourceUndoSnapshot(snapshot:ByteArray) = db.restoreSourceUndoSnapshot(snapshot)
-    fun restoreListeningStatsUndoRows(rows:JSONArray) = db.restoreListeningStatsUndoRows(rows)
-    fun removeSource(sourceUri:String, releasePermission:Boolean = true):Boolean {
-        val uri=Uri.parse(sourceUri)
-        val released=if (releasePermission) runCatching {
-            val permission=app.contentResolver.persistedUriPermissions.firstOrNull { it.uri==uri && it.isReadPermission }
-            if(permission!=null) app.contentResolver.releasePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            true
-        }.getOrDefault(false) else false
-        db.removeSource(sourceUri)
-        return released
-    }
-    fun scanErrors(limit:Int=100)=db.scanErrors(limit)
-    fun hasLibraryDataToClear(): Boolean = db.hasLibraryDataToClear()
-
-    fun clearLibrary() {
-        // Clearing the library must not discard the user's saved source locations or
-        // release SAF read grants: Rescan folders uses these to rebuild the index.
-        db.clearLibrary()
-        twinSenseTrashDir.listFiles()?.forEach { it.delete() }
-    }
-    fun writeBackup(output:OutputStream, managementTables:JSONObject? = null)=db.writeBackup(output, managementTables)
-    fun restoreBackup(input:InputStream,replaceExisting:Boolean=false,preserveAvailability:Boolean=false)=db.restoreBackup(input,replaceExisting,preserveAvailability)
-    fun restoreBackup(root:JSONObject,replaceExisting:Boolean=false,preserveAvailability:Boolean=false)=db.restoreBackup(root,replaceExisting,preserveAvailability)
-
-    fun removeTrackRecord(id:String) {
-        db.removeTrackRecord(id)
-        twinSenseTrashBackup(id).delete()
-    }
-    fun saveAnalysis(fingerprint:String,profileJson:String,size:Long,mime:String)=db.saveAnalysis(fingerprint,profileJson,size,mime)
-    fun saveTwinSenseFingerprint(fingerprint:TwinSenseFingerprint)=db.saveTwinSenseFingerprint(fingerprint)
-    fun twinSenseFingerprint(trackId:String,size:Long,modifiedAt:Long)=db.twinSenseFingerprint(trackId,size,modifiedAt)
-    fun deleteTwinSenseFingerprint(trackId:String) {
-        db.deleteTwinSenseFingerprint(trackId)
-        db.deleteTwinSenseAudioAnalysis(trackId)
-    }
-    fun cachedAnalysis(fingerprint:String)=db.analysis(fingerprint)
-    fun saveTwinSenseAudioAnalysis(trackId:String,fingerprint:String,profileJson:String,size:Long,mime:String) {
-        db.deleteTwinSenseAudioAnalysis(trackId)
-        db.saveAnalysis(fingerprint,profileJson,size,mime)
-    }
-    fun saveClapMoodProfile(
-        track: MusicTrack,
-        profileVersion: String,
-        scores: Map<String, Float>,
-        embedding: FloatArray,
-        audioModelVersion: String = profileVersion
-    ) {
-        require(scores.values.all { it.isFinite() && it in 0f..1f }) { "CLAP2 returned invalid mood scores." }
-        val contentHash=track.contentHash.orEmpty()
-        val payload=JSONObject().put("trackId",track.id).put("sourceSize",track.sizeBytes)
-            .put("sourceModifiedAt",track.modifiedAt).put("contentHash",contentHash).put("modelVersion",profileVersion)
-            .put("analyzedAt",System.currentTimeMillis()).put("scores",JSONObject().apply { scores.forEach { (key,value) -> put(key,value.toDouble()) } })
-        db.saveClapProfile(
-            "clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$profileVersion",
-            payload.toString(), track, audioModelVersion, embedding
-        )
-    }
-    fun clapAudioEmbedding(track: MusicTrack, modelVersion: String): FloatArray? = db.clapEmbedding(track, modelVersion)
-    fun clapAudioEmbeddings(modelVersion: String): Map<String, FloatArray> = db.clapEmbeddings(modelVersion)
-    fun forEachClapAudioEmbedding(modelVersion: String, action: (MusicTrack, FloatArray) -> Unit): Int =
-        db.forEachClapEmbedding(modelVersion, action)
-    fun forEachClapMoodProfile(
-        profileVersion: String,
-        action: (MusicTrack, ClapMoodProfile) -> Unit
-    ): Int = db.forEachClapMoodProfile(profileVersion, action)
-
-    fun clapMoodProfile(track:MusicTrack,modelVersion:String):ClapMoodProfile? {
-        val key="clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:${track.contentHash.orEmpty()}:${track.mimeType}:$modelVersion"
-        val raw=db.analysis(key) ?: return null
-        return runCatching {
-            val root=JSONObject(raw);val scores=root.getJSONObject("scores")
-            ClapMoodProfile(track.id,root.getLong("sourceSize"),root.getLong("sourceModifiedAt"),
-                root.getString("modelVersion"),root.getLong("analyzedAt"),
-                scores.keys().asSequence().associateWith { scores.getDouble(it).toFloat() })
-        }.getOrNull()
-    }
-    fun clearClapMoodProfile(trackId:String) {
-        db.deleteAnalysisForTrack(trackId)
-    }
-
-    private class MutableScanResult {
-        var visited=0;var imported=0;var updated=0;var skipped=0;var unavailable=0
-        val errors=mutableListOf<LibraryScanError>()
-        fun add(r:LibraryScanResult) { visited+=r.visited;imported+=r.imported;updated+=r.updated;skipped+=r.skipped;unavailable+=r.unavailable;errors+=r.errors }
-        fun result()=LibraryScanResult(visited,imported,updated,skipped,unavailable,errors)
-    }
-    companion object {
-        private val holder = ContextScopedSingleton { MusicLibraryRepository(it) }
-        fun getInstance(context: Context): MusicLibraryRepository = holder.get(context)
-
-        private val AUDIO_EXTENSIONS=setOf("mp3","m4a","m4b","aac","flac","wav","ogg","opus","wma","aiff","aif","alac","ape","mka","ac3","eac3","caf","3gp","3gpp","3g2","amr","au","snd","mp2","mpa","mpeg","mpg","tta","wv","tak","dsf","dff")
-    }
-}
-
-
-/** 2-4 files are read at once: enough to overlap storage and CPU work without starving a low-end phone. */
-private fun importParallelism():Int = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-
-/** Forwards import progress at most a few times per second; the final update is always sent. */
-private class ScanProgressThrottle(
-    private val sink:(LibraryScanProgress)->Unit,
-    private val minIntervalMs:Long = 250L
-) {
-    private var last = 0L
-    @Synchronized fun publish(progress:LibraryScanProgress,force:Boolean = false) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (force || now - last >= minIntervalMs) {
-            last = now
-            sink(progress)
-        }
-    }
-}
