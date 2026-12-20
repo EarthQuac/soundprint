@@ -213,8 +213,9 @@ fun SoundprintNowPlayingScreen(
         // Rebuilding only happens when shuffle is turned off, never during shuffled playback.
         scope.launch {
             val restoredItems = withContext(Dispatchers.IO) {
+                val savedTracksById = library.tracksByIds(savedOriginalOrder)
                 savedOriginalOrder.mapNotNull { id ->
-                    library.song(id)?.toSoundprintMediaItem() ?: fallbackMediaItems[id]
+                    savedTracksById[id]?.toSoundprintMediaItem() ?: fallbackMediaItems[id]
                 }
             }
             if (controller !== player || restoredItems.isEmpty()) return@launch

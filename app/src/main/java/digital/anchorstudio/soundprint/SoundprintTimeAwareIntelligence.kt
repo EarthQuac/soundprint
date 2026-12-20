@@ -316,9 +316,7 @@ class SoundprintIntelligenceWorker(
         val tracks = manager.allSongs().filter { it.uri.isNotBlank() }
         if (tracks.isEmpty()) return noRecommendation()
         val trackById = tracks.associateBy { it.id }
-        val profiles = tracks.mapNotNull { track ->
-            manager.clapMoodProfile(track)?.let { track.id to it }
-        }.toMap()
+        val profiles = manager.clapMoodProfiles(tracks)
         val corrections = readMoodCorrections(app).filterKeys { id -> trackById.containsKey(id) }
         if (profiles.isEmpty() && corrections.isEmpty()) return noRecommendation()
 

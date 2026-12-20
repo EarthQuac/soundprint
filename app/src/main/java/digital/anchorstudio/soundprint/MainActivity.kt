@@ -2996,7 +2996,7 @@ private fun ArtistHomeScreen(
 
     LaunchedEffect(artist, refreshVersion) {
         currentTracks = withContext(Dispatchers.IO) {
-            libraryManager.artistTracks(artist).mapNotNull { libraryManager.song(it.id) }
+            libraryManager.artistTracks(artist)
         }
     }
 

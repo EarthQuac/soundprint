@@ -724,6 +724,7 @@ class MusicLibraryManager(context:Context) {
     private fun activeStatsUserId():String?=accountPreferences.getString("listening_stats_sync_user_id",null)?.takeIf { it.isNotBlank() }
 
     fun allSongs(query:String="",sort:TrackSort=TrackSort.TITLE,ascending:Boolean=true)=repository.tracks(query,sort,ascending)
+    fun tracksByIds(ids:List<String>) = repository.tracksByIds(ids)
     fun recentlyPlayed(limit:Int=50)=repository.recentlyPlayed(limit)
     fun song(id:String)=repository.track(id)
     suspend fun ensureArtwork(id:String):MusicTrack? {
