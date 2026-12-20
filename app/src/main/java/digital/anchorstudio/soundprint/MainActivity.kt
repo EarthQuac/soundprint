@@ -1779,9 +1779,15 @@ private fun SoundprintApp(
                             },
                             onClaimFounder = {
                                 appScope.launch {
+                                    val claimAccountId = SoundprintProAccess.currentUserId()
+                                    if (claimAccountId.isNullOrBlank()) {
+                                        proMessage = "Sign in to your verified Soundprint account to continue."
+                                        return@launch
+                                    }
                                     proMessage = "Checking eligibility and claiming your founder spot…"
-                                    runCatching { SoundprintProAccess.claimFounder() }
+                                    runCatching { SoundprintProAccess.claimFounder(claimAccountId) }
                                         .onSuccess { result ->
+                                            if (SoundprintProAccess.currentUserId() != claimAccountId) return@onSuccess
                                             if (result.optBoolean("claimed") || result.optBoolean("already_entitled")) {
                                                 val source = result.optString("source").takeUnless { it == "null" }
                                                 proStatus = proStatus.copy(hasPro = true, source = source, isFounder = source == "founder", isLifetime = source == "lifetime")
