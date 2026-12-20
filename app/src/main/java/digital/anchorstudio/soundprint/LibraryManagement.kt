@@ -1026,7 +1026,10 @@ class MusicLibraryManager(context:Context) {
     fun pendingListeningEvents(userId:String,limit:Int=500)=state.pendingHistory(userId,limit)
     fun markListeningEventsSynced(syncIds:List<String>)=state.markHistorySynced(syncIds)
     fun mergeRemoteListeningEvent(event:LibraryHistoryEvent)=state.mergeRemoteHistory(event)
-    fun listeningHistory(limit:Int=100):List<Pair<LibraryHistoryEvent,MusicTrack?>> = state.history(limit).map { it to repository.track(it.trackId) }.filter { it.second!=null }
+    fun listeningHistory(limit:Int=100):List<Pair<LibraryHistoryEvent,MusicTrack?>> = state.history(limit).let { events ->
+        val byId=repository.tracksByIds(events.map { it.trackId })
+        events.map { it to byId[it.trackId] }.filter { it.second!=null }
+    }
     fun trackHistory(id:String,limit:Int=100)=state.history(limit,id)
     fun listeningStats()=state.stats()
     fun listeningEvents(limit:Int=10000)=state.history(limit.coerceIn(1,10000))
@@ -1036,7 +1039,7 @@ class MusicLibraryManager(context:Context) {
             val owner=activeStatsUserId()
             SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(appContext)
             RoutineIntelligenceSync.forgetEverything(appContext)
-            state.clearHistory();repository.tracks().forEach { repository.resetPlayStats(it.id) }
+            state.clearHistory();repository.resetAllPlayStats()
             if(owner!=null) {
                 accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()
                 runCatching { ListeningStatsSync.enqueue(appContext,owner) }
@@ -1090,7 +1093,8 @@ class MusicLibraryManager(context:Context) {
         restoreBackupInternal(input, replaceExisting = false, preserveAvailability = true)
 
     fun createPlaylist(name:String,trackIds:List<String> = emptyList()):String {
-        require(trackIds.distinct().all { repository.track(it)!=null }) { "A selected song no longer exists in the library." }
+        val distinctIds=trackIds.distinct()
+        require(repository.tracksByIds(distinctIds).size==distinctIds.size) { "A selected song no longer exists in the library." }
         return state.createPlaylist(name,trackIds)
     }
     fun playlists()=state.playlists()
@@ -1100,7 +1104,8 @@ class MusicLibraryManager(context:Context) {
     fun renamePlaylist(id:String,name:String)=state.renamePlaylist(id,name)
     fun deletePlaylist(id:String)=state.deletePlaylist(id)
     fun addToPlaylist(id:String,trackIds:List<String>) {
-        require(trackIds.all { repository.track(it)!=null }) { "A selected song no longer exists in the library." };state.addToPlaylist(id,trackIds)
+        val distinctIds=trackIds.distinct()
+        require(repository.tracksByIds(distinctIds).size==distinctIds.size) { "A selected song no longer exists in the library." };state.addToPlaylist(id,trackIds)
     }
     fun removeFromPlaylist(id:String,trackId:String)=state.removeFromPlaylist(id,trackId)
     fun moveTrackToPlaylist(id:String,trackId:String) {
@@ -1110,7 +1115,7 @@ class MusicLibraryManager(context:Context) {
     fun reorderPlaylist(id:String,from:Int,to:Int)=state.reorderPlaylist(id,from,to)
     fun playlistTracks(id:String):List<MusicTrack> {
         val ids=state.playlists().firstOrNull { it.id==id }?.trackIds ?: return emptyList()
-        val byId=repository.tracks().associateBy { it.id };return ids.mapNotNull { byId[it] }
+        val byId=repository.tracksByIds(ids);return ids.mapNotNull { byId[it] }
     }
 
     fun saveSmartPlaylist(playlist:NativeSmartPlaylist)=state.saveSmartPlaylist(playlist)
@@ -1147,8 +1152,11 @@ class MusicLibraryManager(context:Context) {
      * of truth for the hidden track and its Recycle Bin entry.
      */
     private fun migrateLegacyRecycleBinEntries() {
-        state.recycleBin().forEach { (id,removedAt,reason) ->
-            if (repository.track(id) != null) repository.ensureTwinSenseTrashEntry(id,removedAt,reason)
+        val legacy=state.recycleBin()
+        if (legacy.isEmpty()) return
+        val existing=repository.tracksByIds(legacy.map { it.first })
+        legacy.forEach { (id,removedAt,reason) ->
+            if (id in existing) repository.ensureTwinSenseTrashEntry(id,removedAt,reason)
             state.removeRecycleBinEntry(id)
         }
     }
@@ -1160,8 +1168,10 @@ class MusicLibraryManager(context:Context) {
     fun recycleBin():List<RecycleBinEntry> {
         migrateLegacyRecycleBinEntries()
         purgeExpiredRecycleBin()
-        return repository.twinSenseTrashRecords().mapNotNull { (id,removed,reason) ->
-            repository.track(id)?.let { RecycleBinEntry(it,removed,reason) }
+        val records=repository.twinSenseTrashRecords()
+        val byId=repository.tracksByIds(records.map { it.first })
+        return records.mapNotNull { (id,removed,reason) ->
+            byId[id]?.let { RecycleBinEntry(it,removed,reason) }
         }
     }
     fun restoreFromRecycleBin(id:String) {
