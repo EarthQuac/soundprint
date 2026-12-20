@@ -501,22 +501,6 @@ class ClapLibraryScanner(
         scope.cancel()
     }
 
-    /** Stops this screen's scan without persisting the user's explicit pause preference. */
-    @Synchronized
-    fun cancelForScreenExit() {
-        pendingScanMode = null
-        scanJob?.cancel()
-        WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME)
-        mutableState.value = mutableState.value.copy(
-            running = false,
-            downloadingModel = false,
-            currentTitle = "",
-            currentTrackId = null,
-            stage = "Paused",
-            message = "Scan stopped because you left Discover. Completed profiles are saved; resume when you return."
-        )
-    }
-
     @Synchronized
     fun pause() {
         pendingScanMode = null
@@ -674,11 +658,6 @@ fun ClapDiscoverScreen(
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // A Discover-owned scan must stop when the user leaves this screen. WorkManager
-    // cancellation propagates into the scanner job and waits for its active work to stop.
-    DisposableEffect(scanner) {
-        onDispose { scanner.cancelForScreenExit() }
-    }
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(context)) }
     var backgroundActivityEnabled by remember { mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(context)) }
     DisposableEffect(context) {
@@ -1323,7 +1302,7 @@ fun ClapDiscoverScreen(
                                 Text("Finding your matches…", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             }
                             Text(
-                                "Leaving Discover pauses the scan. Completed results are saved and reused when you return.",
+                                "Your songs appear here as the library analysis finishes. You can leave Discover; completed results are saved.",
                                 modifier = Modifier.padding(top = 7.dp),
                                 fontSize = 11.sp, lineHeight = 16.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
