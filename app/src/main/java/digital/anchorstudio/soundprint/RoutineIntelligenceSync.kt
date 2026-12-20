@@ -172,7 +172,7 @@ internal class RoutineIntelligenceSyncWorker(
         SoundprintProGate.restoreCached(app)
         if (!SoundprintProGate.isResolved) {
             val status = runCatching { SoundprintProAccess.refresh() }.getOrNull() ?: return Result.retry()
-            SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
+            SoundprintProGate.updateEntitlement(status)
         }
         if (!SoundprintProGate.hasPro) return Result.success()
 
