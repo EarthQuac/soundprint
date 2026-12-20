@@ -174,7 +174,9 @@ internal class ListeningStatsSyncWorker(
         val clearKey = "$CLEAR_CLOUD_KEY_PREFIX$userId"
         if (preferences.getBoolean(clearKey, false) && syncStillAllowed(userId)) {
             client.from("listening_history").delete { filter { eq("user_id", userId) } }
-            preferences.edit().remove(clearKey).apply()
+            // Keep the reset marker if the account/preferences changed while the delete
+            // was in flight; a later run for this same owner can safely repeat the delete.
+            if (syncStillAllowed(userId)) preferences.edit().remove(clearKey).apply()
         }
 
         while (syncStillAllowed(userId)) {
