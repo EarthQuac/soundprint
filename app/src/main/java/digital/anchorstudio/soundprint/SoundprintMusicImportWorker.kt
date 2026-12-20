@@ -75,7 +75,16 @@ object SoundprintMusicImportQueue {
         directory.listFiles { file -> file.isFile && file.extension == "json" }
             ?.forEach { pendingFile ->
                 val pendingId = pendingFile.nameWithoutExtension
-                if (runCatching { UUID.fromString(pendingId) }.isFailure) return@forEach
+                if (runCatching { UUID.fromString(pendingId) }.isFailure) {
+                    pendingFile.delete()
+                    return@forEach
+                }
+                // A request file is only deduplicable after WorkManager accepted it.
+                // Remove orphan files left by a process death between persistence and enqueue.
+                if (!File(directory, "$pendingId.queued").isFile) {
+                    pendingFile.delete()
+                    return@forEach
+                }
                 val matches = runCatching {
                     val pending = JSONObject(pendingFile.readText(Charsets.UTF_8))
                     val pendingUris = pending.optJSONArray("uris")
@@ -113,6 +122,9 @@ object SoundprintMusicImportQueue {
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
                 request
             )
+            // Write the marker only after WorkManager accepts the request. If the worker
+            // completes before this write, the missing JSON request prevents stale reuse.
+            File(directory, "$id.queued").writeText("queued", Charsets.UTF_8)
         } catch (error: Exception) {
             destination.delete()
             notifications.failed(error.message ?: "Soundprint couldn't queue this music import.")
@@ -347,6 +359,7 @@ class SoundprintMusicImportWorker(
                 MusicLibraryManager.getInstance(applicationContext).notifyLibraryImported()
             }
             requestFile.delete()
+            File(requestFile.parentFile, "$requestId.queued").delete()
             Result.success(
                 Data.Builder()
                     .putInt("imported", result.imported)
@@ -363,6 +376,7 @@ class SoundprintMusicImportWorker(
             telemetrySpan?.recordException(error)
             telemetrySpan?.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR)
             requestFile.delete()
+            File(requestFile.parentFile, "$requestId.queued").delete()
             notifications.failed(error.message ?: "Soundprint couldn't finish importing your music.")
             Result.failure(workDataOf("error" to (error.message ?: "Music import failed.")))
         } finally {
