@@ -127,7 +127,7 @@ internal fun TwinSenseDropdown(
         // purchase cannot leave this screen showing stale Free-tier badge/lock state.
         if (!pro.entitled && SoundprintProGate.isResolved && SoundprintProAccess.hasSession()) {
             runCatching { SoundprintProAccess.refresh() }.onSuccess { status ->
-                SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
+                SoundprintProGate.updateEntitlement(status)
             }
         }
     }
