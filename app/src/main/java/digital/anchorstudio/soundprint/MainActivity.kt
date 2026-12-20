@@ -539,7 +539,7 @@ class MainActivity : ComponentActivity() {
                     if (!SoundprintProAccess.hasSession()) {
                         enqueue(false)
                     } else if (status != null) {
-                        SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
+                        SoundprintProGate.updateEntitlement(status)
                         getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
                             .putBoolean("pro_entitled", status.hasPro).putBoolean("pro_artwork_entitled", status.canWriteSoundprintArtworkToFile).apply()
                         if (status.hasPro) {
@@ -1426,7 +1426,7 @@ private fun SoundprintApp(
             runCatching { SoundprintProAccess.refresh() }
                 .onSuccess {
                     proStatus = it
-                    SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
+                    SoundprintProGate.updateEntitlement(it)
                     if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
                 }
                 .onFailure {
@@ -1466,9 +1466,7 @@ private fun SoundprintApp(
                         runCatching { SoundprintProAccess.refresh() }
                             .onSuccess { status ->
                                 proStatus = status
-                                SoundprintProGate.updateEntitlement(
-                                    status.hasPro, status.canWriteSoundprintArtworkToFile
-                                )
+                                SoundprintProGate.updateEntitlement(status)
                                 if (status.hasPro) rememberVerifiedPro(status.canWriteSoundprintArtworkToFile)
                                 else enforceFreeTierRestrictions()
                             }
@@ -1513,7 +1511,7 @@ private fun SoundprintApp(
                 runCatching { SoundprintProAccess.refresh() }
                     .onSuccess {
                         proStatus = it
-                        SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
+                        SoundprintProGate.updateEntitlement(it)
                         if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
                     }
                     .onFailure {
@@ -1793,7 +1791,7 @@ private fun SoundprintApp(
                                             runCatching { SoundprintProAccess.refresh() }
                                                 .onSuccess {
                                                     proStatus = it
-                                                    SoundprintProGate.updateEntitlement(it.hasPro, it.canWriteSoundprintArtworkToFile)
+                                                    SoundprintProGate.updateEntitlement(it)
                                                     if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
                                                 }
                                             proMessage = when {
