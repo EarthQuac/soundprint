@@ -81,9 +81,10 @@ internal object RoutineIntelligenceSync {
 
     fun enqueueSync(context: Context) {
         val app = context.applicationContext
-        if (!syncPreferencesAllow(app) || !SoundprintProAccess.hasSession()) return
+        val ownerId = prefs(app).getString(KEY_OWNER, null)?.takeIf { it.isNotBlank() } ?: return
+        if (!syncPreferencesAllow(app) || SoundprintProAccess.currentUserId() != ownerId) return
         val request = OneTimeWorkRequestBuilder<RoutineIntelligenceSyncWorker>()
-            .setInputData(workDataOf(INPUT_ACTION to ACTION_SYNC, INPUT_USER_ID to prefs(app).getString(KEY_OWNER, null).orEmpty()))
+            .setInputData(workDataOf(INPUT_ACTION to ACTION_SYNC, INPUT_USER_ID to ownerId))
             .setConstraints(constraints())
             .build()
         WorkManager.getInstance(app).enqueueUniqueWork(WORK_SYNC, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
@@ -150,7 +151,9 @@ internal class RoutineIntelligenceSyncWorker(
 
     private fun stillAllowed(userId: String): Boolean =
         RoutineIntelligenceSync.syncPreferencesAllow(applicationContext) &&
-            SoundprintSupabase.client.auth.currentUserOrNull()?.id == userId
+            SoundprintSupabase.client.auth.currentUserOrNull()?.id == userId &&
+            applicationContext.getSharedPreferences("soundprint_routine_intelligence", Context.MODE_PRIVATE)
+                .getString("sync_owner", null) == userId
 
     private suspend fun deleteCloudCopy(): Result {
         // Bind destructive work to the account that requested it. Never infer the target
@@ -178,7 +181,10 @@ internal class RoutineIntelligenceSyncWorker(
     private suspend fun sync(): Result {
         val app = applicationContext
         if (!RoutineIntelligenceSync.syncPreferencesAllow(app)) return Result.success()
+        val targetUserId = inputData.getString(RoutineIntelligenceSync.INPUT_USER_ID)
+            ?.takeIf { it.isNotBlank() } ?: return Result.failure()
         val user = SoundprintSupabase.client.auth.currentUserOrNull() ?: return Result.retry()
+        if (user.id != targetUserId || !stillAllowed(targetUserId)) return Result.success()
         SoundprintProGate.restoreCached(app)
         if (!SoundprintProGate.isResolved) {
             val status = runCatching { SoundprintProAccess.refresh() }.getOrNull() ?: return Result.retry()
