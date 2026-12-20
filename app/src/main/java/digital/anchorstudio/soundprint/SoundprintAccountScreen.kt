@@ -66,10 +66,32 @@ import kotlinx.serialization.json.buildJsonObject
 
 private fun accountEmailValidationMessage(value: String): String? {
     val candidate = value.trim()
+    val atIndex = candidate.indexOf('@')
+    val localPart = candidate.substringBefore('@')
+    val domain = candidate.substringAfter('@', "")
+    val domainLabels = domain.split('.')
+    val structurallyValid = atIndex > 0 &&
+        candidate.lastIndexOf('@') == atIndex &&
+        localPart.isNotBlank() &&
+        localPart.length <= 64 &&
+        !localPart.startsWith('.') &&
+        !localPart.endsWith('.') &&
+        !localPart.contains("..") &&
+        domainLabels.size >= 2 &&
+        domainLabels.all { label ->
+            label.isNotBlank() &&
+                label.length <= 63 &&
+                label.first().isLetterOrDigit() &&
+                label.last().isLetterOrDigit() &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        } &&
+        domainLabels.last().length >= 2
+
     return when {
         candidate.isBlank() -> "Enter your email address."
-        !android.util.Patterns.EMAIL_ADDRESS.matcher(candidate).matches() ->
-            "That doesn't look like a valid email address. Check the spelling and try again."
+        !structurallyValid ||
+            !android.util.Patterns.EMAIL_ADDRESS.matcher(candidate).matches() ->
+            "That doesn't look like a valid email address. Enter an address like name@example.com."
         else -> null
     }
 }
@@ -401,8 +423,9 @@ internal fun SoundprintAccountScreen(
     fun requestAccountDeletionCode() {
         val requestedEmail = deletionEmail.trim().lowercase()
         val currentId = userId
-        if (currentId == null || requestedEmail.isBlank() || !requestedEmail.contains("@")) {
-            message = "Enter the email address for the account you're signed in to."
+        val emailError = accountEmailValidationMessage(requestedEmail)
+        if (currentId == null || emailError != null) {
+            message = emailError ?: "Sign in again before requesting account deletion."
             messageError = true
             return
         }
@@ -970,8 +993,17 @@ internal fun SoundprintAccountScreen(
                     )
                     EmailOtpCodeEntry(code = otpCode, onCodeChange = { otpCode = it })
                     Button(onClick = {
-                        if (otpCode.length != 6) { message = "Enter all six digits."; messageError = true }
-                        else perform {
+                        val emailError = accountEmailValidationMessage(email)
+                        when {
+                            emailError != null -> {
+                                message = emailError
+                                messageError = true
+                            }
+                            otpCode.length != 6 -> {
+                                message = "Enter all six digits."
+                                messageError = true
+                            }
+                            else -> perform {
                             supabase.auth.verifyEmailOtp(
                                 type = when {
                                     otpIsRecovery -> OtpType.Email.RECOVERY
@@ -993,13 +1025,18 @@ internal fun SoundprintAccountScreen(
                                 confirmPassword = ""
                             }
                             messageError = false
+                            }
                         }
                     }, enabled = !busy && otpCode.length == 6, modifier = Modifier.fillMaxWidth()) {
                         Text(if (otpIsRecovery) "Verify reset code" else "Verify email")
                     }
                     TextButton(
                         onClick = {
-                            perform {
+                            val emailError = accountEmailValidationMessage(email)
+                            if (emailError != null) {
+                                message = emailError
+                                messageError = true
+                            } else perform {
                                 try {
                                     when {
                                         otpIsRecovery -> {
