@@ -40,6 +40,7 @@ internal object RoutineIntelligenceSync {
     private const val KEY_LAST_SYNC = "last_sync_at"
     internal const val KEY_CLOUD_HAS_ROWS = "cloud_has_rows"
     internal const val INPUT_ACTION = "routine_sync_action"
+    internal const val INPUT_USER_ID = "routine_sync_user_id"
     internal const val ACTION_SYNC = "sync"
     internal const val ACTION_DELETE = "delete"
     private const val STALE_AFTER_MS = 6L * 60L * 60L * 1000L
@@ -82,7 +83,7 @@ internal object RoutineIntelligenceSync {
         val app = context.applicationContext
         if (!syncPreferencesAllow(app) || !SoundprintProAccess.hasSession()) return
         val request = OneTimeWorkRequestBuilder<RoutineIntelligenceSyncWorker>()
-            .setInputData(workDataOf(INPUT_ACTION to ACTION_SYNC))
+            .setInputData(workDataOf(INPUT_ACTION to ACTION_SYNC, INPUT_USER_ID to prefs(app).getString(KEY_OWNER, null).orEmpty()))
             .setConstraints(constraints())
             .build()
         WorkManager.getInstance(app).enqueueUniqueWork(WORK_SYNC, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
@@ -100,9 +101,12 @@ internal object RoutineIntelligenceSync {
     fun forgetEverything(context: Context) {
         val app = context.applicationContext
         SoundprintRoutineStore.clearAll(app)
-        if (!prefs(app).getBoolean(KEY_CLOUD_HAS_ROWS, false) || !SoundprintProAccess.hasSession()) return
+        val owner = prefs(app).getString(KEY_OWNER, null)?.takeIf { it.isNotBlank() } ?: return
+        if (!prefs(app).getBoolean(KEY_CLOUD_HAS_ROWS, false) ||
+            SoundprintSupabase.client.auth.currentUserOrNull()?.id != owner
+        ) return
         val request = OneTimeWorkRequestBuilder<RoutineIntelligenceSyncWorker>()
-            .setInputData(workDataOf(INPUT_ACTION to ACTION_DELETE))
+            .setInputData(workDataOf(INPUT_ACTION to ACTION_DELETE, INPUT_USER_ID to owner))
             .setConstraints(constraints())
             .build()
         WorkManager.getInstance(app).enqueueUniqueWork(WORK_DELETE, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
@@ -139,9 +143,25 @@ internal class RoutineIntelligenceSyncWorker(
             SoundprintSupabase.client.auth.currentUserOrNull()?.id == userId
 
     private suspend fun deleteCloudCopy(): Result {
-        val user = SoundprintSupabase.client.auth.currentUserOrNull() ?: return Result.retry()
-        SoundprintSupabase.client.from(TABLE).delete { filter { eq("user_id", user.id) } }
-        RoutineIntelligenceSync.markCloudEmpty(applicationContext)
+        // Bind destructive work to the account that requested it. Never infer the target
+        // from whichever account happens to be active when WorkManager eventually runs.
+        val targetUserId = inputData.getString(RoutineIntelligenceSync.INPUT_USER_ID)
+            ?.takeIf { it.isNotBlank() } ?: return Result.failure()
+        val signedInUserId = SoundprintSupabase.client.auth.currentUserOrNull()?.id
+            ?: return Result.retry()
+        if (signedInUserId != targetUserId) return Result.success()
+
+        SoundprintSupabase.client.from(TABLE).delete {
+            filter { eq("user_id", targetUserId) }
+        }
+        // A sign-out/account switch during the request must not mutate the new account's
+        // local sync metadata.
+        if (SoundprintSupabase.client.auth.currentUserOrNull()?.id == targetUserId &&
+            applicationContext.getSharedPreferences("soundprint_routine_intelligence", Context.MODE_PRIVATE)
+                .getString("sync_owner", null) == targetUserId
+        ) {
+            RoutineIntelligenceSync.markCloudEmpty(applicationContext)
+        }
         return Result.success()
     }
 
