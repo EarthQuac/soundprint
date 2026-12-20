@@ -94,9 +94,18 @@ internal object SoundprintProAccess {
         )
     }
 
-    suspend fun claimFounder(): JSONObject = withContext(Dispatchers.IO) {
-        invoke("claim-founder").optJSONObject("result")
-            ?: error("The founder claim response was incomplete.")
+    suspend fun claimFounder(expectedAccountId: String? = currentUserId()): JSONObject {
+        val accountId = expectedAccountId?.takeIf { it.isNotBlank() }
+            ?: error("Sign in to your verified Soundprint account to continue.")
+        val token = SoundprintSupabase.client.auth.currentAccessTokenOrNull()
+            ?: error("Your session expired. Sign in again.")
+        return withContext(Dispatchers.IO) {
+            check(currentUserId() == accountId) { "The active account changed before the Founder claim started." }
+            val result = invoke("claim-founder", token = token).optJSONObject("result")
+                ?: error("The founder claim response was incomplete.")
+            check(currentUserId() == accountId) { "The active account changed while Founder Access was being claimed." }
+            result
+        }
     }
 
     private fun invoke(
