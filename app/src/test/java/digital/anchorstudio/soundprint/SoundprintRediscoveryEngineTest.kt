@@ -104,11 +104,11 @@ class SoundprintRediscoveryEngineTest {
         val tracks = (1..10).map { track("Song $it",addedAt=it.toLong()) }
         saveTracks(tracks)
         val session = manager.getOrCreateRediscoverySession(tracks.map { it.id },listOf("Hype","Sad"),true,1_000L)!!
-        assertTrue(manager.markRediscoveryShown(session.id,1_000L))
+        assertTrue(manager.markRediscoveryShown(session.id,1_000L,previewMode=true))
         manager.dismissRediscovery(session.id,1_000L)
-        assertFalse(manager.markRediscoveryShown(session.id,2_000L))
+        assertFalse(manager.markRediscoveryShown(session.id,2_000L,previewMode=true))
         val nextDay = 24L * 60L * 60L * 1000L + 1_000L
-        assertTrue(manager.markRediscoveryShown(session.id,nextDay))
+        assertTrue(manager.markRediscoveryShown(session.id,nextDay,previewMode=true))
         assertEquals(listOf("Hype","Sad"),manager.rediscoverySession(session.id)?.moodLabels)
     }
 
