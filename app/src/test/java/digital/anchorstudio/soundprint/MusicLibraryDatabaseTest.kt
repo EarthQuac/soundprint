@@ -291,7 +291,7 @@ class MusicLibraryDatabaseTest {
 
         val migrated = MusicLibraryDatabase(context)
         assertEquals("Version one track", migrated.findById("v1")!!.title)
-        assertEquals(9, migrated.readableDatabase.version)
+        assertEquals(10, migrated.readableDatabase.version)
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         val sourceColumns = mutableSetOf<String>()
         migrated.readableDatabase.rawQuery("PRAGMA table_info(library_sources)", null).use { cursor ->
@@ -330,7 +330,7 @@ class MusicLibraryDatabaseTest {
         val migrated = MusicLibraryDatabase(context)
         val item = migrated.findById("legacy")!!
         assertEquals("Legacy track", item.title)
-        assertEquals(9, migrated.readableDatabase.version)
+        assertEquals(10, migrated.readableDatabase.version)
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM track_sources WHERE track_id='legacy' AND source_uri='legacy-folder'", null).use { it.moveToFirst() })
         migrated.close()
@@ -516,6 +516,9 @@ class MusicLibraryDatabaseTest {
         assertNull("Unbound legacy embeddings must not be trusted for a current audio file.", migrated.clapEmbedding(legacyTrack, CLAP_MODEL_VERSION))
         migrated.saveClapEmbedding(legacyTrack, CLAP_MODEL_VERSION, floatArrayOf(1f, 0f))
         assertNotNull(migrated.clapEmbedding(legacyTrack, CLAP_MODEL_VERSION))
+        assertTrue(migrated.readableDatabase.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='index' AND name='clap_embedding_model_track_idx'", null
+        ).use { it.moveToFirst() })
         migrated.close()
     }
 

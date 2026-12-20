@@ -168,6 +168,11 @@ class MusicLibraryDatabase(context: Context) :
     }
 
     private fun migrateToV10(db: SQLiteDatabase) {
+        // Version-eight and earlier databases may not yet contain these support tables.
+        // Create them before indexing so the migration is safe from every historical schema.
+        db.execSQL("CREATE TABLE IF NOT EXISTS soundprint_trash(track_id TEXT PRIMARY KEY, removed_at INTEGER NOT NULL, reason TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_sources(uri TEXT PRIMARY KEY, display_name TEXT NOT NULL, last_scanned_at INTEGER NOT NULL, last_scan_id TEXT)")
+        createFileSourceSchema(db)
         createIndexes(db)
         db.execSQL("CREATE INDEX IF NOT EXISTS soundprint_trash_removed_idx ON soundprint_trash(removed_at DESC,track_id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS library_sources_name_idx ON library_sources(display_name COLLATE NOCASE)")
