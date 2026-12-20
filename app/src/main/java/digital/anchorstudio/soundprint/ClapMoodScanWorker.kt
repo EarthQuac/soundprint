@@ -15,6 +15,8 @@ import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -232,7 +234,7 @@ class ClapMoodScanWorker(
         } catch (cancelled: CancellationException) {
             // The scanner owns a separate scope; explicitly cancel and join it before
             // WorkManager considers this worker stopped.
-            scanner.cancelScanAndJoin()
+            withContext(NonCancellable) { scanner.cancelScanAndJoin() }
             throw cancelled
         } catch (error: Exception) {
             telemetrySpan?.recordException(error)
