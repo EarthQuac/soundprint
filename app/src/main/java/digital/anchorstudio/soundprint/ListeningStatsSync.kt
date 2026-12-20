@@ -54,32 +54,38 @@ internal object ListeningStatsSync {
         return previous
     }
 
+    /** The account that owns newly recorded events on this device, if any. */
+    internal fun activeAccountId(context: Context): String? =
+        context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
+            .getString(ACTIVE_USER_ID_KEY, null)?.takeIf { it.isNotBlank() }
+
     fun onAuthenticatedAccount(context: Context, userId: String) {
         if (userId.isBlank()) return
         val previous = persistActiveAccount(context, userId)
         if (previous != null && previous != userId) cancel(context, previous)
         if (SoundprintListeningPreferences.historyEnabled(context) && SoundprintListeningPreferences.cloudSyncEnabled(context)) enqueue(context, userId)
-        IntelligenceRecommendationSync.onAuthenticatedAccount(context, userId)
+        RoutineIntelligenceSync.onAuthenticatedAccount(context, userId)
     }
 
     fun onSignedOut(context: Context) {
         val previous = persistActiveAccount(context, null)
         if (previous != null) cancel(context, previous)
-        IntelligenceRecommendationSync.onSignedOut(context)
+        RoutineIntelligenceSync.onSignedOut(context)
     }
 
     fun onHistoryPreferenceChanged(context: Context, enabled: Boolean) {
         val preferences = context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
         val userId = preferences.getString(ACTIVE_USER_ID_KEY, null)?.takeIf { it.isNotBlank() } ?: return
         if (enabled) enqueue(context, userId) else cancel(context, userId)
+        RoutineIntelligenceSync.onPreferenceChanged(context, enabled && RoutineIntelligenceSync.syncPreferencesAllow(context))
     }
 
     fun onCloudSyncPreferenceChanged(context: Context, enabled: Boolean) {
-        IntelligenceRecommendationSync.onCloudSyncPreferenceChanged(context, enabled)
         val preferences = context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
         val userId = preferences.getString(ACTIVE_USER_ID_KEY, null)?.takeIf { it.isNotBlank() } ?: return
         if (enabled && SoundprintListeningPreferences.historyEnabled(context)) enqueue(context, userId)
         else cancel(context, userId)
+        RoutineIntelligenceSync.onPreferenceChanged(context, enabled && RoutineIntelligenceSync.syncPreferencesAllow(context))
     }
 
     fun enqueue(context: Context, userId: String) {
