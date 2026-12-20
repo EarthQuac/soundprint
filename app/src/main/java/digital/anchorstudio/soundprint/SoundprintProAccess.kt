@@ -44,7 +44,8 @@ internal data class SoundprintProStatus(
     val isLifetime: Boolean = false,
     val founderOfferEnabled: Boolean = false,
     val founderCapacity: Int = 100,
-    val founderRemaining: Int = 0
+    val founderRemaining: Int = 0,
+    val accountId: String? = null
 ) {
     // Founder and Lifetime are the only tiers allowed to write Soundprint-supplied
     // artwork into an audio file. Pro entitlement alone is deliberately insufficient.
@@ -57,8 +58,16 @@ internal object SoundprintProAccess {
 
     fun currentUserId(): String? = SoundprintSupabase.client.auth.currentUserOrNull()?.id
 
-    suspend fun refresh(): SoundprintProStatus = withContext(Dispatchers.IO) {
-        val payload = invoke("status")
+    suspend fun refresh(): SoundprintProStatus {
+        // Bind the request and its result to one immutable auth snapshot. A user switch
+        // while the HTTP request is in flight must never grant/revoke the new account.
+        val accountId = currentUserId()
+            ?: error("Sign in to your verified Soundprint account to continue.")
+        val token = SoundprintSupabase.client.auth.currentAccessTokenOrNull()
+            ?: error("Your session expired. Sign in again.")
+        return withContext(Dispatchers.IO) {
+        val payload = invoke("status", token = token)
+        check(currentUserId() == accountId) { "The active account changed while Pro access was being checked." }
         val status = payload.optJSONObject("status") ?: error("The Pro status response was incomplete.")
         SoundprintProStatus(
             hasPro = status.optBoolean("has_pro", false),
@@ -68,8 +77,10 @@ internal object SoundprintProAccess {
             isLifetime = status.optString("source") == "lifetime",
             founderOfferEnabled = status.optBoolean("founder_offer_enabled", false),
             founderCapacity = status.optInt("founder_capacity", 100).coerceAtLeast(0),
-            founderRemaining = status.optInt("founder_remaining", 0).coerceAtLeast(0)
+            founderRemaining = status.optInt("founder_remaining", 0).coerceAtLeast(0),
+            accountId = accountId
         )
+        }
     }
 
     suspend fun refreshFounderAvailability(): SoundprintProStatus = withContext(Dispatchers.IO) {
@@ -88,8 +99,11 @@ internal object SoundprintProAccess {
             ?: error("The founder claim response was incomplete.")
     }
 
-    private fun invoke(action: String, requireSession: Boolean = true): JSONObject {
-        val token = SoundprintSupabase.client.auth.currentAccessTokenOrNull()
+    private fun invoke(
+        action: String,
+        token: String? = SoundprintSupabase.client.auth.currentAccessTokenOrNull(),
+        requireSession: Boolean = true
+    ): JSONObject {
         if (requireSession && token == null) error("Sign in to your verified Soundprint account to continue.")
         val connection = (URL("${SoundprintSupabase.SUPABASE_URL}/functions/v1/soundprint-pro").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -202,8 +216,19 @@ internal object SoundprintProGate {
         lockedFeature = null
     }
 
-    fun updateEntitlement(entitled: Boolean, canWriteSoundprintArtwork: Boolean = false) {
-        val accountId = SoundprintProAccess.currentUserId()
+    fun updateEntitlement(status: SoundprintProStatus) {
+        val accountId = status.accountId ?: return
+        updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile, accountId)
+    }
+
+    fun updateEntitlement(
+        entitled: Boolean,
+        canWriteSoundprintArtwork: Boolean = false,
+        verifiedAccountId: String? = SoundprintProAccess.currentUserId()
+    ) {
+        val accountId = verifiedAccountId
+        // Ignore a stale response if the active account changed after the request completed.
+        if (SoundprintProAccess.currentUserId() != accountId) return
         val prefs = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (entitled && !accountId.isNullOrBlank()) {
             val verifiedAt = System.currentTimeMillis()
