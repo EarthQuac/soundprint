@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -54,18 +56,20 @@ internal data class SoundprintProStatus(
 }
 
 internal object SoundprintProAccess {
+    private val statusRefreshMutex = Mutex()
+
     fun hasSession(): Boolean = SoundprintSupabase.client.auth.currentAccessTokenOrNull() != null
 
     fun currentUserId(): String? = SoundprintSupabase.client.auth.currentUserOrNull()?.id
 
-    suspend fun refresh(): SoundprintProStatus {
-        // Bind the request and its result to one immutable auth snapshot. A user switch
-        // while the HTTP request is in flight must never grant/revoke the new account.
+    suspend fun refresh(): SoundprintProStatus = statusRefreshMutex.withLock {
+        // Serialize entitlement reads so simultaneous app surfaces cannot race and apply
+        // out-of-order Pro/Free snapshots. Bind each response to the auth snapshot.
         val accountId = currentUserId()
             ?: error("Sign in to your verified Soundprint account to continue.")
         val token = SoundprintSupabase.client.auth.currentAccessTokenOrNull()
             ?: error("Your session expired. Sign in again.")
-        return withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
         val payload = invoke("status", token = token)
         check(currentUserId() == accountId) { "The active account changed while Pro access was being checked." }
         val status = payload.optJSONObject("status") ?: error("The Pro status response was incomplete.")
