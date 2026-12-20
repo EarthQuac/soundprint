@@ -127,7 +127,7 @@ class ClapLibraryScanner(
             val tracks = library.allSongs()
             val ids = tracks.map { it.id }.toSet()
             val corrected = moodCorrections().keys.intersect(ids)
-            val cached = tracks.filter { library.clapMoodProfile(it) != null }.map { it.id }.toSet()
+            val cached = library.clapMoodProfiles(tracks).keys
             val completedIds = cached + corrected
             val failures = readFailures().filterKeys { it in ids && it !in corrected && it !in cached }
             val completed = completedIds.size
@@ -331,7 +331,7 @@ class ClapLibraryScanner(
                 val allTracks = library.allSongs()
                 val allIds = allTracks.map { it.id }.toSet()
                 val correctedIds = moodCorrections().keys.intersect(allIds)
-                val cachedIds = allTracks.filter { library.clapMoodProfile(it) != null }.map { it.id }.toSet()
+                val cachedIds = library.clapMoodProfiles(allTracks).keys
                 val completedIds = cachedIds + correctedIds
                 val errors = readFailures().filterKeys {
                     it in allIds && it !in correctedIds && it !in cachedIds
@@ -366,7 +366,8 @@ class ClapLibraryScanner(
 
                 // Cached audio vectors can be reclassified against updated vibe descriptions
                 // without downloading the ONNX model or decoding the source audio again.
-                val tracksNeedingAudio = requested.filter { library.clapAudioEmbedding(it) == null }
+                val cachedEmbeddingIds = library.clapAudioEmbeddingTrackIds()
+                val tracksNeedingAudio = requested.filter { it.id !in cachedEmbeddingIds }
                 if (tracksNeedingAudio.isNotEmpty() && !modelManager.isInstalled() && !allowModelDownload) {
                     val downloadBytes = modelManager.downloadSizeBytes()
                     mutableState.value = mutableState.value.copy(
@@ -705,18 +706,14 @@ fun ClapDiscoverScreen(
             val changedIds = currentIds - knownTrackIds
             if (firstLoad) {
                 val savedProfiles = withContext(Dispatchers.IO) {
-                    refreshedTracks.mapNotNull { track ->
-                        libraryManager.clapMoodProfile(track)?.let { track.id to it }
-                    }.toMap()
+                    libraryManager.clapMoodProfiles(refreshedTracks)
                 }
                 profiles = savedProfiles
                 firstLoad = false
                 libraryLoaded = true
             } else if (changedIds.isNotEmpty()) {
                 val newProfiles = withContext(Dispatchers.IO) {
-                    refreshedTracks.filter { it.id in changedIds }.mapNotNull { track ->
-                        libraryManager.clapMoodProfile(track)?.let { track.id to it }
-                    }.toMap()
+                    libraryManager.clapMoodProfiles(refreshedTracks.filter { it.id in changedIds })
                 }
                 profiles = profiles.filterKeys { it in currentIds } + newProfiles
                 // Newly imported songs join the same sequential scan only while background

@@ -797,6 +797,9 @@ class MusicLibraryManager(context:Context) {
             ?: repository.clapAudioEmbedding(track,CLAP_LEGACY_AUDIO_EMBEDDING_VERSION)
     fun clapAudioEmbeddings():Map<String,FloatArray> =
         repository.clapAudioEmbeddings(CLAP_MODEL_VERSION)
+    fun clapAudioEmbeddingTrackIds():Set<String> =
+        repository.clapAudioEmbeddingTrackIds(CLAP_MODEL_VERSION) +
+            repository.clapAudioEmbeddingTrackIds(CLAP_LEGACY_AUDIO_EMBEDDING_VERSION)
     fun forEachClapAudioEmbedding(action:(MusicTrack,FloatArray)->Unit):Int =
         repository.forEachClapAudioEmbedding(CLAP_MODEL_VERSION,action)
     fun forEachClapMoodProfile(action:(MusicTrack,ClapMoodProfile)->Unit):Int =

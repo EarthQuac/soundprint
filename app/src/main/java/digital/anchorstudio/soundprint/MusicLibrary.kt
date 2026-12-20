@@ -225,6 +225,7 @@ class MusicLibraryDatabase(context: Context) :
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_favorite_title_idx ON tracks(is_favorite,is_available,title COLLATE NOCASE,id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_available_recent_idx ON tracks(is_available,last_played_at DESC,id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_hash_available_idx ON tracks(content_hash,is_available,added_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS clap_embedding_model_track_idx ON clap_audio_embeddings(model_version,track_id)")
     }
 
     private fun migrateToV2(db: SQLiteDatabase) {
@@ -895,6 +896,20 @@ class MusicLibraryDatabase(context: Context) :
         }
         return visited
     }
+
+    /** Returns IDs only; avoids decoding every embedding merely to check cache presence. */
+    fun clapEmbeddingTrackIds(modelVersion: String): Set<String> =
+        readableDatabase.rawQuery(
+            """SELECT e.track_id
+               FROM clap_audio_embeddings e
+               INNER JOIN tracks t ON t.id=e.track_id
+               WHERE e.model_version=? AND e.source_size=t.size_bytes
+                 AND e.source_modified_at=t.modified_at
+                 AND e.content_hash=COALESCE(t.content_hash,'')
+                 AND e.mime_type=t.mime_type AND t.is_available=1
+                 AND t.id NOT IN(SELECT track_id FROM soundprint_trash)""",
+            arrayOf(modelVersion)
+        ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) } }
 
     /** Streams validated active-track embeddings one row at a time to avoid a library-sized FloatArray map. */
     fun forEachClapEmbedding(modelVersion: String, action: (MusicTrack, FloatArray) -> Unit): Int {
@@ -2051,6 +2066,7 @@ class MusicLibraryRepository(context:Context) {
     }
     fun clapAudioEmbedding(track: MusicTrack, modelVersion: String): FloatArray? = db.clapEmbedding(track, modelVersion)
     fun clapAudioEmbeddings(modelVersion: String): Map<String, FloatArray> = db.clapEmbeddings(modelVersion)
+    fun clapAudioEmbeddingTrackIds(modelVersion: String): Set<String> = db.clapEmbeddingTrackIds(modelVersion)
     fun forEachClapAudioEmbedding(modelVersion: String, action: (MusicTrack, FloatArray) -> Unit): Int =
         db.forEachClapEmbedding(modelVersion, action)
     fun forEachClapMoodProfile(

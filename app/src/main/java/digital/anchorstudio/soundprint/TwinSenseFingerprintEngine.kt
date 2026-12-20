@@ -577,25 +577,30 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
 
     suspend fun loadSavedResults(): TwinSenseScanResult? = withContext(Dispatchers.IO) {
         val raw = preferences.getString("last_scan", null) ?: return@withContext null
-        runCatching {
+        try {
             val root = JSONObject(raw)
-            val activeTrackIds = withContext(Dispatchers.IO) { library.allSongs().mapTo(hashSetOf()) { it.id } }
+            // One library snapshot replaces two SELECTs per saved match pair.
+            val activeTracksById = library.allSongs().associateBy { it.id }
             val array = root.optJSONArray("matches") ?: JSONArray()
-            val matches = (0 until array.length()).mapNotNull { index ->
-                val item = array.getJSONObject(index)
-                val firstId = item.getString("firstId")
-                val secondId = item.getString("secondId")
-                if (firstId !in activeTrackIds || secondId !in activeTrackIds) return@mapNotNull null
-                val first = library.song(firstId) ?: return@mapNotNull null
-                val second = library.song(secondId) ?: return@mapNotNull null
-                val reasonsArray = item.optJSONArray("reasons") ?: JSONArray()
-                val reasons = (0 until reasonsArray.length()).map { reasonsArray.getString(it) }
-                TwinSenseMatch(first, second, TwinSenseMatchKind.valueOf(item.getString("kind")),
-                    item.optInt("confidence"), reasons, item.optBoolean("versionWarning"))
+            val matches = buildList {
+                for (index in 0 until array.length()) {
+                    coroutineContext.ensureActive()
+                    val item = array.getJSONObject(index)
+                    val first = activeTracksById[item.getString("firstId")] ?: continue
+                    val second = activeTracksById[item.getString("secondId")] ?: continue
+                    val reasonsArray = item.optJSONArray("reasons") ?: JSONArray()
+                    val reasons = (0 until reasonsArray.length()).map { reasonsArray.getString(it) }
+                    add(TwinSenseMatch(first, second, TwinSenseMatchKind.valueOf(item.getString("kind")),
+                        item.optInt("confidence"), reasons, item.optBoolean("versionWarning")))
+                }
             }
             TwinSenseScanResult(buildGroups(matches), root.optInt("tracksScanned"),
                 root.optInt("fingerprintsReused"), root.optInt("failed"), root.optLong("completedAt"))
-        }.getOrNull()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun saveResult(result: TwinSenseScanResult) {
