@@ -51,11 +51,13 @@ import kotlin.math.max
 /**
  * Offline candidate selection for Home rediscovery.
  *
- * Debug builds deliberately bypass the age window so imported libraries can be tested
- * immediately. Release builds use the production 90-day lookback. Mood is deliberately
- * not a filter: every eligible track can participate, regardless of its CLAP mood/moment.
+ * Every build, debug included, uses the production 90-day lookback and the occasional-day
+ * schedule. Flip [PREVIEW_MODE] to true only while testing, to bypass the age window and
+ * the schedule on imported libraries. Mood is deliberately not a filter: every eligible
+ * track can participate, regardless of its CLAP mood/moment.
  */
 internal object SoundprintRediscoveryEngine {
+    const val PREVIEW_MODE = false
     const val MINIMUM_TRACKS = 10
     const val LOOKBACK_DAYS = 90L
     private const val DAY_MS = 24L * 60L * 60L * 1000L

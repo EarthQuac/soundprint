@@ -746,7 +746,7 @@ class MusicLibraryManager(context:Context) {
     internal fun getOrCreateRediscoverySession(trackIds:List<String>,moodLabels:List<String>,previewMode:Boolean,now:Long=System.currentTimeMillis()) =
         state.getOrCreateRediscoverySession(trackIds,moodLabels,previewMode,now)
     internal fun rediscoverySession(id:String) = state.rediscoverySession(id)
-    fun markRediscoveryShown(id:String,now:Long=System.currentTimeMillis(),previewMode:Boolean=BuildConfig.DEBUG) =
+    fun markRediscoveryShown(id:String,now:Long=System.currentTimeMillis(),previewMode:Boolean=SoundprintRediscoveryEngine.PREVIEW_MODE) =
         state.markRediscoveryShown(id,now,previewMode)
     internal fun rediscoverySessionShownToday(now:Long=System.currentTimeMillis()) = state.rediscoverySessionShownToday(now)
     fun dismissRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.dismissRediscovery(id,now)
