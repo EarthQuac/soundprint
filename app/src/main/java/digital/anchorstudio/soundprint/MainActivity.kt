@@ -1803,6 +1803,7 @@ private fun SoundprintApp(
                                             }
                                             runCatching { SoundprintProAccess.refresh() }
                                                 .onSuccess {
+                                                    if (SoundprintProAccess.currentUserId() != it.accountId) return@onSuccess
                                                     proStatus = it
                                                     SoundprintProGate.updateEntitlement(it)
                                                     if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
