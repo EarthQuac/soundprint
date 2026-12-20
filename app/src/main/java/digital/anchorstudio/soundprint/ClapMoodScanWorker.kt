@@ -230,6 +230,9 @@ class ClapMoodScanWorker(
                 Result.success(output)
             }
         } catch (cancelled: CancellationException) {
+            // The scanner owns a separate scope; explicitly cancel and join it before
+            // WorkManager considers this worker stopped.
+            scanner.cancelScanAndJoin()
             throw cancelled
         } catch (error: Exception) {
             telemetrySpan?.recordException(error)
