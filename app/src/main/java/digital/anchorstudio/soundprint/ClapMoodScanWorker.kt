@@ -14,7 +14,6 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
@@ -194,7 +193,7 @@ class ClapMoodScanWorker(
         val notifications = ClapMoodScanNotifications(applicationContext)
         // Keep the progress reporter as a child of doWork: WorkManager cancellation
         // must stop progress collection immediately, not only during finally cleanup.
-        val reporterScope = CoroutineScope(coroutineContext + Dispatchers.Default)
+        val reporterScope = CoroutineScope(coroutineContext)
         val reporter = reporterScope.launch {
             scanner.state.collect { state ->
                 setProgress(ClapMoodScanWork.progressData(state))
