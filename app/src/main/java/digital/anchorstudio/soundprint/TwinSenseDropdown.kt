@@ -62,10 +62,6 @@ internal class TwinSenseScanController(
         if (advancedScanning) scanJob?.cancel()
     }
 
-    fun cancelScan() {
-        scanJob?.cancel()
-    }
-
     fun startScan(advanced: Boolean, totalTracks: Int) {
         if (scanning || totalTracks < 2) return
         // Enforce entitlement at the controller boundary too; UI locking alone is not an access check.
@@ -105,11 +101,6 @@ internal fun TwinSenseDropdown(
     val pro = LocalSoundprintProUiAccess.current
     val scope = rememberCoroutineScope()
     val scanner = controller.scanner
-    // TwinSense is a screen-owned scan even though its controller uses the root scope.
-    // Leaving the library surface must cancel its workers immediately.
-    DisposableEffect(controller) {
-        onDispose { controller.cancelScan() }
-    }
     var expanded by remember { mutableStateOf(false) }
     var songsCount by remember { mutableIntStateOf(0) }
     val result = controller.result
