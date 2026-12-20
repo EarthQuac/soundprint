@@ -36,6 +36,24 @@ class TwinSenseFingerprintTest {
         assertTrue((TwinSenseFingerprintComparator.compare(sameA, sameB) ?: 0.0) >= 0.94)
     }
 
+    @Test fun rejectsFingerprintMetadataThatCouldTriggerUnboundedDecompression() {
+        val malformed = TwinSenseFingerprint(
+            trackId = "corrupt", sourceSize = 1L, sourceModifiedAt = 1L, durationMs = 30_000L,
+            sampleRate = 22_050, frameCount = Int.MAX_VALUE, featureBands = 24,
+            compressedFeatures = byteArrayOf(1, 2, 3)
+        )
+        assertEquals(null, TwinSenseFingerprintComparator.prepare(malformed))
+    }
+
+    @Test fun rejectsOversizedCompressedFingerprintPayloads() {
+        val malformed = TwinSenseFingerprint(
+            trackId = "oversized", sourceSize = 1L, sourceModifiedAt = 1L, durationMs = 30_000L,
+            sampleRate = 22_050, frameCount = 40, featureBands = 24,
+            compressedFeatures = ByteArray(128 * 1024 + 1)
+        )
+        assertEquals(null, TwinSenseFingerprintComparator.prepare(malformed))
+    }
+
     @Test fun normalizesMetadataWithoutDiscardingArtistOrTrackWords() {
         assertEquals("artist song", TwinSenseText.normalize("Artist - Song (Official Audio).mp3"))
         assertTrue(TwinSenseText.hasVersionLabel("Song (Live Version)"))

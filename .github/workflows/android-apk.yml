@@ -16,9 +16,9 @@ concurrency:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Test debug and minified release builds
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Check out source
@@ -80,13 +80,21 @@ jobs:
       - name: Check patch formatting
         run: git diff --check
 
-      # One Gradle invocation shares configuration and task graph between tests and APK assembly.
-      - name: Test and build debug APK
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      # One Gradle invocation shares configuration and task graph between tests and both build variants.
+      - name: Test and build debug APK plus minified release APK
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest testReleaseUnitTest assembleDebug assembleDebugAndroidTest assembleRelease
 
       - name: Verify debug APK signing certificate
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload minified release mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: soundprint-release-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Build Play release App Bundle (manual runs only)
         if: github.event_name == 'workflow_dispatch'

@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -147,16 +148,38 @@ internal object SoundprintRediscoveryArt {
     }
 }
 
+private const val MAX_REDISCOVERY_ART_DIMENSION = 1_200
+
 @Composable
 internal fun RediscoveryBackdrop(artworkUri: String?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(null, artworkUri) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                if (artworkUri.isNullOrBlank()) null
-                else context.contentResolver.openInputStream(Uri.parse(artworkUri))
-                    ?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-            }.getOrNull()
+            try {
+                if (artworkUri.isNullOrBlank()) return@withContext null
+                val uri = Uri.parse(artworkUri)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                // Artwork is decorative; decode only enough pixels for a large phone display.
+                var sampleSize = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > MAX_REDISCOVERY_ART_DIMENSION) {
+                    sampleSize *= 2
+                }
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, options)?.asImageBitmap()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
         }
     }
     Box(

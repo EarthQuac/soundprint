@@ -765,6 +765,7 @@ class MusicLibraryManager(context:Context) {
     fun notifyLibraryImported(now:Long=System.currentTimeMillis()) {
         state.markLibraryImported(now)
         notifyArtworkChanged()
+        notifyMetadataChanged()
     }
     fun lastLibraryImportAt():Long = state.lastLibraryImportAt()
     internal fun getOrCreateRediscoverySession(trackIds:List<String>,moodLabels:List<String>,previewMode:Boolean,now:Long=System.currentTimeMillis()) =
@@ -941,8 +942,11 @@ class MusicLibraryManager(context:Context) {
         notifyMetadataChanged()
     }
 
-    fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null):Int =
-        repository.updateSongsMetadata(ids,title,artist,album,genre)
+    fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null):Int {
+        val changed = repository.updateSongsMetadata(ids,title,artist,album,genre)
+        if (changed > 0) notifyMetadataChanged()
+        return changed
+    }
 
     fun albums():List<LibraryAlbum> {
         // First isolate releases by album title. Within a release, Album Artist is the
@@ -996,7 +1000,11 @@ class MusicLibraryManager(context:Context) {
 
     fun favorites()=repository.favorites()
     fun isFavorite(id:String)=repository.track(id)?.isFavorite==true
-    fun toggleFavorite(id:String)=repository.toggleFavorite(id)
+    fun toggleFavorite(id:String):Boolean {
+        val favorite = repository.toggleFavorite(id)
+        notifyMetadataChanged()
+        return favorite
+    }
 
     private fun recordHistory(id:String,type:HistoryEventType,positionMs:Long,durationMs:Long) {
         if (!SoundprintListeningPreferences.historyEnabled(appContext)) return
@@ -1008,6 +1016,7 @@ class MusicLibraryManager(context:Context) {
         require(repository.track(id)!=null) { "Song not found." }
         if (!SoundprintListeningPreferences.historyEnabled(appContext)) return
         repository.markPlayed(id)
+        notifyMetadataChanged()
         recordHistory(id,HistoryEventType.PLAY,positionMs,durationMs)
     }
     fun recordSkip(id:String,positionMs:Long,durationMs:Long) {
@@ -1040,6 +1049,7 @@ class MusicLibraryManager(context:Context) {
             SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(appContext)
             RoutineIntelligenceSync.forgetEverything(appContext)
             state.clearHistory();repository.resetAllPlayStats()
+            notifyMetadataChanged()
             if(owner!=null) {
                 accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()
                 runCatching { ListeningStatsSync.enqueue(appContext,owner) }
@@ -1056,6 +1066,7 @@ class MusicLibraryManager(context:Context) {
         state.restoreBackupTables(management, replaceExisting = false)
         val owner = activeStatsUserId() ?: return
         state.markHistoryPending(owner)
+        notifyMetadataChanged()
         accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()
         runCatching { ListeningStatsSync.enqueue(appContext, owner) }
     }
@@ -1067,6 +1078,8 @@ class MusicLibraryManager(context:Context) {
             SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
             repository.clearLibrary()
             state.clearAllLibraryData()
+            notifyMetadataChanged()
+            notifyArtworkChanged()
         }
     }
 
@@ -1079,6 +1092,10 @@ class MusicLibraryManager(context:Context) {
             if (replaceExisting) SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
             val restoredLibrary = repository.restoreBackup(root, replaceExisting, preserveAvailability)
             val restoredManagement = state.restoreBackupTables(root.optJSONObject("managementTables") ?: JSONObject(), replaceExisting)
+            if (restoredLibrary + restoredManagement > 0 || replaceExisting) {
+                notifyMetadataChanged()
+                notifyArtworkChanged()
+            }
             restoredLibrary + restoredManagement
         }
     }
@@ -1095,32 +1112,40 @@ class MusicLibraryManager(context:Context) {
     fun createPlaylist(name:String,trackIds:List<String> = emptyList()):String {
         val distinctIds=trackIds.distinct()
         require(repository.tracksByIds(distinctIds).size==distinctIds.size) { "A selected song no longer exists in the library." }
-        return state.createPlaylist(name,trackIds)
+        val id = state.createPlaylist(name,trackIds)
+        notifyMetadataChanged()
+        return id
     }
     fun playlists()=state.playlists()
-    fun restorePlaylist(playlist:ManagedPlaylist)=state.restorePlaylist(playlist)
+    fun restorePlaylist(playlist:ManagedPlaylist) {
+        state.restorePlaylist(playlist)
+        notifyMetadataChanged()
+    }
     fun playlistMemberships(trackId:String)=state.playlistMemberships(trackId)
     fun restorePlaylistMemberships(trackId:String,memberships:Map<String,Int>)=state.restorePlaylistMemberships(trackId,memberships)
-    fun renamePlaylist(id:String,name:String)=state.renamePlaylist(id,name)
-    fun deletePlaylist(id:String)=state.deletePlaylist(id)
+    fun renamePlaylist(id:String,name:String) { state.renamePlaylist(id,name); notifyMetadataChanged() }
+    fun deletePlaylist(id:String) { state.deletePlaylist(id); notifyMetadataChanged() }
     fun addToPlaylist(id:String,trackIds:List<String>) {
         val distinctIds=trackIds.distinct()
-        require(repository.tracksByIds(distinctIds).size==distinctIds.size) { "A selected song no longer exists in the library." };state.addToPlaylist(id,trackIds)
+        require(repository.tracksByIds(distinctIds).size==distinctIds.size) { "A selected song no longer exists in the library." }
+        state.addToPlaylist(id,trackIds)
+        notifyMetadataChanged()
     }
-    fun removeFromPlaylist(id:String,trackId:String)=state.removeFromPlaylist(id,trackId)
+    fun removeFromPlaylist(id:String,trackId:String) { state.removeFromPlaylist(id,trackId); notifyMetadataChanged() }
     fun moveTrackToPlaylist(id:String,trackId:String) {
         require(repository.track(trackId)!=null) { "Song not found." }
         state.moveTrackToPlaylist(id,trackId)
+        notifyMetadataChanged()
     }
-    fun reorderPlaylist(id:String,from:Int,to:Int)=state.reorderPlaylist(id,from,to)
+    fun reorderPlaylist(id:String,from:Int,to:Int) { state.reorderPlaylist(id,from,to); notifyMetadataChanged() }
     fun playlistTracks(id:String):List<MusicTrack> {
         val ids=state.playlists().firstOrNull { it.id==id }?.trackIds ?: return emptyList()
         val byId=repository.tracksByIds(ids);return ids.mapNotNull { byId[it] }
     }
 
-    fun saveSmartPlaylist(playlist:NativeSmartPlaylist)=state.saveSmartPlaylist(playlist)
+    fun saveSmartPlaylist(playlist:NativeSmartPlaylist) { state.saveSmartPlaylist(playlist); notifyMetadataChanged() }
     fun smartPlaylists()=nativeSmartPlaylistPresets()+state.smartPlaylists().filterNot { saved -> nativeSmartPlaylistPresets().any { it.id==saved.id } }
-    fun deleteSmartPlaylist(id:String)=state.deleteSmartPlaylist(id)
+    fun deleteSmartPlaylist(id:String) { state.deleteSmartPlaylist(id); notifyMetadataChanged() }
     fun evaluateSmartPlaylist(id:String,profiles:Map<String,AudioRuleProfile> = emptyMap()):List<MusicTrack> {
         if (!SoundprintListeningPreferences.automaticPlaylistsEnabled(appContext)) return emptyList()
         val playlist=smartPlaylists().firstOrNull { it.id==id } ?: return emptyList()
@@ -1164,6 +1189,7 @@ class MusicLibraryManager(context:Context) {
     fun moveToRecycleBin(id:String,reason:String="user") {
         require(repository.track(id)!=null) { "Song not found." }
         repository.moveToTwinSenseTrash(id,reason)
+        notifyMetadataChanged()
     }
     fun recycleBin():List<RecycleBinEntry> {
         migrateLegacyRecycleBinEntries()
@@ -1179,24 +1205,29 @@ class MusicLibraryManager(context:Context) {
         check(repository.twinSenseTrashRecords().any { it.first==id }) { "Recycle Bin item not found." }
         repository.restoreFromTwinSenseTrash(id)
         state.removeRecycleBinEntry(id)
+        notifyMetadataChanged()
     }
     /** Removes Soundprint's record only. The original audio file in Android storage is untouched. */
     fun permanentlyRemoveFromLibrary(id:String) {
         state.removeRecycleBinEntry(id)
         state.removeTrackReferences(id)
         repository.removeTrackRecord(id)
+        notifyMetadataChanged()
+        notifyArtworkChanged()
     }
     fun emptyRecycleBin() {
         migrateLegacyRecycleBinEntries()
         val removed=repository.emptyTwinSenseTrash()
         removed.forEach { state.removeTrackReferences(it) }
         state.clearRecycleBin()
+        if (removed.isNotEmpty()) { notifyMetadataChanged(); notifyArtworkChanged() }
     }
     fun purgeExpiredRecycleBin(now:Long=System.currentTimeMillis()):Int {
         migrateLegacyRecycleBinEntries()
         val expired=repository.purgeExpiredTwinSenseTrash(now-RECYCLE_BIN_RETENTION_MS)
         expired.forEach { state.removeTrackReferences(it) }
         state.clearRecycleBin()
+        if (expired.isNotEmpty()) { notifyMetadataChanged(); notifyArtworkChanged() }
         return expired.size
     }
     fun searchSongs(query:String,favoritesOnly:Boolean=false,sort:TrackSort=TrackSort.TITLE,ascending:Boolean=true)=

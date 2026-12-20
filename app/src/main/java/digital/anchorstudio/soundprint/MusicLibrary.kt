@@ -86,7 +86,7 @@ enum class TrackSort { TITLE, ARTIST, ALBUM, DATE_ADDED, DURATION, YEAR, PLAY_CO
 
 /** SQLite is the source of truth. Schema upgrades are additive and preserve existing user data. */
 class MusicLibraryDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 9) {
+    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 10) {
 
     init { setWriteAheadLoggingEnabled(true) }
 
@@ -105,6 +105,7 @@ class MusicLibraryDatabase(context: Context) :
         if (oldVersion < 7) migrateToV7(db)
         if (oldVersion < 8) createClapEmbeddingSchema(db)
         if (oldVersion < 9) migrateToV9(db)
+        if (oldVersion < 10) migrateToV10(db)
         // Idempotent safety net: databases upgraded from older versions must always have these tables,
         // otherwise every library query that filters out trashed songs would fail.
         ensureCoreTables(db)
@@ -162,6 +163,13 @@ class MusicLibraryDatabase(context: Context) :
         if ("mime_type" !in columns) db.execSQL("ALTER TABLE clap_audio_embeddings ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''")
     }
 
+    private fun migrateToV10(db: SQLiteDatabase) {
+        createIndexes(db)
+        db.execSQL("CREATE INDEX IF NOT EXISTS soundprint_trash_removed_idx ON soundprint_trash(removed_at DESC,track_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_sources_name_idx ON library_sources(display_name COLLATE NOCASE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_file_sources_name_idx ON library_file_sources(display_name COLLATE NOCASE)")
+    }
+
     private fun createSoundprintSchema(db:SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS soundprint_fingerprints(
             track_id TEXT PRIMARY KEY, source_size INTEGER NOT NULL, source_modified_at INTEGER NOT NULL,
@@ -211,6 +219,12 @@ class MusicLibraryDatabase(context: Context) :
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_hash_idx ON tracks(content_hash)")
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_source_idx ON tracks(source_uri,is_available)")
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_recent_idx ON tracks(last_played_at DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS tracks_available_title_idx ON tracks(is_available,title COLLATE NOCASE,id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS tracks_available_artist_idx ON tracks(is_available,artist COLLATE NOCASE,title COLLATE NOCASE,id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS tracks_available_album_idx ON tracks(is_available,album COLLATE NOCASE,track_number,id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS tracks_favorite_title_idx ON tracks(is_favorite,is_available,title COLLATE NOCASE,id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS tracks_available_recent_idx ON tracks(is_available,last_played_at DESC,id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS tracks_hash_available_idx ON tracks(content_hash,is_available,added_at)")
     }
 
     private fun migrateToV2(db: SQLiteDatabase) {
@@ -732,6 +746,15 @@ class MusicLibraryDatabase(context: Context) :
     fun pruneTrash(now:Long=System.currentTimeMillis()):Int =
         writableDatabase.delete("soundprint_trash","removed_at < ?",arrayOf((now-30L*86_400_000L).toString()))
     fun saveTwinSenseFingerprint(fingerprint:TwinSenseFingerprint) {
+        require(fingerprint.featureBands == 24 && fingerprint.frameCount in 8..MAX_TWINSENSE_FRAMES) {
+            "TwinSense fingerprint metadata is outside the supported bounds."
+        }
+        require(fingerprint.compressedFeatures.size in 1..MAX_TWINSENSE_COMPRESSED_BYTES) {
+            "TwinSense fingerprint data is outside the supported size limit."
+        }
+        require(fingerprint.frameCount.toLong() * fingerprint.featureBands <= MAX_TWINSENSE_FEATURE_BYTES) {
+            "TwinSense fingerprint feature data is too large."
+        }
         writableDatabase.insertWithOnConflict("soundprint_fingerprints",null,ContentValues().apply {
             put("track_id",fingerprint.trackId);put("source_size",fingerprint.sourceSize)
             put("source_modified_at",fingerprint.sourceModifiedAt);put("duration_ms",fingerprint.durationMs)
@@ -741,7 +764,7 @@ class MusicLibraryDatabase(context: Context) :
         },SQLiteDatabase.CONFLICT_REPLACE)
     }
     fun twinSenseFingerprint(trackId:String,sourceSize:Long,sourceModifiedAt:Long):TwinSenseFingerprint? =
-        readableDatabase.rawQuery("SELECT * FROM soundprint_fingerprints WHERE track_id=? AND source_size=? AND source_modified_at=? AND fingerprint_version=?",
+        readableDatabase.rawQuery("SELECT * FROM soundprint_fingerprints WHERE track_id=? AND source_size=? AND source_modified_at=? AND fingerprint_version=? AND length(compressed_features) BETWEEN 1 AND $MAX_TWINSENSE_COMPRESSED_BYTES",
             arrayOf(trackId,sourceSize.toString(),sourceModifiedAt.toString(),TwinSenseFingerprint.CURRENT_VERSION.toString())).use { c ->
             if(!c.moveToFirst()) null else TwinSenseFingerprint(
                 trackId=c.getString(c.getColumnIndexOrThrow("track_id")),

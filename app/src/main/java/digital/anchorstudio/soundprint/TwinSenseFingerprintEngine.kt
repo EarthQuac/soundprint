@@ -52,6 +52,9 @@ private const val MAX_PCM_SAMPLES = 4_500_000
 private const val MAX_SOURCE_FILE_BYTES = 1_073_741_824L
 private const val MAX_RESAMPLED_SAMPLES = 5_000_000
 private const val MAX_TRACK_DURATION_MS = 12L * 60L * 60L * 1000L
+internal const val MAX_TWINSENSE_FRAMES = 2_048
+internal const val MAX_TWINSENSE_FEATURE_BYTES = 64 * 1024
+internal const val MAX_TWINSENSE_COMPRESSED_BYTES = 128 * 1024
 
 data class TwinSenseFingerprint(
     val trackId: String,
@@ -457,7 +460,12 @@ internal data class TwinSensePreparedFingerprint(
 
 object TwinSenseFingerprintComparator {
     internal fun prepare(fingerprint: TwinSenseFingerprint): TwinSensePreparedFingerprint? {
-        if (fingerprint.version != TWINSENSE_VERSION || fingerprint.featureBands <= 0 || fingerprint.frameCount < 8) return null
+        if (fingerprint.version != TWINSENSE_VERSION ||
+            fingerprint.featureBands != FEATURE_BANDS ||
+            fingerprint.frameCount !in 8..MAX_TWINSENSE_FRAMES ||
+            fingerprint.compressedFeatures.isEmpty() ||
+            fingerprint.compressedFeatures.size > MAX_TWINSENSE_COMPRESSED_BYTES
+        ) return null
         val features = runCatching { decompress(fingerprint) }.getOrNull() ?: return null
         if (features.size != fingerprint.frameCount * fingerprint.featureBands) return null
         val means = DoubleArray(fingerprint.featureBands)
@@ -538,8 +546,27 @@ object TwinSenseFingerprintComparator {
         return (dot / sqrt(normA * normB)).coerceIn(-1.0, 1.0)
     }
 
-    private fun decompress(fingerprint: TwinSenseFingerprint): ByteArray =
-        InflaterInputStream(ByteArrayInputStream(fingerprint.compressedFeatures)).use { it.readBytes() }
+    private fun decompress(fingerprint: TwinSenseFingerprint): ByteArray {
+        require(fingerprint.featureBands == FEATURE_BANDS)
+        require(fingerprint.frameCount in 8..MAX_TWINSENSE_FRAMES)
+        require(fingerprint.compressedFeatures.size in 1..MAX_TWINSENSE_COMPRESSED_BYTES)
+        val expectedSize = fingerprint.frameCount * fingerprint.featureBands
+        require(expectedSize in 1..MAX_TWINSENSE_FEATURE_BYTES)
+        val output = ByteArrayOutputStream(expectedSize)
+        InflaterInputStream(ByteArrayInputStream(fingerprint.compressedFeatures)).use { input ->
+            val buffer = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= expectedSize) { "TwinSense fingerprint expands beyond its declared feature size." }
+                output.write(buffer, 0, count)
+            }
+        }
+        require(output.size() == expectedSize) { "TwinSense fingerprint feature data is incomplete." }
+        return output.toByteArray()
+    }
 }
 
 /** Generates/reuses fingerprints, builds candidate pairs, and groups duplicate matches locally. */
