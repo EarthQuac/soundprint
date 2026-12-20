@@ -37,6 +37,9 @@ import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
 private const val MAX_LIBRARY_BACKUP_BYTES = 128L * 1024L * 1024L
+private const val MAX_FOLDER_SCAN_FILES = 25_000
+private const val MAX_FOLDER_SCAN_DIRECTORIES = 10_000
+private const val MAX_SCAN_ERRORS_RETAINED = 500
 
 /** Read external backups with a hard ceiling so malformed files cannot exhaust app memory. */
 internal fun readLibraryBackup(input: InputStream): ByteArray {
@@ -1148,20 +1151,39 @@ class MusicLibraryRepository(context:Context) {
         val audioFiles = mutableListOf<DocumentFile>()
         val errors = mutableListOf<LibraryScanError>()
         val discoveredUris = mutableListOf<String>()
-        while (directories.isNotEmpty()) {
+        var traversalLimitReached = false
+        fun recordError(error: LibraryScanError) {
+            synchronized(errors) {
+                if (errors.size < MAX_SCAN_ERRORS_RETAINED) errors.add(error)
+            }
+        }
+        while (directories.isNotEmpty() && !traversalLimitReached) {
             coroutineContext.ensureActive()
             val directory = directories.removeLast()
             try {
                 directory.listFiles().forEach { child ->
                     coroutineContext.ensureActive()
-                    if (child.isDirectory) directories.add(child)
-                    else if (child.isFile && runCatching { isSupported(child) }.getOrDefault(false)) audioFiles.add(child)
+                    when {
+                        child.isDirectory -> {
+                            if (directories.size + 1 >= MAX_FOLDER_SCAN_DIRECTORIES) {
+                                traversalLimitReached = true
+                            } else directories.add(child)
+                        }
+                        child.isFile && audioFiles.size < MAX_FOLDER_SCAN_FILES &&
+                            runCatching { isSupported(child) }.getOrDefault(false) -> audioFiles.add(child)
+                        child.isFile && audioFiles.size >= MAX_FOLDER_SCAN_FILES -> traversalLimitReached = true
+                    }
+                    if (traversalLimitReached) return@forEach
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                errors += LibraryScanError(directory.uri.toString(), error.message ?: "Could not read this folder.")
+                recordError(LibraryScanError(directory.uri.toString(), error.message ?: "Could not read this folder."))
             }
+        }
+        if (traversalLimitReached) {
+            recordError(LibraryScanError(root.uri.toString(),
+                "Folder scan reached Soundprint's safety limit of $MAX_FOLDER_SCAN_FILES audio files or $MAX_FOLDER_SCAN_DIRECTORIES folders. Narrow the selected folder and scan again."))
         }
         var visited = 0
         var skipped = 0
@@ -1186,7 +1208,7 @@ class MusicLibraryRepository(context:Context) {
                     db.recordTrackSource(canonicalId, treeUri.toString(), fileUri, null, true)
                     skipped++
                 } else {
-                    discoveredUris += fileUri
+                    if (discoveredUris.size < MAX_FOLDER_SCAN_FILES) discoveredUris += fileUri
                 }
             }
             onProgress(LibraryScanProgress(
@@ -1201,7 +1223,7 @@ class MusicLibraryRepository(context:Context) {
                 stage = "Finding new songs"
             ))
         }
-        LibraryScanResult(visited, 0, 0, skipped, 0, errors, discoveredUris)
+        LibraryScanResult(visited, 0, 0, skipped, 0, errors.toList(), discoveredUris)
     }
 
     /**
@@ -1611,6 +1633,12 @@ class MusicLibraryRepository(context:Context) {
         val audioFiles=mutableListOf<DocumentFile>()
         val directories=ArrayDeque<DocumentFile>()
         var scannedDirectories=0
+        var traversalLimitReached=false
+        fun recordError(error: LibraryScanError) {
+            synchronized(errors) {
+                if (errors.size < MAX_SCAN_ERRORS_RETAINED) errors.add(error)
+            }
+        }
         onProgress(LibraryScanProgress(
             sourceName = root.name ?: "Music folder",
             visited = 0, imported = 0, skipped = 0, errors = 0,
@@ -1619,7 +1647,7 @@ class MusicLibraryRepository(context:Context) {
             stage = "Scanning folders"
         ))
         directories.add(root)
-        while(directories.isNotEmpty()) {
+        while(directories.isNotEmpty() && !traversalLimitReached) {
             coroutineContext.ensureActive()
             val directory=directories.removeLast()
             onProgress(LibraryScanProgress(
@@ -1629,11 +1657,11 @@ class MusicLibraryRepository(context:Context) {
                 currentTitle = "Scanning folders · $scannedDirectories checked · ${audioFiles.size} audio files found",
                 stage = "Scanning folders"
             ))
-            val children=try { directory.listFiles().toList() }
+            val children=try { directory.listFiles() }
             catch(cancel:CancellationException) { throw cancel }
             catch(error:Exception) {
                 val message=error.message ?: "Cannot read this folder."
-                errors+=LibraryScanError(directory.uri.toString(),message)
+                recordError(LibraryScanError(directory.uri.toString(),message))
                 db.recordScanError(sourceUri,directory.uri.toString(),message)
                 traversalFailed=true
                 continue
@@ -1641,8 +1669,16 @@ class MusicLibraryRepository(context:Context) {
             scannedDirectories++
             children.forEach { child ->
                 coroutineContext.ensureActive()
-                if(child.isDirectory) directories.add(child)
-                else if(child.isFile && runCatching { isSupported(child) }.getOrDefault(false)) audioFiles.add(child)
+                when {
+                    child.isDirectory -> {
+                        if (directories.size + scannedDirectories >= MAX_FOLDER_SCAN_DIRECTORIES) traversalLimitReached = true
+                        else directories.add(child)
+                    }
+                    child.isFile && audioFiles.size < MAX_FOLDER_SCAN_FILES &&
+                        runCatching { isSupported(child) }.getOrDefault(false) -> audioFiles.add(child)
+                    child.isFile && audioFiles.size >= MAX_FOLDER_SCAN_FILES -> traversalLimitReached = true
+                }
+                if (traversalLimitReached) return@forEach
             }
             onProgress(LibraryScanProgress(
                 sourceName = root.name ?: "Music folder",
@@ -1651,6 +1687,11 @@ class MusicLibraryRepository(context:Context) {
                 currentTitle = "Scanning folders · $scannedDirectories checked · ${audioFiles.size} audio files found",
                 stage = "Scanning folders"
             ))
+        }
+        if (traversalLimitReached) {
+            traversalFailed = true
+            recordError(LibraryScanError(root.uri.toString(),
+                "Folder scan reached Soundprint's safety limit of $MAX_FOLDER_SCAN_FILES audio files or $MAX_FOLDER_SCAN_DIRECTORIES folders. Narrow the selected folder and scan again."))
         }
 
         onProgress(LibraryScanProgress(
@@ -1713,7 +1754,7 @@ class MusicLibraryRepository(context:Context) {
                         catch(error:Exception) {
                             aSkipped.incrementAndGet()
                             val message=error.message ?: "Could not read audio metadata."
-                            errors+=LibraryScanError(child.uri.toString(),message)
+                            recordError(LibraryScanError(child.uri.toString(),message))
                             dbLock.withLock {
                                 db.recordScanError(sourceUri,child.uri.toString(),message)
                                 db.findByUri(child.uri.toString())?.let { existing ->
