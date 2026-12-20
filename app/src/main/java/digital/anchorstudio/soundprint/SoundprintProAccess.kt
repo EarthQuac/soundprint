@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -57,33 +58,67 @@ internal data class SoundprintProStatus(
 
 internal object SoundprintProAccess {
     private val statusRefreshMutex = Mutex()
+    private val inFlightStatusRefreshes = mutableMapOf<String, CompletableDeferred<SoundprintProStatus>>()
 
     fun hasSession(): Boolean = SoundprintSupabase.client.auth.currentAccessTokenOrNull() != null
 
     fun currentUserId(): String? = SoundprintSupabase.client.auth.currentUserOrNull()?.id
 
-    suspend fun refresh(): SoundprintProStatus = statusRefreshMutex.withLock {
-        // Serialize entitlement reads so simultaneous app surfaces cannot race and apply
-        // out-of-order Pro/Free snapshots. Bind each response to the auth snapshot.
+    suspend fun refresh(): SoundprintProStatus {
+        // Concurrent callers for the same account await one shared request rather than
+        // serially hitting the Pro endpoint. Requests for different accounts stay isolated.
         val accountId = currentUserId()
             ?: error("Sign in to your verified Soundprint account to continue.")
         val token = SoundprintSupabase.client.auth.currentAccessTokenOrNull()
             ?: error("Your session expired. Sign in again.")
-        withContext(Dispatchers.IO) {
-        val payload = invoke("status", token = token)
-        check(currentUserId() == accountId) { "The active account changed while Pro access was being checked." }
-        val status = payload.optJSONObject("status") ?: error("The Pro status response was incomplete.")
-        SoundprintProStatus(
-            hasPro = status.optBoolean("has_pro", false),
-            source = status.optString("source").takeUnless { it == "null" || it.isBlank() },
-            expiresAt = status.optString("expires_at").takeUnless { it == "null" || it.isBlank() },
-            isFounder = status.optString("source") == "founder",
-            isLifetime = status.optString("source") == "lifetime",
-            founderOfferEnabled = status.optBoolean("founder_offer_enabled", false),
-            founderCapacity = status.optInt("founder_capacity", 100).coerceAtLeast(0),
-            founderRemaining = status.optInt("founder_remaining", 0).coerceAtLeast(0),
-            accountId = accountId
-        )
+        val (sharedResult, isRequestOwner) = statusRefreshMutex.withLock {
+            val existing = inFlightStatusRefreshes[accountId]
+            if (existing != null && !existing.isCompleted) {
+                existing to false
+            } else {
+                CompletableDeferred<SoundprintProStatus>().also {
+                    inFlightStatusRefreshes[accountId] = it
+                } to true
+            }
+        }
+        if (!isRequestOwner) {
+            val result = sharedResult.await()
+            check(currentUserId() == accountId) {
+                "The active account changed while Pro access was being checked."
+            }
+            return result
+        }
+        try {
+            val result = withContext(Dispatchers.IO) {
+                val payload = invoke("status", token = token)
+                check(currentUserId() == accountId) {
+                    "The active account changed while Pro access was being checked."
+                }
+                val status = payload.optJSONObject("status")
+                    ?: error("The Pro status response was incomplete.")
+                SoundprintProStatus(
+                    hasPro = status.optBoolean("has_pro", false),
+                    source = status.optString("source").takeUnless { it == "null" || it.isBlank() },
+                    expiresAt = status.optString("expires_at").takeUnless { it == "null" || it.isBlank() },
+                    isFounder = status.optString("source") == "founder",
+                    isLifetime = status.optString("source") == "lifetime",
+                    founderOfferEnabled = status.optBoolean("founder_offer_enabled", false),
+                    founderCapacity = status.optInt("founder_capacity", 100).coerceAtLeast(0),
+                    founderRemaining = status.optInt("founder_remaining", 0).coerceAtLeast(0),
+                    accountId = accountId
+                )
+            }
+            sharedResult.complete(result)
+            return result
+        } catch (error: Throwable) {
+            sharedResult.completeExceptionally(error)
+            throw error
+        } finally {
+            statusRefreshMutex.withLock {
+                if (inFlightStatusRefreshes[accountId] === sharedResult) {
+                    inFlightStatusRefreshes.remove(accountId)
+                }
+            }
         }
     }
 
