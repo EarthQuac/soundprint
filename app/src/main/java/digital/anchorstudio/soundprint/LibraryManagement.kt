@@ -930,11 +930,13 @@ class MusicLibraryManager(context:Context) {
         require(repository.tracks().none { it.uri == track.uri }) { "This audio copy is already in your Soundprint library." }
         repository.upsert(track)
         notifyMetadataChanged()
+        notifyArtworkChanged()
     }
     fun removeTaggedCopyFromLibrary(id: String) {
         state.removeTrackReferences(id)
         repository.removeTrackRecord(id)
         notifyMetadataChanged()
+        notifyArtworkChanged()
     }
     fun updateAudioTagFileStats(id:String, sizeBytes:Long) {
         val current = repository.track(id) ?: return
@@ -1014,13 +1016,13 @@ class MusicLibraryManager(context:Context) {
         if (!SoundprintListeningPreferences.historyEnabled(appContext)) return
         val owner=activeStatsUserId()
         state.addHistory(id,type,positionMs,durationMs,ownerUserId=owner)
+        notifyMetadataChanged()
         if(owner!=null) runCatching { ListeningStatsSync.enqueue(appContext,owner) }
     }
     fun recordPlay(id:String,positionMs:Long,durationMs:Long) {
         require(repository.track(id)!=null) { "Song not found." }
         if (!SoundprintListeningPreferences.historyEnabled(appContext)) return
         repository.markPlayed(id)
-        notifyMetadataChanged()
         recordHistory(id,HistoryEventType.PLAY,positionMs,durationMs)
     }
     fun recordSkip(id:String,positionMs:Long,durationMs:Long) {
@@ -1038,7 +1040,10 @@ class MusicLibraryManager(context:Context) {
     }
     fun pendingListeningEvents(userId:String,limit:Int=500)=state.pendingHistory(userId,limit)
     fun markListeningEventsSynced(syncIds:List<String>)=state.markHistorySynced(syncIds)
-    fun mergeRemoteListeningEvent(event:LibraryHistoryEvent)=state.mergeRemoteHistory(event)
+    fun mergeRemoteListeningEvent(event:LibraryHistoryEvent) {
+        state.mergeRemoteHistory(event)
+        notifyMetadataChanged()
+    }
     fun listeningHistory(limit:Int=100):List<Pair<LibraryHistoryEvent,MusicTrack?>> = state.history(limit).let { events ->
         val byId=repository.tracksByIds(events.map { it.trackId })
         events.map { it to byId[it.trackId] }.filter { it.second!=null }
@@ -1068,9 +1073,9 @@ class MusicLibraryManager(context:Context) {
         // Song metadata, playlists, sources, favourites and unrelated library records are untouched.
         repository.restoreListeningStatsUndoRows(tables.optJSONArray("tracks") ?: JSONArray())
         state.restoreBackupTables(management, replaceExisting = false)
+        notifyMetadataChanged()
         val owner = activeStatsUserId() ?: return
         state.markHistoryPending(owner)
-        notifyMetadataChanged()
         accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()
         runCatching { ListeningStatsSync.enqueue(appContext, owner) }
     }
@@ -1126,7 +1131,10 @@ class MusicLibraryManager(context:Context) {
         notifyMetadataChanged()
     }
     fun playlistMemberships(trackId:String)=state.playlistMemberships(trackId)
-    fun restorePlaylistMemberships(trackId:String,memberships:Map<String,Int>)=state.restorePlaylistMemberships(trackId,memberships)
+    fun restorePlaylistMemberships(trackId:String,memberships:Map<String,Int>) {
+        state.restorePlaylistMemberships(trackId,memberships)
+        notifyMetadataChanged()
+    }
     fun renamePlaylist(id:String,name:String) { state.renamePlaylist(id,name); notifyMetadataChanged() }
     fun deletePlaylist(id:String) { state.deletePlaylist(id); notifyMetadataChanged() }
     fun addToPlaylist(id:String,trackIds:List<String>) {
