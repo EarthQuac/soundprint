@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -2045,11 +2046,31 @@ internal fun NativeArtwork(uri: String?, seed: String, modifier: Modifier = Modi
     val visibleUri = uri?.takeIf { access.entitled || it.startsWith("/") }
     val bitmap by produceState<ImageBitmap?>(null, visibleUri, seed) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                if (visibleUri.isNullOrBlank()) return@runCatching null
-                val stream = if (visibleUri.startsWith("/")) File(visibleUri).inputStream() else context.contentResolver.openInputStream(Uri.parse(visibleUri))
-                stream?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-            }.getOrNull()
+            try {
+                if (visibleUri.isNullOrBlank()) return@withContext null
+                fun open() = if (visibleUri.startsWith("/")) {
+                    File(visibleUri).inputStream()
+                } else {
+                    context.contentResolver.openInputStream(Uri.parse(visibleUri))
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                // Playlist covers are thumbnails; never decode the original full-size image.
+                var sampleSize = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 1_024) {
+                    sampleSize *= 2
+                }
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+                open()?.use { BitmapFactory.decodeStream(it, null, options)?.asImageBitmap() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
         }
     }
     Box(modifier.clip(RoundedCornerShape(radius.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
