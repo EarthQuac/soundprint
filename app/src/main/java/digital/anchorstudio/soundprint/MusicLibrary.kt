@@ -1150,6 +1150,7 @@ class MusicLibraryRepository(context:Context) {
         val directories = ArrayDeque<DocumentFile>().apply { add(root) }
         val audioFiles = mutableListOf<DocumentFile>()
         val errors = mutableListOf<LibraryScanError>()
+        var scannedDirectories = 0
         val discoveredUris = mutableListOf<String>()
         var traversalLimitReached = false
         fun recordError(error: LibraryScanError) {
@@ -1160,12 +1161,17 @@ class MusicLibraryRepository(context:Context) {
         while (directories.isNotEmpty() && !traversalLimitReached) {
             coroutineContext.ensureActive()
             val directory = directories.removeLast()
+            if (scannedDirectories >= MAX_FOLDER_SCAN_DIRECTORIES) {
+                traversalLimitReached = true
+                break
+            }
+            scannedDirectories++
             try {
                 directory.listFiles().forEach { child ->
                     coroutineContext.ensureActive()
                     when {
                         child.isDirectory -> {
-                            if (directories.size + 1 >= MAX_FOLDER_SCAN_DIRECTORIES) {
+                            if (directories.size + scannedDirectories >= MAX_FOLDER_SCAN_DIRECTORIES) {
                                 traversalLimitReached = true
                             } else directories.add(child)
                         }
