@@ -404,6 +404,9 @@ class MusicLibraryDatabase(context: Context) :
     fun resetPlayStats(id:String) {
         writableDatabase.execSQL("UPDATE tracks SET play_count=0,last_played_at=NULL WHERE id=?",arrayOf(id))
     }
+    fun resetAllPlayStats() {
+        writableDatabase.execSQL("UPDATE tracks SET play_count=0,last_played_at=NULL")
+    }
     fun toggleFavorite(id:String):Boolean {
         writableDatabase.execSQL("UPDATE tracks SET is_favorite=CASE is_favorite WHEN 1 THEN 0 ELSE 1 END WHERE id=?",arrayOf(id))
         return readableDatabase.rawQuery("SELECT is_favorite FROM tracks WHERE id=?",arrayOf(id)).use { it.moveToFirst() && it.getInt(0)==1 }
@@ -942,6 +945,10 @@ class MusicLibraryDatabase(context: Context) :
                 for (index in 0 until rows.length()) rows.getJSONObject(index)
             }
         }
+        // Snapshot existing track IDs once instead of SELECTing once per restored row.
+        val existingTrackIds = if (replaceExisting) emptySet() else readableDatabase.rawQuery("SELECT id FROM tracks", null).use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
         val db=writableDatabase;var restored=0;db.beginTransaction()
         try {
             if(replaceExisting) backupTables.asReversed().forEach { db.delete(it,null,null) }
@@ -973,10 +980,9 @@ class MusicLibraryDatabase(context: Context) :
                             else -> values.put(key,value.toString())
                         }
                     }
-                    if(table=="tracks") {
-                        val exists=readableDatabase.rawQuery("SELECT 1 FROM tracks WHERE id=? LIMIT 1",arrayOf(row.optString("id"))).use { it.moveToFirst() }
-                        if(!preserveAvailability && (replaceExisting || !exists)) values.put("is_available",0)
-                    }
+                    if(table=="tracks" && !preserveAvailability &&
+                        (replaceExisting || row.optString("id") !in existingTrackIds)
+                    ) values.put("is_available",0)
                     if(table=="track_sources" && !preserveAvailability) values.put("is_available",0)
                     check(db.insertWithOnConflict(table,null,values,SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
                         "Could not restore row ${index + 1} from $table."
@@ -1009,6 +1015,8 @@ class MusicLibraryDatabase(context: Context) :
 class MusicLibraryRepository(context:Context) {
     private val app=context.applicationContext
     private val db=MusicLibraryDatabase.getInstance(app)
+    /** Batch lookup includes trashed rows for history and Recycle Bin screens. */
+    fun tracksByIds(ids:List<String>) = db.findByIds(ids)
     private val artworkDir=java.io.File(app.filesDir,"music-artwork")
     private val twinSenseTrashDir=java.io.File(app.filesDir,"twinsense-trash")
 
