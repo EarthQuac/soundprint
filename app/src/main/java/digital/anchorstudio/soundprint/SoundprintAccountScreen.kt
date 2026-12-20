@@ -1269,7 +1269,9 @@ internal fun SoundprintAccountScreen(
                     messageError = false
                 } else {
                     perform {
+                        check(SoundprintProAccess.currentUserId() == id) { "Your account changed. Sign in again before updating your username." }
                         supabase.auth.updateUser { data { put("username", clean); put("display_name", clean) } }
+                        check(SoundprintProAccess.currentUserId() == id) { "Your account changed before the username update could finish." }
                         supabase.from("account_profiles").update(SoundprintProfileUpdate(clean)) {
                             filter { eq("id", id) }
                         }
@@ -1296,7 +1298,9 @@ internal fun SoundprintAccountScreen(
             val pending = preferences.getString("pending_username_$id", null)?.trim().orEmpty()
             if (pending.isNotBlank()) {
                 try {
+                    check(SoundprintProAccess.currentUserId() == id) { "Your account changed before the queued username update could sync." }
                     supabase.auth.updateUser { data { put("username", pending); put("display_name", pending) } }
+                    check(SoundprintProAccess.currentUserId() == id) { "Your account changed before the queued username update could finish." }
                     supabase.from("account_profiles").update(SoundprintProfileUpdate(pending)) {
                         filter { eq("id", id) }
                     }
