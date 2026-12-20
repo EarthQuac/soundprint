@@ -491,6 +491,16 @@ class ClapLibraryScanner(
         activeJob?.join()
     }
 
+    /** WorkManager cancellation must reach the scanner's separately-owned scope. */
+    internal suspend fun cancelScanAndJoin() {
+        val activeJob = synchronized(this) {
+            pendingScanMode = null
+            scanJob
+        }
+        activeJob?.cancelAndJoin()
+        scope.cancel()
+    }
+
     @Synchronized
     fun pause() {
         pendingScanMode = null
