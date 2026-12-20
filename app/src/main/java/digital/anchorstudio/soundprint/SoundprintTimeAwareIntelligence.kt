@@ -279,7 +279,7 @@ class SoundprintIntelligenceWorker(
             } else {
                 val status = runCatching { SoundprintProAccess.refresh() }.getOrNull()
                     ?: return Result.retry()
-                SoundprintProGate.updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile)
+                SoundprintProGate.updateEntitlement(status)
             }
         }
         if (!SoundprintProGate.hasPro) {
