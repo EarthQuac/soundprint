@@ -658,6 +658,11 @@ fun ClapDiscoverScreen(
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    // A Discover-owned scan must stop when the user leaves this screen. WorkManager
+    // cancellation propagates into the scanner job and waits for its active work to stop.
+    DisposableEffect(scanner) {
+        onDispose { scanner.pause() }
+    }
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(context)) }
     var backgroundActivityEnabled by remember { mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(context)) }
     DisposableEffect(context) {
@@ -1302,7 +1307,7 @@ fun ClapDiscoverScreen(
                                 Text("Finding your matches…", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             }
                             Text(
-                                "Your songs appear here as the library analysis finishes. You can leave Discover; completed results are saved.",
+                                "Leaving Discover pauses the scan. Completed results are saved and reused when you return.",
                                 modifier = Modifier.padding(top = 7.dp),
                                 fontSize = 11.sp, lineHeight = 16.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
