@@ -153,6 +153,7 @@ class MusicLibraryDatabase(context: Context) :
             embedding BLOB NOT NULL, updated_at INTEGER NOT NULL,
             source_size INTEGER NOT NULL DEFAULT -1, source_modified_at INTEGER NOT NULL DEFAULT -1,
             content_hash TEXT NOT NULL DEFAULT '', mime_type TEXT NOT NULL DEFAULT '')""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS clap_embedding_model_track_idx ON clap_audio_embeddings(model_version,track_id)")
     }
 
     private fun migrateToV9(db: SQLiteDatabase) {
@@ -228,7 +229,6 @@ class MusicLibraryDatabase(context: Context) :
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_favorite_title_idx ON tracks(is_favorite,is_available,title COLLATE NOCASE,id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_available_recent_idx ON tracks(is_available,last_played_at DESC,id)")
         db.execSQL("CREATE INDEX IF NOT EXISTS tracks_hash_available_idx ON tracks(content_hash,is_available,added_at)")
-        db.execSQL("CREATE INDEX IF NOT EXISTS clap_embedding_model_track_idx ON clap_audio_embeddings(model_version,track_id)")
     }
 
     private fun migrateToV2(db: SQLiteDatabase) {
