@@ -213,8 +213,12 @@ internal class ListeningStatsSyncWorker(
                 filter { eq("user_id", userId) }
                 range(offset.toLong()..(offset + PAGE_SIZE - 1).toLong())
             }.decodeList<CloudListeningHistoryEvent>()
+            // The request may have completed after sign-out/account switch or sync was
+            // disabled. Do not merge that stale account's page into the local history.
+            if (!syncStillAllowed(userId)) return
             if (rows.isEmpty()) break
             rows.forEach { row ->
+                if (!syncStillAllowed(userId)) return
                 val type = runCatching { HistoryEventType.valueOf(row.eventType) }.getOrNull() ?: return@forEach
                 manager.mergeRemoteListeningEvent(
                     LibraryHistoryEvent(
