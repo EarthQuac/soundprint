@@ -217,16 +217,16 @@ internal class ListeningStatsSyncWorker(
             // disabled. Do not merge that stale account's page into the local history.
             if (!syncStillAllowed(userId)) return
             if (rows.isEmpty()) break
-            rows.forEach { row ->
+            val events = rows.mapNotNull { row ->
                 if (!syncStillAllowed(userId)) return
-                val type = runCatching { HistoryEventType.valueOf(row.eventType) }.getOrNull() ?: return@forEach
-                manager.mergeRemoteListeningEvent(
-                    LibraryHistoryEvent(
-                        0L, row.trackId, type, row.timestamp, row.positionMs, row.durationMs,
-                        row.id, row.userId, true
-                    )
+                val type = runCatching { HistoryEventType.valueOf(row.eventType) }.getOrNull() ?: return@mapNotNull null
+                LibraryHistoryEvent(
+                    0L, row.trackId, type, row.timestamp, row.positionMs, row.durationMs,
+                    row.id, row.userId, true
                 )
             }
+            if (!syncStillAllowed(userId)) return
+            manager.mergeRemoteListeningEvents(events)
             if (rows.size < PAGE_SIZE) break
             offset += rows.size
         }

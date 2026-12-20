@@ -14,6 +14,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -277,8 +278,13 @@ class SoundprintIntelligenceWorker(
             if (!SoundprintProAccess.hasSession()) {
                 SoundprintProGate.updateEntitlement(false)
             } else {
-                val status = runCatching { SoundprintProAccess.refresh() }.getOrNull()
-                    ?: return Result.retry()
+                val status = try {
+                    SoundprintProAccess.refresh()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                } ?: return Result.retry()
                 SoundprintProGate.updateEntitlement(status)
             }
         }

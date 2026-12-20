@@ -13,3 +13,11 @@
 # ONNX Runtime bridges Java wrappers to native code through JNI.
 -keep class ai.onnxruntime.** { *; }
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+
+# WorkManager persists worker class names and reflectively recreates these workers after process death.
+-keep class digital.anchorstudio.soundprint.ListeningStatsSyncWorker { *; }
+-keep class digital.anchorstudio.soundprint.RoutineIntelligenceSyncWorker { *; }
+-keep class digital.anchorstudio.soundprint.SoundprintIntelligenceWorker { *; }
+
+# Jaudiotagger discovers format readers and tag implementations reflectively.
+-keep class org.jaudiotagger.** { *; }

@@ -204,13 +204,22 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
     fun markHistoryPending(userId:String) {
         writableDatabase.execSQL("UPDATE history_events SET synced=0 WHERE owner_user_id=?",arrayOf(userId))
     }
-    fun mergeRemoteHistory(event:LibraryHistoryEvent) {
-        val syncId=event.syncId ?: return
-        writableDatabase.insertWithOnConflict("history_events",null,ContentValues().apply {
-            put("track_id",event.trackId);put("event_type",event.type.name);put("timestamp",event.timestamp)
-            put("position_ms",event.positionMs.coerceAtLeast(0));put("duration_ms",event.durationMs.coerceAtLeast(0))
-            put("sync_id",syncId);put("owner_user_id",event.ownerUserId);put("synced",1)
-        },SQLiteDatabase.CONFLICT_IGNORE)
+    fun mergeRemoteHistory(event:LibraryHistoryEvent) = mergeRemoteHistory(listOf(event))
+    fun mergeRemoteHistory(events:List<LibraryHistoryEvent>) {
+        val valid = events.filter { !it.syncId.isNullOrBlank() }
+        if (valid.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            valid.forEach { event ->
+                db.insertWithOnConflict("history_events",null,ContentValues().apply {
+                    put("track_id",event.trackId);put("event_type",event.type.name);put("timestamp",event.timestamp)
+                    put("position_ms",event.positionMs.coerceAtLeast(0));put("duration_ms",event.durationMs.coerceAtLeast(0))
+                    put("sync_id",event.syncId);put("owner_user_id",event.ownerUserId);put("synced",1)
+                },SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
     fun history(limit:Int=100,trackId:String?=null):List<LibraryHistoryEvent> {
         val sql=if(trackId==null) "SELECT * FROM history_events ORDER BY timestamp DESC,id DESC LIMIT ?" else "SELECT * FROM history_events WHERE track_id=? ORDER BY timestamp DESC,id DESC LIMIT ?"
@@ -739,7 +748,10 @@ class MusicLibraryManager(context:Context) {
     val artworkRevision:StateFlow<Int> = artworkRevisionState.asStateFlow()
     private val metadataRevisionState=MutableStateFlow(0)
     val metadataRevision:StateFlow<Int> = metadataRevisionState.asStateFlow()
+    private val historyRevisionState=MutableStateFlow(0)
+    val historyRevision:StateFlow<Int> = historyRevisionState.asStateFlow()
     private fun notifyMetadataChanged() { metadataRevisionState.value = metadataRevisionState.value + 1 }
+    private fun notifyHistoryChanged() { historyRevisionState.value = historyRevisionState.value + 1 }
     private val artworkChangeMutex = kotlinx.coroutines.sync.Mutex()
     // Bulk artwork changes must finish even if the screen that started them closes part-way
     // (leaving Settings used to cancel the loop after a few songs), and they run one at a time
@@ -1016,13 +1028,14 @@ class MusicLibraryManager(context:Context) {
         if (!SoundprintListeningPreferences.historyEnabled(appContext)) return
         val owner=activeStatsUserId()
         state.addHistory(id,type,positionMs,durationMs,ownerUserId=owner)
-        notifyMetadataChanged()
+        notifyHistoryChanged()
         if(owner!=null) runCatching { ListeningStatsSync.enqueue(appContext,owner) }
     }
     fun recordPlay(id:String,positionMs:Long,durationMs:Long) {
         require(repository.track(id)!=null) { "Song not found." }
         if (!SoundprintListeningPreferences.historyEnabled(appContext)) return
         repository.markPlayed(id)
+        notifyMetadataChanged()
         recordHistory(id,HistoryEventType.PLAY,positionMs,durationMs)
     }
     fun recordSkip(id:String,positionMs:Long,durationMs:Long) {
@@ -1040,9 +1053,11 @@ class MusicLibraryManager(context:Context) {
     }
     fun pendingListeningEvents(userId:String,limit:Int=500)=state.pendingHistory(userId,limit)
     fun markListeningEventsSynced(syncIds:List<String>)=state.markHistorySynced(syncIds)
-    fun mergeRemoteListeningEvent(event:LibraryHistoryEvent) {
-        state.mergeRemoteHistory(event)
-        notifyMetadataChanged()
+    fun mergeRemoteListeningEvent(event:LibraryHistoryEvent) = mergeRemoteListeningEvents(listOf(event))
+    fun mergeRemoteListeningEvents(events:List<LibraryHistoryEvent>) {
+        if (events.isEmpty()) return
+        state.mergeRemoteHistory(events)
+        notifyHistoryChanged()
     }
     fun listeningHistory(limit:Int=100):List<Pair<LibraryHistoryEvent,MusicTrack?>> = state.history(limit).let { events ->
         val byId=repository.tracksByIds(events.map { it.trackId })
@@ -1059,6 +1074,7 @@ class MusicLibraryManager(context:Context) {
             RoutineIntelligenceSync.forgetEverything(appContext)
             state.clearHistory();repository.resetAllPlayStats()
             notifyMetadataChanged()
+            notifyHistoryChanged()
             if(owner!=null) {
                 accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()
                 runCatching { ListeningStatsSync.enqueue(appContext,owner) }
@@ -1074,6 +1090,7 @@ class MusicLibraryManager(context:Context) {
         repository.restoreListeningStatsUndoRows(tables.optJSONArray("tracks") ?: JSONArray())
         state.restoreBackupTables(management, replaceExisting = false)
         notifyMetadataChanged()
+        notifyHistoryChanged()
         val owner = activeStatsUserId() ?: return
         state.markHistoryPending(owner)
         accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()

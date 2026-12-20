@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -279,7 +281,8 @@ private val RecapNight = Color(0xFF0B1026)
 fun SoundprintRecapScreen(libraryManager: MusicLibraryManager, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val loaded by produceState<RecapData?>(initialValue = null) {
+    val historyRevision by libraryManager.historyRevision.collectAsState()
+    val loaded by produceState<RecapData?>(initialValue = null, historyRevision) {
         value = withContext(Dispatchers.IO) {
             try {
                 val events = libraryManager.allListeningEvents()
@@ -289,6 +292,8 @@ fun SoundprintRecapScreen(libraryManager: MusicLibraryManager, onBack: () -> Uni
                     moods = runCatching { libraryManager.clapMoodProfiles() }.getOrDefault(emptyMap()),
                     periods = listRecapPeriods(events)
                 )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 RecapData(emptyList(), emptyList(), emptyMap(), emptyList())
             }
@@ -310,6 +315,8 @@ fun SoundprintRecapScreen(libraryManager: MusicLibraryManager, onBack: () -> Uni
         scope.launch {
             val file = try {
                 withContext(Dispatchers.IO) { renderRecapFile(context, summary, format) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 null
             }

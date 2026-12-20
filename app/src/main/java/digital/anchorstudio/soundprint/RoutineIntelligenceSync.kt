@@ -188,7 +188,13 @@ internal class RoutineIntelligenceSyncWorker(
         if (user.id != targetUserId || !stillAllowed(targetUserId)) return Result.success()
         SoundprintProGate.restoreCached(app)
         if (!SoundprintProGate.isResolved) {
-            val status = runCatching { SoundprintProAccess.refresh() }.getOrNull() ?: return Result.retry()
+            val status = try {
+                SoundprintProAccess.refresh()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: return Result.retry()
             SoundprintProGate.updateEntitlement(status)
         }
         if (!SoundprintProGate.hasPro) return Result.success()

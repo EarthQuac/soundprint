@@ -107,7 +107,8 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
     var range by remember { mutableStateOf(StatsRange.WEEK) }
     var refresh by remember { mutableIntStateOf(0) }
     var resetDialog by remember { mutableStateOf(false) }
-    val loaded=produceState(emptyList<MusicTrack>() to emptyList<LibraryHistoryEvent>(),refresh) {
+    val historyRevision by libraryManager.historyRevision.collectAsState()
+    val loaded=produceState(emptyList<MusicTrack>() to emptyList<LibraryHistoryEvent>(),refresh,historyRevision) {
         value=withContext(Dispatchers.IO) { libraryManager.allSongs() to libraryManager.listeningEvents(10000) }
     }.value
     val tracks=loaded.first
