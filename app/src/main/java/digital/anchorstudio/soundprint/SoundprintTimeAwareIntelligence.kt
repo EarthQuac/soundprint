@@ -101,16 +101,6 @@ internal object SoundprintIntelligenceStore {
         return null
     }
 
-    /** Every currently valid recommendation (empty while Pro or music recommendations are off). */
-    fun list(context: Context): List<SoundprintPrivateRecommendation> {
-        val array = runCatching {
-            JSONArray(preferences(context).getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
-        }.getOrDefault(JSONArray())
-        return (0 until array.length())
-            .mapNotNull { array.optJSONObject(it)?.optString("id")?.takeIf { id -> id.isNotBlank() } }
-            .mapNotNull { get(context, it) }
-    }
-
     fun savedPlaylistId(context: Context, recommendationId: String): String? {
         val array = runCatching {
             JSONArray(preferences(context).getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
@@ -253,11 +243,9 @@ internal object SoundprintTimeAwareIntelligence {
         val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
         prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").remove("last_evaluation_at").commit()
         SoundprintNotificationCenter.cancel(context, 4520)
-        IntelligenceRecommendationSync.enqueueDelete(context, routineOnly = false)
     }
 
     fun clearPersonalRoutineRecommendations(context: Context) {
-        IntelligenceRecommendationSync.enqueueDelete(context, routineOnly = true)
         if (SoundprintIntelligenceStore.clearPersonalRoutineRecommendations(context)) {
             val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
             prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").commit()
@@ -415,7 +403,6 @@ class SoundprintIntelligenceWorker(
             if (recommendation.trackIds.any { it !in currentTrackIds }) return noRecommendation()
             if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
             if (!SoundprintIntelligenceStore.save(app, recommendation)) return Result.success()
-            IntelligenceRecommendationSync.enqueueSync(app)
             val delivered = if (!SoundprintListeningPreferences.recommendationNotificationsEnabled(app)) {
                 false
             } else if (isAppForeground(app)) {

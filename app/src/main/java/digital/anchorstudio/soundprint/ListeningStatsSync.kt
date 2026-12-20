@@ -59,13 +59,11 @@ internal object ListeningStatsSync {
         val previous = persistActiveAccount(context, userId)
         if (previous != null && previous != userId) cancel(context, previous)
         if (SoundprintListeningPreferences.historyEnabled(context) && SoundprintListeningPreferences.cloudSyncEnabled(context)) enqueue(context, userId)
-        IntelligenceRecommendationSync.onAuthenticatedAccount(context, userId)
     }
 
     fun onSignedOut(context: Context) {
         val previous = persistActiveAccount(context, null)
         if (previous != null) cancel(context, previous)
-        IntelligenceRecommendationSync.onSignedOut(context)
     }
 
     fun onHistoryPreferenceChanged(context: Context, enabled: Boolean) {
@@ -75,7 +73,6 @@ internal object ListeningStatsSync {
     }
 
     fun onCloudSyncPreferenceChanged(context: Context, enabled: Boolean) {
-        IntelligenceRecommendationSync.onCloudSyncPreferenceChanged(context, enabled)
         val preferences = context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
         val userId = preferences.getString(ACTIVE_USER_ID_KEY, null)?.takeIf { it.isNotBlank() } ?: return
         if (enabled && SoundprintListeningPreferences.historyEnabled(context)) enqueue(context, userId)
