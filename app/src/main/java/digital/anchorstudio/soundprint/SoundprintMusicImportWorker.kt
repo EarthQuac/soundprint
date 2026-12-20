@@ -67,9 +67,11 @@ object SoundprintMusicImportQueue {
         val authorizedCustomArtwork = useCustomArtwork &&
             SoundprintProAccess.hasSession() &&
             SoundprintProGate.hasVerifiedProAccess()
+        val artworkAccountId = if (authorizedCustomArtwork) SoundprintProAccess.currentUserId() else null
         val payload = JSONObject()
             .put("type", type)
-            .put("useCustomArtwork", authorizedCustomArtwork)
+            .put("useCustomArtwork", authorizedCustomArtwork && !artworkAccountId.isNullOrBlank())
+            .put("artworkAccountId", artworkAccountId ?: JSONObject.NULL)
             .put("sourceUrl", sourceUrl ?: JSONObject.NULL)
             .put("uris", JSONArray().apply { uris.forEach { put(it.toString()) } })
         temporary.writeText(payload.toString(), Charsets.UTF_8)
@@ -222,7 +224,11 @@ class SoundprintMusicImportWorker(
             val type = payload.getString("type")
             // Import jobs can outlive the screen that queued them. Revalidate against the
             // entitlement service before granting generated artwork to a background import.
-            val requestedCustomArtwork = payload.optBoolean("useCustomArtwork", false)
+            val artworkAccountId = payload.optString("artworkAccountId")
+                .takeIf { it.isNotBlank() && it != "null" }
+            val requestedCustomArtwork = payload.optBoolean("useCustomArtwork", false) &&
+                !artworkAccountId.isNullOrBlank() &&
+                SoundprintProAccess.currentUserId() == artworkAccountId
             val proArtworkEntitled = if (requestedCustomArtwork) {
                 val sessionState = SoundprintSupabase.client.auth.sessionStatus.first {
                     it !is SessionStatus.Initializing
@@ -239,8 +245,14 @@ class SoundprintMusicImportWorker(
                             SoundprintProGate.hasVerifiedProAccess()
                         } else {
                             val verifiedStatus = SoundprintProAccess.refresh()
-                            SoundprintProGate.updateEntitlement(verifiedStatus)
-                            verifiedStatus.hasPro
+                            if (verifiedStatus.accountId != artworkAccountId ||
+                                SoundprintProAccess.currentUserId() != artworkAccountId
+                            ) {
+                                false
+                            } else {
+                                SoundprintProGate.updateEntitlement(verifiedStatus)
+                                verifiedStatus.hasPro
+                            }
                         }
                     }.getOrElse {
                         // A timeout/offline failure must not erase a previously verified permission.
@@ -255,7 +267,8 @@ class SoundprintMusicImportWorker(
                     ).apply()
                 verified
             } else false
-            val useCustomArtwork = requestedCustomArtwork && proArtworkEntitled
+            val useCustomArtwork = requestedCustomArtwork && proArtworkEntitled &&
+                SoundprintProAccess.currentUserId() == artworkAccountId
             val urisJson = payload.getJSONArray("uris")
             val uris = buildList {
                 for (index in 0 until urisJson.length()) add(Uri.parse(urisJson.getString(index)))
