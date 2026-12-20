@@ -501,6 +501,22 @@ class ClapLibraryScanner(
         scope.cancel()
     }
 
+    /** Stops this screen's scan without persisting the user's explicit pause preference. */
+    @Synchronized
+    fun cancelForScreenExit() {
+        pendingScanMode = null
+        scanJob?.cancel()
+        WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME)
+        mutableState.value = mutableState.value.copy(
+            running = false,
+            downloadingModel = false,
+            currentTitle = "",
+            currentTrackId = null,
+            stage = "Paused",
+            message = "Scan stopped because you left Discover. Completed profiles are saved; resume when you return."
+        )
+    }
+
     @Synchronized
     fun pause() {
         pendingScanMode = null
@@ -661,7 +677,7 @@ fun ClapDiscoverScreen(
     // A Discover-owned scan must stop when the user leaves this screen. WorkManager
     // cancellation propagates into the scanner job and waits for its active work to stop.
     DisposableEffect(scanner) {
-        onDispose { scanner.pause() }
+        onDispose { scanner.cancelForScreenExit() }
     }
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(context)) }
     var backgroundActivityEnabled by remember { mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(context)) }
