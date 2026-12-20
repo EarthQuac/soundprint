@@ -46,6 +46,7 @@ object SoundprintMusicImportQueue {
         return enqueue(context, "url", emptyList(), useCustomArtwork, parsed.toString())
     }
 
+    @Synchronized
     private fun enqueue(context: Context, type: String, uris: List<Uri>, useCustomArtwork: Boolean, sourceUrl: String? = null): UUID {
         val app = context.applicationContext
         // Some providers only hand out temporary grants; that is fine while the import runs.
@@ -68,6 +69,29 @@ object SoundprintMusicImportQueue {
             SoundprintProAccess.hasSession() &&
             SoundprintProGate.hasVerifiedProAccess()
         val artworkAccountId = if (authorizedCustomArtwork) SoundprintProAccess.currentUserId() else null
+        val normalizedUris = uris.map { it.toString() }
+        // A rapid double tap (or UI retry) for the same still-pending selection should
+        // reuse its durable request instead of downloading/importing it twice.
+        directory.listFiles { file -> file.isFile && file.extension == "json" }
+            ?.forEach { pendingFile ->
+                val pendingId = pendingFile.nameWithoutExtension
+                if (runCatching { UUID.fromString(pendingId) }.isFailure) return@forEach
+                val matches = runCatching {
+                    val pending = JSONObject(pendingFile.readText(Charsets.UTF_8))
+                    val pendingUris = pending.optJSONArray("uris")
+                    val pendingUriValues = buildList {
+                        if (pendingUris != null) {
+                            for (index in 0 until pendingUris.length()) add(pendingUris.optString(index))
+                        }
+                    }
+                    pending.optString("type") == type &&
+                        pending.optBoolean("useCustomArtwork", false) == (authorizedCustomArtwork && !artworkAccountId.isNullOrBlank()) &&
+                        pending.optString("artworkAccountId") == (artworkAccountId ?: "null") &&
+                        pending.optString("sourceUrl") == (sourceUrl ?: "null") &&
+                        pendingUriValues == normalizedUris
+                }.getOrDefault(false)
+                if (matches) return UUID.fromString(pendingId)
+            }
         val payload = JSONObject()
             .put("type", type)
             .put("useCustomArtwork", authorizedCustomArtwork && !artworkAccountId.isNullOrBlank())
