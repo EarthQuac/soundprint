@@ -120,9 +120,10 @@ internal object RoutineIntelligenceSync {
             SoundprintSupabase.client.auth.currentUserOrNull()?.id != userId ||
             prefs(context).getString(KEY_OWNER, null) != userId
         ) return
-        val editor = prefs(context).edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis())
-        if (hasRows) editor.putBoolean(KEY_CLOUD_HAS_ROWS, true)
-        editor.apply()
+        prefs(context).edit()
+            .putLong(KEY_LAST_SYNC, System.currentTimeMillis())
+            .putBoolean(KEY_CLOUD_HAS_ROWS, hasRows)
+            .apply()
     }
 
     internal fun markCloudEmpty(context: Context, userId: String) {
