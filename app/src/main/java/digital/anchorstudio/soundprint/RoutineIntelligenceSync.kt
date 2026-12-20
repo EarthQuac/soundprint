@@ -112,13 +112,23 @@ internal object RoutineIntelligenceSync {
         WorkManager.getInstance(app).enqueueUniqueWork(WORK_DELETE, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
-    internal fun markSynced(context: Context, hasRows: Boolean) {
+    internal fun markSynced(context: Context, userId: String, hasRows: Boolean) {
+        // A worker can finish after an account switch. Never let its completion timestamp
+        // or cloud-presence bit become the next account's sync state.
+        if (userId.isBlank() ||
+            SoundprintSupabase.client.auth.currentUserOrNull()?.id != userId ||
+            prefs(context).getString(KEY_OWNER, null) != userId
+        ) return
         val editor = prefs(context).edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis())
         if (hasRows) editor.putBoolean(KEY_CLOUD_HAS_ROWS, true)
         editor.apply()
     }
 
-    internal fun markCloudEmpty(context: Context) {
+    internal fun markCloudEmpty(context: Context, userId: String) {
+        if (userId.isBlank() ||
+            SoundprintSupabase.client.auth.currentUserOrNull()?.id != userId ||
+            prefs(context).getString(KEY_OWNER, null) != userId
+        ) return
         prefs(context).edit().remove(KEY_CLOUD_HAS_ROWS).apply()
     }
 }
@@ -160,7 +170,7 @@ internal class RoutineIntelligenceSyncWorker(
             applicationContext.getSharedPreferences("soundprint_routine_intelligence", Context.MODE_PRIVATE)
                 .getString("sync_owner", null) == targetUserId
         ) {
-            RoutineIntelligenceSync.markCloudEmpty(applicationContext)
+            RoutineIntelligenceSync.markCloudEmpty(applicationContext, targetUserId)
         }
         return Result.success()
     }
@@ -218,7 +228,7 @@ internal class RoutineIntelligenceSyncWorker(
                 }
             }
         }
-        RoutineIntelligenceSync.markSynced(app, hasRows = validRemote.isNotEmpty() || upload.isNotEmpty())
+        RoutineIntelligenceSync.markSynced(app, user.id, hasRows = validRemote.isNotEmpty() || upload.isNotEmpty())
         // A restored routine may now be due; let the recommendation worker re-evaluate.
         if (remoteChanged) SoundprintTimeAwareIntelligence.evaluateAfterLibraryScan(app)
         return Result.success()
