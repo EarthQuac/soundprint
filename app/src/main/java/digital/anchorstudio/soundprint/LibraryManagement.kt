@@ -1011,6 +1011,7 @@ class MusicLibraryManager(context:Context) {
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
             val owner=activeStatsUserId()
             SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(appContext)
+            RoutineIntelligenceSync.forgetEverything(appContext)
             state.clearHistory();repository.tracks().forEach { repository.resetPlayStats(it.id) }
             if(owner!=null) {
                 accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()

@@ -325,12 +325,19 @@ class SoundprintIntelligenceWorker(
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = now
         val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
-        val routineEnabled = SoundprintListeningPreferences.historyEnabled(app) &&
-            SoundprintListeningPreferences.routineLearningEnabled(app) &&
-            SoundprintListeningPreferences.routineRecommendationsEnabled(app)
-        val routineCandidate = if (routineEnabled) learnedRoutineMood(manager, profiles, corrections, currentHour, now) else null
+        val learningEnabled = SoundprintListeningPreferences.historyEnabled(app) &&
+            SoundprintListeningPreferences.routineLearningEnabled(app)
+        val routineEnabled = learningEnabled && SoundprintListeningPreferences.routineRecommendationsEnabled(app)
+        // Learned routines are moods + times, not songs: they come from this phone's history
+        // and from the account's cloud copy, so a new phone already knows the listener's habits.
+        val routineObservations = if (learningEnabled) {
+            refreshRoutineObservations(app, manager, profiles, corrections, now)
+        } else {
+            emptyList()
+        }
+        val routineCandidate = if (routineEnabled) learnedRoutineMood(routineObservations, currentHour) else null
         val routine = routineCandidate?.takeIf { candidate ->
-            val expectedMinute = learnedRoutineMinuteOfDay(manager, profiles, corrections, candidate, currentHour, now)
+            val expectedMinute = routineStartMinuteOfDay(routineObservations, candidate.id, currentHour)
             expectedMinute != null && routineLeadTimeWindowMatches(
                 now,
                 expectedMinute,
@@ -341,6 +348,9 @@ class SoundprintIntelligenceWorker(
         // while a learned routine is waiting for its configured lead-time window.
         if (routineCandidate != null && routine == null) return noRecommendation()
         val routineMatches = routine?.let { rankedMatches(it, tracks, profiles, corrections) }.orEmpty()
+        // The routine is due but this library has no matching mood-scanned music (for example
+        // a new phone before its scan finishes): stay quiet and keep the routine until it does.
+        if (routine != null && routineMatches.size < MIN_MATCHES) return noRecommendation()
         val chosen = if (routine != null && routineMatches.size >= MIN_MATCHES) {
             Triple(routine, routineMatches, "PERSONAL_ROUTINE")
         } else {
@@ -393,7 +403,7 @@ class SoundprintIntelligenceWorker(
                     SoundprintListeningPreferences.routineLearningEnabled(app) &&
                     SoundprintListeningPreferences.routineRecommendationsEnabled(app)
                 val stillSupported = stillEnabled &&
-                    learnedRoutineMood(manager, profiles, corrections, currentHour, now)?.id == mood.id
+                    learnedRoutineMood(SoundprintRoutineStore.effective(app, now), currentHour)?.id == mood.id
                 if (!stillSupported) {
                     SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(app)
                     return noRecommendation()
@@ -430,98 +440,41 @@ class SoundprintIntelligenceWorker(
         return Result.success()
     }
 
-    private fun learnedRoutineMood(
-        manager: MusicLibraryManager,
+    private fun learnedRoutineMood(observations: List<RoutineObservation>, currentHour: Int): SoundprintMood? =
+        routineMoodForHour(observations, currentHour)?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
+
+    private fun moodIdForTrack(
+        trackId: String,
         profiles: Map<String, ClapMoodProfile>,
-        corrections: Map<String, String>,
-        currentHour: Int,
-        now: Long
-    ): SoundprintMood? {
-        val since = now - 28L * 24L * 60L * 60L * 1000L
-        val listeningEvents = manager.listeningEvents(10000)
-            .filter { it.type == HistoryEventType.LISTEN && it.timestamp in since..now }
-            .filter { event ->
-                val c = Calendar.getInstance().apply { timeInMillis = event.timestamp }
-                val distance = kotlin.math.abs(c.get(Calendar.HOUR_OF_DAY) - currentHour)
-                minOf(distance, 24 - distance) <= 1
-            }
-        // Aggregate listening-time samples into one track/day session. A quick tap or skip
-        // cannot teach a routine; a song must receive at least 30 seconds of actual listening.
-        val sessions = listeningEvents.groupBy { event ->
-            val c = Calendar.getInstance().apply { timeInMillis = event.timestamp }
-            event.trackId to (c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR))
-        }
-        val samples = sessions.mapNotNull { (session, events) ->
-            if (events.sumOf { it.positionMs.coerceAtLeast(0L) } < MIN_ROUTINE_LISTEN_MS) return@mapNotNull null
-            val correctedMood = corrections[session.first]?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
-            val profile = profiles[session.first]
-            val mood = correctedMood ?: profile?.let { currentProfile ->
-                SoundprintMood.entries
-                    .mapNotNull { candidate -> currentProfile.similarity(candidate)?.let { candidate to it } }
-                    .filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
-                    .maxByOrNull { it.second }?.first
-            } ?: return@mapNotNull null
-            mood to session.second
-        }
-        if (samples.isEmpty()) return null
-        val ranked = samples.groupBy { it.first }.mapValues { (_, values) ->
-            values.size to values.map { it.second }.distinct().size
-        }.filterValues { (plays, days) ->
-            hasStrongRoutineEvidence(days, plays, plays.toFloat() / samples.size.toFloat())
-        }
-        return ranked.maxByOrNull { (_, counts) ->
-            counts.first.toFloat() / samples.size.toFloat() + counts.second * 0.01f
-        }?.key
+        corrections: Map<String, String>
+    ): String? {
+        corrections[trackId]?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id }?.let { return it.id } }
+        val profile = profiles[trackId] ?: return null
+        return SoundprintMood.entries
+            .mapNotNull { candidate -> profile.similarity(candidate)?.let { candidate to it } }
+            .filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }
+            .maxByOrNull { it.second }?.first?.id
     }
 
-    private fun learnedRoutineMinuteOfDay(
+    /** Re-learns from this phone's history, then merges the account's restored cloud copy. */
+    private fun refreshRoutineObservations(
+        app: Context,
         manager: MusicLibraryManager,
         profiles: Map<String, ClapMoodProfile>,
         corrections: Map<String, String>,
-        mood: SoundprintMood,
-        currentHour: Int,
         now: Long
-    ): Int? {
-        val since = now - 28L * 24L * 60L * 60L * 1000L
-        val events = manager.listeningEvents(10000).filter { event ->
-            if (event.type != HistoryEventType.LISTEN || event.timestamp !in since..now) return@filter false
-            val calendar = Calendar.getInstance().apply { timeInMillis = event.timestamp }
-            val distance = kotlin.math.abs(calendar.get(Calendar.HOUR_OF_DAY) - currentHour)
-            minOf(distance, 24 - distance) <= 1
-        }
-
-        // Learn the start of the routine for each day, not the average timestamp of every
-        // listening sample (which would drift toward the middle of a long playlist).
-        val dailyStarts = events.groupBy { event ->
-            Calendar.getInstance().apply { timeInMillis = event.timestamp }.let {
-                it.get(Calendar.YEAR) * 1000 + it.get(Calendar.DAY_OF_YEAR)
-            }
-        }.mapNotNull dayLoop@{ (_, dayEvents) ->
-            val firstMatchingStart = dayEvents.groupBy { it.trackId }.mapNotNull sessionLoop@{ (trackId, samples) ->
-                if (samples.sumOf { it.positionMs.coerceAtLeast(0L) } < MIN_ROUTINE_LISTEN_MS) return@sessionLoop null
-                val corrected = corrections[trackId]
-                val profile = profiles[trackId]
-                val sessionMood = corrected?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
-                    ?: profile?.let { currentProfile ->
-                        SoundprintMood.entries.mapNotNull { candidate ->
-                            currentProfile.similarity(candidate)?.let { candidate to it }
-                        }.filter { it.second >= CLAP_MOOD_CONFIDENCE_THRESHOLD }.maxByOrNull { it.second }?.first
-                    }
-                if (sessionMood?.id != mood.id) return@sessionLoop null
-                samples.minOfOrNull { it.timestamp }
-            }.minOrNull() ?: return@dayLoop null
-
-            Calendar.getInstance().apply { timeInMillis = firstMatchingStart }.let {
-                it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
-            }
-        }
-        if (dailyStarts.size < 3) return null
-        val radians = dailyStarts.map { it / 1440.0 * 2.0 * Math.PI }
-        val x = radians.map { Math.cos(it) }.average()
-        val y = radians.map { Math.sin(it) }.average()
-        if (!x.isFinite() || !y.isFinite() || (kotlin.math.abs(x) + kotlin.math.abs(y)) < 0.0001) return null
-        val angle = Math.atan2(y, x)
-        return Math.floorMod((angle / (2.0 * Math.PI) * 1440.0).toInt(), 1440)
+    ): List<RoutineObservation> {
+        val events = manager.listeningEvents(10000)
+        val moodFor = { trackId: String -> moodIdForTrack(trackId, profiles, corrections) }
+        SoundprintRoutineStore.replaceLocal(app, deriveRoutineObservations(events, moodFor, now, MIN_ROUTINE_LISTEN_MS))
+        // Only history recorded under the signed-in account is ever uploaded.
+        val owner = ListeningStatsSync.activeAccountId(app)
+        val ownedChanged = SoundprintRoutineStore.replaceOwned(
+            app,
+            if (owner == null) emptyList() else deriveRoutineObservations(events, moodFor, now, MIN_ROUTINE_LISTEN_MS, ownerUserId = owner)
+        )
+        if (ownedChanged) RoutineIntelligenceSync.enqueueSync(app) else RoutineIntelligenceSync.enqueueSyncIfStale(app)
+        return SoundprintRoutineStore.effective(app, now)
     }
 
     private fun rankedMatches(

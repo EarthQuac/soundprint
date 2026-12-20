@@ -200,7 +200,7 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Cloud sync",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
-                        Text(if (cloudSyncEnabled) "Automatically sync listening stats with your signed-in account when online." else "Your stats stay on this device. Automatic cloud uploads and downloads are paused.",modifier=Modifier.padding(top=5.dp),fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (cloudSyncEnabled) "Automatically sync listening stats and learned routines with your signed-in account when online." else "Your stats and learned routines stay on this device. Automatic cloud uploads and downloads are paused.",modifier=Modifier.padding(top=5.dp),fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SoundprintSwitch(checked = cloudSyncEnabled,onCheckedChange = { enabled ->
                         val saved = SoundprintListeningPreferences.preferences(context).edit().putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()

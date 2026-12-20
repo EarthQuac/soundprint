@@ -4317,8 +4317,13 @@ private fun SettingsScreen(
                             listeningPreferences.edit()
                                 .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, enabled)
                                 .apply()
-                            if (!enabled) SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
-                            else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                            if (!enabled) {
+                                SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
+                                RoutineIntelligenceSync.forgetEverything(settingsContext)
+                            } else {
+                                SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                                RoutineIntelligenceSync.enqueueSync(settingsContext)
+                            }
                         }
                     }
                     SettingsToggleRow(
