@@ -1,0 +1,99 @@
+name: Release smoke test
+
+# Builds the minified (R8) release APK, checks that reflectively-loaded classes survived minification,
+# then installs it on an emulator, launches it, runs its scheduled background jobs and fails on crashes.
+# Release-only breakage (removed/renamed workers, serializers, JNI wrappers) is invisible to unit tests and debug builds.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soundprint-release-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Minified release launches and runs background work
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build minified release APK
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: Sign with a throwaway key (smoke test only, never published)
+        run: |
+          set -euo pipefail
+          RELEASE_DIR=app/build/outputs/apk/release
+          UNSIGNED="$(find "$RELEASE_DIR" -maxdepth 1 -name '*.apk' | head -1)"
+          test -n "$UNSIGNED"
+          KEYSTORE="$RUNNER_TEMP/smoke.jks"
+          keytool -genkeypair -keystore "$KEYSTORE" -storepass smoketest -keypass smoketest \
+            -alias smoke -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Soundprint CI smoke test"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+            --ks "$KEYSTORE" --ks-pass pass:smoketest --key-pass pass:smoketest \
+            --out "$RELEASE_DIR/smoke-signed.apk" "$UNSIGNED"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$RELEASE_DIR/smoke-signed.apk"
+
+      - name: Check R8 kept the classes loaded by name
+        run: bash scripts/ci/check_r8_keeps.sh app/build/outputs/apk/release/smoke-signed.apk
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch on emulator and run background work
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash scripts/ci/release_smoke_test.sh app/build/outputs/apk/release/smoke-signed.apk smoke-output
+
+      - name: Upload logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soundprint-release-smoke-output
+          path: smoke-output/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload minified release mapping
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soundprint-release-smoke-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+          retention-days: 14
