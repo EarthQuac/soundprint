@@ -75,7 +75,18 @@ Deno.serve(async (req: Request) => {
       console.error("Pro status RPC failed:", error.message);
       return reply(503, { error: "status_unavailable" });
     }
-    return reply(200, { ok: true, status: data });
+    const status = data as Record<string, unknown>;
+    // The authenticated Android status parser only needs these personal entitlement fields.
+    // Founder offer aggregates are returned exclusively by the separate public availability action.
+    return reply(200, {
+      ok: true,
+      status: {
+        has_pro: status.has_pro,
+        source: status.source,
+        expires_at: status.expires_at,
+        server_now: status.server_now,
+      },
+    });
   }
 
   if (body.action === "claim-founder") {
