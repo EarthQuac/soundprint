@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. The cached Pro grant is device-bound and signed with a Keystore key,
+     so it must never be restored from a backup. Everything else is backed up as before. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="soundprint_pro_grant.xml" />
+</full-backup-content>

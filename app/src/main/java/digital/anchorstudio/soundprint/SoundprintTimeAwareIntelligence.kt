@@ -274,6 +274,11 @@ class SoundprintIntelligenceWorker(
         // WorkManager can start this worker after process death without MainActivity having run.
         SoundprintProGate.restoreCached(app)
         val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
+        // A cached grant must not outlive sign-out: wait for the stored session to finish restoring, then
+        // drop the grant if the device is genuinely signed out. A timeout keeps the cached grant (never a lockout).
+        if (SoundprintProAccess.awaitSessionResolved() is io.github.jan.supabase.auth.status.SessionStatus.NotAuthenticated) {
+            SoundprintProGate.updateEntitlement(false)
+        }
         if (!SoundprintProGate.isResolved) {
             if (!SoundprintProAccess.hasSession()) {
                 SoundprintProGate.updateEntitlement(false)

@@ -29,7 +29,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -48,7 +58,11 @@ internal data class SoundprintProStatus(
     val founderOfferEnabled: Boolean = false,
     val founderCapacity: Int = 100,
     val founderRemaining: Int = 0,
-    val accountId: String? = null
+    val accountId: String? = null,
+    /** Cached expiry (epoch ms) for this grant; 0 means no end date. */
+    val expiresAtMillis: Long = 0L,
+    /** Server clock at the time of the answer, if the server reported it. */
+    val serverNowMillis: Long? = null
 ) {
     // Founder and Lifetime are the only tiers allowed to write Soundprint-supplied
     // artwork into an audio file. Pro entitlement alone is deliberately insufficient.
@@ -63,6 +77,16 @@ internal object SoundprintProAccess {
     fun hasSession(): Boolean = SoundprintSupabase.client.auth.currentAccessTokenOrNull() != null
 
     fun currentUserId(): String? = SoundprintSupabase.client.auth.currentUserOrNull()?.id
+
+    /**
+     * Waits (bounded) for Supabase to finish restoring its stored session. Background workers call this
+     * before trusting the cached grant, so "no session yet" is never mistaken for "signed out".
+     * Returns null if restoration did not finish in time; callers then rely on the cached grant.
+     */
+    suspend fun awaitSessionResolved(timeoutMillis: Long = 10_000L): SessionStatus? =
+        withTimeoutOrNull(timeoutMillis) {
+            SoundprintSupabase.client.auth.sessionStatus.first { it !is SessionStatus.Initializing }
+        }
 
     suspend fun refresh(): SoundprintProStatus {
         // Concurrent callers for the same account await one shared request rather than
@@ -96,10 +120,14 @@ internal object SoundprintProAccess {
                 }
                 val status = payload.optJSONObject("status")
                     ?: error("The Pro status response was incomplete.")
+                val serverNow = ProGrantPolicy.parseIsoMillis(status.optString("server_now"))
+                val rawExpiresAt = status.optString("expires_at").takeUnless { it == "null" || it.isBlank() }
                 SoundprintProStatus(
                     hasPro = status.optBoolean("has_pro", false),
                     source = status.optString("source").takeUnless { it == "null" || it.isBlank() },
-                    expiresAt = status.optString("expires_at").takeUnless { it == "null" || it.isBlank() },
+                    expiresAt = rawExpiresAt,
+                    expiresAtMillis = ProGrantPolicy.expiryMillis(rawExpiresAt, maxOf(System.currentTimeMillis(), serverNow ?: 0L)),
+                    serverNowMillis = serverNow,
                     isFounder = status.optString("source") == "founder",
                     isLifetime = status.optString("source") == "lifetime",
                     founderOfferEnabled = status.optBoolean("founder_offer_enabled", false),
@@ -199,41 +227,81 @@ internal sealed interface SoundprintProEntitlementState {
     data class Pro(
         val accountId: String,
         val canWriteArtwork: Boolean,
-        val verifiedAtMillis: Long
+        val verifiedAtMillis: Long,
+        val expiresAtMillis: Long = 0L
     ) : SoundprintProEntitlementState
     data class Free(val accountId: String? = null) : SoundprintProEntitlementState
 }
 
+/** HMAC-SHA256 with a non-exportable Android Keystore key; null if the Keystore is unusable. */
+internal object KeystoreProGrantSigner : ProGrantSigner {
+    private const val ALIAS = "soundprint_pro_grant_hmac_v1"
+
+    override fun sign(payload: String): String? = runCatching {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val key = (keyStore.getKey(ALIAS, null) as? SecretKey) ?: run {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore")
+            generator.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN).build())
+            generator.generateKey()
+        }
+        val mac = Mac.getInstance("HmacSHA256").apply { init(key) }
+        Base64.encodeToString(mac.doFinal(payload.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }.getOrNull()
+}
+
 /**
- * App-wide entitlement state. A previously server-verified, account-bound Pro grant is
+ * App-wide entitlement state. A previously server-verified, account-bound, signed Pro grant is
  * restored synchronously from local storage and survives auth refresh/network failures.
- * Only a confirmed Free response, explicit sign-out, or account change clears that grant.
+ * Only a confirmed Free response, explicit sign-out, an account change, or the grant's own end date
+ * (plus grace, see [ProGrantPolicy]) clears that grant. This object is the only writer of the grant;
+ * it lives in a preferences file that is excluded from Android backup.
  */
 internal object SoundprintProGate {
-    private const val PREFS = "soundprint_playback_options"
-    private const val KEY_PRO = "pro_entitled"
-    private const val KEY_ARTWORK = "pro_artwork_entitled"
-    private const val KEY_ACCOUNT = "pro_entitled_user"
-    private const val KEY_VERIFIED_AT = "pro_entitlement_verified_at"
+    private const val PREFS = "soundprint_pro_grant"
+    private const val KEY_ACCOUNT = "account"
+    private const val KEY_ARTWORK = "artwork"
+    private const val KEY_VERIFIED_AT = "verified_at"
+    private const val KEY_EXPIRES_AT = "expires_at"
+    private const val KEY_SIGNATURE = "sig"
+    private const val KEY_HIGH_WATER = "clock_high_water"
+    private const val HIGH_WATER_PERSIST_INTERVAL_MS = 60L * 60 * 1000
+
+    internal var signer: ProGrantSigner = KeystoreProGrantSigner
 
     private var appContext: Context? = null
+    @Volatile private var highWaterMillis: Long = 0L
+    @Volatile private var highWaterPersistedAt: Long = 0L
     private var entitlement by mutableStateOf<SoundprintProEntitlementState>(
         SoundprintProEntitlementState.Loading
     )
 
     val state: SoundprintProEntitlementState get() = entitlement
+
     val hasPro: Boolean
         get() {
             val grant = entitlement as? SoundprintProEntitlementState.Pro ?: return false
             val activeAccount = SoundprintProAccess.currentUserId()
-            return activeAccount == null || activeAccount == grant.accountId
+            // activeAccount == null covers the short window while Supabase restores its session.
+            // Background workers wait for the session to resolve (awaitSessionResolved) before relying on this.
+            if (activeAccount != null && activeAccount != grant.accountId) return false
+            val now = System.currentTimeMillis()
+            if (now > highWaterMillis) highWaterMillis = now
+            return ProGrantPolicy.isActive(grant.toGrant(), now, highWaterMillis)
         }
     val isResolved: Boolean
         get() = entitlement !is SoundprintProEntitlementState.Loading
     val canWriteSoundprintArtworkToFile: Boolean
         get() = (entitlement as? SoundprintProEntitlementState.Pro)
             ?.takeIf { hasPro }?.canWriteArtwork == true
+    /** Account the cached grant belongs to, if any. */
+    val cachedAccountId: String?
+        get() = (entitlement as? SoundprintProEntitlementState.Pro)?.accountId
     var lockedFeature by mutableStateOf<String?>(null)
+
+    private fun SoundprintProEntitlementState.Pro.toGrant() =
+        ProGrant(accountId, canWriteArtwork, verifiedAtMillis, expiresAtMillis)
+
+    private fun prefs() = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** Call before the first entitlement-gated composition. */
     fun restoreCached(context: Context) {
@@ -241,19 +309,45 @@ internal object SoundprintProGate {
         // with an older cache snapshot during Compose recomposition.
         if (appContext != null) return
         appContext = context.applicationContext
-        val prefs = appContext!!.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = prefs()!!
+        highWaterMillis = prefs.getLong(KEY_HIGH_WATER, 0L)
+        migrateLegacyGrantIfNeeded(prefs)
         val accountId = prefs.getString(KEY_ACCOUNT, null)?.takeIf { it.isNotBlank() }
-        entitlement = if (prefs.getBoolean(KEY_PRO, false) && accountId != null) {
-            SoundprintProEntitlementState.Pro(
-                accountId = accountId,
+        val grant = accountId?.let {
+            ProGrant(
+                accountId = it,
                 canWriteArtwork = prefs.getBoolean(KEY_ARTWORK, false),
-                verifiedAtMillis = prefs.getLong(KEY_VERIFIED_AT, 0L)
+                verifiedAtMillis = prefs.getLong(KEY_VERIFIED_AT, 0L),
+                expiresAtMillis = prefs.getLong(KEY_EXPIRES_AT, 0L)
+            )
+        }
+        // Missing, unsigned-when-a-key-exists, tampered, or never-verified records are not authoritative Free;
+        // they simply grant nothing until an authenticated server answer arrives.
+        entitlement = if (grant != null && grant.verifiedAtMillis > 0L &&
+            ProGrantPolicy.verify(grant, prefs.getString(KEY_SIGNATURE, null), signer)
+        ) {
+            SoundprintProEntitlementState.Pro(
+                grant.accountId, grant.canWriteArtwork, grant.verifiedAtMillis, grant.expiresAtMillis
             )
         } else {
-            // A legacy persisted false may have been written by the old refresh-failure bug.
-            // Do not treat it as authoritative Free; wait for an authenticated server result.
             SoundprintProEntitlementState.Loading
         }
+    }
+
+    /**
+     * Builds 1.x: the grant lived unsigned in "soundprint_playback_options". Adopt a legacy account-bound grant once
+     * so existing paid users are not locked out offline right after updating, then delete the legacy copy. The next
+     * successful server check replaces it with a signed grant.
+     */
+    private fun migrateLegacyGrantIfNeeded(newPrefs: android.content.SharedPreferences) {
+        if (newPrefs.getString(KEY_ACCOUNT, null) != null) return
+        val legacy = appContext?.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE) ?: return
+        val account = legacy.getString("pro_entitled_user", null)?.takeIf { it.isNotBlank() } ?: return
+        val verifiedAt = legacy.getLong("pro_entitlement_verified_at", 0L)
+        if (legacy.getBoolean("pro_entitled", false) && verifiedAt > 0L) {
+            persist(ProGrant(account, legacy.getBoolean("pro_artwork_entitled", false), verifiedAt, 0L))
+        }
+        legacy.edit().remove("pro_entitled_user").remove("pro_entitlement_verified_at").apply()
     }
 
     fun beginVerification() {
@@ -264,61 +358,64 @@ internal object SoundprintProGate {
         lockedFeature = null
     }
 
+    /** Applies a server status answer for the account that requested it, including expiry and server clock. */
     fun updateEntitlement(status: SoundprintProStatus) {
         val accountId = status.accountId ?: return
-        updateEntitlement(status.hasPro, status.canWriteSoundprintArtworkToFile, accountId)
+        updateEntitlement(
+            entitled = status.hasPro,
+            canWriteSoundprintArtwork = status.canWriteSoundprintArtworkToFile,
+            verifiedAccountId = accountId,
+            expiresAtMillis = status.expiresAtMillis,
+            serverNowMillis = status.serverNowMillis
+        )
     }
 
     fun updateEntitlement(
         entitled: Boolean,
         canWriteSoundprintArtwork: Boolean = false,
-        verifiedAccountId: String? = SoundprintProAccess.currentUserId()
+        verifiedAccountId: String? = SoundprintProAccess.currentUserId(),
+        expiresAtMillis: Long = 0L,
+        serverNowMillis: Long? = null
     ) {
         val accountId = verifiedAccountId
         // Ignore a stale response if the active account changed after the request completed.
         if (SoundprintProAccess.currentUserId() != accountId) return
-        val prefs = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (entitled && !accountId.isNullOrBlank()) {
-            val verifiedAt = System.currentTimeMillis()
-            entitlement = SoundprintProEntitlementState.Pro(accountId, canWriteSoundprintArtwork, verifiedAt)
-            prefs?.edit()
-                ?.putBoolean(KEY_PRO, true)
-                ?.putBoolean(KEY_ARTWORK, canWriteSoundprintArtwork)
-                ?.putString(KEY_ACCOUNT, accountId)
-                ?.putLong(KEY_VERIFIED_AT, verifiedAt)
-                ?.commit()
+            // Anchor to the later of device and server time so a rolled-back device clock cannot
+            // make a fresh answer look older than it is.
+            val anchor = maxOf(System.currentTimeMillis(), serverNowMillis ?: 0L)
+            if (anchor > highWaterMillis) highWaterMillis = anchor
+            val grant = ProGrant(accountId, canWriteSoundprintArtwork, anchor, expiresAtMillis.coerceAtLeast(0L))
+            entitlement = SoundprintProEntitlementState.Pro(
+                grant.accountId, grant.canWriteArtwork, grant.verifiedAtMillis, grant.expiresAtMillis
+            )
+            persist(grant)
             lockedFeature = null
         } else {
             entitlement = SoundprintProEntitlementState.Free(accountId)
-            prefs?.edit()
-                ?.putBoolean(KEY_PRO, false)
-                ?.putBoolean(KEY_ARTWORK, false)
-                ?.remove(KEY_ACCOUNT)
-                ?.remove(KEY_VERIFIED_AT)
-                ?.commit()
+            clearPersistedGrant()
         }
     }
 
     /** A different authenticated account must never inherit the previous account's cached grant. */
     fun clearForAccountChange() {
         entitlement = SoundprintProEntitlementState.Loading
-        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
-            ?.putBoolean(KEY_PRO, false)
-            ?.putBoolean(KEY_ARTWORK, false)
-            ?.remove(KEY_ACCOUNT)
-            ?.remove(KEY_VERIFIED_AT)
-            ?.commit()
+        clearPersistedGrant()
         lockedFeature = null
     }
 
     fun revokeArtworkWriteAccess() {
         val grant = entitlement as? SoundprintProEntitlementState.Pro ?: return
-        entitlement = grant.copy(canWriteArtwork = false)
-        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
-            ?.putBoolean(KEY_ARTWORK, false)?.commit()
+        val updated = grant.copy(canWriteArtwork = false)
+        entitlement = updated
+        persist(updated.toGrant())
     }
 
-    fun hasVerifiedProAccess(): Boolean = isResolved && hasPro
+    fun hasVerifiedProAccess(): Boolean {
+        val active = isResolved && hasPro
+        if (active) persistHighWaterThrottled()
+        return active
+    }
 
     fun hasVerifiedArtworkWriteAccess(): Boolean =
         isResolved && canWriteSoundprintArtworkToFile
@@ -327,6 +424,37 @@ internal object SoundprintProGate {
         if (isResolved && hasVerifiedProAccess()) return true
         lockedFeature = feature
         return false
+    }
+
+    private fun persist(grant: ProGrant) {
+        prefs()?.edit()
+            ?.putString(KEY_ACCOUNT, grant.accountId)
+            ?.putBoolean(KEY_ARTWORK, grant.canWriteArtwork)
+            ?.putLong(KEY_VERIFIED_AT, grant.verifiedAtMillis)
+            ?.putLong(KEY_EXPIRES_AT, grant.expiresAtMillis)
+            ?.putLong(KEY_HIGH_WATER, highWaterMillis)
+            ?.also { editor ->
+                val signature = ProGrantPolicy.sign(grant, signer)
+                if (signature != null) editor.putString(KEY_SIGNATURE, signature) else editor.remove(KEY_SIGNATURE)
+            }
+            ?.commit()
+        highWaterPersistedAt = System.currentTimeMillis()
+    }
+
+    private fun clearPersistedGrant() {
+        prefs()?.edit()
+            ?.remove(KEY_ACCOUNT)?.remove(KEY_ARTWORK)?.remove(KEY_VERIFIED_AT)
+            ?.remove(KEY_EXPIRES_AT)?.remove(KEY_SIGNATURE)
+            ?.putLong(KEY_HIGH_WATER, highWaterMillis)
+            ?.commit()
+    }
+
+    /** Keeps the forward-only clock reasonably fresh on disk without writing on every check. */
+    private fun persistHighWaterThrottled() {
+        val now = System.currentTimeMillis()
+        if (now - highWaterPersistedAt < HIGH_WATER_PERSIST_INTERVAL_MS) return
+        highWaterPersistedAt = now
+        prefs()?.edit()?.putLong(KEY_HIGH_WATER, highWaterMillis)?.apply()
     }
 }
 

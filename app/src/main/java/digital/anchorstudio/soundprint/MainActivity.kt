@@ -544,8 +544,6 @@ class MainActivity : ComponentActivity() {
                             return@launch
                         }
                         SoundprintProGate.updateEntitlement(status)
-                        getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
-                            .putBoolean("pro_entitled", status.hasPro).putBoolean("pro_artwork_entitled", status.canWriteSoundprintArtworkToFile).apply()
                         if (status.hasPro) {
                             SoundprintProAccess.currentUserId()?.let { userId ->
                                 preferences.edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
@@ -1354,8 +1352,6 @@ private fun SoundprintApp(
         // so it comes back by itself if Pro is active again. Only the user turning it off clears it.
         appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
             .edit().putBoolean("custom_artwork_stripped", true).apply()
-        appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
-            .edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").apply()
         appScope.launch {
             withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(false) }
         }
@@ -1363,11 +1359,6 @@ private fun SoundprintApp(
     }
     fun rememberVerifiedPro(canWriteArtwork: Boolean) {
         val nativePrefs = appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
-        appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE).edit()
-            .putBoolean("pro_entitled", true)
-            .putBoolean("pro_artwork_entitled", canWriteArtwork)
-            .putString("pro_entitled_user", SoundprintProAccess.currentUserId())
-            .apply()
         // If covers were hidden while Pro was off and the user's choice is still on, put them back.
         if (nativePrefs.getBoolean("custom_artwork_stripped", false)) {
             nativePrefs.edit().putBoolean("custom_artwork_stripped", false).apply()
@@ -1417,15 +1408,13 @@ private fun SoundprintApp(
             SoundprintProGate.beginVerification()
             return@LaunchedEffect
         }
-        val playbackPrefs = appContext.getSharedPreferences("soundprint_playback_options", android.content.Context.MODE_PRIVATE)
         if (SoundprintProAccess.hasSession()) {
             val userId = SoundprintProAccess.currentUserId()
-            val verifiedUser = playbackPrefs.getString("pro_entitled_user", null)
+            val verifiedUser = SoundprintProGate.cachedAccountId
             if (verifiedUser != null && userId != null && verifiedUser != userId) {
                 // A different account signed in: drop the previous account's grant before checking.
                 SoundprintProGate.clearForAccountChange()
                 proStatus = SoundprintProStatus()
-                playbackPrefs.edit().putBoolean("pro_entitled", false).putBoolean("pro_artwork_entitled", false).remove("pro_entitled_user").remove("pro_entitlement_verified_at").apply()
             }
             runCatching { SoundprintProAccess.refresh() }
                 .onSuccess {
@@ -1791,7 +1780,14 @@ private fun SoundprintApp(
                                             if (result.optBoolean("claimed") || result.optBoolean("already_entitled")) {
                                                 val source = result.optString("source").takeUnless { it == "null" }
                                                 proStatus = proStatus.copy(hasPro = true, source = source, isFounder = source == "founder", isLifetime = source == "lifetime")
-                                                SoundprintProGate.updateEntitlement(true)
+                                                SoundprintProGate.updateEntitlement(
+                                                    entitled = true,
+                                                    canWriteSoundprintArtwork = source == "founder" || source == "lifetime",
+                                                    verifiedAccountId = claimAccountId,
+                                                    expiresAtMillis = ProGrantPolicy.expiryMillis(
+                                                        result.optString("ends_at"), System.currentTimeMillis()
+                                                    )
+                                                )
                                                 // Celebrate only a newly completed Founder claim, never a retry
                                                 // that reports this account was already entitled.
                                                 if (result.optBoolean("claimed") && !result.optBoolean("already_entitled")) {
