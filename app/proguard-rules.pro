@@ -7,7 +7,12 @@
 # Kotlin serialization generates serializer implementations and companion entry points.
 -keep @kotlinx.serialization.Serializable class * { *; }
 -keep class **$$serializer { *; }
--keepclassmembers class **$Companion { public static ** serializer(...); }
+-keepclassmembers class **$Companion { public ** serializer(...); }
+
+# Future workers need the same persisted names and reflection constructor.
+-keep,allowoptimization class digital.anchorstudio.soundprint.** extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 
 # WorkManager instantiates workers by their persisted class names after process recreation.
 -keep class digital.anchorstudio.soundprint.ClapMoodScanWorker { *; }

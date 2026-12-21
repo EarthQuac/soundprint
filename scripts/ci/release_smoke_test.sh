@@ -33,6 +33,8 @@ if ! INSTALL_OUT="$(adb install -r -t -g "$APK" 2>&1)"; then
 fi
 echo "$INSTALL_OUT"
 
+APP_UID="$(adb shell cmd package list packages -U "$PKG" | tr -d '\r' | awk -v app="package:$PKG" '$1 == app { sub(/^uid:/, "", $2); print $2 }')"
+[[ "$APP_UID" =~ ^[0-9]+$ ]] || { echo "Could not resolve app uid"; exit 1; }
 echo "== cold start"
 adb shell am start -W -n "$PKG/$ACTIVITY" | tee "$OUT/am_start.txt"
 sleep 25
@@ -52,28 +54,30 @@ sleep 8
 [[ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]] || fail "app process died after background/resume"
 
 echo "== run the app's scheduled WorkManager jobs now"
-adb shell dumpsys jobscheduler > "$OUT/jobscheduler.txt" 2>&1 || true
-JOB_IDS="$(grep -E "JOB #u[0-9a-z]+/[0-9]+: .* ${PKG}/" "$OUT/jobscheduler.txt" \
+adb shell dumpsys jobscheduler > "$OUT/jobscheduler.txt" 2>&1 || fail "Could not list scheduled jobs"
+JOB_IDS="$(grep -E "JOB #u[0-9a-z]+/[0-9]+: .*${PKG}/" "$OUT/jobscheduler.txt" \
   | sed -E 's/.*JOB #u[0-9a-z]+\/([0-9]+):.*/\1/' | sort -un)"
 if [[ -z "$JOB_IDS" ]]; then
   echo "note: no scheduled jobs found for $PKG; skipping forced worker run"
 else
   for id in $JOB_IDS; do
     echo "running job $id"
-    adb shell cmd jobscheduler run -f "$PKG" "$id" || true
+    adb shell cmd jobscheduler run -f "$PKG" "$id" || fail "Job $id could not run"
   done
   sleep 25
   [[ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]] || echo "note: process not alive after workers (it may have exited normally)"
 fi
 
-adb logcat -d > "$OUT/logcat.txt"
+# Match this app across restarts. Unrelated Android workers log reflection failures too.
+adb logcat -d --uid="$APP_UID" > "$OUT/logcat.txt" || fail "Could not capture app logs"
+adb logcat -d -s ActivityManager:E | grep -F "ANR in $PKG" > "$OUT/anr.txt" || [[ $? = 1 ]] || fail "Could not read ANR logs"
 adb exec-out screencap -p > "$OUT/final.png" || true
 
 echo "== scan logcat"
-if grep -A4 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "Process: $PKG"; then
+if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt"; then
   fail "fatal exception in $PKG: $(grep -A14 'FATAL EXCEPTION' "$OUT/logcat.txt" | head -16)"
 fi
-if grep -q "ANR in $PKG" "$OUT/logcat.txt"; then
+if [[ -s "$OUT/anr.txt" ]] || grep -Fq "ANR in $PKG" "$OUT/logcat.txt"; then
   fail "ANR in $PKG"
 fi
 # Typical release-only breakages from R8 removing or renaming reflective targets.

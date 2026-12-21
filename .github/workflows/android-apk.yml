@@ -68,7 +68,7 @@ jobs:
             echo "Actual:   $KEY_SHA1"
             exit 1
           fi
-          echo "Persistent keystore certificate SHA-1 verified: $KEY_SHA1"
+          echo "Debug keystore only. SHA-1 verified: $KEY_SHA1"
 
           {
             echo "SOUNDPRINT_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH"
@@ -96,12 +96,24 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Build Play release App Bundle (manual runs only)
-        if: github.event_name == 'workflow_dispatch'
+      - name: Build unsigned App Bundle for signing (manual main runs only)
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         run: ./gradlew --no-daemon bundleRelease
 
+      - name: Sign and verify AAB with protected upload and Play certificate pins
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.SOUNDPRINT_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.SOUNDPRINT_UPLOAD_STORE_PASSWORD }}
+          UPLOAD_ALIAS: ${{ secrets.SOUNDPRINT_UPLOAD_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.SOUNDPRINT_UPLOAD_KEY_PASSWORD }}
+          UPLOAD_SHA256: ${{ secrets.SOUNDPRINT_UPLOAD_SHA256 }}
+          APP_CERT_BASE64: ${{ secrets.SOUNDPRINT_PLAY_APP_CERT_BASE64 }}
+          APP_SHA256: ${{ secrets.SOUNDPRINT_PLAY_APP_SHA256 }}
+        run: bash scripts/ci/sign_bundle.sh
+
       - name: Upload Play App Bundle
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: soundprint-play-release-aab

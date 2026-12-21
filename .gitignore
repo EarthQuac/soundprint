@@ -1,3 +1,20 @@
 # Gradle
 .gradle/
 **/build/
+
+# Machine-local IDE state, SDK paths and JVM crash dumps
+.idea/
+.kotlin/
+local.properties
+*.iml
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
+*.jks
+*.keystore
+*.p12
+*.aab
+*.apk
+.externalNativeBuild/
+.cxx/
+clapmodels/src/main/assets/clap2_audio_int8.onnx

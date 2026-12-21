@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+. Keep the cached Pro grant out of cloud backup and device-to-device transfer. -->
+<!-- Automatic restore is restricted to theme and lock-screen preferences.
+     User-initiated library backup and restore are separate. -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="sharedpref" path="soundprint_pro_grant.xml" />
+        <include domain="file" path="datastore/soundprint_preferences.preferences_pb" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="soundprint_pro_grant.xml" />
+        <include domain="file" path="datastore/soundprint_preferences.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>
