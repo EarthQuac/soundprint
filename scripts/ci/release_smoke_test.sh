@@ -10,7 +10,15 @@ PKG="com.anchorstudios.soundprint"
 ACTIVITY="digital.anchorstudio.soundprint.MainActivity"
 mkdir -p "$OUT"
 failures=0
-fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
+fail() { echo "FAIL: $*"; failures=$((failures + 1)); annotate error "$*"; }
+
+# GitHub workflow-command annotations: visible in the run summary and readable through the API.
+annotate() {
+  local level="$1"; shift
+  local msg="$*"
+  msg="${msg//'%'/'%25'}"; msg="${msg//$'\r'/}"; msg="${msg//$'\n'/'%0A'}"
+  echo "::${level} title=Release smoke test::${msg:0:1500}"
+}
 
 adb wait-for-device
 until [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]; do sleep 2; done
@@ -18,13 +26,22 @@ adb shell input keyevent 82 || true   # dismiss keyguard
 
 adb logcat -c
 echo "== install"
-adb install -r -t -g "$APK" || { echo "FAIL: install failed"; exit 1; }
+if ! INSTALL_OUT="$(adb install -r -t -g "$APK" 2>&1)"; then
+  echo "$INSTALL_OUT"
+  annotate error "adb install failed: $INSTALL_OUT"
+  exit 1
+fi
+echo "$INSTALL_OUT"
 
 echo "== cold start"
 adb shell am start -W -n "$PKG/$ACTIVITY" | tee "$OUT/am_start.txt"
 sleep 25
 PID="$(adb shell pidof "$PKG" | tr -d '\r')"
-[[ -n "$PID" ]] || fail "app process is not running 25s after launch"
+if [[ -z "$PID" ]]; then
+  fail "app process is not running 25s after launch. am start said: $(tr '\n' ' ' < "$OUT/am_start.txt" | head -c 300)"
+  adb logcat -d -b crash > "$OUT/crash_buffer.txt" 2>&1 || true
+  [[ -s "$OUT/crash_buffer.txt" ]] && annotate error "crash buffer: $(grep -v '^---' "$OUT/crash_buffer.txt" | head -25)"
+fi
 adb exec-out screencap -p > "$OUT/after_launch.png" || true
 
 echo "== background and resume"
@@ -54,8 +71,7 @@ adb exec-out screencap -p > "$OUT/final.png" || true
 
 echo "== scan logcat"
 if grep -A4 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "Process: $PKG"; then
-  fail "fatal exception in $PKG"
-  grep -B1 -A25 "FATAL EXCEPTION" "$OUT/logcat.txt" | head -80
+  fail "fatal exception in $PKG: $(grep -A14 'FATAL EXCEPTION' "$OUT/logcat.txt" | head -16)"
 fi
 if grep -q "ANR in $PKG" "$OUT/logcat.txt"; then
   fail "ANR in $PKG"
@@ -63,12 +79,12 @@ fi
 # Typical release-only breakages from R8 removing or renaming reflective targets.
 if grep -E "ClassNotFoundException|NoSuchMethodException|NoSuchMethodError|NoSuchFieldError|Could not instantiate|IllegalAccessError|VerifyError|Serializer for class" "$OUT/logcat.txt" \
   | grep -Ei "soundprint|anchorstudio|androidx\.work|kotlinx\.serialization|onnx|jaudiotagger" > "$OUT/reflection_errors.txt"; then
-  fail "reflection/minification errors in logcat"
-  head -40 "$OUT/reflection_errors.txt"
+  fail "reflection/minification errors in logcat: $(head -8 "$OUT/reflection_errors.txt")"
 fi
 
 if [[ "$failures" -gt 0 ]]; then
   echo "Smoke test FAILED ($failures problem(s)). See logcat.txt and the screenshots in the artifact."
   exit 1
 fi
+annotate notice "passed: launched, survived background/resume, ran $(echo "$JOB_IDS" | wc -w) scheduled job(s), no crashes or reflection errors"
 echo "Smoke test passed."
