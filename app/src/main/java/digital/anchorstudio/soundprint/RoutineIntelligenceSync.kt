@@ -229,9 +229,27 @@ internal class RoutineIntelligenceSyncWorker(
             .filter { cloudByKey[it.key] != it }
         upload.chunked(UPLOAD_BATCH).forEach { chunk ->
             if (!stillAllowed(user.id)) return Result.success()
-            client.from(TABLE).upsert(
-                chunk.map { CloudRoutineObservation(user.id, it.day, it.moodId, it.hour, it.startMinute, it.sessions) }
-            ) { onConflict = "user_id,day,mood_id,hour" }
+            try {
+                client.from(TABLE).upsert(
+                    chunk.map { CloudRoutineObservation(user.id, it.day, it.moodId, it.hour, it.startMinute, it.sessions) }
+                ) { onConflict = "user_id,day,mood_id,hour" }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // The server enforces Pro on writes. If it rejects ours, ask it for the real status: confirmed
+                // Free drops the stale local grant, while a failed check keeps it and retries later.
+                if (!isEntitlementRejection(error)) throw error
+                val status = try {
+                    SoundprintProAccess.refresh()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                } ?: return Result.retry()
+                SoundprintProGate.updateEntitlement(status)
+                if (!status.hasPro) return Result.success()
+                throw error
+            }
         }
         if (stillAllowed(user.id)) {
             client.from(TABLE).delete {
@@ -245,6 +263,12 @@ internal class RoutineIntelligenceSyncWorker(
         // A restored routine may now be due; let the recommendation worker re-evaluate.
         if (remoteChanged) SoundprintTimeAwareIntelligence.evaluateAfterLibraryScan(app)
         return Result.success()
+    }
+
+    /** Postgres/PostgREST report a Row Level Security rejection as SQLSTATE 42501 / "row-level security". */
+    private fun isEntitlementRejection(error: Throwable): Boolean {
+        val text = generateSequence(error) { it.cause }.mapNotNull { it.message }.joinToString(" ").lowercase()
+        return "row-level security" in text || "42501" in text
     }
 
     private companion object {

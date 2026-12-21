@@ -32,10 +32,25 @@ internal object ProGrantPolicy {
     const val EXPIRY_GRACE_MS: Long = 3L * 24 * 60 * 60 * 1000
     const val UNPARSEABLE_EXPIRY_FALLBACK_MS: Long = 7L * 24 * 60 * 60 * 1000
 
-    fun isActive(grant: ProGrant, nowMillis: Long, highWaterMillis: Long): Boolean {
+    /** An expiring grant must be re-confirmed by the server at least this often, however the clock behaves. */
+    const val MAX_OFFLINE_AGE_MS: Long = 60L * 24 * 60 * 60 * 1000
+
+    /**
+     * @param elapsedSinceVerifiedMillis time elapsed on the monotonic clock since the server verified this grant,
+     *   or null if unknown (device rebooted since). Unlike the wall clock it cannot be rolled back by the user.
+     */
+    fun isActive(
+        grant: ProGrant,
+        nowMillis: Long,
+        highWaterMillis: Long,
+        elapsedSinceVerifiedMillis: Long? = null
+    ): Boolean {
         if (grant.accountId.isBlank() || grant.verifiedAtMillis <= 0L) return false
         if (grant.expiresAtMillis <= 0L) return true
-        val effectiveNow = maxOf(nowMillis, highWaterMillis)
+        val monotonicNow = elapsedSinceVerifiedMillis?.takeIf { it >= 0L }
+            ?.let { grant.verifiedAtMillis + it } ?: 0L
+        val effectiveNow = maxOf(nowMillis, highWaterMillis, monotonicNow)
+        if (effectiveNow - grant.verifiedAtMillis > MAX_OFFLINE_AGE_MS) return false
         return effectiveNow <= grant.expiresAtMillis + EXPIRY_GRACE_MS
     }
 

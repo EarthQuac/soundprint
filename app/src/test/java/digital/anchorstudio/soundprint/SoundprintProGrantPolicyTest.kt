@@ -107,4 +107,33 @@ class SoundprintProGrantPolicyTest {
             ProGrantPolicy.expiryMillis("garbage", t0)
         )
     }
+
+    // ---- monotonic clock and maximum offline age -----------------------------------------------------
+
+    @Test fun monotonicElapsedTimeDefeatsAWallClockRollbackWithinABoot() {
+        val g = grant(expires = t0 + 30 * day)
+        // Wall clock was rolled back to the day of verification, but 40 real days have elapsed since.
+        assertFalse(ProGrantPolicy.isActive(g, t0, 0L, elapsedSinceVerifiedMillis = 40 * day))
+    }
+
+    @Test fun monotonicElapsedTimeKeepsAValidGrantActive() {
+        val g = grant(expires = t0 + 30 * day)
+        assertTrue(ProGrantPolicy.isActive(g, t0 + 10 * day, 0L, elapsedSinceVerifiedMillis = 10 * day))
+    }
+
+    @Test fun unknownOrNegativeElapsedTimeIsIgnored() {
+        val g = grant(expires = t0 + 30 * day)
+        assertTrue(ProGrantPolicy.isActive(g, t0 + 1 * day, 0L, elapsedSinceVerifiedMillis = null))
+        assertTrue(ProGrantPolicy.isActive(g, t0 + 1 * day, 0L, elapsedSinceVerifiedMillis = -5L))
+    }
+
+    @Test fun expiringGrantMustBeReconfirmedWithinMaxOfflineAge() {
+        val g = grant(expires = t0 + 400 * day)
+        assertTrue(ProGrantPolicy.isActive(g, t0 + 59 * day, 0L))
+        assertFalse(ProGrantPolicy.isActive(g, t0 + 61 * day, 0L))
+    }
+
+    @Test fun openEndedGrantIgnoresMaxOfflineAge() {
+        assertTrue(ProGrantPolicy.isActive(grant(), t0 + 500 * day, 0L, elapsedSinceVerifiedMillis = 500 * day))
+    }
 }

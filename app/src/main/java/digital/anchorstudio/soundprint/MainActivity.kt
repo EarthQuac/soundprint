@@ -396,12 +396,6 @@ class MainActivity : ComponentActivity() {
             // the app shell immediately instead of leaving a stale free-tier snapshot.
             val proEntitlementLoaded = SoundprintProGate.isResolved
             val proEntitled = SoundprintProGate.hasPro
-            LaunchedEffect(proEntitlementLoaded, proEntitled) {
-                getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit()
-                    .putBoolean("pro_entitled", proEntitlementLoaded && proEntitled)
-                    .putBoolean("pro_artwork_entitled", proEntitlementLoaded && SoundprintProGate.canWriteSoundprintArtworkToFile)
-                    .apply()
-            }
             val folderWatchMutex = remember { Mutex() }
             var importUiProgress by remember { mutableStateOf<SoundprintImportUiProgress?>(null) }
             var pendingArtworkImport by remember { mutableStateOf<PendingArtworkImport?>(null) }
@@ -493,11 +487,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false): Boolean {
-                val entitled = SoundprintProAccess.hasSession() && SoundprintProGate.isResolved && SoundprintProGate.hasPro
                 val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
                 val result = runCatching {
                     if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                    getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", SoundprintProGate.hasVerifiedArtworkWriteAccess()).apply()
                     SoundprintMusicImportQueue.enqueueUrl(applicationContext, url, allowed)
                 }
                 result.onSuccess { libraryStatus = "Link import queued. SoundPrint will download the audio and add it to your library." }
@@ -505,10 +497,8 @@ class MainActivity : ComponentActivity() {
                 return result.isSuccess
             }
             fun finishArtworkImportChoice(pending: PendingArtworkImport, useArtwork: Boolean) {
-                val entitled = SoundprintProAccess.hasSession() && SoundprintProGate.isResolved && SoundprintProGate.hasPro
                 val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
                 if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).edit().putBoolean("pro_entitled", entitled).putBoolean("pro_artwork_entitled", SoundprintProGate.hasVerifiedArtworkWriteAccess()).apply()
                 pendingArtworkImport = null
                 scope.launch {
                     val artworkReady = if (allowed) {
@@ -1357,7 +1347,7 @@ private fun SoundprintApp(
         }
         // Preserve the user's scan preference. The entitlement effect pauses only after Free is confirmed.
     }
-    fun rememberVerifiedPro(canWriteArtwork: Boolean) {
+    fun rememberVerifiedPro() {
         val nativePrefs = appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
         // If covers were hidden while Pro was off and the user's choice is still on, put them back.
         if (nativePrefs.getBoolean("custom_artwork_stripped", false)) {
@@ -1421,7 +1411,7 @@ private fun SoundprintApp(
                     if (SoundprintProAccess.currentUserId() != it.accountId) return@onSuccess
                     proStatus = it
                     SoundprintProGate.updateEntitlement(it)
-                    if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
+                    if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
                 }
                 .onFailure {
                     // A network/service failure does not prove expiry. Preserve the complete
@@ -1462,7 +1452,7 @@ private fun SoundprintApp(
                                 if (SoundprintProAccess.currentUserId() != status.accountId) return@onSuccess
                                 proStatus = status
                                 SoundprintProGate.updateEntitlement(status)
-                                if (status.hasPro) rememberVerifiedPro(status.canWriteSoundprintArtworkToFile)
+                                if (status.hasPro) rememberVerifiedPro()
                                 else enforceFreeTierRestrictions()
                             }
                             .onFailure {
@@ -1508,7 +1498,7 @@ private fun SoundprintApp(
                         if (SoundprintProAccess.currentUserId() != it.accountId) return@onSuccess
                         proStatus = it
                         SoundprintProGate.updateEntitlement(it)
-                        if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
+                        if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
                     }
                     .onFailure {
                         proMessage = it.message ?: "Could not verify Pro access. Try again."
@@ -1802,7 +1792,7 @@ private fun SoundprintApp(
                                                     if (SoundprintProAccess.currentUserId() != it.accountId) return@onSuccess
                                                     proStatus = it
                                                     SoundprintProGate.updateEntitlement(it)
-                                                    if (it.hasPro) rememberVerifiedPro(it.canWriteSoundprintArtworkToFile) else enforceFreeTierRestrictions()
+                                                    if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
                                                 }
                                             proMessage = when {
                                                 result.optBoolean("already_entitled") -> "This account already has active Pro access."

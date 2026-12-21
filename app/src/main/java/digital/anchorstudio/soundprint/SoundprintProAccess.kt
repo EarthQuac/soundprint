@@ -264,12 +264,16 @@ internal object SoundprintProGate {
     private const val KEY_EXPIRES_AT = "expires_at"
     private const val KEY_SIGNATURE = "sig"
     private const val KEY_HIGH_WATER = "clock_high_water"
-    private const val HIGH_WATER_PERSIST_INTERVAL_MS = 60L * 60 * 1000
+    private const val KEY_VERIFIED_ELAPSED = "verified_elapsed_realtime"
+    private const val KEY_VERIFIED_BOOT = "verified_boot_count"
+    private const val HIGH_WATER_PERSIST_INTERVAL_MS = 15L * 60 * 1000
 
     internal var signer: ProGrantSigner = KeystoreProGrantSigner
 
     private var appContext: Context? = null
     @Volatile private var highWaterMillis: Long = 0L
+    @Volatile private var verifiedElapsedRealtime: Long = 0L
+    @Volatile private var verifiedBootCount: Int = -1
     @Volatile private var highWaterPersistedAt: Long = 0L
     private var entitlement by mutableStateOf<SoundprintProEntitlementState>(
         SoundprintProEntitlementState.Loading
@@ -286,7 +290,7 @@ internal object SoundprintProGate {
             if (activeAccount != null && activeAccount != grant.accountId) return false
             val now = System.currentTimeMillis()
             if (now > highWaterMillis) highWaterMillis = now
-            return ProGrantPolicy.isActive(grant.toGrant(), now, highWaterMillis)
+            return ProGrantPolicy.isActive(grant.toGrant(), now, highWaterMillis, elapsedSinceVerification())
         }
     val isResolved: Boolean
         get() = entitlement !is SoundprintProEntitlementState.Loading
@@ -303,6 +307,17 @@ internal object SoundprintProGate {
 
     private fun prefs() = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    private fun currentBootCount(): Int = runCatching {
+        android.provider.Settings.Global.getInt(appContext!!.contentResolver, android.provider.Settings.Global.BOOT_COUNT)
+    }.getOrDefault(-1)
+
+    /** Monotonic time since the last server verification, or null if it cannot be trusted (reboot, unknown). */
+    private fun elapsedSinceVerification(): Long? {
+        if (verifiedElapsedRealtime <= 0L || verifiedBootCount < 0) return null
+        if (currentBootCount() != verifiedBootCount) return null
+        return (android.os.SystemClock.elapsedRealtime() - verifiedElapsedRealtime).takeIf { it >= 0L }
+    }
+
     /** Call before the first entitlement-gated composition. */
     fun restoreCached(context: Context) {
         // Restore once per process; never overwrite a freshly verified in-memory grant
@@ -311,6 +326,8 @@ internal object SoundprintProGate {
         appContext = context.applicationContext
         val prefs = prefs()!!
         highWaterMillis = prefs.getLong(KEY_HIGH_WATER, 0L)
+        verifiedElapsedRealtime = prefs.getLong(KEY_VERIFIED_ELAPSED, 0L)
+        verifiedBootCount = prefs.getInt(KEY_VERIFIED_BOOT, -1)
         migrateLegacyGrantIfNeeded(prefs)
         val accountId = prefs.getString(KEY_ACCOUNT, null)?.takeIf { it.isNotBlank() }
         val grant = accountId?.let {
@@ -340,14 +357,22 @@ internal object SoundprintProGate {
      * successful server check replaces it with a signed grant.
      */
     private fun migrateLegacyGrantIfNeeded(newPrefs: android.content.SharedPreferences) {
-        if (newPrefs.getString(KEY_ACCOUNT, null) != null) return
         val legacy = appContext?.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE) ?: return
-        val account = legacy.getString("pro_entitled_user", null)?.takeIf { it.isNotBlank() } ?: return
+        val hasNewGrant = newPrefs.getString(KEY_ACCOUNT, null) != null
+        val account = legacy.getString("pro_entitled_user", null)?.takeIf { it.isNotBlank() }
         val verifiedAt = legacy.getLong("pro_entitlement_verified_at", 0L)
-        if (legacy.getBoolean("pro_entitled", false) && verifiedAt > 0L) {
+        if (!hasNewGrant && account != null && legacy.getBoolean("pro_entitled", false) && verifiedAt > 0L) {
             persist(ProGrant(account, legacy.getBoolean("pro_artwork_entitled", false), verifiedAt, 0L))
         }
-        legacy.edit().remove("pro_entitled_user").remove("pro_entitlement_verified_at").apply()
+        // The legacy copy was unsigned and nothing reads it any more; remove it so it cannot linger in backups.
+        if (legacy.contains("pro_entitled") || legacy.contains("pro_artwork_entitled") ||
+            legacy.contains("pro_entitled_user") || legacy.contains("pro_entitlement_verified_at")
+        ) {
+            legacy.edit()
+                .remove("pro_entitled").remove("pro_artwork_entitled")
+                .remove("pro_entitled_user").remove("pro_entitlement_verified_at")
+                .apply()
+        }
     }
 
     fun beginVerification() {
@@ -385,6 +410,8 @@ internal object SoundprintProGate {
             // make a fresh answer look older than it is.
             val anchor = maxOf(System.currentTimeMillis(), serverNowMillis ?: 0L)
             if (anchor > highWaterMillis) highWaterMillis = anchor
+            verifiedElapsedRealtime = android.os.SystemClock.elapsedRealtime()
+            verifiedBootCount = currentBootCount()
             val grant = ProGrant(accountId, canWriteSoundprintArtwork, anchor, expiresAtMillis.coerceAtLeast(0L))
             entitlement = SoundprintProEntitlementState.Pro(
                 grant.accountId, grant.canWriteArtwork, grant.verifiedAtMillis, grant.expiresAtMillis
@@ -433,6 +460,8 @@ internal object SoundprintProGate {
             ?.putLong(KEY_VERIFIED_AT, grant.verifiedAtMillis)
             ?.putLong(KEY_EXPIRES_AT, grant.expiresAtMillis)
             ?.putLong(KEY_HIGH_WATER, highWaterMillis)
+            ?.putLong(KEY_VERIFIED_ELAPSED, verifiedElapsedRealtime)
+            ?.putInt(KEY_VERIFIED_BOOT, verifiedBootCount)
             ?.also { editor ->
                 val signature = ProGrantPolicy.sign(grant, signer)
                 if (signature != null) editor.putString(KEY_SIGNATURE, signature) else editor.remove(KEY_SIGNATURE)
@@ -442,9 +471,12 @@ internal object SoundprintProGate {
     }
 
     private fun clearPersistedGrant() {
+        verifiedElapsedRealtime = 0L
+        verifiedBootCount = -1
         prefs()?.edit()
             ?.remove(KEY_ACCOUNT)?.remove(KEY_ARTWORK)?.remove(KEY_VERIFIED_AT)
             ?.remove(KEY_EXPIRES_AT)?.remove(KEY_SIGNATURE)
+            ?.remove(KEY_VERIFIED_ELAPSED)?.remove(KEY_VERIFIED_BOOT)
             ?.putLong(KEY_HIGH_WATER, highWaterMillis)
             ?.commit()
     }
