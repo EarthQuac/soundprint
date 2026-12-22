@@ -731,7 +731,7 @@ fun ClapDiscoverScreen(
     LaunchedEffect(libraryManager, scanner) {
         var knownTrackIds = emptySet<String>()
         var firstLoad = true
-        while (true) {
+        libraryManager.metadataRevision.collect {
             val refreshedTracks = withContext(Dispatchers.IO) { libraryManager.allSongs() }
             val currentIds = refreshedTracks.map { it.id }.toSet()
             val changedIds = currentIds - knownTrackIds
@@ -756,7 +756,6 @@ fun ClapDiscoverScreen(
             }
             tracks = refreshedTracks
             knownTrackIds = currentIds
-            delay(2200)
         }
     }
     androidx.compose.runtime.LaunchedEffect(scan.lastCompletedTrackId) {
@@ -802,7 +801,10 @@ fun ClapDiscoverScreen(
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
     var allMatchedTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
-    var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
+    var rankedMatches by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
+    var matchPage by remember(selectedId, instrumentalOnly) { mutableStateOf(0) }
+    val pageStart = (matchPage * 30).coerceAtMost((rankedMatches.size - 1).coerceAtLeast(0) / 30 * 30)
+    val recommendations = rankedMatches.subList(pageStart, minOf(pageStart + 30, rankedMatches.size))
     var recommendationError by remember { mutableStateOf<String?>(null) }
     var recommendationsLoading by remember { mutableStateOf(false) }
     val trackSnapshotKey = tracks
@@ -813,7 +815,7 @@ fun ClapDiscoverScreen(
         val choice = selectedChoice
         val instrumental = instrumentalOnly
         if (choice == null && !instrumental) {
-            recommendations = emptyList()
+            rankedMatches = emptyList()
             allMatchedTracks = emptyList()
             matchCount = 0
             recommendationsLoading = false
@@ -825,7 +827,7 @@ fun ClapDiscoverScreen(
         run {
             val songSnapshot = tracks
             val correctionSnapshot = corrections
-            recommendations = emptyList()
+            rankedMatches = emptyList()
             allMatchedTracks = emptyList()
             matchCount = 0
             recommendationsLoading = true
@@ -844,7 +846,7 @@ fun ClapDiscoverScreen(
                 }
                 matchCount = ranked.size
                 allMatchedTracks = ranked.map { it.first }
-                recommendations = ranked.take(30)
+                rankedMatches = ranked
                 val scanSettled = !scan.running && (
                     scan.pending <= 0 || scan.modelDownloadRequired || scan.stage == "Error" || scan.stage == "Paused"
                 )
@@ -872,7 +874,7 @@ fun ClapDiscoverScreen(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                recommendations = emptyList()
+                rankedMatches = emptyList()
                 allMatchedTracks = emptyList()
                 if (choice != null && pendingMoodPlayId == choice.id) {
                     pendingMoodPlayId = null
@@ -1295,7 +1297,7 @@ fun ClapDiscoverScreen(
                     Text(selectedMoodTitle, modifier = Modifier.padding(top = 3.dp), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     if (!recommendationsLoading) {
                         Text(
-                            if (selectedChoice != null && matchCount > recommendations.size) "$matchCount songs match · showing the top ${recommendations.size}"
+                            if (selectedChoice != null && matchCount > recommendations.size) "$matchCount songs match · showing ${pageStart + 1}–${pageStart + recommendations.size}"
                             else "$matchCount ${if (matchCount == 1) "song matches" else "songs match"}",
                             modifier = Modifier.padding(top = 2.dp),
                             fontSize = 12.sp,
@@ -1347,6 +1349,10 @@ fun ClapDiscoverScreen(
                     }
                 }
             } else {
+                if (rankedMatches.size > 30) Row {
+                    TextButton(enabled = pageStart > 0, onClick = { matchPage = pageStart / 30 - 1 }) { Text("Previous") }
+                    TextButton(enabled = pageStart + 30 < rankedMatches.size, onClick = { matchPage = pageStart / 30 + 1 }) { Text("Next") }
+                }
                 recommendations.forEachIndexed { index, (track, score) ->
                     Row(Modifier.fillMaxWidth().clickable { playback.playTracks(recommendations.map { it.first }, startIndex = index, shuffleContextKey = activeShuffleContextKey, openNowPlayingIfSameTrackIsPlaying = true) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         TrackArtwork(track.artworkUri, track.title, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), seed = track.id)
@@ -1400,10 +1406,20 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
             }
         }
 
-        if (scan.failureMessages.isNotEmpty()) {
+        if (scan.failed > 0) {
+            var failureOffset by remember { mutableStateOf(0) }
+            val offset = minOf(failureOffset, (scan.failed - 1) / SoundprintLimits.BATCH_SIZE * SoundprintLimits.BATCH_SIZE)
+            var page by remember(offset) { mutableStateOf(emptyMap<String, String>()) }
+            LaunchedEffect(scanner, offset, scan.failed, scan.lastCompletedTrackId, scan.running) {
+                page = scanner.failurePage(offset)
+            }
+            if (scan.failed > SoundprintLimits.BATCH_SIZE) Row {
+                TextButton(enabled = offset > 0, onClick = { failureOffset = offset - SoundprintLimits.BATCH_SIZE }) { Text("Previous failures") }
+                TextButton(enabled = offset + SoundprintLimits.BATCH_SIZE < scan.failed, onClick = { failureOffset = offset + SoundprintLimits.BATCH_SIZE }) { Text("Next failures") }
+            }
             Spacer(Modifier.height(22.dp))
             Text("SONGS WITHOUT A MATCH", fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            scan.failureMessages.forEach { (id, message) ->
+            page.forEach { (id, message) ->
                 val track = tracks.firstOrNull { it.id == id }
                 if (track != null) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

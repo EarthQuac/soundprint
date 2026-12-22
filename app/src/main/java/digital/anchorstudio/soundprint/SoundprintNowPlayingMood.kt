@@ -221,11 +221,7 @@ fun SoundprintNowPlayingMoodSection(
 
     LaunchedEffect(selectedMood?.id, recommendationIds, scan.pending, scan.running, scan.modelDownloadRequired, scan.failed) {
         val mood = selectedMood ?: return@LaunchedEffect
-        val unanalysed = tracks.count { song ->
-            song.id !in profiledTrackIds &&
-                corrections[song.id] == null &&
-                scan.failureMessages[song.id] == null
-        }
+        val unanalysed = scan.pending
         moodStatus = when {
             scan.modelDownloadRequired -> "Download the offline CLAP2 model once to start matching your songs."
             recommendations.isNotEmpty() && unanalysed > 0 ->
@@ -243,7 +239,7 @@ fun SoundprintNowPlayingMoodSection(
     }
 
     val completeCount = tracks.count { it.id in profiledTrackIds || corrections.containsKey(it.id) }
-    val failedCount = tracks.count { scan.failureMessages.containsKey(it.id) }
+    val failedCount = scan.failed
     val scanningCount = tracks.count { scan.currentTrackId == it.id }
     val pendingCount = (tracks.size - completeCount - failedCount - scanningCount).coerceAtLeast(0)
     val processedCount = (completeCount + failedCount).coerceAtMost(tracks.size)

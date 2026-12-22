@@ -36,8 +36,10 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
     suspend fun prepare(onProgress: (ClapModelInstallProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
         val file = modelManager.install(onProgress).audioModel
         val embeddings = moodEmbeddings
-        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
-        val session = environment.createSession(file.absolutePath, options)
+        val session = OrtSession.SessionOptions().use { options ->
+            options.setIntraOpNumThreads(2)
+            environment.createSession(file.absolutePath, options)
+        }
         try {
             validateModelContract(session, embeddings)
         } catch (error: Exception) {
@@ -162,7 +164,7 @@ private class ClapPcmDecoder(private val context: Context) {
     suspend fun decodeCenterWindow(track: MusicTrack): FloatArray = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
-        val samples = FloatAccumulator()
+        val samples = ClapWindowSamples()
         var sampleRate = track.sampleRate.takeIf { it > 0 } ?: 44_100
         var channels = track.channelCount.takeIf { it > 0 } ?: 2
         val durationUs = track.durationMs.coerceAtLeast(0L) * 1000L
@@ -228,15 +230,14 @@ private class ClapPcmDecoder(private val context: Context) {
                             if (buffer != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                                 appendWindow(buffer, info, outputChannels, encoding, outputRate, startUs, endUs, samples)
                             }
-                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || samples.size >= outputRate * 20) outputEnded = true
+                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || samples.full) outputEnded = true
                         } finally {
                             decoder.releaseOutputBuffer(outputIndex, false)
                         }
                     }
                 }
             }
-            require(samples.size >= outputRate) { "Android could not decode at least one second of audio from this track." }
-            resample(samples.toArray(), outputRate, 32_000)
+            samples.toArray().also { require(it.size >= 32_000) { "Android could not decode at least one second of audio from this track." } }
         } finally {
             runCatching { decoder?.stop() }
             runCatching { decoder?.release() }
@@ -246,9 +247,10 @@ private class ClapPcmDecoder(private val context: Context) {
 
     private fun appendWindow(
         source: ByteBuffer, info: MediaCodec.BufferInfo, channels: Int, encoding: Int, rate: Int,
-        startUs: Long, endUs: Long, output: FloatAccumulator
+        startUs: Long, endUs: Long, output: ClapWindowSamples
     ) {
-        val channelCount = channels.coerceAtLeast(1)
+        require(channels in 1..256 && rate > 0) { "Invalid decoded PCM format." }
+        val channelCount = channels
         val bytes = when (encoding) { AudioFormat.ENCODING_PCM_FLOAT -> 4; AudioFormat.ENCODING_PCM_8BIT -> 1; else -> 2 }
         val frameBytes = bytes * channelCount
         val frames = info.size / frameBytes
@@ -261,7 +263,7 @@ private class ClapPcmDecoder(private val context: Context) {
         val data = source.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         data.position(info.offset + firstFrame * frameBytes)
         data.limit(info.offset + lastFrame * frameBytes)
-        while (data.remaining() >= frameBytes) {
+        while (!output.full && data.remaining() >= frameBytes) {
             var sum = 0.0
             repeat(channelCount) {
                 val value = when (encoding) {
@@ -271,30 +273,38 @@ private class ClapPcmDecoder(private val context: Context) {
                 }
                 sum += value.coerceIn(-1.0, 1.0)
             }
-            output.add((sum / channelCount).toFloat().coerceIn(-1f, 1f))
+            output.add((sum / channelCount).toFloat().coerceIn(-1f, 1f), rate)
         }
     }
 
-    private fun resample(input: FloatArray, from: Int, to: Int): FloatArray {
-        if (from == to) return input
-        val count = (input.size.toLong() * to / from).toInt().coerceAtLeast(1)
-        return FloatArray(count) { index ->
-            val position = index.toDouble() * from / to
-            val left = position.toInt().coerceIn(0, input.lastIndex)
-            val right = min(input.lastIndex, left + 1)
-            val mix = (position - left).toFloat()
-            input[left] * (1f - mix) + input[right] * mix
+}
+
+// Linear interpolation into the model's fixed 20-second, 32 kHz mono window.
+// Source sample rate affects time between samples, never the allocation size.
+internal class ClapWindowSamples {
+    private val window = FloatArray(640_000)
+    var size = 0
+        private set
+    val full get() = size == window.size
+    private var previous = 0f
+    private var frame = 0L
+    private var sampleRate = 0
+
+    fun add(value: Float, rate: Int) {
+        require(rate > 0 && (sampleRate == 0 || sampleRate == rate))
+        sampleRate = rate
+        val end = frame * 32_000L
+        while (!full && size.toLong() * rate <= end) {
+            val mix = if (frame == 0L) 1f else 1f - (end - size.toLong() * rate) / 32_000f
+            window[size++] = previous + (value - previous) * mix
         }
+        frame++
+        previous = value
     }
 
-    private class FloatAccumulator {
-        private var data = FloatArray(65_536)
-        var size = 0
-            private set
-        fun add(value: Float) {
-            if (size == data.size) data = data.copyOf(data.size * 2)
-            data[size++] = value
-        }
-        fun toArray() = data.copyOf(size)
+    fun toArray(): FloatArray {
+        val count = minOf(window.size.toLong(), frame * 32_000L / sampleRate.coerceAtLeast(1)).toInt()
+        while (size < count) window[size++] = previous
+        return if (count == window.size) window else window.copyOf(count)
     }
 }
