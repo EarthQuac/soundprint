@@ -107,6 +107,8 @@ class SoundprintIntelligenceStoreTest {
         assertTrue(SoundprintIntelligenceStore.save(context, item))
         assertTrue(SoundprintIntelligenceStore.markSaved(context, item.id, "playlist-a"))
         assertEquals("playlist-a", SoundprintIntelligenceStore.savedPlaylistId(context, item.id))
+        assertTrue(SoundprintIntelligenceStore.save(context, item))
+        assertEquals("playlist-a", SoundprintIntelligenceStore.savedPlaylistId(context, item.id))
         assertFalse(SoundprintIntelligenceStore.markSaved(context, item.id, "playlist-b"))
         assertTrue(SoundprintIntelligenceStore.clearSaved(context, item.id))
         assertTrue(SoundprintIntelligenceStore.savedPlaylistId(context, item.id) == null)

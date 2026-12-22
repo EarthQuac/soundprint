@@ -33,8 +33,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import io.github.jan.supabase.auth.status.SessionStatus
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -66,6 +69,7 @@ import kotlinx.serialization.json.buildJsonObject
 
 private fun accountEmailValidationMessage(value: String): String? {
     val candidate = value.trim()
+    if (candidate.length > 320) return "Enter a valid email address."
     val atIndex = candidate.indexOf('@')
     val localPart = candidate.substringBefore('@')
     val domain = candidate.substringAfter('@', "")
@@ -97,7 +101,8 @@ private fun accountEmailValidationMessage(value: String): String? {
 }
 
 private fun accountFriendlyError(error: Throwable, googleSignIn: Boolean = false): String {
-    val details = generateSequence(error) { it.cause }
+    if (error is DeletionVerificationExpired) return "Verification expired. Request a new account deletion code."
+    val details = generateSequence(error) { it.cause }.take(8)
         .flatMap { sequenceOf(it.message.orEmpty(), it.javaClass.simpleName) }
         .joinToString(" ").lowercase()
 
@@ -134,6 +139,24 @@ private fun accountFriendlyError(error: Throwable, googleSignIn: Boolean = false
             "Google sign-in couldn't start. Check that Google Play services are up to date, then try again."
         else -> "We couldn't complete that account request. Please try again."
     }
+}
+
+private class DeletionVerificationExpired : Exception()
+
+internal fun requireDeletionVerification(response: JSONObject) {
+    check(response.opt("success") == true && response.opt("verified") == true &&
+        response.optInt("expires_in_seconds", 0) in 1..600) {
+        "The account service did not confirm verification."
+    }
+}
+
+internal fun deletionConfirmationValid(verifiedAt: Long, now: Long): Boolean =
+    verifiedAt > 0L && now >= verifiedAt && now - verifiedAt < 600_000L
+
+internal fun otpCooldownKey(email: String): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(email.trim().lowercase().toByteArray(Charsets.UTF_8))
+    return "otp_cooldown_" + digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
 @Serializable
@@ -186,6 +209,9 @@ internal fun SoundprintAccountScreen(
     var otpIsSignup by remember { mutableStateOf(false) }
     var otpIsRecovery by remember { mutableStateOf(false) }
     var resetOtpVerified by remember { mutableStateOf(false) }
+    var recoveryUserId by remember { mutableStateOf<String?>(null) }
+    val usernameSync = remember { Mutex() }
+    var queuedEditRevision by remember { mutableIntStateOf(0) }
     var deletionStep by remember { mutableStateOf("idle") }
     var deletionEmail by remember { mutableStateOf("") }
     var deletionCode by remember { mutableStateOf("") }
@@ -197,11 +223,29 @@ internal fun SoundprintAccountScreen(
         context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
     }
     val normalizedOtpEmail = email.trim().lowercase()
+    LaunchedEffect(accountSecurityPreferences) {
+        // Retire legacy raw-address keys, preserving only unexpired cooldowns.
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val edit = accountSecurityPreferences.edit()
+            accountSecurityPreferences.all.forEach { (key, value) ->
+                if (key.startsWith("otp_signin_cooldown_")) {
+                    val hashed = otpCooldownKey(key.removePrefix("otp_signin_cooldown_"))
+                    if (value is Long && value > now) {
+                        edit.putLong(hashed, maxOf(value, accountSecurityPreferences.getLong(hashed, 0L)))
+                    }
+                    edit.remove(key)
+                } else if (key.startsWith("otp_cooldown_") && value is Long && value <= now) {
+                    edit.remove(key)
+                }
+            }
+            edit.apply()
+        }
+    }
     LaunchedEffect(normalizedOtpEmail) {
+        val key = if (normalizedOtpEmail.isNotBlank()) otpCooldownKey(normalizedOtpEmail) else null
         while (true) {
-            val deadline = if (normalizedOtpEmail.isNotBlank()) {
-                accountSecurityPreferences.getLong("otp_signin_cooldown_$normalizedOtpEmail", 0L)
-            } else 0L
+            val deadline = if (key != null) accountSecurityPreferences.getLong(key, 0L) else 0L
             val remainingMillis = deadline - System.currentTimeMillis()
             otpCooldownRemaining = if (remainingMillis > 0L) {
                 ((remainingMillis + 999L) / 1000L).toInt().coerceAtMost(60)
@@ -213,12 +257,12 @@ internal fun SoundprintAccountScreen(
         val normalized = requestedEmail.trim().lowercase()
         if (normalized.isBlank()) return
         accountSecurityPreferences.edit()
-            .putLong("otp_signin_cooldown_$normalized", System.currentTimeMillis() + 60_000L)
+            .putLong(otpCooldownKey(normalized), System.currentTimeMillis() + 60_000L)
             .apply()
         if (normalized == normalizedOtpEmail) otpCooldownRemaining = 60
     }
     fun isRateLimitError(error: Throwable): Boolean =
-        generateSequence(error) { it.cause }
+        generateSequence(error) { it.cause }.take(8)
             .any { cause ->
                 val details = (cause.message.orEmpty() + " " + cause.javaClass.simpleName).lowercase()
                 details.contains("rate limit") || details.contains("too many requests") ||
@@ -314,23 +358,49 @@ internal fun SoundprintAccountScreen(
         }
     }
 
+    fun clearDeletionState() {
+        deletionOriginalUserId?.let { accountSecurityPreferences.edit().remove("delete_verified_at_$it").apply() }
+        deletionOriginalUserId = null
+        deletionStep = "idle"
+        deletionEmail = ""
+        deletionCode = ""
+        deletionConfirmation = ""
+    }
+
     LaunchedEffect(authSessionState) {
+        // Supabase suspends and restores its session on Android process stop/start.
+        if (authSessionState.isRestoringOrRetrying()) {
+            loading = authSessionState is SessionStatus.Initializing
+            return@LaunchedEffect
+        }
         try {
+            val previousUserId = userId
             refreshAccount()
             val activeUserId = userId
+            if (previousUserId != null && previousUserId != activeUserId) {
+                clearDeletionState()
+                signOutConfirmationOpen = false
+                usernameActionsOpen = false
+                usernameEditorOpen = false
+                if (activeUserId == null) nameDraft = ""
+                resetOtpVerified = false
+                recoveryUserId = null
+                password = ""
+                confirmPassword = ""
+                otpCode = ""
+                email = ""
+            }
             if (activeUserId != null) {
                 val preferences = context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
                 val verifiedAtMillis = preferences.getLong("delete_verified_at_$activeUserId", 0L)
-                val stillValid = verifiedAtMillis > 0L &&
-                    System.currentTimeMillis() >= verifiedAtMillis &&
-                    System.currentTimeMillis() - verifiedAtMillis <= 10 * 60 * 1000L
-                if (stillValid) {
+                val stillValid = deletionConfirmationValid(verifiedAtMillis, System.currentTimeMillis())
+                if (stillValid && deletionStep == "idle") {
                     deletionOriginalUserId = activeUserId
                     deletionEmail = accountEmail
                     deletionCode = ""
                     deletionConfirmation = ""
                     deletionStep = "confirm"
-                } else {
+                } else if (!stillValid) {
                     preferences.edit().remove("delete_verified_at_$activeUserId").apply()
                     if (deletionStep == "confirm") deletionStep = "idle"
                 }
@@ -343,11 +413,15 @@ internal fun SoundprintAccountScreen(
         } finally { loading = false }
     }
 
-    fun perform(action: suspend () -> Unit) {
+    fun perform(sdkRequest: Boolean = true, action: suspend () -> Unit) {
+        // Close the double-tap window before the coroutine is dispatched.
+        if (busy) return
+        busy = true
         scope.launch {
-            busy = true
             message = null
-            try { action() }
+            try {
+                if (sdkRequest) SoundprintLimits.withNetwork { action() } else action()
+            }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) {
                 message = accountFriendlyError(error)
@@ -357,76 +431,32 @@ internal fun SoundprintAccountScreen(
     }
 
     suspend fun requestPasswordResetForKnownAccount(requestedEmail: String): Boolean {
-        return withContext(Dispatchers.IO) {
-            val payload = org.json.JSONObject().put("email", requestedEmail).toString()
-            val connection = (URL("${SoundprintSupabase.SUPABASE_URL}/functions/v1/request-password-reset").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                doOutput = true
-                setRequestProperty("apikey", SoundprintSupabase.PUBLISHABLE_KEY)
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json")
-            }
-            try {
-                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                val result = runCatching { org.json.JSONObject(body) }.getOrNull()
-                if (status == 429) {
-                    error("Too many requests. Please wait a little before trying again.")
-                }
-                if (status !in 200..299) {
-                    error("PASSWORD_RESET_REQUEST_FAILED")
-                }
-                result?.optBoolean("sent", false) == true
-            } finally {
-                connection.disconnect()
-            }
-        }
+        val (status, body) = SoundprintSupabase.postFunction(
+            "request-password-reset", JSONObject().put("email", requestedEmail).toString()
+        )
+        if (status == 429) error("Too many requests.")
+        check(status in 200..299) { "PASSWORD_RESET_REQUEST_FAILED" }
+        val result = JSONObject(body)
+        return result.opt("accepted") == true || result.opt("sent") == true
     }
 
-    suspend fun callDeleteAccountFunction(payload: String, expectedUserId: String): String {
+    suspend fun callDeleteAccountFunction(payload: String, expectedUserId: String): JSONObject {
+        val (status, body) = SoundprintSupabase.postFunction("delete-account", payload, expectedUserId)
         check(supabase.auth.currentUserOrNull()?.id == expectedUserId) {
-            "Your signed-in account changed. Restart account deletion and verify the correct account."
+            "Your signed-in account changed while account verification was running."
         }
-        val accessToken = supabase.auth.currentAccessTokenOrNull()
-            ?: error("Your session has expired. Sign in again and restart account deletion.")
-        return withContext(Dispatchers.IO) {
-            check(supabase.auth.currentUserOrNull()?.id == expectedUserId) {
-                "Your signed-in account changed. Restart account deletion and verify the correct account."
+        if (status !in 200..299) {
+            if (status == 401 && JSONObject(body).optString("code") == "recent_verification_required") {
+                throw DeletionVerificationExpired()
             }
-            val connection = (URL("${SoundprintSupabase.SUPABASE_URL}/functions/v1/delete-account").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                doOutput = true
-                setRequestProperty("Authorization", "Bearer $accessToken")
-                setRequestProperty("apikey", SoundprintSupabase.PUBLISHABLE_KEY)
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json")
-            }
-            try {
-                connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (status !in 200..299) {
-                    error(when (status) {
-                        401, 403 -> "Your session has expired. Sign in again and restart account deletion."
-                        429 -> "Too many attempts. Please wait a little before trying again."
-                        else -> "We couldn't complete the account request. Please try again."
-                    })
-                }
-                check(supabase.auth.currentUserOrNull()?.id == expectedUserId) {
-                    "Your signed-in account changed while account verification was running."
-                }
-                body
-            } finally {
-                connection.disconnect()
-            }
+            error(when (status) {
+                400 -> "Invalid OTP or confirmation."
+                401, 403 -> "Your session has expired. Sign in again and restart account deletion."
+                429 -> "Too many requests."
+                else -> "We couldn't complete the account request. Please try again."
+            })
         }
+        return JSONObject(body)
     }
 
     fun requestAccountDeletionCode() {
@@ -444,10 +474,12 @@ internal fun SoundprintAccountScreen(
             return
         }
         perform {
+            check(supabase.auth.currentUserOrNull()?.id == currentId)
             supabase.auth.signInWith(OTP) {
                 this.email = requestedEmail
                 createUser = false
             }
+            check(supabase.auth.currentUserOrNull()?.id == currentId)
             deletionEmail = requestedEmail
             deletionOriginalUserId = currentId
             deletionCode = ""
@@ -464,7 +496,7 @@ internal fun SoundprintAccountScreen(
             messageError = true
             return
         }
-        perform {
+        perform(sdkRequest = false) {
             val payload = buildJsonObject {
                 put("action", "verify")
                 put("email", deletionEmail)
@@ -472,7 +504,7 @@ internal fun SoundprintAccountScreen(
             }.toString()
             val expectedUserId = deletionOriginalUserId
                 ?: error("Restart account deletion and verify the correct account.")
-            callDeleteAccountFunction(payload, expectedUserId)
+            requireDeletionVerification(callDeleteAccountFunction(payload, expectedUserId))
             val verifiedUserId = supabase.auth.currentUserOrNull()?.id
                 ?.takeIf { it == expectedUserId }
                 ?: error("Your signed-in account changed. Restart account deletion and verify the correct account.")
@@ -490,7 +522,9 @@ internal fun SoundprintAccountScreen(
     }
 
     fun resendAccountDeletionCode() {
+        val owner = deletionOriginalUserId ?: return
         perform {
+            check(supabase.auth.currentUserOrNull()?.id == owner)
             supabase.auth.signInWith(OTP) {
                 this.email = deletionEmail
                 createUser = false
@@ -517,7 +551,7 @@ internal fun SoundprintAccountScreen(
             deletionOriginalUserId = null
             return
         }
-        perform {
+        perform(sdkRequest = false) {
             // Re-check the live Supabase session inside the operation, not only Compose state.
             val currentUserId = supabase.auth.currentUserOrNull()?.id
             if (currentUserId != verifiedUserId) {
@@ -527,36 +561,41 @@ internal fun SoundprintAccountScreen(
                 put("action", "delete")
                 put("confirmation", "SOUNDPRINT/DELETE")
             }.toString()
-            val response = org.json.JSONObject(callDeleteAccountFunction(payload, verifiedUserId))
-            if (!response.optBoolean("success", false)) {
-                error("The account deletion service did not confirm deletion. Please try again.")
+            val verifiedAt = accountSecurityPreferences.getLong("delete_verified_at_$verifiedUserId", 0L)
+            try {
+                if (!deletionConfirmationValid(verifiedAt, System.currentTimeMillis())) {
+                    throw DeletionVerificationExpired()
+                }
+                val response = callDeleteAccountFunction(payload, verifiedUserId)
+                check(response.opt("success") == true) { "The account service did not confirm deletion." }
+            } finally {
+                // A failed or interrupted request may have already consumed its proof.
+                clearDeletionState()
             }
-            context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
-                .edit().remove("delete_verified_at_$verifiedUserId").apply()
-            // The server has already deleted the user; local sign-out is cleanup and must not
-            // turn a successful irreversible deletion into a misleading failure state.
-            runCatching { supabase.auth.signOut() }
-            signedIn = false
-            userId = null
-            accountEmail = ""
-            displayName = ""
-            username = ""
-            usernameSyncPending = false
-            context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
-                .edit().remove("pending_username_$verifiedUserId").apply()
-            deletionStep = "idle"
-            deletionEmail = ""
-            deletionCode = ""
-            deletionConfirmation = ""
-            deletionOriginalUserId = null
-            message = "Your SoundPrint account has been permanently deleted."
-            messageError = false
+            // The account is gone. No second authenticated network call is necessary.
+            withContext(NonCancellable) {
+                accountSecurityPreferences.edit().remove("pending_username_$verifiedUserId").apply()
+                if (supabase.auth.currentUserOrNull()?.id == verifiedUserId) {
+                    withContext(Dispatchers.IO) { SoundprintProGate.clearForAccountChange(verifiedUserId) }
+                    try {
+                        supabase.auth.clearSession()
+                        refreshAccount()
+                    } catch (error: Exception) {
+                        message = "Account deleted. Local sign-out failed. Please sign out on this device."
+                        messageError = true
+                        return@withContext
+                    }
+                }
+                message = "Your SoundPrint account has been permanently deleted."
+                messageError = false
+            }
         }
     }
 
     fun signInWithGoogle() {
+        if (busy) return
+        busy = true
         scope.launch {
-            busy = true
             message = "Opening Google sign-in…"
             messageError = false
             try {
@@ -583,10 +622,12 @@ internal fun SoundprintAccountScreen(
                 }
                 val googleCredential = GoogleIdTokenCredential.createFrom(result.credential.data)
 
-                supabase.auth.signInWith(IDToken) {
-                    idToken = googleCredential.idToken
-                    provider = Google
-                    nonce = rawNonce
+                SoundprintLimits.withNetwork {
+                    supabase.auth.signInWith(IDToken) {
+                        idToken = googleCredential.idToken
+                        provider = Google
+                        nonce = rawNonce
+                    }
                 }
                 refreshAccount()
                 rememberAuthMethod("google")
@@ -855,9 +896,7 @@ internal fun SoundprintAccountScreen(
                                     context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
                                         .edit().remove("delete_verified_at_$activeUserId").apply()
                                 }
-                                deletionStep = "idle"
-                                deletionCode = ""
-                                deletionConfirmation = ""
+                                clearDeletionState()
                                 message = null
                                 messageError = false
                             },
@@ -898,8 +937,12 @@ internal fun SoundprintAccountScreen(
                                 message = "Use at least 8 characters and make sure both passwords match."
                                 messageError = true
                             } else perform {
+                                val owner = recoveryUserId ?: error("Verify the recovery code again.")
+                                check(supabase.auth.currentUserOrNull()?.id == owner)
                                 supabase.auth.updateUser { this.password = password }
+                                check(supabase.auth.currentUserOrNull()?.id == owner)
                                 supabase.auth.signOut()
+                                recoveryUserId = null
                                 resetOtpVerified = false
                                 otpIsRecovery = false
                                 mode = "sign-in"
@@ -916,9 +959,15 @@ internal fun SoundprintAccountScreen(
                     ) { Text("Save new password") }
                     TextButton(
                         onClick = {
-                            resetOtpVerified = false
-                            otpIsRecovery = false
-                            mode = "sign-in"
+                            perform {
+                                if (recoveryUserId != null && recoveryUserId == supabase.auth.currentUserOrNull()?.id) {
+                                    supabase.auth.signOut()
+                                }
+                                recoveryUserId = null
+                                resetOtpVerified = false
+                                otpIsRecovery = false
+                                mode = "sign-in"
+                            }
                             password = ""
                             confirmPassword = ""
                             message = null
@@ -1036,6 +1085,9 @@ internal fun SoundprintAccountScreen(
                             otpRequested = false
                             otpCode = ""
                             if (otpIsRecovery) {
+                                recoveryUserId = supabase.auth.currentUserOrNull()
+                                    ?.takeIf { it.email.equals(email.trim(), ignoreCase = true) }?.id
+                                    ?: error("Verify the recovery code again.")
                                 resetOtpVerified = true
                                 message = "Code verified. Choose a new password below."
                             } else {
@@ -1057,12 +1109,12 @@ internal fun SoundprintAccountScreen(
                             if (emailError != null) {
                                 message = emailError
                                 messageError = true
-                            } else perform {
+                            } else perform(sdkRequest = !otpIsRecovery) {
                                 try {
                                     when {
                                         otpIsRecovery -> {
                                             val sent = requestPasswordResetForKnownAccount(email.trim().lowercase())
-                                            if (!sent) error("Your account could not be found. Check the email address and try again.")
+                                            if (!sent) error("Password recovery is currently unavailable.")
                                         }
                                         otpIsSignup -> supabase.auth.resendEmail(OtpType.Email.SIGNUP, email.trim())
                                         else -> supabase.auth.signInWith(OTP) {
@@ -1072,9 +1124,11 @@ internal fun SoundprintAccountScreen(
                                     }
                                     if (!otpIsRecovery && !otpIsSignup) startOtpCooldown(email)
                                     otpCode = ""
-                                    message = "A new verification code has been sent."
+                                    message = if (otpIsRecovery) "If an account exists, a new recovery code will be sent."
+                                        else "A new verification code has been sent."
                                     messageError = false
                                 } catch (error: Exception) {
+                                    if (error is CancellationException) throw error
                                     if (!otpIsRecovery && !otpIsSignup && isRateLimitError(error)) {
                                         startOtpCooldown(email)
                                         message = "Please wait 60 seconds before requesting another sign-in code."
@@ -1109,7 +1163,7 @@ internal fun SoundprintAccountScreen(
                                         "Enter the email address on your account."
                                     } else emailError
                                     messageError = true
-                                } else perform {
+                                } else perform(sdkRequest = false) {
                                     val requestedEmail = email.trim().lowercase()
                                     val resetEmailSent = requestPasswordResetForKnownAccount(requestedEmail)
                                     otpIsRecovery = true
@@ -1172,6 +1226,7 @@ internal fun SoundprintAccountScreen(
                                         message = "Code sent. Enter it below to continue."
                                         messageError = false
                                     } catch (error: Exception) {
+                                        if (error is CancellationException) throw error
                                         if (isRateLimitError(error)) {
                                             startOtpCooldown(email)
                                             message = "Please wait 60 seconds before requesting another code."
@@ -1216,7 +1271,7 @@ internal fun SoundprintAccountScreen(
                     Text(if (mode == "sign-up") "Already have an account?" else "New to SoundPrint?", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = { mode = if (mode == "sign-up") "sign-in" else "sign-up"; message = null }) { Text(if (mode == "sign-up") "Sign in" else "Create account") }
                 }
-                if (otpRequested) TextButton(onClick = { otpRequested = false; otpCode = ""; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Back") }
+                if (otpRequested) TextButton(enabled = !busy, onClick = { otpRequested = false; otpCode = ""; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Back") }
                 if (mode == "forgot") TextButton(onClick = {
                     mode = "sign-in"
                     otpRequested = false
@@ -1279,31 +1334,25 @@ internal fun SoundprintAccountScreen(
                 if (!clean.matches(Regex("[a-z0-9_]{3,20}")) || id == null) {
                     message = "Choose a username with 3–20 letters, numbers or underscores."
                     messageError = true
-                } else if (!hasValidatedNetwork) {
-                    context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
-                        .edit().putString("pending_username_$id", clean).apply()
-                    username = clean
-                    displayName = clean
-                    usernameSyncPending = true
-                    usernameEditorOpen = false
-                    message = "Username change queued on this device. It will sync to Supabase when you're back online."
-                    messageError = false
-                } else {
-                    perform {
-                        check(SoundprintProAccess.currentUserId() == id) { "Your account changed. Sign in again before updating your username." }
-                        supabase.auth.updateUser { data { put("username", clean); put("display_name", clean) } }
-                        check(SoundprintProAccess.currentUserId() == id) { "Your account changed before the username update could finish." }
-                        supabase.from("account_profiles").update(SoundprintProfileUpdate(clean)) {
-                            filter { eq("id", id) }
+                } else perform(sdkRequest = false) {
+                    // Journal both online and offline edits before either remote write.
+                    // A restarted screen can replay the two idempotent assignments.
+                    check(SoundprintProAccess.currentUserId() == id || authSessionState.isRestoringOrRetrying())
+                    usernameSync.withLock {
+                        withContext(Dispatchers.IO) {
+                            check(accountSecurityPreferences.edit().putString("pending_username_$id", clean).commit())
                         }
-                        context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
-                            .edit().remove("pending_username_$id").apply()
+                    }
+                    if (userId == id) {
                         username = clean
                         displayName = clean
-                        usernameSyncPending = false
+                        usernameSyncPending = true
+                        queuedEditRevision++
                         usernameEditorOpen = false
-                        message = "Username updated."
-                        messageError = false
+                        if (!hasValidatedNetwork) {
+                            message = "Username change queued on this device. It will sync to Supabase when you're back online."
+                            messageError = false
+                        }
                     }
                 }
             }, enabled = !busy && nameDraft.matches(Regex("[a-z0-9_]{3,20}"))) {
@@ -1312,31 +1361,41 @@ internal fun SoundprintAccountScreen(
         },
         dismissButton = { TextButton(onClick = { usernameEditorOpen = false }, enabled = !busy) { Text("Cancel") } }
     )
-    if (usernameSyncPending && hasValidatedNetwork && signedIn && userId != null) {
-        LaunchedEffect(userId, hasValidatedNetwork, usernameSyncPending) {
+    if (usernameSyncPending && hasValidatedNetwork && signedIn && userId != null &&
+        authSessionState is SessionStatus.Authenticated
+    ) {
+        LaunchedEffect(userId, queuedEditRevision) {
             val id = userId ?: return@LaunchedEffect
-            val preferences = context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
-            val pending = preferences.getString("pending_username_$id", null)?.trim().orEmpty()
-            if (pending.isNotBlank()) {
-                try {
-                    check(SoundprintProAccess.currentUserId() == id) { "Your account changed before the queued username update could sync." }
-                    supabase.auth.updateUser { data { put("username", pending); put("display_name", pending) } }
-                    check(SoundprintProAccess.currentUserId() == id) { "Your account changed before the queued username update could finish." }
-                    supabase.from("account_profiles").update(SoundprintProfileUpdate(pending)) {
-                        filter { eq("id", id) }
+            val key = "pending_username_$id"
+            try {
+                usernameSync.withLock {
+                    val pending = accountSecurityPreferences.getString(key, null) ?: return@withLock
+                    check(pending.matches(Regex("[a-z0-9_]{3,20}")))
+                    fun stillCurrent() = SoundprintProAccess.currentUserId() == id &&
+                        accountSecurityPreferences.getString(key, null) == pending
+                    SoundprintLimits.withNetwork {
+                        if (!stillCurrent()) return@withNetwork
+                        supabase.auth.updateUser { data { put("username", pending); put("display_name", pending) } }
+                        if (!stillCurrent()) return@withNetwork
+                        val saved = supabase.from("account_profiles").update(SoundprintProfileUpdate(pending)) {
+                            filter { eq("id", id) }
+                            select()
+                        }.decodeSingle<SoundprintProfileUpdate>()
+                        check(saved.displayName == pending)
+                        if (!stillCurrent()) return@withNetwork
+                        accountSecurityPreferences.edit().remove(key).apply()
+                        username = pending
+                        displayName = pending
+                        usernameSyncPending = false
+                        message = "Your username has synced to Supabase."
+                        messageError = false
                     }
-                    preferences.edit().remove("pending_username_$id").apply()
-                    username = pending
-                    displayName = pending
-                    usernameSyncPending = false
-                    message = "Your username has synced to Supabase."
-                    messageError = false
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    message = accountFriendlyError(error)
-                    messageError = true
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                message = accountFriendlyError(error)
+                messageError = true
             }
         }
     }
@@ -1351,6 +1410,7 @@ internal fun SoundprintAccountScreen(
                     signOutConfirmationOpen = false
                     perform {
                         supabase.auth.signOut()
+                        clearDeletionState()
                         refreshAccount()
                         message = "Signed out."
                         messageError = false

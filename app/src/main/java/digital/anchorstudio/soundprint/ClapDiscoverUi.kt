@@ -113,7 +113,7 @@ class ClapLibraryScanner(
     private val modelManager = ClapModelManager(app)
     private val preferences = app.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
     private val mutableState = MutableStateFlow(ClapLibraryScanState(
-        failed = readFailures().size, failureMessages = readFailures(),
+
         lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
         lastScanAt = preferences.getLong("last_scan_at", 0L)
     ))
@@ -121,30 +121,72 @@ class ClapLibraryScanner(
     private var scanJob: Job? = null
     private var pendingScanMode: Boolean? = null
 
+    private val failures = ClapScanFailures(MusicLibraryDatabase.getInstance(app))
+    private var summaryJob: Job? = null
+
+    private data class Plan(var total: Int = 0, var done: Int = 0, var failed: Int = 0,
+                            var requested: Int = 0, var needsAudio: Boolean = false)
+
+    // Two passes keep only one page alive. Recheck cache entries when consuming work so
+    // corrections and completed checkpoints survive interruptions and retries.
+    private suspend fun visitPages(retry: Boolean, visit: suspend (List<MusicTrack>, Int, Int, Int) -> Unit) {
+        val corrections = moodCorrections()
+        var cursor: String? = null
+        while (true) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val page = library.trackPage(cursor)
+            if (page.isEmpty()) break
+            cursor = page.last().id
+            val cached = library.clapMoodProfiles(page)
+            val failed = failures.forTracks(page.map { it.id })
+            val unfinished = page.filterNot { it.id in corrections || it.id in cached }
+            val stale = failed.keys.filter { it in corrections || it in cached }
+            failures.remove(stale)
+            val requested = unfinished.filter { (it.id in failed) == retry }
+            visit(requested, page.size, page.size - unfinished.size, failed.size - stale.size)
+        }
+    }
+
+    private suspend fun plan(retry: Boolean, checkAudio: Boolean): Plan {
+        failures.migrate(preferences)
+        val plan = Plan()
+        visitPages(retry) { requested, total, done, failed ->
+            plan.total += total
+            plan.done += done
+            plan.failed += failed
+            plan.requested += requested.size
+            if (checkAudio && !plan.needsAudio && requested.isNotEmpty()) {
+                plan.needsAudio = library.clapAudioEmbeddings(requested).size < requested.size
+            }
+        }
+        return plan
+    }
+
+    internal suspend fun failurePage(offset: Int) = withContext(Dispatchers.IO) { failures.page(offset) }
+
+    @Synchronized
     fun refreshSummary() {
         if (mutableState.value.running) return
-        scope.launch {
-            val tracks = library.allSongs()
-            val ids = tracks.map { it.id }.toSet()
-            val corrected = moodCorrections().keys.intersect(ids)
-            val cached = library.clapMoodProfiles(tracks).keys
-            val completedIds = cached + corrected
-            val failures = readFailures().filterKeys { it in ids && it !in corrected && it !in cached }
-            val completed = completedIds.size
-            mutableState.value = mutableState.value.copy(
-                completed = completed, total = tracks.size, failed = failures.size,
-                pending = (tracks.size - completed - failures.size).coerceAtLeast(0),
+        summaryJob?.cancel()
+        summaryJob = scope.launch {
+            val summary = SoundprintLimits.withScanWorker { plan(false, false) }
+            val page = failures.page(0)
+            ensureActive()
+            val state = mutableState.value
+            if (!state.running) mutableState.compareAndSet(state, state.copy(
+                completed = summary.done, total = summary.total, failed = summary.failed,
+                pending = summary.requested,
                 lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
-                failureMessages = failures,
+                failureMessages = page,
                 lastScanAt = preferences.getLong("last_scan_at", 0L)
-            )
+            ))
         }
     }
 
     init {
         // Remove the retired optional mood-bookmark setting; it is not part of Discover.
         preferences.edit().remove("saved_moods").apply()
-        scope.launch {
+        if (notifyOnScanResults) scope.launch {
             WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(ClapMoodScanWork.WORK_NAME).collect { workInfos ->
                 val active = workInfos.lastOrNull { !it.state.isFinished }
                 if (active != null && isPausedByUser()) {
@@ -328,36 +370,23 @@ class ClapLibraryScanner(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var engine: ClapOnnxEngine? = null
             try {
-                val allTracks = library.allSongs()
-                val allIds = allTracks.map { it.id }.toSet()
-                val correctedIds = moodCorrections().keys.intersect(allIds)
-                val cachedIds = library.clapMoodProfiles(allTracks).keys
-                val completedIds = cachedIds + correctedIds
-                val errors = readFailures().filterKeys {
-                    it in allIds && it !in correctedIds && it !in cachedIds
-                }.toMutableMap()
-                val requested = if (retryFailedOnly) {
-                    allTracks.filter { errors.containsKey(it.id) }
-                } else {
-                    allTracks.filter { it.id !in completedIds && it.id !in errors }
-                }
-                if (retryFailedOnly) requested.forEach { errors.remove(it.id) }
-                writeFailures(errors)
-
-                var done = completedIds.size
-                var pending = requested.size
-                val total = allTracks.size
-                if (requested.isEmpty()) {
+                val plan = SoundprintLimits.withScanWorker { plan(retryFailedOnly, true) }
+                var done = plan.done
+                var pending = plan.requested
+                var failed = plan.failed
+                val total = plan.total
+                var errors = failures.page(0)
+                if (pending == 0) {
                     mutableState.value = mutableState.value.copy(
                         running = false, downloadingModel = false, modelDownloadRequired = false,
-                        completed = done, total = total, failed = errors.size, pending = 0,
-                        failureMessages = errors.toMap(), currentTitle = "", currentTrackId = null,
+                        completed = done, total = total, failed = failed, pending = 0,
+                        failureMessages = errors, currentTitle = "", currentTrackId = null,
                         scanStartedAt = 0L,
                         stage = "Ready",
                         message = when {
-                            allTracks.isEmpty() -> "Your library has no tracks to analyse."
+                            total == 0 -> "Your library has no tracks to analyse."
                             retryFailedOnly -> "There are no failed tracks to retry."
-                            errors.isNotEmpty() -> "No new tracks are pending. Retry the failed tracks to try them again."
+                            failed > 0 -> "No new tracks are pending. Retry the failed tracks to try them again."
                             else -> "All tracks have saved CLAP profiles or manual mood assignments."
                         }
                     )
@@ -366,15 +395,13 @@ class ClapLibraryScanner(
 
                 // Cached audio vectors can be reclassified against updated vibe descriptions
                 // without downloading the ONNX model or decoding the source audio again.
-                val cachedEmbeddingIds = library.clapAudioEmbeddingTrackIds()
-                val tracksNeedingAudio = requested.filter { it.id !in cachedEmbeddingIds }
-                if (tracksNeedingAudio.isNotEmpty() && !modelManager.isInstalled() && !allowModelDownload) {
+                if (plan.needsAudio && !modelManager.isInstalled() && !allowModelDownload) {
                     val downloadBytes = modelManager.downloadSizeBytes()
                     mutableState.value = mutableState.value.copy(
                         running = false, downloadingModel = false, modelDownloadRequired = true,
                         modelDownloadBytes = downloadBytes,
-                        completed = done, total = total, failed = errors.size, pending = pending,
-                        failureMessages = errors.toMap(), currentTitle = "", currentTrackId = null,
+                        completed = done, total = total, failed = failed, pending = pending,
+                        failureMessages = errors, currentTitle = "", currentTrackId = null,
                         stage = "Model download required",
                         message = "Download the one-time CLAP2 model pack to analyse new audio. Cached songs can be reclassified offline."
                     )
@@ -382,16 +409,16 @@ class ClapLibraryScanner(
                 }
 
                 mutableState.value = ClapLibraryScanState(
-                    running = true, completed = done, total = total, failed = errors.size,
+                    running = true, completed = done, total = total, failed = failed,
                     lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                     lastScanAt = preferences.getLong("last_scan_at", 0L),
-                    pending = pending, failureMessages = errors.toMap(),
+                    pending = pending, failureMessages = errors,
                     scanStartedAt = System.currentTimeMillis(),
                     stage = "Preparing", message = "Preparing offline music intelligence…"
                 )
                 val activeEngine = ClapOnnxEngine(app)
                 engine = activeEngine
-                if (tracksNeedingAudio.isNotEmpty()) {
+                if (plan.needsAudio) {
                     activeEngine.prepare { progress ->
                         mutableState.value = mutableState.value.copy(
                             downloadingModel = true, modelPercent = progress.percent,
@@ -402,17 +429,21 @@ class ClapLibraryScanner(
                 }
                 mutableState.value = mutableState.value.copy(
                     downloadingModel = false, stage = "Scanning your library",
-                    message = if (tracksNeedingAudio.isEmpty()) "Refreshing vibe matches from cached audio embeddings."
+                    message = if (!plan.needsAudio) "Refreshing vibe matches from cached audio embeddings."
                     else "CLAP is analysing new audio on this device."
                 )
-                requested.forEach { track ->
+                visitPages(retryFailedOnly) { requested, _, _, _ ->
+                    val embeddings = library.clapAudioEmbeddings(requested)
+                    requested.forEach { track ->
+                    SoundprintLimits.withScanWorker {
+                    if (retryFailedOnly) failed = (failed - 1).coerceAtLeast(0)
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     mutableState.value = mutableState.value.copy(
                         currentTitle = track.title, currentTrackId = track.id,
                         stage = "Decoding audio", message = "Analysing " + track.title
                     )
                     try {
-                        val cachedEmbedding = library.clapAudioEmbedding(track)
+                        val cachedEmbedding = embeddings[track.id]
                         val analysis = if (cachedEmbedding != null) {
                             mutableState.value = mutableState.value.copy(
                                 stage = "Refreshing vibe matches",
@@ -420,44 +451,52 @@ class ClapLibraryScanner(
                             )
                             activeEngine.classify(cachedEmbedding)
                         } else {
-                            activeEngine.analyse(track) {
+                            SoundprintLimits.withDecoder { activeEngine.analyse(track) {
                                 mutableState.value = mutableState.value.copy(
                                     stage = "Scoring with CLAP",
                                     message = "Scoring the audio mood for " + track.title
                                 )
-                            }
+                            } }
                         }
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         mutableState.value = mutableState.value.copy(
                             stage = "Saving mood profile",
                             message = "Saving the mood profile for " + track.title
                         )
                         library.saveClapMoodProfile(track, analysis.scores, analysis.embedding)
-                        errors.remove(track.id)
+                        if (retryFailedOnly) {
+                            failures.remove(listOf(track.id))
+                            errors = errors - track.id
+                        }
                         done++
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (error: Exception) {
-                        errors[track.id] = error.message ?: "CLAP could not analyse this audio."
+                        val detail = if (error is SecurityException) "Audio access denied." else "CLAP could not analyse this audio."
+                        failures.record(track.id, detail)
+                        failed++
+                        if (errors.size < SoundprintLimits.BATCH_SIZE || track.id in errors) errors = errors + (track.id to detail)
                     }
                     pending = (pending - 1).coerceAtLeast(0)
-                    writeFailures(errors)
                     preferences.edit().putString("last_scanned_track_id", track.id).apply()
                     mutableState.value = mutableState.value.copy(
-                        completed = done, total = total, failed = errors.size, pending = pending,
-                        failureMessages = errors.toMap(), currentTitle = track.title,
+                        completed = done, total = total, failed = failed, pending = pending,
+                        failureMessages = errors, currentTitle = track.title,
                         currentTrackId = null, lastCompletedTrackId = track.id,
                         stage = "Scanning your library",
                         message = "Processed " + track.title
                     )
                 }
-                writeFailures(errors)
+                    }
+                }
+                errors = failures.page(0)
                 mutableState.value = mutableState.value.copy(
                     running = false, downloadingModel = false, completed = done,
-                    total = total, failed = errors.size, pending = 0,
-                    failureMessages = errors.toMap(), currentTitle = "", currentTrackId = null,
+                    total = total, failed = failed, pending = 0,
+                    failureMessages = errors, currentTitle = "", currentTrackId = null,
                     lastScanAt = markScanned(),
-                    stage = if (errors.isEmpty()) "Ready" else "Retry needed",
-                    message = if (errors.isEmpty()) "Your library is ready for offline mood discovery." else "Scan finished. Some tracks need another attempt."
+                    stage = if (failed == 0) "Ready" else "Retry needed",
+                    message = if (failed == 0) "Your library is ready for offline mood discovery." else "Scan finished. Some tracks need another attempt."
                 )
             } catch (cancel: CancellationException) {
                 mutableState.value = mutableState.value.copy(
@@ -525,6 +564,7 @@ class ClapLibraryScanner(
             scanJob
         }
         activeJob?.cancelAndJoin()
+        withContext(Dispatchers.IO) { failures.clear() }
         preferences.edit().remove("mood_corrections").remove("failures").remove("last_scanned_track_id").remove("last_scan_at").apply()
         mutableState.value = ClapLibraryScanState()
     }
@@ -551,10 +591,11 @@ class ClapLibraryScanner(
         val updated = moodCorrections().toMutableMap()
         updated[trackId] = moodId
         preferences.edit().putString("mood_corrections", JSONObject(updated as Map<*, *>).toString()).apply()
-        val failures = readFailures().toMutableMap()
-        failures.remove(trackId)
-        writeFailures(failures)
-        mutableState.value = mutableState.value.copy(failed = failures.size, failureMessages = failures, moodRevision = mutableState.value.moodRevision + 1)
+        mutableState.value = mutableState.value.copy(moodRevision = mutableState.value.moodRevision + 1)
+        scope.launch {
+            failures.remove(listOf(trackId))
+            refreshSummary()
+        }
     }
 
     fun removeMoodCorrection(trackId: String) {
@@ -562,16 +603,6 @@ class ClapLibraryScanner(
         updated.remove(trackId)
         preferences.edit().putString("mood_corrections", JSONObject(updated as Map<*, *>).toString()).apply()
         mutableState.value = mutableState.value.copy(moodRevision = mutableState.value.moodRevision + 1)
-    }
-
-    private fun readFailures(): Map<String,String> = runCatching {
-        val raw = preferences.getString("failures", null) ?: return emptyMap()
-        val root = JSONObject(raw)
-        root.keys().asSequence().associateWith { root.getString(it) }
-    }.getOrDefault(emptyMap())
-
-    private fun writeFailures(values: Map<String,String>) {
-        preferences.edit().putString("failures", JSONObject(values as Map<*, *>).toString()).apply()
     }
 
     override fun close() {
@@ -774,11 +805,7 @@ fun ClapDiscoverScreen(
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
     var recommendationError by remember { mutableStateOf<String?>(null) }
     var recommendationsLoading by remember { mutableStateOf(false) }
-    val trackSnapshotKey = remember(tracks) {
-        tracks.joinToString("|") {
-            "${it.id}:${it.sizeBytes}:${it.modifiedAt}:${it.contentHash.orEmpty()}:${it.mimeType}:${it.title}:${it.artist}"
-        }
-    }
+    val trackSnapshotKey = tracks
 
     // Profiles retain every credible vibe score, so discovery reuses the compact saved
     // profile instead of loading every large audio embedding into memory per selection.

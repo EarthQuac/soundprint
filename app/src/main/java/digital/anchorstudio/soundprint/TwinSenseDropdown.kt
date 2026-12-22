@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -21,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +31,7 @@ internal class TwinSenseScanController(
     library: MusicLibraryManager,
     private val scope: CoroutineScope
 ) {
-    internal val scanner = TwinSenseScanner(context.applicationContext, library)
+    private val scanner = TwinSenseScanner(context.applicationContext, library)
     var result by mutableStateOf<TwinSenseScanResult?>(null)
         private set
     var progress by mutableStateOf(TwinSenseScanProgress())
@@ -46,24 +43,73 @@ internal class TwinSenseScanController(
     var error by mutableStateOf("")
         private set
     private var scanJob: Job? = null
-    private var restored = false
+    var cleaning by mutableStateOf(false)
+        private set
+    var loading by mutableStateOf(false)
+        private set
 
-    fun restore() {
-        if (restored) return
-        restored = true
-        scope.launch { result = scanner.loadSavedResults() }
+    fun restore(offset: Long = result?.offset ?: 0L) {
+        if (scanning || cleaning || loading) return
+        loading = true
+        scope.launch {
+            try {
+                result = scanner.loadSavedResults(offset)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                error = "TwinSense could not load the saved scan. Your previous results remain stored."
+                SoundprintNotificationCenter.error("Could not load TwinSense results")
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun change(single: String? = null, undo: String? = null, onChanged: () -> Unit) {
+        if (cleaning || (undo == null && (scanning || loading || result == null))) return
+        cleaning = true
+        val previous = result
+        scope.launch {
+            try {
+                val operation = scanner.change(previous, single, undo)
+                val succeeded = operation.succeeded
+                val failed = operation.failed
+                if (undo != null) {
+                    when {
+                        failed > 0 -> SoundprintNotificationCenter.error("Undo incomplete", "$succeeded restored · $failed could not be restored")
+                        succeeded > 0 -> SoundprintNotificationCenter.success(if (succeeded == 1) "Song restored" else "$succeeded songs restored")
+                        else -> SoundprintNotificationCenter.info("These songs are no longer in the Recycle Bin.")
+                    }
+                } else if (succeeded > 0) {
+                    val label = if (single != null) "Moved to Recycle Bin" else "$succeeded songs moved to Recycle Bin"
+                    SoundprintNotificationCenter.successWithAction(label + if (failed > 0) " · $failed skipped" else "", "Undo") {
+                        change(undo = operation.token, onChanged = onChanged)
+                    }
+                } else {
+                    SoundprintNotificationCenter.error("No songs moved", "Refresh TwinSense and try again.")
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                SoundprintNotificationCenter.error("TwinSense could not complete this action", "Check the Recycle Bin for any songs already moved.")
+            } finally {
+                cleaning = false
+                onChanged()
+                restore()
+            }
+        }
     }
 
     fun clearError() { error = "" }
 
-    fun updateResult(updated: TwinSenseScanResult) { result = updated }
+    fun cancel() { scanJob?.cancel() }
 
     fun cancelForEntitlementLoss() {
         if (advancedScanning) scanJob?.cancel()
     }
 
     fun startScan(advanced: Boolean, totalTracks: Int) {
-        if (scanning || totalTracks < 2) return
+        if (scanning || cleaning || loading || totalTracks < 2) return
         // Enforce entitlement at the controller boundary too; UI locking alone is not an access check.
         if (advanced && !SoundprintProGate.hasVerifiedProAccess()) {
             SoundprintProGate.require("TwinSense Advanced Scan")
@@ -80,8 +126,10 @@ internal class TwinSenseScanController(
                 if (failed > 0) error = "$failed tracks could not be read or analyzed. Available tracks were still compared."
             } catch (cancel: CancellationException) {
                 error = "Scan cancelled. Completed fingerprints remain saved for the next scan."
-            } catch (failure: Exception) {
-                error = failure.message ?: "TwinSense could not complete this scan."
+                throw cancel
+            } catch (_: Exception) {
+                error = "TwinSense could not complete this scan. Check available storage and music permissions."
+                SoundprintNotificationCenter.error("TwinSense scan failed", error)
             } finally {
                 scanning = false
                 advancedScanning = false
@@ -99,44 +147,41 @@ internal fun TwinSenseDropdown(
     onOpenRecycleBin: () -> Unit
 ) {
     val pro = LocalSoundprintProUiAccess.current
-    val scope = rememberCoroutineScope()
-    val scanner = controller.scanner
     var expanded by remember { mutableStateOf(false) }
     var songsCount by remember { mutableIntStateOf(0) }
     val result = controller.result
     val progress = controller.progress
     val scanning = controller.scanning
     val advancedScanning = controller.advancedScanning
-    var cleaning by remember { mutableStateOf(false) }
+    val cleaning = controller.cleaning
+    val busy = scanning || cleaning || controller.loading
     var error by remember { mutableStateOf("") }
     var pendingRemoval by remember { mutableStateOf<MusicTrack?>(null) }
     var confirmCleanup by remember { mutableStateOf(false) }
 
-    suspend fun refresh() {
-        songsCount = withContext(Dispatchers.IO) { library.allSongs().size }
-        onLibraryChanged()
-    }
-
-    LaunchedEffect(library) {
-        runCatching { refresh() }.onFailure { error = it.message ?: "Could not load your music library." }
-        controller.restore()
+    LaunchedEffect(library, expanded, cleaning) {
+        if (!cleaning) {
+            runCatchingSuspend { songsCount = withContext(Dispatchers.IO) { library.trackCount() } }
+                .onFailure { error = "Could not load your music library." }
+            if (expanded) controller.restore()
+        }
     }
     LaunchedEffect(pro.entitled, SoundprintProGate.isResolved) {
         if (advancedScanning && !pro.entitled) controller.cancelForEntitlementLoss()
         // Re-check a signed-in account when this surface is opened so an external Pro
         // purchase cannot leave this screen showing stale Free-tier badge/lock state.
         if (!pro.entitled && SoundprintProGate.isResolved && SoundprintProAccess.hasSession()) {
-            runCatching { SoundprintProAccess.refresh() }.onSuccess { status ->
+            runCatchingSuspend { SoundprintProAccess.refresh() }.onSuccess { status ->
                 SoundprintProGate.updateEntitlement(status)
             }
         }
     }
 
     val matches = remember(result) { result?.groups?.flatMap { it.matches }.orEmpty() }
-    val cleanupTracks = remember(result) { result?.let { TwinSenseCleanupPlanner.tracksToRemove(it) }.orEmpty() }
+    val cleanupCount = result?.cleanupCount ?: 0
 
     fun startScan(advanced: Boolean) {
-        if (scanning || songsCount < 2) return
+        if (busy || songsCount < 2) return
         if (advanced && !pro.entitled) {
             SoundprintProGate.require("TwinSense Advanced Scan")
             return
@@ -183,124 +228,123 @@ internal fun TwinSenseDropdown(
         }
 
         if (expanded) {
-            Dialog(onDismissRequest = { expanded = false }) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f),
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 6.dp
-                ) {
-                    Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("TwinSense", fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface)
-                                Text("Duplicate detection & library cleanup", fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { expanded = false }) {
-                                SoundprintIcon(SoundprintIcons.X, "Close TwinSense")
-                            }
-                        }
+            SoundprintTab(
+                context = SoundprintTabContext.LIBRARY,
+                title = "TwinSense",
+                subtitle = "Duplicate detection & library cleanup",
+                onDismissRequest = { expanded = false },
+                actions = when {
+                    scanning -> listOf(SoundprintTabAction("Cancel scan", controller::cancel))
+                    result != null && result.matchCount > TwinSenseStore.PAGE_SIZE -> listOf(
+                        SoundprintTabAction("Previous", { controller.restore(result.offset - TwinSenseStore.PAGE_SIZE) },
+                            enabled = !busy && result.offset > 0),
+                        SoundprintTabAction("Next", { controller.restore(result.offset + TwinSenseStore.PAGE_SIZE) },
+                            enabled = !busy && result.offset + matches.size < result.matchCount)
+                    )
+                    else -> emptyList()
+                },
+                content = {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Text("Find duplicate tracks in your library", fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Text("Compare audio and track details, then review matches before cleaning up.",
-                    fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (songsCount < 2) {
-                    Text("Add 2 or more songs to your library to use TwinSense.", fontSize = 11.sp,
-                        lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!pro.entitled) {
-                        TwinSenseScanButton(
-                            title = "Basic scan",
-                            modifier = Modifier.weight(1f),
-                            enabled = !scanning && songsCount >= 2,
-                            onClick = { startScan(false) }
-                        )
-                    }
-                    ProFeatureGate(
-                        modifier = if (pro.entitled) Modifier.wrapContentWidth() else Modifier.weight(1f),
-                        featureKey = "twinsense_advanced_scan",
-                    ) {
-                        TwinSenseScanButton(
-                            title = "Advanced scan",
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !scanning && songsCount >= 2,
-                            proFeature = true,
-                            onClick = {
-                                if (pro.entitled) startScan(true)
-                                else SoundprintProGate.require("TwinSense Advanced Scan")
-                            }
-                        )
-                    }
-                }
-                if (scanning || progress.comparisonFinished) {
-                    TwinSenseScanProgressCard(progress = progress)
-                }
-                if (controller.error.isNotBlank()) Text(controller.error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
-                if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
-                if (result != null && !scanning && matches.isEmpty()) {
-                    Text("No duplicate tracks found.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (result != null && !scanning && matches.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            val duplicates = matches.count { it.kind != TwinSenseMatchKind.ALTERNATIVE && !it.versionWarning }
-                            Text("TwinSense findings", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("$duplicates possible duplicates · ${matches.size - duplicates} possible alternatives",
-                                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Compare audio and track details, then review matches before cleaning up.",
+                            fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (songsCount < 2) {
+                            Text("Add 2 or more songs to your library to use TwinSense.", fontSize = 11.sp,
+                                lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Button(
-                            onClick = { confirmCleanup = true },
-                            enabled = cleanupTracks.isNotEmpty() && !cleaning && !scanning,
-                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
-                            modifier = Modifier.height(38.dp),
-                            shape = CircleShape
-                        ) {
-                            Text(
-                                when {
-                                    cleaning -> "Cleaning…"
-                                    cleanupTracks.isNotEmpty() -> "Smart Cleanup · ${cleanupTracks.size}"
-                                    else -> "Smart Cleanup"
-                                },
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Column(Modifier.fillMaxWidth()) {
-                        matches.forEachIndexed { index, match ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("MATCH ${index + 1}", fontSize = 9.sp, letterSpacing = 1.sp,
-                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    when (match.kind) {
-                                        TwinSenseMatchKind.EXACT_AUDIO -> "EXACT"
-                                        TwinSenseMatchKind.ALTERNATIVE -> "ALTERNATIVE"
-                                        else -> "REVIEW"
-                                    },
-                                    fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (!pro.entitled) {
+                                TwinSenseScanButton(
+                                    title = "Basic scan",
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !busy && songsCount >= 2,
+                                    onClick = { startScan(false) }
                                 )
                             }
-                            TwinSenseDropdownMatch(match) { pendingRemoval = it }
+                            ProFeatureGate(
+                                modifier = if (pro.entitled) Modifier.wrapContentWidth() else Modifier.weight(1f),
+                                featureKey = "twinsense_advanced_scan",
+                            ) {
+                                TwinSenseScanButton(
+                                    title = "Advanced scan",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !busy && songsCount >= 2,
+                                    proFeature = true,
+                                    onClick = {
+                                        if (pro.entitled) startScan(true)
+                                        else SoundprintProGate.require("TwinSense Advanced Scan")
+                                    }
+                                )
+                            }
+                        }
+                        if (scanning || progress.comparisonFinished) {
+                            TwinSenseScanProgressCard(progress = progress)
+                        }
+                        if (controller.error.isNotBlank()) Text(controller.error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                        if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                        if (controller.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (result != null && !busy && matches.isEmpty()) {
+                            Text("No duplicate tracks found.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (result != null && !scanning && matches.isNotEmpty()) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    val duplicates = result.duplicateCount
+                                    Text("TwinSense findings", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("$duplicates possible duplicates · ${result.matchCount - duplicates} possible alternatives",
+                                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Button(
+                                    onClick = { confirmCleanup = true },
+                                    enabled = cleanupCount > 0 && !busy,
+                                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(38.dp),
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        when {
+                                            cleaning -> "Cleaning…"
+                                            cleanupCount > 0 -> "Smart Cleanup · $cleanupCount"
+                                            else -> "Smart Cleanup"
+                                        },
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Column(Modifier.fillMaxWidth()) {
+                                if (result.matchCount > TwinSenseStore.PAGE_SIZE) {
+                                    Text("Matches ${result.offset + 1}–${result.offset + matches.size} of ${result.matchCount}",
+                                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                matches.forEachIndexed { index, match ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("MATCH ${result.offset + index + 1}", fontSize = 9.sp, letterSpacing = 1.sp,
+                                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            when (match.kind) {
+                                                TwinSenseMatchKind.EXACT_AUDIO -> "EXACT"
+                                                TwinSenseMatchKind.ALTERNATIVE -> "ALTERNATIVE"
+                                                else -> "REVIEW"
+                                            },
+                                            fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TwinSenseDropdownMatch(match) { if (!busy) pendingRemoval = it }
+                                }
+                            }
                         }
                     }
                 }
-                    }
-                }
-            }
+            )
         }
     }
 
@@ -310,33 +354,10 @@ internal fun TwinSenseDropdown(
             itemName = track.title,
             context = SoundprintTabContext.LIBRARY,
             onDismiss = { pendingRemoval = null },
+            confirmEnabled = !busy,
             onConfirm = {
                 pendingRemoval = null
-                scope.launch {
-                    val previousResult = result
-                    val moved = runCatching { withContext(Dispatchers.IO) {
-                        library.moveToRecycleBin(track.id, "TwinSense duplicate review")
-                    } }
-                    if (moved.isSuccess) {
-                        previousResult?.let {
-                            val updated = scanner.withoutTracks(it, setOf(track.id))
-                            controller.updateResult(updated)
-                            scanner.saveResult(updated)
-                        }
-                        SoundprintNotificationCenter.successWithAction("Moved to Recycle Bin", "Undo") {
-                            scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { library.restoreFromRecycleBin(track.id) } }
-                                    .onSuccess {
-                                        previousResult?.let { controller.updateResult(it); scanner.saveResult(it) }
-                                        refresh()
-                                        SoundprintNotificationCenter.success("Song restored")
-                                    }
-                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
-                            }
-                        }
-                    } else error = moved.exceptionOrNull()?.message ?: "The track could not be moved."
-                    refresh()
-                }
+                controller.change(single = track.id, onChanged = onLibraryChanged)
             }
         )
     }
@@ -344,59 +365,15 @@ internal fun TwinSenseDropdown(
     if (confirmCleanup) {
         SoundprintConfirmationDialog(
             action = SoundprintConfirmationAction.TWIN_SENSE_CLEANUP,
-            itemCount = cleanupTracks.size,
+            itemCount = cleanupCount,
             context = SoundprintTabContext.LIBRARY,
             onDismiss = { confirmCleanup = false },
-            confirmEnabled = !cleaning,
+            confirmEnabled = !busy,
             busy = cleaning,
             busyLabel = "Cleaning…",
             onConfirm = {
                 confirmCleanup = false
-                if (cleaning) return@SoundprintConfirmationDialog
-                cleaning = true
-                scope.launch {
-                    val previousResult = result
-                    val moved = mutableSetOf<String>()
-                    val failed = mutableSetOf<String>()
-                    withContext(Dispatchers.IO) {
-                        cleanupTracks.forEach { track ->
-                            runCatching { library.moveToRecycleBin(track.id, "TwinSense Smart Cleanup") }
-                                .onSuccess { moved += track.id }.onFailure { failed += track.id }
-                        }
-                    }
-                    previousResult?.let {
-                        val updated = scanner.withoutTracks(it, moved)
-                        controller.updateResult(updated)
-                        scanner.saveResult(updated)
-                    }
-                    if (moved.isNotEmpty()) {
-                        val restoredIds = moved.toSet()
-                        SoundprintNotificationCenter.successWithAction(
-                            "${moved.size} songs moved to Recycle Bin" + if (failed.isNotEmpty()) " · ${failed.size} skipped" else "",
-                            "Undo"
-                        ) {
-                            scope.launch {
-                                val restored = mutableSetOf<String>()
-                                val restoreFailed = mutableSetOf<String>()
-                                restoredIds.forEach { id ->
-                                    runCatching { withContext(Dispatchers.IO) { library.restoreFromRecycleBin(id) } }
-                                        .onSuccess { restored += id }.onFailure { restoreFailed += id }
-                                }
-                                if (restoreFailed.isEmpty()) {
-                                    previousResult?.let { controller.updateResult(it); scanner.saveResult(it) }
-                                    refresh()
-                                    SoundprintNotificationCenter.success("${restored.size} songs restored")
-                                } else {
-                                    refresh()
-                                    SoundprintNotificationCenter.error("Undo incomplete", "${restored.size} restored · ${restoreFailed.size} could not be restored")
-                                }
-                            }
-                        }
-                    }
-                    if (failed.isNotEmpty()) error = "${failed.size} duplicate tracks could not be moved and remain in your library."
-                    cleaning = false
-                    refresh()
-                }
+                controller.change(onChanged = onLibraryChanged)
             }
         )
     }

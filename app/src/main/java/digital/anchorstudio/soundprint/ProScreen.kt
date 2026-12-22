@@ -103,7 +103,8 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
               onClaimFounder: (() -> Unit)? = null,
               founderRemaining: Int = 0, founderCapacity: Int = 100, founderOfferEnabled: Boolean = false, founderMessage: String? = null,
               signedIn: Boolean = false, onSignIn: (() -> Unit)? = null,
-              focusFeature: String? = null) {
+              focusFeature: String? = null, founderAvailabilityKnown: Boolean = true,
+              founderClaimPending: Boolean = false) {
     var policiesOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ProPageHeader(onBack)
@@ -120,7 +121,7 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
                 ProHero()
                 if (focusFeature?.startsWith("TwinSense", ignoreCase = true) == true) TwinSenseAdvancedSpotlight()
                 if (!signedIn && onSignIn != null) ProSignInButton(onSignIn)
-                ProFounderOffer(onClaimFounder, founderRemaining, founderCapacity, founderOfferEnabled, founderMessage, signedIn, onSignIn)
+                ProFounderOffer(onClaimFounder, founderRemaining, founderCapacity, founderOfferEnabled, founderMessage, signedIn, onSignIn, founderAvailabilityKnown, founderClaimPending)
                 ProPlans()
                 ProTutorialSection()
                 ProFreeFeatures()
@@ -252,7 +253,7 @@ private fun ProSignInButton(onSignIn: () -> Unit) {
 }
 
 @Composable
-private fun ProFounderOffer(onClaim: (() -> Unit)?, remaining: Int, capacity: Int, offerEnabled: Boolean, message: String?, signedIn: Boolean, onSignIn: (() -> Unit)?) {
+private fun ProFounderOffer(onClaim: (() -> Unit)?, remaining: Int, capacity: Int, offerEnabled: Boolean, message: String?, signedIn: Boolean, onSignIn: (() -> Unit)?, availabilityKnown: Boolean, claimPending: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Get Pro free for life", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
         Text("The first 100 eligible, email-verified accounts can claim lifetime Pro at no cost. Claims are confirmed securely by Soundprint.",
@@ -269,19 +270,21 @@ private fun ProFounderOffer(onClaim: (() -> Unit)?, remaining: Int, capacity: In
             Text(
                 when {
                     message == "Checking spots left..." -> "Checking spots left..."
+                    !availabilityKnown -> "Founder availability is currently unknown."
                     remaining <= 0 -> "All founder spots have been claimed."
                     else -> "$remaining of $capacity founder spots remain. Each eligible account can claim once."
                 },
                 modifier = Modifier.padding(top = 7.dp), fontSize = 11.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (!offerEnabled && message != "Checking spots left...") {
+            if (availabilityKnown && !offerEnabled && message != "Checking spots left...") {
                 Text("Founder Access is currently closed.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             message?.takeUnless { it == "Checking spots left..." }?.let {
                 Text(it, modifier = Modifier.padding(top = 10.dp), fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Button(onClick = { if (!signedIn) onSignIn?.invoke() else onClaim?.invoke() },
-                enabled = if (!signedIn) onSignIn != null && offerEnabled && remaining > 0 else onClaim != null && offerEnabled && remaining > 0,
+                enabled = availabilityKnown && !claimPending && message != "Checking spots left..." &&
+                    offerEnabled && remaining > 0 && (if (signedIn) onClaim != null else onSignIn != null),
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp), shape = RoundedCornerShape(50.dp)) {
                 Text(if (!offerEnabled || remaining <= 0) "Founder offer unavailable" else if (!signedIn) "Sign in to claim founder offer" else "Claim founder offer")
             }

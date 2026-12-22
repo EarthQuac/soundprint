@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -16,6 +17,12 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -23,6 +30,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 /**
  * Durable import queue. SAF grants are persisted before work is enqueued and
@@ -42,20 +51,22 @@ object SoundprintMusicImportQueue {
 
     fun enqueueUrl(context: Context, url: String, useCustomArtwork: Boolean = false): UUID {
         val parsed = Uri.parse(url.trim())
-        require(parsed.scheme in listOf("https", "http") && !parsed.host.isNullOrBlank()) { "Enter a valid http or https audio link." }
+        require(parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank() && parsed.userInfo == null) {
+            "Use a direct HTTPS link to a supported audio file."
+        }
         return enqueue(context, "url", emptyList(), useCustomArtwork, parsed.toString())
     }
 
     @Synchronized
     private fun enqueue(context: Context, type: String, uris: List<Uri>, useCustomArtwork: Boolean, sourceUrl: String? = null): UUID {
         val app = context.applicationContext
-        // Some providers only hand out temporary grants; that is fine while the import runs.
+        val manager = WorkManager.getInstance(app)
         uris.forEach { uri ->
-            runCatching {
-                app.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+            require(uri.scheme == "content" && !uri.authority.isNullOrBlank()) { "Choose a document or media file." }
+            if (uri.authority != MediaStore.AUTHORITY &&
+                app.contentResolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission }) {
+                // A temporary grant cannot guarantee access after process death.
+                app.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
 
@@ -79,11 +90,18 @@ object SoundprintMusicImportQueue {
                     pendingFile.delete()
                     return@forEach
                 }
-                // A request file is only deduplicable after WorkManager accepted it.
-                // Remove orphan files left by a process death between persistence and enqueue.
-                if (!File(directory, "$pendingId.queued").isFile) {
-                    pendingFile.delete()
-                    return@forEach
+                val marker = File(directory, "$pendingId.queued")
+                val queuedId = if (marker.isFile) marker.readText() else ""
+                // Legacy markers contain "queued" instead of a WorkManager UUID.
+                // Allow them to finish; new requests also check terminal cancellation.
+                if (queuedId != "queued") {
+                    val work = if (queuedId.isBlank()) null else manager.getWorkInfoById(UUID.fromString(queuedId)).get()
+                    if (work == null || work.state.isFinished) {
+                        pendingFile.delete()
+                        marker.delete()
+                        File(directory, "$pendingId.outputs").deleteRecursively()
+                        return@forEach
+                    }
                 }
                 val matches = runCatching {
                     val pending = JSONObject(pendingFile.readText(Charsets.UTF_8))
@@ -107,27 +125,29 @@ object SoundprintMusicImportQueue {
             .put("artworkAccountId", artworkAccountId ?: JSONObject.NULL)
             .put("sourceUrl", sourceUrl ?: JSONObject.NULL)
             .put("uris", JSONArray().apply { uris.forEach { put(it.toString()) } })
-        temporary.writeText(payload.toString(), Charsets.UTF_8)
-        check(temporary.renameTo(destination)) { "Could not save the music import request." }
-
         val notifications = SoundprintImportNotifications(app)
-        notifications.queued(type)
+        val marker = File(directory, "$id.queued")
         try {
             val request = OneTimeWorkRequestBuilder<SoundprintMusicImportWorker>()
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Random.nextLong(15L, 31L), TimeUnit.SECONDS)
                 .setInputData(workDataOf(INPUT_REQUEST_ID to id.toString()))
                 .addTag(UNIQUE_WORK)
                 .build()
-            WorkManager.getInstance(app).enqueueUniqueWork(
-                UNIQUE_WORK,
-                ExistingWorkPolicy.APPEND_OR_REPLACE,
-                request
-            )
-            // Write the marker only after WorkManager accepts the request. If the worker
-            // completes before this write, the missing JSON request prevents stale reuse.
-            File(directory, "$id.queued").writeText("queued", Charsets.UTF_8)
+            temporary.outputStream().use {
+                it.write(payload.toString().toByteArray(Charsets.UTF_8))
+                it.fd.sync()
+            }
+            check(temporary.renameTo(destination)) { "Could not save the music import request." }
+            marker.writeText(request.id.toString(), Charsets.UTF_8)
+            notifications.queued(type)
+            // Only report queued after WorkManager has durably accepted the work.
+            manager.enqueueUniqueWork(UNIQUE_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request).result.get()
         } catch (error: Exception) {
+            temporary.delete()
             destination.delete()
-            notifications.failed(error.message ?: "Soundprint couldn't queue this music import.")
+            marker.delete()
+            notifications.dismiss()
+            notifications.failed("Soundprint couldn't queue this music import.")
             throw error
         }
         return id
@@ -153,7 +173,23 @@ class SoundprintMusicImportWorker(
     parameters: WorkerParameters
 ) : CoroutineWorker(context, parameters) {
 
-    private fun downloadAudioToMediaStore(rawUrl: String): Uri {
+    private class RetryableDownload : java.io.IOException("Music download was interrupted.")
+
+    private suspend fun downloadAudioToMediaStore(rawUrl: String, checkpoint: ImportMediaCheckpoint): Uri {
+        val job = currentCoroutineContext()
+        val resolver = applicationContext.contentResolver
+        fun publish(uri: Uri) {
+            job.ensureActive()
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                check(resolver.update(uri, values, null, null) == 1) { "Android could not publish this music file." }
+            }
+        }
+        checkpoint.read()?.let { ready ->
+            val existing = ready.uris.single()
+            publish(existing)
+            return existing
+        }
         val parsed = Uri.parse(rawUrl.trim())
         require(parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank() && parsed.userInfo == null) {
             "Use a direct HTTPS link to a supported audio file."
@@ -175,21 +211,24 @@ class SoundprintMusicImportWorker(
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
         }
-        val resolver = applicationContext.contentResolver
         val destination = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("Android could not create the imported audio file.")
         try {
             var currentUrl = initialUrl
             var downloaded = false
             for (redirectCount in 0..5) {
+                job.ensureActive()
                 val connection = currentUrl.openConnection() as HttpURLConnection
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 30_000
                 connection.instanceFollowRedirects = false
                 connection.setRequestProperty("User-Agent", "SoundPrint Android")
                 try {
-                    connection.connect()
-                    val responseCode = connection.responseCode
+                    val responseCode = runInterruptible {
+                        connection.connect()
+                        connection.responseCode
+                    }
+                    if (responseCode == 408 || responseCode == 429 || responseCode in 500..599) throw RetryableDownload()
                     if (responseCode in 300..399) {
                         require(redirectCount < 5) { "The audio link redirected too many times." }
                         val location = connection.getHeaderField("Location")
@@ -203,28 +242,33 @@ class SoundprintMusicImportWorker(
                         currentUrl = redirectedUrl
                         continue
                     }
-                    require(responseCode in 200..299) { "The audio link returned HTTP $responseCode." }
+                    require(responseCode == HttpURLConnection.HTTP_OK) { "The audio link returned HTTP $responseCode." }
                     val contentType = connection.contentType?.substringBefore(';')?.lowercase(Locale.ROOT).orEmpty()
                     require(contentType.startsWith("audio/") || contentType in setOf("application/octet-stream", "binary/octet-stream")) {
                         "That link does not appear to point directly to an audio file."
                     }
-                    require(connection.contentLengthLong <= 250L * 1024L * 1024L) { "Audio files must be 250 MB or smaller." }
-                    val output = resolver.openOutputStream(destination, "w")
-                        ?: throw IllegalStateException("Android could not open the imported audio file.")
+                    val expected = connection.contentLengthLong
+                    require(expected <= BoundedZipReader.MAX_ENTRY_BYTES) { "Audio files must be 250 MiB or smaller." }
                     var total = 0L
-                    connection.inputStream.use { input ->
-                        output.use { out ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                if (isStopped) throw CancellationException("Import cancelled.")
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                total += read
-                                require(total <= 250L * 1024L * 1024L) { "Audio files must be 250 MB or smaller." }
-                                out.write(buffer, 0, read)
+                    runInterruptible {
+                        connection.inputStream.use { input ->
+                            val output = resolver.openOutputStream(destination, "w")
+                                ?: throw IllegalStateException("Android could not open the imported audio file.")
+                            output.use { out ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    job.ensureActive()
+                                    if (isStopped) throw CancellationException("Import cancelled.")
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    total += read
+                                    require(total <= BoundedZipReader.MAX_ENTRY_BYTES) { "Audio files must be 250 MiB or smaller." }
+                                    out.write(buffer, 0, read)
+                                }
                             }
                         }
                     }
+                    if (expected >= 0L && expected != total) throw RetryableDownload()
                     require(total > 0L) { "The audio link returned an empty file." }
                     downloaded = true
                     break
@@ -233,22 +277,35 @@ class SoundprintMusicImportWorker(
                 }
             }
             require(downloaded) { "The audio link could not be downloaded." }
-            if (Build.VERSION.SDK_INT >= 29) {
-                resolver.update(destination, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
-            }
+            checkpoint.save(ImportMediaCheckpoint.Output(listOf(destination), 0))
+            publish(destination)
             return destination
         } catch (error: Exception) {
-            resolver.delete(destination, null, null)
+            checkpoint.clear()
+            try {
+                resolver.delete(destination, null, null)
+            } catch (cleanup: Exception) {
+                error.addSuppressed(cleanup)
+            }
             throw error
         }
     }
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) { runImport() }
+
+    private suspend fun runImport(): Result {
         // Workers may be the first process component after a reboot; restore the durable grant.
         SoundprintProGate.restoreCached(applicationContext)
         val requestId = inputData.getString(SoundprintMusicImportQueue.INPUT_ID)
             ?: return Result.failure()
+        if (runCatching { UUID.fromString(requestId).toString() }.getOrNull() != requestId) return Result.failure()
         val requestFile = SoundprintMusicImportQueue.requestFile(applicationContext, requestId)
+        val checkpointDir = File(requestFile.parentFile, "$requestId.outputs")
+        fun finishRequest() {
+            requestFile.delete()
+            File(requestFile.parentFile, "$requestId.queued").delete()
+            checkpointDir.deleteRecursively()
+        }
         val notifications = SoundprintImportNotifications(applicationContext)
         val telemetrySpan = SoundprintTelemetry.startSpan("library.import")
 
@@ -291,6 +348,7 @@ class SoundprintMusicImportWorker(
                             }
                         }
                     }.getOrElse {
+                        if (it is CancellationException) throw it
                         // A timeout/offline failure must not erase a previously verified permission.
                         SoundprintProGate.hasVerifiedProAccess()
                     }
@@ -328,7 +386,7 @@ class SoundprintMusicImportWorker(
                 notifications.update(progress)
                 setProgressAsync(workDataOf(
                     SoundprintMusicImportQueue.PROGRESS_STAGE to progress.stage,
-                    SoundprintMusicImportQueue.PROGRESS_TITLE to progress.currentTitle,
+                    SoundprintMusicImportQueue.PROGRESS_TITLE to progress.currentTitle.take(256),
                     SoundprintMusicImportQueue.PROGRESS_TOTAL to progress.total,
                     SoundprintMusicImportQueue.PROGRESS_VISITED to progress.visited,
                     SoundprintMusicImportQueue.PROGRESS_IMPORTED to progress.imported,
@@ -339,12 +397,23 @@ class SoundprintMusicImportWorker(
             }
             val result = when (type) {
                 "folder" -> repository.importTree(uris.single(), useCustomArtwork, publishProgress)
-                "files" -> repository.importFiles(uris, useCustomArtwork, publishProgress)
+                "files" -> repository.importQueuedFiles(uris, useCustomArtwork, checkpointDir, publishProgress)
                 "url" -> {
-                    val downloaded = downloadAudioToMediaStore(sourceUrl!!)
+                    val downloaded = try {
+                        SoundprintLimits.withNetwork(timeoutMillis = 600_000L) {
+                            downloadAudioToMediaStore(requireNotNull(sourceUrl), ImportMediaCheckpoint(checkpointDir, 0))
+                        }
+                    } catch (timeout: TimeoutCancellationException) {
+                        currentCoroutineContext().ensureActive()
+                        throw RetryableDownload()
+                    }
                     repository.importFiles(listOf(downloaded), useCustomArtwork, publishProgress)
                 }
                 else -> throw IllegalArgumentException("Unknown music import type.")
+            }
+            currentCoroutineContext().ensureActive()
+            if (result.errorCount > 0 && result.imported + result.updated == 0) {
+                throw IllegalStateException("No selected songs could be imported.")
             }
             notifications.complete(result)
             if (result.imported > 0 || result.updated > 0) {
@@ -352,14 +421,13 @@ class SoundprintMusicImportWorker(
                 // notify the in-process player screens that track artwork may have changed.
                 MusicLibraryManager.getInstance(applicationContext).notifyLibraryImported()
             }
-            requestFile.delete()
-            File(requestFile.parentFile, "$requestId.queued").delete()
+            finishRequest()
             Result.success(
                 Data.Builder()
                     .putInt("imported", result.imported)
                     .putInt("updated", result.updated)
                     .putInt("skipped", result.skipped)
-                    .putInt("errors", result.errors.size)
+                    .putInt("errors", result.errorCount)
                     .build()
             )
         } catch (cancelled: CancellationException) {
@@ -367,12 +435,24 @@ class SoundprintMusicImportWorker(
             notifications.dismiss()
             throw cancelled
         } catch (error: Exception) {
-            telemetrySpan?.recordException(error)
+            currentCoroutineContext().ensureActive()
+            // Provider messages and download failures can include signed URLs, file
+            // names and paths. Do not place them in telemetry, WorkManager or alerts.
             telemetrySpan?.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR)
-            requestFile.delete()
-            File(requestFile.parentFile, "$requestId.queued").delete()
-            notifications.failed(error.message ?: "Soundprint couldn't finish importing your music.")
-            Result.failure(workDataOf("error" to (error.message ?: "Music import failed.")))
+            val transient = error is RetryableDownload || error is java.net.SocketException ||
+                error is java.net.SocketTimeoutException || error is java.net.UnknownHostException
+            if (transient && runAttemptCount < 2) {
+                Result.retry()
+            } else {
+                finishRequest()
+                val reason = when {
+                    error is SecurityException -> "Music access was lost. Select the file or folder again."
+                    transient -> "Download interrupted. Check your connection and try again."
+                    else -> "Music import failed. Check the selected audio, archive limits and available space."
+                }
+                notifications.failed(reason)
+                Result.failure(workDataOf("error" to reason))
+            }
         } finally {
             telemetrySpan?.end()
         }

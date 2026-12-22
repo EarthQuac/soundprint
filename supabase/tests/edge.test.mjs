@@ -1,0 +1,212 @@
+// Execute the actual handlers with a mocked SDK boundary. No network or real credentials.
+import test, { beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import worker from "../../cloudflare/worker.js";
+
+const account = "10000000-0000-4000-8000-000000000001";
+const session = "20000000-0000-4000-8000-000000000001";
+const user = { id: account, email: "test@example.invalid", email_confirmed_at: "2026-01-01T00:00:00Z" };
+const token = (sub = account, session_id = session) =>
+  "header." + Buffer.from(JSON.stringify({ sub, session_id })).toString("base64url") + ".signature";
+const verify = { action: "verify", email: user.email, token: "123456" };
+const deletion = { action: "delete", confirmation: "SOUNDPRINT/DELETE" };
+const snapshots = {
+  founder_offer_enabled: true, founder_capacity: 100, founder_remaining: 27,
+  has_pro: true, source: "founder", expires_at: null, server_now: "2026-12-18T10:30:00Z",
+};
+
+let sdk, calls, handler, options;
+globalThis.Deno = {
+  env: { get: name => name === "SUPABASE_URL" ? "https://unit.invalid" : "test-only" },
+  serve: fn => { handler = fn; },
+};
+globalThis.createMockClient = (_url, _key, opts) => {
+  options = opts;
+  return sdk;
+};
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "npm:@supabase/supabase-js@2.120.1") {
+      return { shortCircuit: true, url: "data:text/javascript,export const createClient = globalThis.createMockClient" };
+    }
+    return next(specifier, context);
+  },
+});
+await import("../functions/delete-account/index.ts");
+const remove = handler;
+await import("../functions/soundprint-pro/index.ts");
+const pro = handler;
+await import("../functions/request-password-reset/index.ts");
+const reset = handler;
+const { perMinute } = await import("../functions/_shared/request.ts");
+
+beforeEach(() => {
+  calls = [];
+  sdk = {
+    auth: {
+      getUser: async () => ({ data: { user } }),
+      verifyOtp: async () => { calls.push("otp"); return { data: { user, session: {} } }; },
+      signOut: async ({ scope }) => { calls.push("cleanup:" + scope); return {}; },
+      resetPasswordForEmail: async () => { calls.push("reset"); return {}; },
+      admin: { deleteUser: async id => { calls.push("delete:" + id); return {}; } },
+    },
+    rpc: async (fn, args) => {
+      calls.push([fn, args]);
+      switch (fn) {
+        case "authorize_soundprint_action": return { data: "allowed" };
+        case "get_soundprint_pro_status": return { data: snapshots };
+        case "consume_password_reset_rate_limit": return { data: true };
+        case "claim_soundprint_founder_access": return { data: { claimed: true } };
+        default: throw new Error("Unexpected RPC");
+      }
+    },
+  };
+});
+
+const send = (run, body, jwt = token(), extra = {}) => run(new Request("https://unit.invalid", {
+  method: "POST", body: JSON.stringify(body),
+  headers: { "Content-Type": "application/json", ...(jwt && { Authorization: "Bearer " + jwt }) },
+  ...extra,
+}));
+
+test("all endpoints reject invalid JSON, content types, malformed UTF-8 and streamed overflow", async () => {
+  for (const fn of [pro, reset, remove]) {
+    for (const payload of [null, false, [], "hello"]) assert.equal((await send(fn, payload)).status, 400);
+    assert.equal((await send(fn, {}, null, { body: "{" })).status, 400);
+    assert.equal((await send(fn, {}, null, { body: Uint8Array.of(0xff) })).status, 400);
+    assert.equal((await send(fn, {}, null, { headers: { "Content-Type": "text/plain" } })).status, 415);
+    const stream = new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array(4096)); c.enqueue(new Uint8Array(1)); c.close(); },
+    });
+    const result = await send(fn, {}, null, { body: stream, duplex: "half" });
+    assert.equal(result.status, 413);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.equal((await fn(new Request("https://unit.invalid"))).status, 405);
+    assert.equal((await fn(new Request("https://unit.invalid", { method: "OPTIONS" }))).status, 200);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("public availability only exposes totals, authenticated status only exposes personal fields", async () => {
+  const availability = await send(pro, { action: "founder-availability", p_user_id: account }, null);
+  assert.deepEqual(await availability.json(), {
+    ok: true, availability: { founder_offer_enabled: true, founder_capacity: 100, founder_remaining: 27 },
+  });
+  assert.equal(calls[0][1].p_user_id, null);
+  assert.equal((await send(pro, { action: "status" }, null)).status, 401);
+  const status = await send(pro, { action: "status", user_id: "wrong" });
+  assert.deepEqual(await status.json(), {
+    ok: true, status: { has_pro: true, source: "founder", expires_at: null, server_now: snapshots.server_now },
+  });
+  assert.equal(calls.at(-1)[1].p_user_id, account);
+  assert.equal(options.auth.persistSession, false);
+  assert.equal(options.auth.autoRefreshToken, false);
+});
+
+test("invalid status is unavailable, never a fabricated free entitlement or empty offer", async () => {
+  sdk.rpc = async name => ({ data: name === "authorize_soundprint_action" ? "allowed" : {} });
+  for (const action of ["status", "founder-availability", "claim-founder"]) {
+    assert.equal((await send(pro, { action })).status, 503);
+  }
+});
+
+test("reject changed session, malformed token, unverified identity and account spoofing", async () => {
+  for (const bad of [null, "invalid", token("someone-else"), token(account, "bad"), "a".repeat(9000)]) {
+    assert.equal((await send(remove, deletion, bad)).status, 401);
+    assert.equal((await send(pro, { action: "claim-founder" }, bad)).status, 401);
+  }
+  sdk.auth.getUser = async () => ({ data: { user: { ...user, email_confirmed_at: null } } });
+  assert.equal((await send(pro, { action: "claim-founder" })).status, 403);
+  assert.equal((await send(remove, verify)).status, 403);
+  assert.deepEqual(calls, []);
+});
+
+test("provider outages don't masquerade as invalid sessions", async () => {
+  sdk.auth.getUser = async () => ({ data: { user: null }, error: { status: 503 } });
+  assert.equal((await send(pro, { action: "status" })).status, 503);
+  assert.equal((await send(remove, deletion)).status, 503);
+});
+
+test("rate limits stop claims, verification, deletion and recovery before mutation", async () => {
+  sdk.rpc = async name => ({ data: name === "consume_password_reset_rate_limit" ? false : "rate_limited" });
+  for (const [fn, payload] of [[pro, { action: "claim-founder" }], [remove, verify], [remove, deletion], [reset, { email: user.email }]]) {
+    assert.equal((await send(fn, payload)).status, 429);
+  }
+  assert.deepEqual(calls, []);
+  const admit = perMinute(2);
+  assert.deepEqual([admit(), admit(), admit()], [true, true, false]);
+});
+
+test("claim never accepts client-selected identity", async () => {
+  const response = await send(pro, { action: "claim-founder", user_id: "other" });
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls.at(-1), ["claim_soundprint_founder_access", { p_user_id: account }]);
+});
+
+test("OTP verification binds account and session, closes the temporary session, then records the proof", async () => {
+  assert.equal((await send(remove, { ...verify, email: "wrong@example.invalid" })).status, 403);
+  assert.equal((await send(remove, { ...verify, token: "1234" })).status, 400);
+  const response = await send(remove, verify);
+  assert.deepEqual(await response.json(), { success: true, verified: true, expires_in_seconds: 600 });
+  assert.deepEqual(calls.map(c => typeof c === "string" ? c : c[1].p_action), ["verify", "otp", "cleanup:local", "record"]);
+  for (const [, args] of calls.filter(Array.isArray)) {
+    assert.equal(args.p_session_id, session);
+    assert.equal(args.p_user_id, account);
+    assert.match(args.p_email_hash, /^[0-9a-f]{64}$/);
+  }
+});
+
+test("mismatched OTP account and absent proof cannot delete", async () => {
+  sdk.auth.verifyOtp = async () => ({ data: { user: { ...user, id: "other" }, session: {} } });
+  assert.equal((await send(remove, verify)).status, 400);
+  assert.equal(calls.length, 2);
+  assert.equal((await send(remove, { action: "delete", confirmation: "yes" })).status, 400);
+  sdk.rpc = async () => ({ data: "verification_required" });
+  assert.equal((await send(remove, deletion)).status, 401);
+  assert.equal(calls.length, 2);
+});
+
+test("only successful proof consumption permits delete; never claim deletion after failure", async () => {
+  const response = await send(remove, { ...deletion, user_id: "other" });
+  assert.equal((await response.json()).success, true);
+  assert.equal(calls[0][1].p_action, "delete");
+  assert.equal(calls[1], "delete:" + account);
+  sdk.auth.admin.deleteUser = async () => ({ error: { message: "private detail" } });
+  const failed = await send(remove, deletion);
+  assert.equal(failed.status, 503);
+  assert.doesNotMatch(await failed.text(), /private detail|success/);
+});
+
+test("recovery admission uses a keyed hash, reports provider failure and never echoes details", async () => {
+  assert.equal((await send(reset, { email: "invalid" })).status, 400);
+  assert.equal((await send(reset, { email: user.email })).status, 200);
+  assert.match(calls[0][1].p_email_hash, /^[0-9a-f]{64}$/);
+  assert.equal(calls[1], "reset");
+  sdk.auth.resetPasswordForEmail = async () => ({ error: { message: user.email } });
+  const failed = await send(reset, { email: user.email });
+  assert.equal(failed.status, 503);
+  assert.doesNotMatch(await failed.text(), /sent|example.invalid/);
+});
+
+test("cancellation interrupts an unfinished upload and releases all eight isolate slots", async () => {
+  const controller = new AbortController();
+  const blocked = Array.from({ length: 8 }, () => send(remove, {}, null, {
+    body: new ReadableStream({}), signal: controller.signal, duplex: "half",
+  }));
+  assert.equal((await send(remove, verify)).status, 429);
+  controller.abort();
+  for (const response of await Promise.all(blocked)) assert.equal(response.status, 504);
+  assert.equal((await send(remove, verify)).status, 200);
+});
+
+test("web deletion uses a pinned dependency and checks server proof before confirmation", async () => {
+  const response = await worker.fetch(new Request("https://unit.invalid/account-deletion"),
+    { SUPABASE_URL: "https://auth.invalid", SUPABASE_PUBLISHABLE_KEY: "test-only" });
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /supabase-js@2\.120\.1"/);
+  assert.match(html, /proof\?\.verified !== true/);
+  assert.match(html, /proof\?\.expires_in_seconds !== 600/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});

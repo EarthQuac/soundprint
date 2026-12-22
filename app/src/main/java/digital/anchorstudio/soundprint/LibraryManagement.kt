@@ -8,6 +8,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -130,7 +131,7 @@ data class SmartPlaylistContext(
 
 private const val RECYCLE_BIN_RETENTION_MS=30L*24L*60L*60L*1000L
 
-private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(context.applicationContext,"soundprint_library_management.db",null,3) {
+private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(context.applicationContext,"soundprint_library_management.db",null,4) {
     private val backupTables = listOf(
         "history_events", "managed_playlists", "managed_playlist_tracks", "smart_playlists", "recycle_bin",
         "rediscovery_sessions", "rediscovery_session_tracks", "rediscovery_daily_state", "rediscovery_meta"
@@ -151,6 +152,7 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         db.execSQL("CREATE TABLE recycle_bin(track_id TEXT PRIMARY KEY,removed_at INTEGER NOT NULL,reason TEXT NOT NULL)")
         db.execSQL("CREATE INDEX recycle_bin_time_idx ON recycle_bin(removed_at DESC)")
         createRediscoverySchema(db)
+        createHistoryIndexes(db)
     }
     override fun onUpgrade(db:SQLiteDatabase,oldVersion:Int,newVersion:Int) {
         if (oldVersion < 2) {
@@ -161,6 +163,14 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
             db.execSQL("CREATE INDEX history_owner_sync_idx ON history_events(owner_user_id,synced)")
         }
         if (oldVersion < 3) createRediscoverySchema(db)
+        if (oldVersion < 4) createHistoryIndexes(db)
+    }
+
+    private fun createHistoryIndexes(db:SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS history_routine_idx ON history_events(track_id,timestamp,id) WHERE event_type='LISTEN'")
+        db.execSQL("CREATE INDEX IF NOT EXISTS history_page_idx ON history_events(timestamp DESC,id DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS managed_membership_idx ON managed_playlist_tracks(track_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS rediscovery_track_idx ON rediscovery_session_tracks(track_id)")
     }
 
     private fun createRediscoverySchema(db:SQLiteDatabase) {
@@ -193,12 +203,12 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         c.getLong(c.getColumnIndexOrThrow("duration_ms")),c.getString(c.getColumnIndexOrThrow("sync_id")),
         c.getString(c.getColumnIndexOrThrow("owner_user_id")),c.getInt(c.getColumnIndexOrThrow("synced"))!=0
     )
-    fun pendingHistory(userId:String,limit:Int=500):List<LibraryHistoryEvent> =
-        readableDatabase.rawQuery("SELECT * FROM history_events WHERE owner_user_id=? AND synced=0 ORDER BY timestamp,id LIMIT ?",arrayOf(userId,limit.coerceIn(1,1000).toString())).use { c -> buildList { while(c.moveToNext()) add(readHistoryRow(c)) } }
+    fun pendingHistory(userId:String,limit:Int=SoundprintLimits.BATCH_SIZE):List<LibraryHistoryEvent> =
+        readableDatabase.rawQuery("SELECT * FROM history_events WHERE owner_user_id=? AND synced=0 ORDER BY timestamp,id LIMIT ?",arrayOf(userId,limit.coerceIn(1,SoundprintLimits.MAX_BATCH_SIZE).toString())).use { c -> buildList { while(c.moveToNext()) add(readHistoryRow(c)) } }
     fun markHistorySynced(syncIds:List<String>) {
         if(syncIds.isEmpty()) return
         val db=writableDatabase;db.beginTransaction()
-        try { syncIds.chunked(400).forEach { batch -> db.execSQL("UPDATE history_events SET synced=1 WHERE sync_id IN (${batch.joinToString(",") { "?" }})",batch.toTypedArray()) };db.setTransactionSuccessful() }
+        try { syncIds.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch -> db.execSQL("UPDATE history_events SET synced=1 WHERE sync_id IN (${batch.joinToString(",") { "?" }})",batch.toTypedArray()) };db.setTransactionSuccessful() }
         finally { db.endTransaction() }
     }
     fun markHistoryPending(userId:String) {
@@ -221,14 +231,70 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    fun history(limit:Int=100,trackId:String?=null):List<LibraryHistoryEvent> {
-        val sql=if(trackId==null) "SELECT * FROM history_events ORDER BY timestamp DESC,id DESC LIMIT ?" else "SELECT * FROM history_events WHERE track_id=? ORDER BY timestamp DESC,id DESC LIMIT ?"
-        val args=if(trackId==null) arrayOf(limit.coerceIn(1,10000).toString()) else arrayOf(trackId,limit.coerceIn(1,10000).toString())
-        return readableDatabase.rawQuery(sql,args).use { c -> buildList { while(c.moveToNext()) add(readHistoryRow(c)) } }
+    fun historyPage(before: LibraryHistoryEvent?, limit: Int, trackId: String? = null): List<LibraryHistoryEvent> {
+        val args = mutableListOf<String>()
+        val where = buildString {
+            if (trackId != null) {
+                append(" AND track_id=?")
+                args += trackId
+            }
+            if (before != null) {
+                append(" AND timestamp<=? AND (timestamp<? OR id<?)")
+                args += before.timestamp.toString()
+                args += before.timestamp.toString()
+                args += before.id.toString()
+            }
+        }
+        args += limit.coerceIn(1, SoundprintLimits.MAX_BATCH_SIZE).toString()
+        return readableDatabase.rawQuery(
+            "SELECT * FROM history_events WHERE 1=1$where ORDER BY timestamp DESC,id DESC LIMIT ?",
+            args.toTypedArray()
+        ).use { c -> buildList { while(c.moveToNext()) add(readHistoryRow(c)) } }
     }
-    /** Whole history, oldest first, for recaps (history() is capped at 10,000 rows). */
-    fun allHistory():List<LibraryHistoryEvent> =
-        readableDatabase.rawQuery("SELECT * FROM history_events ORDER BY timestamp ASC,id ASC",null).use { c -> buildList { while(c.moveToNext()) add(readHistoryRow(c)) } }
+
+    /** Rows for just one active song batch, oldest first within each track. */
+    fun routineListeningPage(
+        trackIds: List<String>, since: Long, until: Long, after: LibraryHistoryEvent?, limit: Int
+    ): List<LibraryHistoryEvent> {
+        if (trackIds.isEmpty()) return emptyList()
+        require(trackIds.size <= SoundprintLimits.MAX_BATCH_SIZE)
+        val marks = trackIds.joinToString(",") { "?" }
+        val args = trackIds.toMutableList()
+        args += since.toString()
+        args += until.toString()
+        val seek = if (after == null) "" else {
+            args += after.trackId
+            args += after.trackId
+            args += after.timestamp.toString()
+            args += after.timestamp.toString()
+            args += after.id.toString()
+            " AND track_id>=? AND (track_id>? OR timestamp>? OR (timestamp=? AND id>?))"
+        }
+        args += limit.coerceIn(1, SoundprintLimits.MAX_BATCH_SIZE).toString()
+        return readableDatabase.rawQuery(
+            """SELECT * FROM history_events
+               WHERE event_type='LISTEN' AND track_id IN ($marks)
+                 AND timestamp BETWEEN ? AND ?$seek
+               ORDER BY track_id,timestamp,id LIMIT ?""",
+            args.toTypedArray()
+        ).use { c -> buildList { while(c.moveToNext()) add(readHistoryRow(c)) } }
+    }
+
+    /** Legacy list consumers can request more than one page without silently losing records. */
+    fun history(limit:Int=SoundprintLimits.BATCH_SIZE,trackId:String?=null):List<LibraryHistoryEvent> = buildList {
+        var remaining = limit.coerceAtLeast(1)
+        var before: LibraryHistoryEvent? = null
+        while (remaining > 0) {
+            val size = minOf(remaining, SoundprintLimits.BATCH_SIZE)
+            val page = historyPage(before, size, trackId)
+            addAll(page)
+            if (page.size < size) break
+            before = page.last()
+            remaining -= page.size
+        }
+    }
+    /** Recaps require the complete timeline, oldest first. */
+    fun allHistory():List<LibraryHistoryEvent> = history(Int.MAX_VALUE).asReversed()
     fun stats():Map<String,LibraryListeningStats> {
         val result=linkedMapOf<String,LibraryListeningStats>()
         readableDatabase.rawQuery("""SELECT track_id,SUM(CASE WHEN event_type='PLAY' THEN 1 ELSE 0 END),
@@ -429,12 +495,18 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    fun removeTrackReferences(trackId:String) {
+    fun removeTrackReferences(trackId:String) = removeTrackReferences(listOf(trackId))
+    fun removeTrackReferences(trackIds:List<String>) {
+        if (trackIds.isEmpty()) return
         val db=writableDatabase;db.beginTransaction()
         try {
-            db.delete("history_events","track_id=?",arrayOf(trackId))
-            db.delete("managed_playlist_tracks","track_id=?",arrayOf(trackId))
-            db.delete("rediscovery_session_tracks","track_id=?",arrayOf(trackId))
+            trackIds.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
+                val selection = "track_id IN (${batch.joinToString(",") { "?" }})"
+                val args = batch.toTypedArray()
+                db.delete("history_events",selection,args)
+                db.delete("managed_playlist_tracks",selection,args)
+                db.delete("rediscovery_session_tracks",selection,args)
+            }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
@@ -494,7 +566,7 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         try {
             db.delete("managed_playlist_tracks","track_id=?",arrayOf(trackId))
             val existingPlaylists=if(memberships.isEmpty()) emptySet() else {
-                memberships.keys.toList().chunked(900).flatMap { batch ->
+                memberships.keys.asSequence().chunked(SoundprintLimits.BATCH_SIZE).flatMap { batch ->
                     val placeholders=batch.joinToString(",") { "?" }
                     db.rawQuery("SELECT id FROM managed_playlists WHERE id IN ($placeholders)",batch.toTypedArray()).use { cursor ->
                         buildList { while(cursor.moveToNext()) add(cursor.getString(0)) }
@@ -580,29 +652,10 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
     }
     fun deleteSmartPlaylist(id:String) { writableDatabase.delete("smart_playlists","id=? AND preset=0",arrayOf(id)) }
 
-    fun exportBackupTables():JSONObject = JSONObject().apply {
-        backupTables.forEach { table ->
-            val rows = JSONArray()
-            readableDatabase.rawQuery("SELECT * FROM $table", null).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val row = JSONObject()
-                    cursor.columnNames.forEachIndexed { index, name ->
-                        val value: Any? = when (cursor.getType(index)) {
-                            android.database.Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
-                            android.database.Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(index)
-                            android.database.Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(index)
-                            else -> cursor.getString(index)
-                        }
-                        row.put(name, value ?: JSONObject.NULL)
-                    }
-                    rows.put(row)
-                }
-            }
-            put(table, rows)
-        }
-    }
+    fun writeBackupTables(writer:java.io.Writer, scope:LibraryBackupScope, recycled:Set<String>) =
+        readableDatabase.writeLibraryTables(writer,backupTables,scope,recycled)
 
-    fun restoreBackupTables(tables:JSONObject, replaceExisting:Boolean):Int {
+    fun restoreBackupTables(tables:JSONObject, replaceExisting:Boolean, internalUndo:Boolean = false):Int {
         val db = writableDatabase
         var restored = 0
         db.beginTransaction()
@@ -626,6 +679,21 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
                             is Long -> values.put(key, value)
                             is Double -> values.put(key, value)
                             else -> values.put(key, value.toString())
+                        }
+                    }
+                    if (table == "history_events") {
+                        require(row.getString("event_type") in HistoryEventType.entries.map { it.name }) {
+                            "Backup contains an invalid history event."
+                        }
+                        if (!internalUndo) {
+                            // A file cannot authorize background uploads for any account.
+                            values.put("synced",1)
+                        }
+                        if (!replaceExisting && !row.isNull("sync_id") && row.getString("sync_id").isNotBlank()) {
+                            // Row IDs are local, whereas sync IDs identify the same event across devices.
+                            values.remove("id")
+                            if (db.insertWithOnConflict(table,null,values,SQLiteDatabase.CONFLICT_IGNORE) != -1L) restored++
+                            continue
                         }
                     }
                     check(db.insertWithOnConflict(table, null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
@@ -734,13 +802,16 @@ class MusicLibraryManager(context:Context) {
 
     fun allSongs(query:String="",sort:TrackSort=TrackSort.TITLE,ascending:Boolean=true)=repository.tracks(query,sort,ascending)
     fun tracksByIds(ids:List<String>) = repository.tracksByIds(ids)
+    fun activeTracksByIds(ids:List<String>) = repository.activeTracksByIds(ids)
+    fun trackPage(afterId:String? = null, limit:Int = SoundprintLimits.BATCH_SIZE) = repository.trackPage(afterId,limit)
+    fun trackCount():Int = repository.count()
     fun recentlyPlayed(limit:Int=50)=repository.recentlyPlayed(limit)
     fun song(id:String)=repository.track(id)
-    suspend fun ensureArtwork(id:String):MusicTrack? {
+    suspend fun ensureArtwork(id:String):MusicTrack? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val previousArtwork = repository.track(id)?.artworkUri
         val loaded = repository.ensureArtwork(id)
         if (loaded?.artworkUri != previousArtwork) notifyArtworkChanged()
-        return loaded
+        loaded
     }
     // Bumped whenever artwork is added or removed in bulk, so players showing a song that is already
     // playing can reload its cover immediately instead of waiting for the next track.
@@ -753,23 +824,22 @@ class MusicLibraryManager(context:Context) {
     private fun notifyMetadataChanged() { metadataRevisionState.value = metadataRevisionState.value + 1 }
     private fun notifyHistoryChanged() { historyRevisionState.value = historyRevisionState.value + 1 }
     private val artworkChangeMutex = kotlinx.coroutines.sync.Mutex()
-    // Bulk artwork changes must finish even if the screen that started them closes part-way
-    // (leaving Settings used to cancel the loop after a few songs), and they run one at a time
-    // so switching Custom artwork off and on quickly cannot interleave.
+    // Settings uses the app scope to survive tab changes. Keep the actual owner cancellable
+    // and serialize mutations so switching Custom artwork off and on cannot interleave.
     suspend fun setCustomArtworkEnabled(enabled:Boolean):Int =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val changed = artworkChangeMutex.withLock { repository.setCustomArtworkEnabled(enabled) }
             artworkRevisionState.value=artworkRevisionState.value+1
             changed
         }
     suspend fun migrateBundledArtworkUris():Int =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val changed = artworkChangeMutex.withLock { repository.migrateBundledArtworkUris() }
             if (changed > 0) artworkRevisionState.value=artworkRevisionState.value+1
             changed
         }
     suspend fun repairMissingArtwork():Int =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val changed = artworkChangeMutex.withLock { repository.repairMissingArtwork() }
             if (changed > 0) artworkRevisionState.value=artworkRevisionState.value+1
             changed
@@ -795,11 +865,13 @@ class MusicLibraryManager(context:Context) {
             val json = JSONObject(raw)
             json.keys().asSequence().associateWith { json.getString(it) }
         }.getOrDefault(emptyMap())
-        return tracks.mapNotNull { track ->
-            val corrected = corrections[track.id]
-            val moodId = corrected ?: clapMoodProfile(track)?.primaryMood?.id
-            SoundprintMood.entries.firstOrNull { it.id == moodId }?.title
-        }.distinct().take(4)
+        return tracks.asSequence().chunked(SoundprintLimits.BATCH_SIZE).flatMap { batch ->
+            val profiles = clapMoodProfiles(batch)
+            batch.mapNotNull { track ->
+                val moodId = corrections[track.id] ?: profiles[track.id]?.primaryMood?.id
+                SoundprintMood.entries.firstOrNull { it.id == moodId }?.title
+            }
+        }.distinct().take(4).toList()
     }
     fun saveClapMoodProfile(track:MusicTrack,scores:Map<String,Float>,embedding:FloatArray) =
         repository.saveClapMoodProfile(track,CLAP_PROFILE_VERSION,scores,embedding,CLAP_MODEL_VERSION)
@@ -808,6 +880,8 @@ class MusicLibraryManager(context:Context) {
     fun clapAudioEmbedding(track:MusicTrack):FloatArray? =
         repository.clapAudioEmbedding(track,CLAP_MODEL_VERSION)
             ?: repository.clapAudioEmbedding(track,CLAP_LEGACY_AUDIO_EMBEDDING_VERSION)
+    fun clapAudioEmbeddings(tracks:List<MusicTrack>):Map<String,FloatArray> =
+        repository.clapAudioEmbeddings(tracks,CLAP_MODEL_VERSION,CLAP_LEGACY_AUDIO_EMBEDDING_VERSION)
     fun clapAudioEmbeddings():Map<String,FloatArray> =
         repository.clapAudioEmbeddings(CLAP_MODEL_VERSION)
     fun clapAudioEmbeddingTrackIds():Set<String> =
@@ -818,14 +892,11 @@ class MusicLibraryManager(context:Context) {
     fun forEachClapMoodProfile(action:(MusicTrack,ClapMoodProfile)->Unit):Int =
         repository.forEachClapMoodProfile(CLAP_PROFILE_VERSION,action)
     fun clearClapMoodProfile(trackId:String) = repository.clearClapMoodProfile(trackId)
-    fun clapMoodProfiles(tracks:List<MusicTrack> = repository.tracks()):Map<String,ClapMoodProfile> {
-        if (tracks.isEmpty()) return emptyMap()
-        val requestedIds = tracks.asSequence().map { it.id }.toHashSet()
-        val profiles = LinkedHashMap<String,ClapMoodProfile>()
-        repository.forEachClapMoodProfile(CLAP_PROFILE_VERSION) { track, profile ->
-            if (track.id in requestedIds) profiles[track.id] = profile
-        }
-        return profiles
+    fun clearClapMoodProfiles(trackIds:List<String>) = repository.clearClapMoodProfiles(trackIds)
+    fun clapMoodProfiles(tracks:List<MusicTrack>):Map<String,ClapMoodProfile> =
+        repository.clapMoodProfiles(tracks,CLAP_PROFILE_VERSION)
+    fun clapMoodProfiles():Map<String,ClapMoodProfile> = buildMap {
+        forEachClapMoodProfile { track, profile -> put(track.id, profile) }
     }
     fun clapAudioRuleProfiles(tracks:List<MusicTrack> = repository.tracks()):Map<String,AudioRuleProfile> {
         val result = clapMoodProfiles(tracks).mapValues { (_, profile) ->
@@ -937,7 +1008,7 @@ class MusicLibraryManager(context:Context) {
     /** Refresh file identity data after Audio Tag Editor rewrites the tag container. */
     fun addTaggedCopyToLibrary(track: MusicTrack) {
         require(track.uri.isNotBlank()) { "The saved copy has no file location." }
-        require(repository.tracks().none { it.uri == track.uri }) { "This audio copy is already in your Soundprint library." }
+        require(repository.trackByUri(track.uri) == null) { "This audio copy is already in your Soundprint library." }
         repository.upsert(track)
         notifyMetadataChanged()
         notifyArtworkChanged()
@@ -1049,7 +1120,7 @@ class MusicLibraryManager(context:Context) {
             rediscoveryRevisionState.value = rediscoveryRevisionState.value + 1
         }
     }
-    fun pendingListeningEvents(userId:String,limit:Int=500)=state.pendingHistory(userId,limit)
+    fun pendingListeningEvents(userId:String,limit:Int=SoundprintLimits.BATCH_SIZE)=state.pendingHistory(userId,limit)
     fun markListeningEventsSynced(syncIds:List<String>)=state.markHistorySynced(syncIds)
     fun mergeRemoteListeningEvent(event:LibraryHistoryEvent) = mergeRemoteListeningEvents(listOf(event))
     fun mergeRemoteListeningEvents(events:List<LibraryHistoryEvent>) {
@@ -1063,7 +1134,13 @@ class MusicLibraryManager(context:Context) {
     }
     fun trackHistory(id:String,limit:Int=100)=state.history(limit,id)
     fun listeningStats()=state.stats()
-    fun listeningEvents(limit:Int=10000)=state.history(limit.coerceIn(1,10000))
+    fun listeningEvents(limit:Int=10000)=state.history(limit)
+    fun listeningEventPage(before:LibraryHistoryEvent? = null,limit:Int=SoundprintLimits.BATCH_SIZE) =
+        state.historyPage(before,limit)
+    fun routineListeningPage(
+        trackIds: List<String>, since: Long, until: Long, after: LibraryHistoryEvent? = null,
+        limit: Int = SoundprintLimits.BATCH_SIZE
+    ) = state.routineListeningPage(trackIds,since,until,after,limit)
     fun allListeningEvents():List<LibraryHistoryEvent> = state.allHistory()
     fun clearListeningHistory() {
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
@@ -1074,7 +1151,7 @@ class MusicLibraryManager(context:Context) {
             notifyMetadataChanged()
             notifyHistoryChanged()
             if(owner!=null) {
-                accountPreferences.edit().putBoolean("listening_stats_clear_cloud_$owner",true).apply()
+                ListeningStatsSync.requestReset(appContext, owner)
                 runCatching { ListeningStatsSync.enqueue(appContext,owner) }
             }
         }
@@ -1083,16 +1160,22 @@ class MusicLibraryManager(context:Context) {
         val root = JSONObject(readLibraryBackup(input).toString(Charsets.UTF_8))
         val tables = root.optJSONObject("tables") ?: JSONObject()
         val management = root.optJSONObject("managementTables") ?: JSONObject()
-        // Restore only the event rows and play counters cleared by Clear History.
-        // Song metadata, playlists, sources, favourites and unrelated library records are untouched.
-        repository.restoreListeningStatsUndoRows(tables.optJSONArray("tracks") ?: JSONArray())
-        state.restoreBackupTables(management, replaceExisting = false)
-        notifyMetadataChanged()
-        notifyHistoryChanged()
-        val owner = activeStatsUserId() ?: return
-        state.markHistoryPending(owner)
-        accountPreferences.edit().remove("listening_stats_clear_cloud_$owner").apply()
-        runCatching { ListeningStatsSync.enqueue(appContext, owner) }
+        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            // Restore only the event rows and play counters cleared by Clear History.
+            // Song metadata, playlists, sources, favourites and unrelated library records are untouched.
+            repository.inLibraryTransaction {
+                state.writableDatabase.transaction {
+                    repository.restoreListeningStatsUndoRows(tables.optJSONArray("tracks") ?: JSONArray())
+                    state.restoreBackupTables(management, replaceExisting = false, internalUndo = true)
+                }
+            }
+            notifyMetadataChanged()
+            notifyHistoryChanged()
+            val owner = activeStatsUserId() ?: return
+            state.markHistoryPending(owner)
+            ListeningStatsSync.undoReset(appContext, owner)
+            runCatching { ListeningStatsSync.enqueue(appContext, owner) }
+        }
     }
     fun hasLibraryDataToClear(): Boolean =
         repository.hasLibraryDataToClear() || state.hasLibraryDataToClear()
@@ -1107,20 +1190,32 @@ class MusicLibraryManager(context:Context) {
         }
     }
 
-    fun writeBackup(output:java.io.OutputStream) = repository.writeBackup(output, state.exportBackupTables())
+    fun writeBackup(output:java.io.OutputStream) = streamBackup(output,LibraryBackupScope.EXPORT)
+    internal fun streamBackup(
+        output:java.io.OutputStream, scope:LibraryBackupScope, recycled:Set<String> = emptySet()
+    ) = repository.streamBackup(output,scope,recycled) { writer -> state.writeBackupTables(writer,scope,recycled) }
 
     private fun restoreBackupInternal(input:java.io.InputStream, replaceExisting:Boolean, preserveAvailability:Boolean):Int {
         val bytes = readLibraryBackup(input)
         val root = JSONObject(bytes.toString(Charsets.UTF_8))
         return synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            // Keep both writes provisional until every table has validated. The databases
+            // remain separate files, so their final commits cannot be crash-atomic.
+            val restored = repository.inLibraryTransaction {
+                state.writableDatabase.transaction {
+                    val count = repository.restoreBackup(root, replaceExisting, preserveAvailability)
+                    count + state.restoreBackupTables(
+                        root.optJSONObject("managementTables") ?: JSONObject(), replaceExisting, internalUndo = preserveAvailability
+                    )
+                }
+            }
             if (replaceExisting) SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
-            val restoredLibrary = repository.restoreBackup(root, replaceExisting, preserveAvailability)
-            val restoredManagement = state.restoreBackupTables(root.optJSONObject("managementTables") ?: JSONObject(), replaceExisting)
-            if (restoredLibrary + restoredManagement > 0 || replaceExisting) {
+            if (restored > 0 || replaceExisting) {
                 notifyMetadataChanged()
                 notifyArtworkChanged()
+                notifyHistoryChanged()
             }
-            restoredLibrary + restoredManagement
+            restored
         }
     }
     fun restoreBackup(input:java.io.InputStream, replaceExisting:Boolean=false):Int =
@@ -1195,6 +1290,9 @@ class MusicLibraryManager(context:Context) {
     fun twinSenseFingerprint(trackId:String,size:Long,modifiedAt:Long)=repository.twinSenseFingerprint(trackId,size,modifiedAt)
     fun deleteTwinSenseFingerprint(trackId:String)=repository.deleteTwinSenseFingerprint(trackId)
     fun cachedTwinSenseAnalysis(key:String)=repository.cachedAnalysis(key)
+    fun twinSenseFingerprints(tracks:List<MusicTrack>) = repository.twinSenseFingerprints(tracks)
+    fun cachedTwinSenseAnalyses(keys:List<String>) = repository.cachedAnalyses(keys)
+    fun deleteTwinSenseFingerprints(trackIds:List<String>) = repository.deleteTwinSenseFingerprints(trackIds)
     fun saveTwinSenseAnalysis(trackId:String,key:String,profileJson:String,size:Long,mime:String)=
         repository.saveTwinSenseAudioAnalysis(trackId,key,profileJson,size,mime)
 
@@ -1229,7 +1327,7 @@ class MusicLibraryManager(context:Context) {
     }
     fun restoreFromRecycleBin(id:String) {
         migrateLegacyRecycleBinEntries()
-        check(repository.twinSenseTrashRecords().any { it.first==id }) { "Recycle Bin item not found." }
+        check(repository.isInTrash(id)) { "Recycle Bin item not found." }
         repository.restoreFromTwinSenseTrash(id)
         state.removeRecycleBinEntry(id)
         notifyMetadataChanged()
@@ -1245,14 +1343,14 @@ class MusicLibraryManager(context:Context) {
     fun emptyRecycleBin() {
         migrateLegacyRecycleBinEntries()
         val removed=repository.emptyTwinSenseTrash()
-        removed.forEach { state.removeTrackReferences(it) }
+        state.removeTrackReferences(removed)
         state.clearRecycleBin()
         if (removed.isNotEmpty()) { notifyMetadataChanged(); notifyArtworkChanged() }
     }
     fun purgeExpiredRecycleBin(now:Long=System.currentTimeMillis()):Int {
         migrateLegacyRecycleBinEntries()
         val expired=repository.purgeExpiredTwinSenseTrash(now-RECYCLE_BIN_RETENTION_MS)
-        expired.forEach { state.removeTrackReferences(it) }
+        state.removeTrackReferences(expired)
         state.clearRecycleBin()
         if (expired.isNotEmpty()) { notifyMetadataChanged(); notifyArtworkChanged() }
         return expired.size

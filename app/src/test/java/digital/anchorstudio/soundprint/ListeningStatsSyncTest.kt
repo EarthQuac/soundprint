@@ -104,4 +104,64 @@ class ListeningStatsSyncTest {
             .getBoolean("listening_stats_clear_cloud_account-a",false))
         assertTrue(manager.listeningEvents().isEmpty())
     }
+
+    @Test fun resetAndUndoInvalidateInFlightResultsWithoutClearingAnotherOwner() {
+        val prefs = context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
+        ListeningStatsSync.requestReset(context, "account-b")
+        val before = ListeningStatsSync.generation
+        ListeningStatsSync.requestReset(context, "account-a")
+        val during = ListeningStatsSync.generation
+        assertNotEquals(before, during)
+        assertTrue(prefs.getBoolean("listening_stats_clear_cloud_account-a", false))
+        ListeningStatsSync.undoReset(context, "account-a")
+        assertNotEquals(during, ListeningStatsSync.generation)
+        assertFalse(prefs.contains("listening_stats_clear_cloud_account-a"))
+        assertTrue(prefs.getBoolean("listening_stats_clear_cloud_account-b", false))
+    }
+
+    @Test fun routineLearningUsesAllEligibleSamplesAcrossPagesAndTimeTies() {
+        val day = 86_400_000L
+        val now = 20_100L * day
+        val learner = RoutineObservationAccumulator(now, "account-a", zone = java.util.TimeZone.getTimeZone("UTC"))
+        fun event(index: Int, time: Long, listened: Long = 3L) = LibraryHistoryEvent(
+            0L, track.id, HistoryEventType.LISTEN, time, listened, track.durationMs, "event-$index", "account-a", true
+        )
+        manager.mergeRemoteListeningEvents(listOf(
+            event(-1, learner.since - 1L, 40_000L),
+            event(-2, learner.since, 30_000L),
+            event(-3, now + 1L, 40_000L),
+            event(-4, now - 2L * day, 40_000L).copy(type = HistoryEventType.SKIP)
+        ))
+        // The first qualifying session falls outside the former 10,000-event cutoff.
+        // No individual 100-row page is sufficient to qualify the second session.
+        for (batch in 0..100) {
+            manager.mergeRemoteListeningEvents(List(100) { event(batch * 100 + it, now - day) })
+        }
+        var cursor: LibraryHistoryEvent? = null
+        var count = 0
+        while (true) {
+            val page = manager.routineListeningPage(listOf(track.id), learner.since, now, cursor)
+            if (page.isEmpty()) break
+            assertTrue(page.size <= 100)
+            page.forEach { row ->
+                assertTrue(row.id > (cursor?.id ?: 0L))
+                learner.accept(row, "focus")
+                cursor = row
+            }
+            count += page.size
+            assertTrue(count <= 10_101)
+        }
+        assertEquals(10_101, count)
+        assertEquals(listOf(20_072, 20_099), learner.result().map { it.day })
+        assertEquals(listOf(1, 1), learner.result().map { it.sessions })
+    }
+
+    @Test fun rankingIncludesLatePagesAndUsesExistingFortySongLimit() {
+        val ranking = RecommendationRanking()
+        for (i in 1..1_500) {
+            ranking.offer(track.copy(id = "track-$i"), i.toFloat() / 1500f)
+        }
+        ranking.offer(track, Float.NaN)
+        assertEquals((1500 downTo 1461).map { "track-$it" }, ranking.ranked().map { it.first.id })
+    }
 }

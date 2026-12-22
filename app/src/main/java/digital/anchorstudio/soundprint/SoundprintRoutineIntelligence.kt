@@ -2,6 +2,7 @@ package digital.anchorstudio.soundprint
 
 import android.content.Context
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicLong
 import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONObject
@@ -63,7 +64,63 @@ internal fun pruneRoutineObservations(
     return observations.filter { it.isValid() && it.day >= today - ROUTINE_WINDOW_DAYS && it.day <= today + 1 }
 }
 
-/** Turns listening events into observations; a song needs 30s of listening in an hour to count. */
+/**
+ * Consume each track's samples consecutively. Keep at most one track's 28-day hourly
+ * buckets plus the final day/mood/hour summaries. Splitting an hour between SQLite
+ * pages must not split the 30-second threshold or change the earliest start.
+ */
+internal class RoutineObservationAccumulator(
+    private val nowMs: Long,
+    private val ownerUserId: String? = null,
+    private val minListenMs: Long = 30_000L,
+    private val zone: TimeZone = TimeZone.getDefault()
+) {
+    val since = nowMs - ROUTINE_WINDOW_DAYS * DAY_MS
+    private class Sample(var timestamp: Long, var listened: Long = 0L)
+    private val hours = mutableMapOf<Pair<Int, Int>, Sample>()
+    private val observations = linkedMapOf<String, RoutineObservation>()
+    private var trackId: String? = null
+    private var moodId: String? = null
+
+    fun accept(event: LibraryHistoryEvent, mood: String) {
+        if (event.type != HistoryEventType.LISTEN || event.timestamp !in since..nowMs ||
+            (ownerUserId != null && event.ownerUserId != ownerUserId)) return
+        if (event.trackId != trackId) {
+            finishTrack()
+            trackId = event.trackId
+            moodId = mood
+        }
+        val day = routineEpochDay(event.timestamp, zone)
+        val hour = routineMinuteOfDay(event.timestamp, zone) / 60
+        val sample = hours.getOrPut(day to hour) { Sample(event.timestamp) }
+        sample.timestamp = minOf(sample.timestamp, event.timestamp)
+        // Only the threshold matters. Avoid overflow from an unusually large imported duration.
+        sample.listened += event.positionMs.coerceIn(0L, minListenMs - sample.listened)
+    }
+
+    private fun finishTrack() {
+        val mood = moodId ?: return
+        hours.forEach { (key, sample) ->
+            if (sample.listened < minListenMs) return@forEach
+            val minute = routineMinuteOfDay(sample.timestamp, zone)
+            val item = RoutineObservation(key.first, mood, key.second, minute, 1)
+            val previous = observations[item.key]
+            observations[item.key] = if (previous == null) item else item.copy(
+                startMinute = minOf(previous.startMinute, minute),
+                // This is the existing on-device and Postgres observation format.
+                sessions = (previous.sessions + 1).coerceAtMost(500)
+            )
+        }
+        hours.clear()
+    }
+
+    fun result(): List<RoutineObservation> {
+        finishTrack()
+        return observations.values.toList()
+    }
+}
+
+/** Compatibility adapter for callers that already have an unordered in-memory event list. */
 internal fun deriveRoutineObservations(
     events: List<LibraryHistoryEvent>,
     moodIdForTrack: (String) -> String?,
@@ -72,19 +129,11 @@ internal fun deriveRoutineObservations(
     ownerUserId: String? = null,
     zone: TimeZone = TimeZone.getDefault()
 ): List<RoutineObservation> {
-    val since = nowMs - ROUTINE_WINDOW_DAYS * DAY_MS
-    val sessions = events
-        .filter { it.type == HistoryEventType.LISTEN && it.timestamp in since..nowMs }
-        .filter { ownerUserId == null || it.ownerUserId == ownerUserId }
-        .groupBy { Triple(it.trackId, routineEpochDay(it.timestamp, zone), routineMinuteOfDay(it.timestamp, zone) / 60) }
-    val observed = sessions.mapNotNull { (key, samples) ->
-        if (samples.sumOf { it.positionMs.coerceAtLeast(0L) } < minListenMs) return@mapNotNull null
-        val mood = moodIdForTrack(key.first) ?: return@mapNotNull null
-        Triple(key.second, mood, routineMinuteOfDay(samples.minOf { it.timestamp }, zone))
+    val learner = RoutineObservationAccumulator(nowMs, ownerUserId, minListenMs, zone)
+    events.sortedBy { it.trackId }.forEach { event ->
+        moodIdForTrack(event.trackId)?.let { learner.accept(event, it) }
     }
-    return observed.groupBy { Triple(it.first, it.second, it.third / 60) }.map { (key, items) ->
-        RoutineObservation(key.first, key.second, key.third, items.minOf { it.third }, items.size.coerceAtMost(500))
-    }
+    return learner.result()
 }
 
 /** The mood the listener reliably plays around [currentHour] (+/- 1h), if the evidence is strong. */
@@ -127,6 +176,9 @@ internal object SoundprintRoutineStore {
     private const val KEY_LOCAL = "local_v1"
     private const val KEY_OWNED = "owned_v1"
     private const val KEY_REMOTE = "remote_v1"
+    // Captured only by running jobs. New processes always start with a fresh read of disk.
+    private val resets = AtomicLong()
+    val generation: Long get() = resets.get()
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -150,7 +202,10 @@ internal object SoundprintRoutineStore {
         sorted.forEach {
             array.put(JSONObject().put("d", it.day).put("m", it.moodId).put("h", it.hour).put("s", it.startMinute).put("n", it.sessions))
         }
-        return prefs(context).edit().putString(key, array.toString()).commit()
+        check(prefs(context).edit().putString(key, array.toString()).commit()) {
+            "Could not persist routine observations."
+        }
+        return true
     }
 
     fun local(context: Context) = read(context, KEY_LOCAL)
@@ -164,7 +219,10 @@ internal object SoundprintRoutineStore {
     fun effective(context: Context, nowMs: Long): List<RoutineObservation> =
         pruneRoutineObservations(mergeRoutineObservations(local(context), remote(context)), nowMs)
 
-    fun clearAll(context: Context) {
-        prefs(context).edit().remove(KEY_LOCAL).remove(KEY_OWNED).remove(KEY_REMOTE).commit()
+    fun clearAll(context: Context) = synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+        resets.incrementAndGet()
+        check(prefs(context).edit().remove(KEY_LOCAL).remove(KEY_OWNED).remove(KEY_REMOTE).commit()) {
+            "Could not clear routine observations."
+        }
     }
 }

@@ -40,14 +40,17 @@ import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import kotlinx.coroutines.NonCancellable
+import java.util.concurrent.atomic.AtomicLong
 
 internal data class SoundprintProStatus(
     val hasPro: Boolean = false,
@@ -55,14 +58,12 @@ internal data class SoundprintProStatus(
     val expiresAt: String? = null,
     val isFounder: Boolean = false,
     val isLifetime: Boolean = false,
-    val founderOfferEnabled: Boolean = false,
-    val founderCapacity: Int = 100,
-    val founderRemaining: Int = 0,
     val accountId: String? = null,
     /** Cached expiry (epoch ms) for this grant; 0 means no end date. */
     val expiresAtMillis: Long = 0L,
     /** Server clock at the time of the answer, if the server reported it. */
-    val serverNowMillis: Long? = null
+    val serverNowMillis: Long? = null,
+    internal val generation: Long = 0L
 ) {
     // Founder and Lifetime are the only tiers allowed to write Soundprint-supplied
     // artwork into an audio file. Pro entitlement alone is deliberately insufficient.
@@ -70,7 +71,66 @@ internal data class SoundprintProStatus(
         get() = hasPro && (isFounder || isLifetime)
 }
 
+/** Public offer data must never be reset by a reduced authenticated status response. */
+internal data class FounderAvailability(
+    val founderOfferEnabled: Boolean = false,
+    val founderCapacity: Int = 100,
+    val founderRemaining: Int = 0
+)
+
+internal fun FounderAvailability.afterClaim(result: JSONObject): FounderAvailability = when {
+    result.opt("already_entitled") == true -> this
+    result.opt("claimed") == true -> {
+        val capacity = result.optInt("capacity", founderCapacity).coerceAtLeast(0)
+        val number = result.optInt("claim_number", capacity - founderRemaining + 1).coerceIn(0, capacity)
+        copy(founderCapacity = capacity, founderRemaining = capacity - number)
+    }
+    result.optString("reason") == "sold_out" -> copy(founderRemaining = 0)
+    result.optString("reason") == "offer_unavailable" -> copy(founderOfferEnabled = false)
+    else -> this
+}
+
+// Only messages we compose locally can reach the Pro screen. SDK exceptions may contain headers.
+internal class ProServiceFailure(message: String) : Exception(message)
+
+internal fun parseFounderAvailability(payload: JSONObject): FounderAvailability {
+    val offer = payload.optJSONObject("availability")
+        ?: error("The Founder Access availability response was incomplete.")
+    val enabled = offer.opt("founder_offer_enabled") as? Boolean
+    val capacity = offer.opt("founder_capacity") as? Int
+    val remaining = offer.opt("founder_remaining") as? Int
+    check(enabled != null && capacity != null && capacity > 0 && remaining != null && remaining in 0..capacity) {
+        "The Founder Access availability response was invalid."
+    }
+    return FounderAvailability(enabled, capacity, remaining)
+}
+
+internal fun parseProStatus(payload: JSONObject, accountId: String): SoundprintProStatus {
+    val status = payload.optJSONObject("status")
+        ?: error("The Pro status response was incomplete.")
+    val hasPro = status.opt("has_pro") as? Boolean
+        ?: error("The Pro service did not confirm the account's status.")
+    val source = (status.opt("source") as? String)?.takeIf { it.isNotBlank() && it != "null" }
+    check(!hasPro || (source != null && status.has("expires_at"))) {
+        "The Pro service did not confirm the grant details."
+    }
+    val serverNow = ProGrantPolicy.parseIsoMillis(status.optString("server_now"))
+    val rawExpiresAt = status.optString("expires_at").takeUnless { it == "null" || it.isBlank() }
+    return SoundprintProStatus(
+        hasPro = hasPro,
+        source = source,
+        expiresAt = rawExpiresAt,
+        expiresAtMillis = ProGrantPolicy.expiryMillis(rawExpiresAt, maxOf(System.currentTimeMillis(), serverNow ?: 0L)),
+        serverNowMillis = serverNow,
+        isFounder = hasPro && source == "founder",
+        isLifetime = hasPro && source == "lifetime",
+        accountId = accountId
+    )
+}
+
 internal object SoundprintProAccess {
+    private val claimMutex = Mutex()
+    private val statusGeneration = AtomicLong()
     private val statusRefreshMutex = Mutex()
     private val inFlightStatusRefreshes = mutableMapOf<String, CompletableDeferred<SoundprintProStatus>>()
 
@@ -88,137 +148,113 @@ internal object SoundprintProAccess {
             SoundprintSupabase.client.auth.sessionStatus.first { it !is SessionStatus.Initializing }
         }
 
+    fun isCurrent(status: SoundprintProStatus): Boolean =
+        status.accountId != null && currentUserId() == status.accountId && statusGeneration.get() == status.generation
+
     suspend fun refresh(): SoundprintProStatus {
         // Concurrent callers for the same account await one shared request rather than
         // serially hitting the Pro endpoint. Requests for different accounts stay isolated.
         val accountId = currentUserId()
             ?: error("Sign in to your verified Soundprint account to continue.")
-        val token = SoundprintSupabase.client.auth.currentAccessTokenOrNull()
-            ?: error("Your session expired. Sign in again.")
-        val (sharedResult, isRequestOwner) = statusRefreshMutex.withLock {
+        val (sharedResult, isRequestOwner, generation) = statusRefreshMutex.withLock {
+            val generation = statusGeneration.get()
             val existing = inFlightStatusRefreshes[accountId]
             if (existing != null && !existing.isCompleted) {
-                existing to false
+                Triple(existing, false, generation)
             } else {
-                CompletableDeferred<SoundprintProStatus>().also {
-                    inFlightStatusRefreshes[accountId] = it
-                } to true
+                val pending = CompletableDeferred<SoundprintProStatus>()
+                inFlightStatusRefreshes[accountId] = pending
+                Triple(pending, true, generation)
             }
         }
         if (!isRequestOwner) {
-            val result = sharedResult.await()
-            check(currentUserId() == accountId) {
+            val result = try {
+                sharedResult.await()
+            } catch (cancelled: CancellationException) {
+                // Cancellation of the request owner is not cancellation of a waiting worker.
+                currentCoroutineContext().ensureActive()
+                throw java.io.IOException("Pro verification was interrupted.", cancelled)
+            }
+            check(isCurrent(result)) {
                 "The active account changed while Pro access was being checked."
             }
             return result
         }
         try {
             val result = withContext(Dispatchers.IO) {
-                val payload = invoke("status", token = token)
-                check(currentUserId() == accountId) {
-                    "The active account changed while Pro access was being checked."
-                }
-                val status = payload.optJSONObject("status")
-                    ?: error("The Pro status response was incomplete.")
-                val serverNow = ProGrantPolicy.parseIsoMillis(status.optString("server_now"))
-                val rawExpiresAt = status.optString("expires_at").takeUnless { it == "null" || it.isBlank() }
-                SoundprintProStatus(
-                    hasPro = status.optBoolean("has_pro", false),
-                    source = status.optString("source").takeUnless { it == "null" || it.isBlank() },
-                    expiresAt = rawExpiresAt,
-                    expiresAtMillis = ProGrantPolicy.expiryMillis(rawExpiresAt, maxOf(System.currentTimeMillis(), serverNow ?: 0L)),
-                    serverNowMillis = serverNow,
-                    isFounder = status.optString("source") == "founder",
-                    isLifetime = status.optString("source") == "lifetime",
-                    founderOfferEnabled = status.optBoolean("founder_offer_enabled", false),
-                    founderCapacity = status.optInt("founder_capacity", 100).coerceAtLeast(0),
-                    founderRemaining = status.optInt("founder_remaining", 0).coerceAtLeast(0),
-                    accountId = accountId
-                )
+                val payload = invoke("status", accountId)
+                parseProStatus(payload, accountId).copy(generation = generation)
             }
+            check(isCurrent(result)) { "The active account or entitlement changed during verification." }
             sharedResult.complete(result)
             return result
         } catch (error: Throwable) {
             sharedResult.completeExceptionally(error)
             throw error
         } finally {
-            statusRefreshMutex.withLock {
-                if (inFlightStatusRefreshes[accountId] === sharedResult) {
-                    inFlightStatusRefreshes.remove(accountId)
+            withContext(NonCancellable) {
+                statusRefreshMutex.withLock {
+                    if (inFlightStatusRefreshes[accountId] === sharedResult) {
+                        inFlightStatusRefreshes.remove(accountId)
+                    }
                 }
             }
         }
     }
 
-    suspend fun refreshFounderAvailability(): SoundprintProStatus = withContext(Dispatchers.IO) {
-        val payload = invoke("founder-availability", requireSession = false)
-        val status = payload.optJSONObject("availability")
-            ?: error("The Founder Access availability response was incomplete.")
-        SoundprintProStatus(
-            founderOfferEnabled = status.optBoolean("founder_offer_enabled", false),
-            founderCapacity = status.optInt("founder_capacity", 100).coerceAtLeast(0),
-            founderRemaining = status.optInt("founder_remaining", 0).coerceAtLeast(0)
-        )
-    }
+    suspend fun refreshFounderAvailability(): FounderAvailability =
+        parseFounderAvailability(invoke("founder-availability"))
 
     suspend fun claimFounder(expectedAccountId: String? = currentUserId()): JSONObject {
         val accountId = expectedAccountId?.takeIf { it.isNotBlank() }
             ?: error("Sign in to your verified Soundprint account to continue.")
-        val token = SoundprintSupabase.client.auth.currentAccessTokenOrNull()
-            ?: error("Your session expired. Sign in again.")
-        return withContext(Dispatchers.IO) {
-            check(currentUserId() == accountId) { "The active account changed before the Founder claim started." }
-            val result = invoke("claim-founder", token = token).optJSONObject("result")
+        check(claimMutex.tryLock()) { "A Founder claim is already in progress." }
+        try {
+            val result = invoke("claim-founder", accountId).optJSONObject("result")
                 ?: error("The founder claim response was incomplete.")
             check(currentUserId() == accountId) { "The active account changed while Founder Access was being claimed." }
-            result
+            check(result.opt("claimed") is Boolean &&
+                (!result.has("already_entitled") || result.opt("already_entitled") is Boolean)) {
+                "The founder claim response was invalid."
+            }
+            if (result.opt("claimed") == true || result.opt("already_entitled") == true) {
+                check(result.opt("source") is String && result.has("ends_at")) {
+                    "The founder claim response was incomplete."
+                }
+                // A Free check started before the claim cannot revoke the new grant.
+                statusRefreshMutex.withLock {
+                    statusGeneration.incrementAndGet()
+                    inFlightStatusRefreshes.remove(accountId)
+                }
+            }
+            return result
+        } finally {
+            claimMutex.unlock()
         }
     }
 
-    private fun invoke(
-        action: String,
-        token: String? = SoundprintSupabase.client.auth.currentAccessTokenOrNull(),
-        requireSession: Boolean = true
-    ): JSONObject {
-        if (requireSession && token == null) error("Sign in to your verified Soundprint account to continue.")
-        val connection = (URL("${SoundprintSupabase.SUPABASE_URL}/functions/v1/soundprint-pro").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            doOutput = true
-            if (token != null) setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("apikey", SoundprintSupabase.PUBLISHABLE_KEY)
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("Cache-Control", "no-store")
+    private suspend fun invoke(action: String, accountId: String? = null): JSONObject {
+        check(accountId != null || action == "founder-availability")
+        val (code, body) = SoundprintSupabase.postFunction(
+            "soundprint-pro", JSONObject().put("action", action).toString(), accountId
+        )
+        val json = runCatching { JSONObject(body) }.getOrElse {
+            error("The Pro service returned an unreadable response ($code).")
         }
-        return try {
-            connection.outputStream.use {
-                it.write(JSONObject().put("action", action).toString().toByteArray(Charsets.UTF_8))
-            }
-            val code = connection.responseCode
-            val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val json = runCatching { JSONObject(body) }.getOrElse {
-                error("The Pro service returned an unreadable response ($code).")
-            }
-            if (code !in 200..299) {
-                val reason = json.optString("error")
-                error(
-                    when (reason) {
-                        "verified_email_required" -> "Verify your email address before claiming Pro access."
-                        "invalid_session", "authentication_required" -> "Your session expired. Sign in again."
-                        "founder_claim_unavailable" -> "Founder Access is temporarily unavailable. Please try again."
-                        "status_unavailable", "service_unavailable" -> "Pro status is temporarily unavailable. Please try again."
-                        else -> "The Pro request could not be completed ($code)."
-                    }
-                )
-            }
-            if (!json.optBoolean("ok", false)) error("The Pro service could not complete the request.")
-            json
-        } finally {
-            connection.disconnect()
+        if (code !in 200..299) {
+            val reason = json.optString("error")
+            throw ProServiceFailure(
+                when (reason) {
+                    "verified_email_required" -> "Verify your email address before claiming Pro access."
+                    "invalid_session", "authentication_required" -> "Your session expired. Sign in again."
+                    "founder_claim_unavailable" -> "Founder Access is temporarily unavailable. Please try again."
+                    "status_unavailable", "service_unavailable" -> "Pro status is temporarily unavailable. Please try again."
+                    else -> "The Pro request could not be completed ($code)."
+                }
+            )
         }
+        if (json.opt("ok") != true) error("The Pro service could not complete the request.")
+        return json
     }
 }
 
@@ -281,10 +317,14 @@ internal object SoundprintProGate {
 
     val state: SoundprintProEntitlementState get() = entitlement
 
+    @get:Synchronized
     val hasPro: Boolean
         get() {
             val grant = entitlement as? SoundprintProEntitlementState.Pro ?: return false
-            val activeAccount = SoundprintProAccess.currentUserId()
+            val session = SoundprintSupabase.client.auth.sessionStatus.value
+            if (session is SessionStatus.NotAuthenticated) return false
+            val activeAccount = (session as? SessionStatus.Authenticated)?.session?.user?.id
+            if (session is SessionStatus.Authenticated && activeAccount == null) return false
             // activeAccount == null covers the short window while Supabase restores its session.
             // Background workers wait for the session to resolve (awaitSessionResolved) before relying on this.
             if (activeAccount != null && activeAccount != grant.accountId) return false
@@ -307,18 +347,28 @@ internal object SoundprintProGate {
 
     private fun prefs() = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun currentBootCount(): Int = runCatching {
-        android.provider.Settings.Global.getInt(appContext!!.contentResolver, android.provider.Settings.Global.BOOT_COUNT)
-    }.getOrDefault(-1)
+    // A running process cannot survive a device reboot. Avoid reading Settings
+    // through the content resolver on every entitlement-gated recomposition.
+    private val currentBootCount by lazy {
+        try {
+            android.provider.Settings.Global.getInt(
+                requireNotNull(appContext).contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1
+            )
+        } catch (unavailable: SecurityException) {
+            // The existing wall-clock high-water protection still applies.
+            -1
+        }
+    }
 
     /** Monotonic time since the last server verification, or null if it cannot be trusted (reboot, unknown). */
     private fun elapsedSinceVerification(): Long? {
         if (verifiedElapsedRealtime <= 0L || verifiedBootCount < 0) return null
-        if (currentBootCount() != verifiedBootCount) return null
+        if (currentBootCount != verifiedBootCount) return null
         return (android.os.SystemClock.elapsedRealtime() - verifiedElapsedRealtime).takeIf { it >= 0L }
     }
 
     /** Call before the first entitlement-gated composition. */
+    @Synchronized
     fun restoreCached(context: Context) {
         // Restore once per process; never overwrite a freshly verified in-memory grant
         // with an older cache snapshot during Compose recomposition.
@@ -375,6 +425,7 @@ internal object SoundprintProGate {
         }
     }
 
+    @Synchronized
     fun beginVerification() {
         // Keep a previously verified grant while auth refresh is in flight.
         if (entitlement !is SoundprintProEntitlementState.Pro) {
@@ -384,8 +435,10 @@ internal object SoundprintProGate {
     }
 
     /** Applies a server status answer for the account that requested it, including expiry and server clock. */
+    @Synchronized
     fun updateEntitlement(status: SoundprintProStatus) {
         val accountId = status.accountId ?: return
+        if (!SoundprintProAccess.isCurrent(status)) return
         updateEntitlement(
             entitled = status.hasPro,
             canWriteSoundprintArtwork = status.canWriteSoundprintArtworkToFile,
@@ -395,14 +448,18 @@ internal object SoundprintProGate {
         )
     }
 
+    @Synchronized
     fun updateEntitlement(
         entitled: Boolean,
         canWriteSoundprintArtwork: Boolean = false,
-        verifiedAccountId: String? = SoundprintProAccess.currentUserId(),
+        verifiedAccountId: String? = null,
         expiresAtMillis: Long = 0L,
         serverNowMillis: Long? = null
     ) {
         val accountId = verifiedAccountId
+        if (!entitled && accountId == null &&
+            SoundprintSupabase.client.auth.sessionStatus.value !is SessionStatus.NotAuthenticated
+        ) return
         // Ignore a stale response if the active account changed after the request completed.
         if (SoundprintProAccess.currentUserId() != accountId) return
         if (entitled && !accountId.isNullOrBlank()) {
@@ -411,7 +468,7 @@ internal object SoundprintProGate {
             val anchor = maxOf(System.currentTimeMillis(), serverNowMillis ?: 0L)
             if (anchor > highWaterMillis) highWaterMillis = anchor
             verifiedElapsedRealtime = android.os.SystemClock.elapsedRealtime()
-            verifiedBootCount = currentBootCount()
+            verifiedBootCount = currentBootCount
             val grant = ProGrant(accountId, canWriteSoundprintArtwork, anchor, expiresAtMillis.coerceAtLeast(0L))
             entitlement = SoundprintProEntitlementState.Pro(
                 grant.accountId, grant.canWriteArtwork, grant.verifiedAtMillis, grant.expiresAtMillis
@@ -425,12 +482,15 @@ internal object SoundprintProGate {
     }
 
     /** A different authenticated account must never inherit the previous account's cached grant. */
-    fun clearForAccountChange() {
+    @Synchronized
+    fun clearForAccountChange(previousAccount: String) {
+        if (cachedAccountId != previousAccount) return
         entitlement = SoundprintProEntitlementState.Loading
         clearPersistedGrant()
         lockedFeature = null
     }
 
+    @Synchronized
     fun revokeArtworkWriteAccess() {
         val grant = entitlement as? SoundprintProEntitlementState.Pro ?: return
         val updated = grant.copy(canWriteArtwork = false)
@@ -482,6 +542,7 @@ internal object SoundprintProGate {
     }
 
     /** Keeps the forward-only clock reasonably fresh on disk without writing on every check. */
+    @Synchronized
     private fun persistHighWaterThrottled() {
         val now = System.currentTimeMillis()
         if (now - highWaterPersistedAt < HIGH_WATER_PERSIST_INTERVAL_MS) return

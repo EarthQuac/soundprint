@@ -2,6 +2,7 @@ package digital.anchorstudio.soundprint
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -11,7 +12,13 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -35,12 +42,30 @@ internal object ListeningStatsSync {
     private const val WORK_NAME_PREFIX = "soundprint-listening-stats-"
     private const val ACCOUNT_SECURITY_PREFS = "soundprint_account_security"
     private const val ACTIVE_USER_ID_KEY = "listening_stats_sync_user_id"
+    private val resets = AtomicLong()
+    internal val generation: Long get() = resets.get()
+
+    internal fun requestReset(context: Context, owner: String) = updateReset(context, owner, requested = true)
+
+    internal fun undoReset(context: Context, owner: String) = updateReset(context, owner, requested = false)
+
+    private fun updateReset(context: Context, owner: String, requested: Boolean) {
+        require(owner.isNotBlank())
+        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            resets.incrementAndGet()
+            val editor = context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE).edit()
+            val key = "listening_stats_clear_cloud_$owner"
+            if (requested) editor.putBoolean(key, true) else editor.remove(key)
+            check(editor.commit()) { "Could not persist the history reset." }
+        }
+    }
 
     /**
      * Persist the account that owns newly recorded events. This never reassigns existing
      * local events: their owner is immutable, preventing account-switch history leakage.
      * Returns the previous owner so callers can cancel its queued work when appropriate.
      */
+    @Synchronized
     internal fun persistActiveAccount(context: Context, userId: String?): String? {
         val preferences = context.applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
         val previous = preferences.getString(ACTIVE_USER_ID_KEY, null)?.takeIf { it.isNotBlank() }
@@ -88,24 +113,45 @@ internal object ListeningStatsSync {
         RoutineIntelligenceSync.onPreferenceChanged(context, enabled && RoutineIntelligenceSync.syncPreferencesAllow(context))
     }
 
-    fun enqueue(context: Context, userId: String) {
-        if (userId.isBlank() || !SoundprintListeningPreferences.historyEnabled(context) || !SoundprintListeningPreferences.cloudSyncEnabled(context)) return
-        val request = OneTimeWorkRequestBuilder<ListeningStatsSyncWorker>()
-            .setInputData(workDataOf(ListeningStatsSyncWorker.INPUT_USER_ID to userId))
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .build()
-            )
-            .build()
-        WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork("${WORK_NAME_PREFIX}$userId", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    // Never append one network job for every playback tick. A running job can have
+    // one queued successor, so a final tick during the download is not dropped.
+    private val queued = mutableMapOf<String, UUID>()
+
+    @Synchronized
+    internal fun releaseQueued(userId: String, requestId: UUID? = null) {
+        if (requestId == null || queued[userId] == requestId) queued.remove(userId)
     }
 
+    @Synchronized
+    fun enqueue(context: Context, userId: String) {
+        if (userId.isBlank() || userId != activeAccountId(context) || userId in queued ||
+            !SoundprintListeningPreferences.historyEnabled(context) ||
+            !SoundprintListeningPreferences.cloudSyncEnabled(context)) return
+        val request = OneTimeWorkRequestBuilder<ListeningStatsSyncWorker>()
+            .setInputData(workDataOf(ListeningStatsSyncWorker.INPUT_USER_ID to userId))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, SyncWork.initialBackoffSeconds(), TimeUnit.SECONDS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        val future = WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("$WORK_NAME_PREFIX$userId", ExistingWorkPolicy.APPEND_OR_REPLACE, request).result
+        queued[userId] = request.id
+        future.addListener({
+            try {
+                future.get()
+            } catch (error: Exception) {
+                releaseQueued(userId, request.id)
+                if (error is InterruptedException) Thread.currentThread().interrupt()
+                Log.w("ListeningStatsSync", "Could not enqueue history sync. Events remain local.")
+            }
+        }, { it.run() })
+    }
+
+    @Synchronized
     fun cancel(context: Context, userId: String) {
         if (userId.isBlank()) return
+        releaseQueued(userId)
         WorkManager.getInstance(context.applicationContext)
-            .cancelUniqueWork("${WORK_NAME_PREFIX}$userId")
+            .cancelUniqueWork("$WORK_NAME_PREFIX$userId")
     }
 }
 
@@ -126,117 +172,117 @@ internal class ListeningStatsSyncWorker(
 
     override suspend fun doWork(): Result {
         val userId = inputData.getString(INPUT_USER_ID)?.takeIf { it.isNotBlank() } ?: return Result.failure()
-        if (!SoundprintListeningPreferences.historyEnabled(applicationContext) || !SoundprintListeningPreferences.cloudSyncEnabled(applicationContext)) return Result.success()
-
+        ListeningStatsSync.releaseQueued(userId, id)
+        if (!preferencesAllow(userId)) return Result.success()
         return try {
-            syncListeningStats(userId)
+            SoundprintProAccess.awaitSessionResolved()
+            val signedIn = SoundprintSupabase.client.auth.currentUserOrNull() ?: return failure(userId)
+            if (signedIn.id != userId) return Result.success()
+            val manager = MusicLibraryManager.getInstance(applicationContext)
+            val generation = synchronized(SoundprintTimeAwareIntelligence.deliveryLock) { ListeningStatsSync.generation }
+            fun allowed() = generation == ListeningStatsSync.generation && preferencesAllow(userId) &&
+                SoundprintSupabase.client.auth.currentUserOrNull()?.id == userId
+            uploadPendingEvents(manager, userId, ::allowed)
+            downloadRemoteEvents(manager, userId, ::allowed)
+            Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.w(TAG, "Listening statistics sync failed for user $userId; WorkManager will retry.", error)
-            Result.retry()
+            failure(userId, error)
         }
     }
 
-    /**
-     * Runs one full sync cycle for [userId] and returns its outcome.
-     *
-     * Returns [Result.retry] when the device is not signed in (WorkManager backs off and retries),
-     * or [Result.success] when the signed-in account does not own [userId] or the cycle completes.
-     * Network failures throw so [doWork] can log and request a retry.
-     */
-    private suspend fun syncListeningStats(userId: String): Result {
-        val client = SoundprintSupabase.client
-        val signedIn = client.auth.currentUserOrNull() ?: return Result.retry()
-        if (signedIn.id != userId) return Result.success()
-
-        val manager = MusicLibraryManager.getInstance(applicationContext)
-        uploadPendingEvents(manager, userId)
-        if (syncStillAllowed(userId)) downloadRemoteEvents(manager, userId)
-        return Result.success()
+    private fun failure(userId: String, error: Exception? = null): Result {
+        // WorkManager fails the existing chain as well on terminal failure.
+        if (!SyncWork.shouldRetry(runAttemptCount, error)) ListeningStatsSync.releaseQueued(userId)
+        return SyncWork.failure(TAG, runAttemptCount, error)
     }
 
-    /**
-     * Deletes the user's cloud history when a local reset is pending, then uploads all pending
-     * local events in batches and marks each batch synced after a successful upsert.
-     */
-    private fun syncStillAllowed(userId: String): Boolean {
-        if (!SoundprintListeningPreferences.historyEnabled(applicationContext) ||
-            !SoundprintListeningPreferences.cloudSyncEnabled(applicationContext)
-        ) return false
-        return SoundprintSupabase.client.auth.currentUserOrNull()?.id == userId
-    }
+    private fun preferencesAllow(userId: String): Boolean =
+        ListeningStatsSync.activeAccountId(applicationContext) == userId &&
+            SoundprintListeningPreferences.historyEnabled(applicationContext) &&
+            SoundprintListeningPreferences.cloudSyncEnabled(applicationContext)
 
-    private suspend fun uploadPendingEvents(manager: MusicLibraryManager, userId: String) {
-        if (!syncStillAllowed(userId)) return
+    private suspend fun uploadPendingEvents(
+        manager: MusicLibraryManager, userId: String, allowed: () -> Boolean
+    ) {
         val client = SoundprintSupabase.client
         val preferences = applicationContext.getSharedPreferences(ACCOUNT_SECURITY_PREFS, Context.MODE_PRIVATE)
         val clearKey = "$CLEAR_CLOUD_KEY_PREFIX$userId"
-        if (preferences.getBoolean(clearKey, false) && syncStillAllowed(userId)) {
-            client.from("listening_history").delete { filter { eq("user_id", userId) } }
-            // Keep the reset marker if the account/preferences changed while the delete
-            // was in flight; a later run for this same owner can safely repeat the delete.
-            if (syncStillAllowed(userId)) preferences.edit().remove(clearKey).apply()
-        }
-
-        while (syncStillAllowed(userId)) {
-            val pending = manager.pendingListeningEvents(userId, UPLOAD_FETCH_LIMIT)
-            if (pending.isEmpty()) break
-            pending.chunked(UPLOAD_BATCH_SIZE).forEach { batch ->
-                if (!syncStillAllowed(userId)) return
-                val records = batch.mapNotNull { event ->
-                    event.syncId?.let { id ->
-                        CloudListeningHistoryEvent(
-                            id, userId, event.trackId, event.type.name, event.timestamp,
-                            event.positionMs, event.durationMs
-                        )
-                    }
-                }
-                if (records.isNotEmpty()) {
-                    client.from("listening_history").upsert(records) { onConflict = "id" }
-                    manager.markListeningEventsSynced(records.map { it.id })
-                }
+        if (preferences.getBoolean(clearKey, false) && allowed()) {
+            val deleted = SoundprintLimits.withNetwork {
+                if (!allowed() || !preferences.getBoolean(clearKey, false)) return@withNetwork false
+                client.from("listening_history").delete { filter { eq("user_id", userId) } }
+                true
             }
-            if (pending.size < UPLOAD_FETCH_LIMIT) break
+            currentCoroutineContext().ensureActive()
+            synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+                if (!deleted || !allowed()) return
+                check(preferences.edit().remove(clearKey).commit()) { "Could not finish the history reset." }
+            }
+        }
+        while (allowed()) {
+            currentCoroutineContext().ensureActive()
+            val pending = manager.pendingListeningEvents(userId, SoundprintLimits.BATCH_SIZE)
+            if (pending.isEmpty()) return
+            val records = pending.map { event ->
+                val syncId = event.syncId
+                check(event.ownerUserId == userId && !syncId.isNullOrBlank()) { "Invalid history owner or ID." }
+                CloudListeningHistoryEvent(
+                    syncId, userId, event.trackId, event.type.name, event.timestamp,
+                    event.positionMs, event.durationMs
+                )
+            }
+            val uploaded = SoundprintLimits.withNetwork {
+                if (!allowed()) return@withNetwork false
+                client.from("listening_history").upsert(records) { onConflict = "id" }
+                true
+            }
+            currentCoroutineContext().ensureActive()
+            synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+                if (!uploaded || !allowed()) return
+                manager.markListeningEventsSynced(records.map { it.id })
+            }
         }
     }
 
-    /**
-     * Downloads remote history pages for [userId] and merges each row into the local library,
-     * skipping rows whose event type cannot be parsed.
-     */
-    private suspend fun downloadRemoteEvents(manager: MusicLibraryManager, userId: String) {
+    /** Seek by immutable UUID, not offset: concurrent deletions cannot skip the next event. */
+    private suspend fun downloadRemoteEvents(
+        manager: MusicLibraryManager, userId: String, allowed: () -> Boolean
+    ) {
         val client = SoundprintSupabase.client
-        var offset = 0
-        while (syncStillAllowed(userId)) {
-            val rows = client.from("listening_history").select {
-                filter { eq("user_id", userId) }
-                range(offset.toLong()..(offset + PAGE_SIZE - 1).toLong())
-            }.decodeList<CloudListeningHistoryEvent>()
-            // The request may have completed after sign-out/account switch or sync was
-            // disabled. Do not merge that stale account's page into the local history.
-            if (!syncStillAllowed(userId)) return
-            if (rows.isEmpty()) break
-            val events = rows.mapNotNull { row ->
-                if (!syncStillAllowed(userId)) return
-                val type = runCatching { HistoryEventType.valueOf(row.eventType) }.getOrNull() ?: return@mapNotNull null
+        consumeSyncPages<CloudListeningHistoryEvent, String>(
+            allowed = allowed,
+            fetch = { after ->
+                SoundprintLimits.withNetwork {
+                    if (!allowed()) return@withNetwork emptyList<CloudListeningHistoryEvent>()
+                    client.from("listening_history").select {
+                        filter {
+                            eq("user_id", userId)
+                            if (after != null) gt("id", after)
+                        }
+                        order("id", Order.ASCENDING)
+                        limit(SoundprintLimits.BATCH_SIZE.toLong())
+                    }.decodeList<CloudListeningHistoryEvent>()
+                }
+            },
+            cursor = { it.id }
+        ) { rows ->
+            val events = rows.map { row ->
+                check(row.userId == userId && row.id.isNotBlank()) { "Invalid remote history owner or ID." }
                 LibraryHistoryEvent(
-                    0L, row.trackId, type, row.timestamp, row.positionMs, row.durationMs,
-                    row.id, row.userId, true
+                    0L, row.trackId, HistoryEventType.valueOf(row.eventType), row.timestamp, row.positionMs,
+                    row.durationMs, row.id, row.userId, true
                 )
             }
-            if (!syncStillAllowed(userId)) return
-            manager.mergeRemoteListeningEvents(events)
-            if (rows.size < PAGE_SIZE) break
-            offset += rows.size
+            synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+                if (allowed()) manager.mergeRemoteListeningEvents(events)
+            }
         }
     }
 
     companion object {
         const val INPUT_USER_ID = "listening_stats_user_id"
-        private const val PAGE_SIZE = 500
-        private const val UPLOAD_FETCH_LIMIT = 1000
-        private const val UPLOAD_BATCH_SIZE = 200
         private const val ACCOUNT_SECURITY_PREFS = "soundprint_account_security"
         private const val CLEAR_CLOUD_KEY_PREFIX = "listening_stats_clear_cloud_"
         private const val TAG = "ListeningStatsSync"

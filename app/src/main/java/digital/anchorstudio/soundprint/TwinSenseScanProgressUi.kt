@@ -32,7 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private fun twinSenseCount(value: Int): String = "%,d".format(value.coerceAtLeast(0))
+private fun twinSenseCount(value: Number): String = "%,d".format(value.toLong().coerceAtLeast(0L))
 
 /** Two persistent TwinSense stages; the first remains checked while the second runs. */
 @Composable

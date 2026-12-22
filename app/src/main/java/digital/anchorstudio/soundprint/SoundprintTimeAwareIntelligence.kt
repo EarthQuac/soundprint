@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -15,6 +16,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.util.PriorityQueue
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -44,17 +48,22 @@ internal object SoundprintIntelligenceStore {
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    @Synchronized
     fun save(context: Context, recommendation: SoundprintPrivateRecommendation): Boolean {
         val prefs = preferences(context)
         val existing = runCatching {
             JSONArray(prefs.getString(KEY_RECOMMENDATIONS, "[]") ?: "[]")
         }.getOrDefault(JSONArray())
         val next = JSONArray()
-        next.put(recommendation.toJson())
+        val entry = recommendation.toJson()
+        next.put(entry)
         for (index in 0 until existing.length()) {
             val item = existing.optJSONObject(index) ?: continue
-            if (item.optString("id") != recommendation.id &&
-                isPrivateRecommendationFresh(item.optLong("createdAt", 0L), System.currentTimeMillis()) &&
+            if (item.optString("id") == recommendation.id) {
+                if (item.has("savedPlaylistId")) entry.put("savedPlaylistId", item.getString("savedPlaylistId"))
+                continue
+            }
+            if (isPrivateRecommendationFresh(item.optLong("createdAt", 0L), System.currentTimeMillis()) &&
                 next.length() < 20
             ) next.put(item)
         }
@@ -115,6 +124,7 @@ internal object SoundprintIntelligenceStore {
         return null
     }
 
+    @Synchronized
     fun clearSaved(context: Context, recommendationId: String): Boolean {
         val prefs = preferences(context)
         val array = runCatching {
@@ -130,6 +140,7 @@ internal object SoundprintIntelligenceStore {
         return false
     }
 
+    @Synchronized
     fun markSaved(context: Context, recommendationId: String, playlistId: String): Boolean {
         if (playlistId.isBlank()) return false
         val prefs = preferences(context)
@@ -148,10 +159,12 @@ internal object SoundprintIntelligenceStore {
         return false
     }
 
+    @Synchronized
     fun clearAll(context: Context) {
         preferences(context).edit().remove(KEY_RECOMMENDATIONS).commit()
     }
 
+    @Synchronized
     fun clearPersonalRoutineRecommendations(context: Context): Boolean {
         val prefs = preferences(context)
         val currentId = prefs.getString("last_nudge_id", null)
@@ -231,7 +244,9 @@ internal object SoundprintTimeAwareIntelligence {
             workManager.cancelUniqueWork(EVALUATION_WORK)
             return
         }
-        val request = PeriodicWorkRequestBuilder<SoundprintIntelligenceWorker>(15, TimeUnit.MINUTES).build()
+        val request = PeriodicWorkRequestBuilder<SoundprintIntelligenceWorker>(15, TimeUnit.MINUTES)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, SyncWork.initialBackoffSeconds(), TimeUnit.SECONDS)
+            .build()
         workManager.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
@@ -257,12 +272,33 @@ internal object SoundprintTimeAwareIntelligence {
     fun evaluateAfterLibraryScan(context: Context) {
         val request = OneTimeWorkRequestBuilder<SoundprintIntelligenceWorker>()
             .setInputData(workDataOf(INPUT_FORCE_EVALUATION to true))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, SyncWork.initialBackoffSeconds(), TimeUnit.SECONDS)
             .setInitialDelay(1, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             EVALUATION_WORK, ExistingWorkPolicy.REPLACE, request
         )
     }
+}
+
+/** Keep only the same top 40 tracks the private mix can contain, across every page. */
+internal class RecommendationRanking {
+    private val bestFirst = compareByDescending<Pair<MusicTrack, Float>> { it.second }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.first.title }
+        .thenBy { it.first.id }
+    private val matches = PriorityQueue(MAX_PRIVATE_RECOMMENDATION_TRACKS, bestFirst.reversed())
+
+    fun offer(track: MusicTrack, score: Float) {
+        if (!score.isFinite() || score < CLAP_MOOD_CONFIDENCE_THRESHOLD) return
+        val item = track to score
+        if (matches.size == MAX_PRIVATE_RECOMMENDATION_TRACKS) {
+            if (bestFirst.compare(item, matches.peek()) >= 0) return
+            matches.poll()
+        }
+        matches.add(item)
+    }
+
+    fun ranked(): List<Pair<MusicTrack, Float>> = matches.sortedWith(bestFirst)
 }
 
 class SoundprintIntelligenceWorker(
@@ -276,22 +312,19 @@ class SoundprintIntelligenceWorker(
         val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
         // A cached grant must not outlive sign-out: wait for the stored session to finish restoring, then
         // drop the grant if the device is genuinely signed out. A timeout keeps the cached grant (never a lockout).
-        if (SoundprintProAccess.awaitSessionResolved() is io.github.jan.supabase.auth.status.SessionStatus.NotAuthenticated) {
+        val session = SoundprintProAccess.awaitSessionResolved()
+        if (session is io.github.jan.supabase.auth.status.SessionStatus.NotAuthenticated) {
             SoundprintProGate.updateEntitlement(false)
-        }
-        if (!SoundprintProGate.isResolved) {
-            if (!SoundprintProAccess.hasSession()) {
-                SoundprintProGate.updateEntitlement(false)
-            } else {
-                val status = try {
-                    SoundprintProAccess.refresh()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                } ?: return Result.retry()
-                SoundprintProGate.updateEntitlement(status)
+        } else if (!SoundprintProGate.isResolved) {
+            if (!SoundprintProAccess.hasSession()) return SyncWork.failure("IntelligenceWorker", runAttemptCount)
+            val status = try {
+                SoundprintProAccess.refresh()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return SyncWork.failure("IntelligenceWorker", runAttemptCount, error)
             }
+            SoundprintProGate.updateEntitlement(status)
         }
         if (!SoundprintProGate.hasPro) {
             SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
@@ -324,23 +357,36 @@ class SoundprintIntelligenceWorker(
         }
 
         val manager = MusicLibraryManager.getInstance(app)
-        val tracks = manager.allSongs().filter { it.uri.isNotBlank() }
-        if (tracks.isEmpty()) return noRecommendation()
-        val trackById = tracks.associateBy { it.id }
-        val profiles = manager.clapMoodProfiles(tracks)
-        val corrections = readMoodCorrections(app).filterKeys { id -> trackById.containsKey(id) }
-        if (profiles.isEmpty() && corrections.isEmpty()) return noRecommendation()
-
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = now
         val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
         val learningEnabled = SoundprintListeningPreferences.historyEnabled(app) &&
             SoundprintListeningPreferences.routineLearningEnabled(app)
         val routineEnabled = learningEnabled && SoundprintListeningPreferences.routineRecommendationsEnabled(app)
-        // Learned routines are moods + times, not songs: they come from this phone's history
-        // and from the account's cloud copy, so a new phone already knows the listener's habits.
-        val routineObservations = if (learningEnabled) {
-            refreshRoutineObservations(app, manager, profiles, corrections, now)
+        val owner = ListeningStatsSync.activeAccountId(app)
+        val generation = SoundprintRoutineStore.generation
+        val local = if (learningEnabled) RoutineObservationAccumulator(now) else null
+        val owned = if (learningEnabled && owner != null) RoutineObservationAccumulator(now, owner) else null
+        val rankings = SoundprintMood.entries.associateWith { RecommendationRanking() }
+        val hasProfiles = SoundprintLimits.withScanWorker {
+            collectMatches(manager, rankings, local, owned, now)
+        }
+        currentCoroutineContext().ensureActive()
+        if (!hasProfiles) return noRecommendation()
+        // Never republish stale observations after a reset, account switch or privacy change.
+        val routineObservations = if (local != null) {
+            synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+                if (generation != SoundprintRoutineStore.generation ||
+                    owner != ListeningStatsSync.activeAccountId(app) ||
+                    !SoundprintListeningPreferences.historyEnabled(app) ||
+                    !SoundprintListeningPreferences.routineLearningEnabled(app) ||
+                    !SoundprintListeningPreferences.musicRecommendationsEnabled(app) ||
+                    !SoundprintProGate.hasPro) return noRecommendation()
+                SoundprintRoutineStore.replaceLocal(app, local.result())
+                val changed = SoundprintRoutineStore.replaceOwned(app, owned?.result().orEmpty())
+                if (changed) RoutineIntelligenceSync.enqueueSync(app) else RoutineIntelligenceSync.enqueueSyncIfStale(app)
+                SoundprintRoutineStore.effective(app, now)
+            }
         } else {
             emptyList()
         }
@@ -356,7 +402,7 @@ class SoundprintIntelligenceWorker(
         // Do not let a generic clock-based suggestion consume the daily notification slot
         // while a learned routine is waiting for its configured lead-time window.
         if (routineCandidate != null && routine == null) return noRecommendation()
-        val routineMatches = routine?.let { rankedMatches(it, tracks, profiles, corrections) }.orEmpty()
+        val routineMatches = routine?.let { rankings.getValue(it).ranked() }.orEmpty()
         // The routine is due but this library has no matching mood-scanned music (for example
         // a new phone before its scan finishes): stay quiet and keep the routine until it does.
         if (routine != null && routineMatches.size < MIN_MATCHES) return noRecommendation()
@@ -365,7 +411,7 @@ class SoundprintIntelligenceWorker(
         } else {
             val timeCandidates = timeBasedVibeIds(currentHour).mapNotNull { id ->
                 val candidate = SoundprintMood.entries.firstOrNull { it.id == id } ?: return@mapNotNull null
-                val matches = rankedMatches(candidate, tracks, profiles, corrections)
+                val matches = rankings.getValue(candidate).ranked()
                 if (matches.size < MIN_MATCHES) null else candidate to matches
             }.maxByOrNull { (_, matches) ->
                 matches.take(12).map { it.second }.average() + (matches.size.coerceAtMost(30) * 0.002)
@@ -395,7 +441,8 @@ class SoundprintIntelligenceWorker(
             source = chosen.third,
             reason = reason
         )
-        if (recommendation.trackIds.size < MIN_MATCHES || recommendation.trackIds.any { it !in trackById }) return noRecommendation()
+        if (recommendation.trackIds.size < MIN_MATCHES) return noRecommendation()
+        currentCoroutineContext().ensureActive()
 
         // The periodic check and post-scan check are separate WorkManager jobs. Serialize
         // their final delivery so they cannot race and emit two nudges for the same local day.
@@ -407,6 +454,8 @@ class SoundprintIntelligenceWorker(
                 SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
                 return Result.success()
             }
+            if (owner != ListeningStatsSync.activeAccountId(app) ||
+                generation != SoundprintRoutineStore.generation) return noRecommendation()
             if (chosen.third == "PERSONAL_ROUTINE") {
                 val stillEnabled = SoundprintListeningPreferences.historyEnabled(app) &&
                     SoundprintListeningPreferences.routineLearningEnabled(app) &&
@@ -418,10 +467,10 @@ class SoundprintIntelligenceWorker(
                     return noRecommendation()
                 }
             }
-            val currentTrackIds = manager.allSongs().map { it.id }.toSet()
-            if (recommendation.trackIds.any { it !in currentTrackIds }) return noRecommendation()
+            val currentTracks = manager.activeTracksByIds(recommendation.trackIds)
+            if (recommendation.trackIds.any { currentTracks[it]?.uri.isNullOrBlank() }) return noRecommendation()
             if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
-            if (!SoundprintIntelligenceStore.save(app, recommendation)) return Result.success()
+            if (!SoundprintIntelligenceStore.save(app, recommendation)) return Result.failure()
             val delivered = if (!SoundprintListeningPreferences.recommendationNotificationsEnabled(app)) {
                 false
             } else if (isAppForeground(app)) {
@@ -465,38 +514,51 @@ class SoundprintIntelligenceWorker(
             .maxByOrNull { it.second }?.first?.id
     }
 
-    /** Re-learns from this phone's history, then merges the account's restored cloud copy. */
-    private fun refreshRoutineObservations(
-        app: Context,
+    /** Score and learn in one pass. Neither the library nor its raw history is collected. */
+    private suspend fun collectMatches(
         manager: MusicLibraryManager,
-        profiles: Map<String, ClapMoodProfile>,
-        corrections: Map<String, String>,
+        rankings: Map<SoundprintMood, RecommendationRanking>,
+        local: RoutineObservationAccumulator?,
+        owned: RoutineObservationAccumulator?,
         now: Long
-    ): List<RoutineObservation> {
-        val events = manager.listeningEvents(10000)
-        val moodFor = { trackId: String -> moodIdForTrack(trackId, profiles, corrections) }
-        SoundprintRoutineStore.replaceLocal(app, deriveRoutineObservations(events, moodFor, now, MIN_ROUTINE_LISTEN_MS))
-        // Only history recorded under the signed-in account is ever uploaded.
-        val owner = ListeningStatsSync.activeAccountId(app)
-        val ownedChanged = SoundprintRoutineStore.replaceOwned(
-            app,
-            if (owner == null) emptyList() else deriveRoutineObservations(events, moodFor, now, MIN_ROUTINE_LISTEN_MS, ownerUserId = owner)
-        )
-        if (ownedChanged) RoutineIntelligenceSync.enqueueSync(app) else RoutineIntelligenceSync.enqueueSyncIfStale(app)
-        return SoundprintRoutineStore.effective(app, now)
+    ): Boolean {
+        val corrections = readMoodCorrections(applicationContext)
+        var afterId: String? = null
+        var hasProfiles = false
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val page = manager.trackPage(afterId)
+            if (page.isEmpty()) return hasProfiles
+            afterId = page.last().id
+            val tracks = page.filter { it.uri.isNotBlank() }
+            val profiles = manager.clapMoodProfiles(tracks)
+            val moods = mutableMapOf<String, String>()
+            for (track in tracks) {
+                val profile = profiles[track.id]
+                val correction = corrections[track.id]
+                if (profile == null && correction == null) continue
+                hasProfiles = true
+                rankings.forEach { (mood, ranking) ->
+                    clapMoodMatchScore(profile, correction, mood.id)?.let { ranking.offer(track, it) }
+                }
+                if (local != null) moodIdForTrack(track.id, profiles, corrections)?.let { moods[track.id] = it }
+            }
+            if (local == null || moods.isEmpty()) continue
+            val ids = moods.keys.toList()
+            var afterEvent: LibraryHistoryEvent? = null
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val rows = manager.routineListeningPage(ids, local.since, now, afterEvent)
+                if (rows.isEmpty()) break
+                rows.forEach { row ->
+                    val mood = moods.getValue(row.trackId)
+                    local.accept(row, mood)
+                    owned?.accept(row, mood)
+                }
+                afterEvent = rows.last()
+            }
+        }
     }
-
-    private fun rankedMatches(
-        mood: SoundprintMood,
-        tracks: List<MusicTrack>,
-        profiles: Map<String, ClapMoodProfile>,
-        corrections: Map<String, String>
-    ): List<Pair<MusicTrack, Float>> = tracks.mapNotNull { track ->
-        val profile = profiles[track.id]
-        val correction = corrections[track.id]
-        val score = clapMoodMatchScore(profile, correction, mood.id) ?: return@mapNotNull null
-        if (!score.isFinite() || score < CLAP_MOOD_CONFIDENCE_THRESHOLD) null else track to score
-    }.sortedByDescending { it.second }.take(MAX_RECOMMENDATION_TRACKS)
 
     private fun postRecommendationNotification(
         context: Context,
@@ -601,7 +663,8 @@ class SoundprintIntelligenceWorker(
         val manager = androidx.core.app.NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_ID)
+            val service = context.getSystemService(NotificationManager::class.java) ?: return false
+            val channel = service.getNotificationChannel(CHANNEL_ID)
             if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
         }
         return true
@@ -627,8 +690,6 @@ class SoundprintIntelligenceWorker(
     private companion object {
         const val MIN_MATCHES = 4
         const val PLAYBACK_ACTIVE_GRACE_MS = 2L * 60L * 1000L
-        const val MIN_ROUTINE_LISTEN_MS = 30_000L
-        const val MAX_RECOMMENDATION_TRACKS = 40
         const val CHANNEL_ID = "soundprint_time_aware_nudges"
         const val NOTIFICATION_ID = 4520
     }

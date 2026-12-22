@@ -20,9 +20,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.ByteArrayOutputStream
@@ -31,15 +29,14 @@ import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
-import java.util.zip.ZipInputStream
+import androidx.core.database.sqlite.transaction
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
-private const val MAX_LIBRARY_BACKUP_BYTES = 128L * 1024L * 1024L
+internal const val MAX_LIBRARY_BACKUP_BYTES = 128L * 1024L * 1024L
 private const val MAX_FOLDER_SCAN_FILES = 25_000
 private const val MAX_FOLDER_SCAN_DIRECTORIES = 10_000
-private const val MAX_SCAN_ERRORS_RETAINED = 500
 
 /** Read external backups with a hard ceiling so malformed files cannot exhaust app memory. */
 internal fun readLibraryBackup(input: InputStream): ByteArray {
@@ -81,7 +78,7 @@ data class LibraryScanProgress(
     val currentTitle: String = "",
     val stage: String = "Importing tracks"
 )
-data class LibraryScanResult(val visited: Int, val imported: Int, val updated: Int, val skipped: Int, val unavailable: Int, val errors: List<LibraryScanError>, val discoveredUris: List<String> = emptyList())
+data class LibraryScanResult(val visited: Int, val imported: Int, val updated: Int, val skipped: Int, val unavailable: Int, val errors: List<LibraryScanError>, val discoveredUris: List<String> = emptyList(), val errorCount: Int = errors.size)
 data class LibraryScanError(val uri: String?, val message: String)
 data class MusicAlbum(val name: String, val artist: String, val trackCount: Int, val artworkUri: String?, val totalDurationMs: Long)
 data class MusicArtist(val name: String, val trackCount: Int, val albumCount: Int)
@@ -89,7 +86,7 @@ enum class TrackSort { TITLE, ARTIST, ALBUM, DATE_ADDED, DURATION, YEAR, PLAY_CO
 
 /** SQLite is the source of truth. Schema upgrades are additive and preserve existing user data. */
 class MusicLibraryDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 10) {
+    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 11) {
 
     init { setWriteAheadLoggingEnabled(true) }
 
@@ -98,7 +95,20 @@ class MusicLibraryDatabase(context: Context) :
         fun getInstance(context: Context): MusicLibraryDatabase = holder.get(context)
     }
 
-    override fun onCreate(db: SQLiteDatabase) { createSchema(db); createClapEmbeddingSchema(db) }
+    override fun onCreate(db: SQLiteDatabase) {
+        createSchema(db)
+        migrateToV11(db)
+    }
+
+    private fun migrateToV11(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS tracks_active_id_idx ON tracks(is_available,id)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS library_scan_errors(id INTEGER PRIMARY KEY AUTOINCREMENT, source_uri TEXT, file_uri TEXT, message TEXT NOT NULL, occurred_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS library_scan_errors_time_idx ON library_scan_errors(occurred_at)")
+        trimScanErrors(db)
+        db.execSQL("CREATE TABLE IF NOT EXISTS clap_scan_failures(track_id TEXT NOT NULL PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,message TEXT)")
+        TwinSenseStore.createSchema(db)
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) migrateToV2(db)
         if (oldVersion < 3) migrateToV3(db)
@@ -112,6 +122,7 @@ class MusicLibraryDatabase(context: Context) :
         // Idempotent safety net: databases upgraded from older versions must always have these tables,
         // otherwise every library query that filters out trashed songs would fail.
         ensureCoreTables(db)
+        if (oldVersion < 11) migrateToV11(db)
     }
 
     private fun ensureCoreTables(db: SQLiteDatabase) {
@@ -262,7 +273,7 @@ class MusicLibraryDatabase(context: Context) :
     }
 
     /** Updating an existing row never replaces it, so favourites, history and playlist references survive. */
-    fun upsert(track: MusicTrack, scanId: String? = null): Boolean {
+    fun upsert(track: MusicTrack, scanId: String? = null): Boolean = writableDatabase.transaction {
         val values = trackValues(track).apply {
             put("is_available", if (track.isAvailable) 1 else 0)
             put("last_seen_scan_id", scanId)
@@ -270,15 +281,24 @@ class MusicLibraryDatabase(context: Context) :
         val db = writableDatabase
         // Avoid a SELECT-before-write for every imported track.
         val inserted = db.insertWithOnConflict("tracks", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        var actualId = track.id
         if (!inserted) {
             values.remove("id"); values.remove("added_at"); values.remove("is_favorite")
             values.remove("play_count"); values.remove("last_played_at"); values.remove("source_uri")
-            db.update("tracks", values, "uri=?", arrayOf(track.uri))
+            if (db.update("tracks", values, "uri=? AND id=?", arrayOf(track.uri, track.id)) == 0) {
+                // Restored rows and concurrent URI changes can carry a different stable ID.
+                check(db.update("tracks", values, "uri=?", arrayOf(track.uri)) == 1) {
+                    "The selected track changed during import."
+                }
+                actualId = android.database.DatabaseUtils.stringForQuery(
+                    db, "SELECT id FROM tracks WHERE uri=?", arrayOf(track.uri)
+                )
+            }
         }
-        if (!track.sourceUri.isNullOrBlank()) recordTrackSource(track.id,track.sourceUri,track.uri,scanId,true)
-        return inserted
+        if (!track.sourceUri.isNullOrBlank()) recordTrackSource(actualId,track.sourceUri,track.uri,scanId,true)
+        inserted
     }
-    fun recordTrackSource(trackId:String,sourceUri:String,fileUri:String,scanId:String?,available:Boolean) {
+    fun recordTrackSource(trackId:String,sourceUri:String,fileUri:String,scanId:String?,available:Boolean) = writableDatabase.transaction {
         writableDatabase.insertWithOnConflict("track_sources",null,ContentValues().apply {
             put("track_id",trackId);put("source_uri",sourceUri);put("file_uri",fileUri)
             put("last_seen_scan_id",scanId);put("is_available",if(available) 1 else 0)
@@ -305,13 +325,12 @@ class MusicLibraryDatabase(context: Context) :
         readableDatabase.rawQuery("SELECT * FROM tracks WHERE id=?",arrayOf(id)).use { if(it.moveToFirst()) it.toMusicTrack() else null }
 
     /** Fetch many tracks with bounded IN queries instead of one SELECT per ID. */
-    fun findByIds(ids: List<String>): Map<String, MusicTrack> {
-        val selected = ids.asSequence().filter { it.isNotBlank() }.distinct().toList()
-        if (selected.isEmpty()) return emptyMap()
-        val result = LinkedHashMap<String, MusicTrack>(selected.size)
-        selected.chunked(900).forEach { batch ->
+    fun findByIds(ids: List<String>, activeOnly: Boolean = false): Map<String, MusicTrack> {
+        val result = LinkedHashMap<String, MusicTrack>()
+        val active = if (activeOnly) " AND is_available=1 AND id NOT IN(SELECT track_id FROM soundprint_trash)" else ""
+        ids.asSequence().filter { it.isNotBlank() }.chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
             val placeholders = batch.joinToString(",") { "?" }
-            readableDatabase.rawQuery("SELECT * FROM tracks WHERE id IN ($placeholders)", batch.toTypedArray()).use { cursor ->
+            readableDatabase.rawQuery("SELECT * FROM tracks WHERE id IN ($placeholders)$active", batch.toTypedArray()).use { cursor ->
                 while (cursor.moveToNext()) {
                     val track = cursor.toMusicTrack()
                     result[track.id] = track
@@ -378,11 +397,39 @@ class MusicLibraryDatabase(context: Context) :
             .use { c -> buildList { while(c.moveToNext()) add(c.toMusicTrack()) } }
     }
 
+    /** Seek by the stable binary ID. Deletes in earlier pages cannot skip later rows. */
+    fun trackPage(
+        afterId: String? = null,
+        limit: Int = SoundprintLimits.BATCH_SIZE,
+        availableOnly: Boolean = true
+    ): List<MusicTrack> {
+        val active = if (availableOnly) " AND is_available=1" else ""
+        val seek = if (afterId == null) "" else " AND id>?"
+        val size = limit.coerceIn(1, SoundprintLimits.MAX_BATCH_SIZE).toString()
+        val args = if (afterId == null) arrayOf(size) else arrayOf(afterId, size)
+        return readableDatabase.rawQuery(
+            "SELECT * FROM tracks WHERE id NOT IN(SELECT track_id FROM soundprint_trash)$active$seek ORDER BY id ASC LIMIT ?",
+            args
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMusicTrack()) } }
+    }
+
     fun count(availableOnly:Boolean=true):Int {
         val availability=if(availableOnly) " AND is_available=1" else ""
         return readableDatabase.rawQuery("SELECT COUNT(*) FROM tracks WHERE id NOT IN(SELECT track_id FROM soundprint_trash)$availability",null)
             .use { if(it.moveToFirst()) it.getInt(0) else 0 }
     }
+    /** A background cover repair must never overwrite a newer user edit or unrelated tags. */
+    internal fun updateArtworkIfUnchanged(track: MusicTrack, replacement: String?): Boolean {
+        val previous = track.artworkUri
+        val args = mutableListOf(track.id, track.uri, track.sizeBytes.toString(), track.modifiedAt.toString())
+        val expected = if (previous == null) "artwork_uri IS NULL" else {
+            args += previous
+            "artwork_uri=?"
+        }
+        return writableDatabase.update("tracks", ContentValues().apply { put("artwork_uri",replacement) },
+            "id=? AND uri=? AND size_bytes=? AND modified_at=? AND $expected", args.toTypedArray()) == 1
+    }
+
     fun updateTrack(track:MusicTrack) {
         val values=trackValues(track).apply {
             remove("id"); remove("uri"); remove("added_at"); remove("is_favorite")
@@ -409,7 +456,7 @@ class MusicLibraryDatabase(context: Context) :
         var changed=0
         db.beginTransaction()
         try {
-            selected.chunked(900).forEach { batch ->
+            selected.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
                 val placeholders=batch.joinToString(",") { "?" }
                 changed += db.update(
                     "tracks",
@@ -427,21 +474,36 @@ class MusicLibraryDatabase(context: Context) :
     fun resetPlayStats(id:String) {
         writableDatabase.execSQL("UPDATE tracks SET play_count=0,last_played_at=NULL WHERE id=?",arrayOf(id))
     }
-    /** One pass over the library for scans: uri -> (id,size,modified) instead of a SELECT per file. */
-    data class KnownTrack(val id:String,val uri:String,val sizeBytes:Long,val modifiedAt:Long)
-    fun knownTracksByUri():Map<String,KnownTrack> {
-        val result=HashMap<String,KnownTrack>()
-        readableDatabase.rawQuery("SELECT uri,id,size_bytes,modified_at FROM tracks",null).use { c ->
-            while(c.moveToNext()) result[c.getString(0)]=KnownTrack(c.getString(1),c.getString(0),c.getLong(2),c.getLong(3))
-        }
-        return result
+    /** Load only the current scan page. Never copy the whole library into an import. */
+    internal fun tracksForImport(uris: List<String>): Map<String, MusicTrack> {
+        require(uris.size <= SoundprintLimits.MAX_BATCH_SIZE)
+        if (uris.isEmpty()) return emptyMap()
+        val args = uris.joinToString(",") { "?" }
+        return readableDatabase.rawQuery("SELECT * FROM tracks WHERE uri IN ($args)", uris.toTypedArray())
+            .use { cursor -> buildMap {
+                while (cursor.moveToNext()) {
+                    val track = cursor.toMusicTrack()
+                    put(track.uri, track)
+                }
+            } }
     }
+
+    internal fun scanSourcePage(files: Boolean, afterUri: String): List<MusicLibrarySource> {
+        val table = if (files) "library_file_sources" else "library_sources"
+        return readableDatabase.rawQuery(
+            "SELECT uri,display_name,last_scanned_at FROM $table WHERE uri>? ORDER BY uri LIMIT ?",
+            arrayOf(afterUri, SoundprintLimits.BATCH_SIZE.toString())
+        ).use { cursor -> buildList {
+            while (cursor.moveToNext()) add(MusicLibrarySource(cursor.getString(0), cursor.getString(1), cursor.getLong(2)))
+        } }
+    }
+
     fun resetAllPlayStats() {
         writableDatabase.execSQL("UPDATE tracks SET play_count=0,last_played_at=NULL")
     }
-    fun toggleFavorite(id:String):Boolean {
-        writableDatabase.execSQL("UPDATE tracks SET is_favorite=CASE is_favorite WHEN 1 THEN 0 ELSE 1 END WHERE id=?",arrayOf(id))
-        return readableDatabase.rawQuery("SELECT is_favorite FROM tracks WHERE id=?",arrayOf(id)).use { it.moveToFirst() && it.getInt(0)==1 }
+    fun toggleFavorite(id:String):Boolean = writableDatabase.transaction {
+        execSQL("UPDATE tracks SET is_favorite=CASE is_favorite WHEN 1 THEN 0 ELSE 1 END WHERE id=?",arrayOf(id))
+        rawQuery("SELECT is_favorite FROM tracks WHERE id=?",arrayOf(id)).use { it.moveToFirst() && it.getInt(0)==1 }
     }
     fun setFavorite(id:String,favorite:Boolean) {
         writableDatabase.execSQL("UPDATE tracks SET is_favorite=? WHERE id=?",arrayOf(if(favorite) 1 else 0,id))
@@ -505,30 +567,26 @@ class MusicLibraryDatabase(context: Context) :
     fun sources():List<MusicLibrarySource> =
         readableDatabase.rawQuery("SELECT uri,display_name,last_scanned_at FROM library_sources ORDER BY display_name COLLATE NOCASE",null)
             .use { c -> buildList { while(c.moveToNext()) add(MusicLibrarySource(c.getString(0),c.getString(1),c.getLong(2))) } }
-    fun markSourceMissing(sourceUri:String) {
+    fun markSourceMissing(sourceUri:String) = writableDatabase.transaction {
         writableDatabase.execSQL("UPDATE track_sources SET is_available=0 WHERE source_uri=?",arrayOf(sourceUri))
         refreshAvailabilityForSource(sourceUri)
     }
     fun completeSourceScan(sourceUri:String,scanId:String,traversalSucceeded:Boolean):Int =
         if(traversalSucceeded) markUnseenUnavailable(sourceUri,scanId) else 0
 
-    fun markUnseenUnavailable(sourceUri:String,scanId:String):Int {
+    fun markUnseenUnavailable(sourceUri:String,scanId:String):Int = writableDatabase.transaction {
         val newlyUnavailable = readableDatabase.rawQuery(
             """SELECT COUNT(*) FROM tracks t
                WHERE t.is_available=1
-                 AND t.id IN (SELECT track_id FROM track_sources WHERE source_uri=? AND is_available=1)
+                 AND t.id IN (SELECT track_id FROM track_sources WHERE source_uri=? AND is_available=1
+                              AND (last_seen_scan_id IS NULL OR last_seen_scan_id<>?))
                  AND NOT EXISTS (SELECT 1 FROM track_sources other
                                  WHERE other.track_id=t.id AND other.source_uri<>? AND other.is_available=1)""",
-            arrayOf(sourceUri, sourceUri)
+            arrayOf(sourceUri, scanId, sourceUri)
         ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            db.execSQL("UPDATE track_sources SET is_available=0 WHERE source_uri=? AND (last_seen_scan_id IS NULL OR last_seen_scan_id<>?)", arrayOf(sourceUri, scanId))
-            refreshAvailabilityForSource(sourceUri)
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
-        return newlyUnavailable
+        execSQL("UPDATE track_sources SET is_available=0 WHERE source_uri=? AND (last_seen_scan_id IS NULL OR last_seen_scan_id<>?)", arrayOf(sourceUri, scanId))
+        refreshAvailabilityForSource(sourceUri)
+        newlyUnavailable
     }
     private fun refreshAvailabilityForSource(sourceUri:String) {
         writableDatabase.execSQL("""UPDATE tracks SET is_available=CASE
@@ -541,7 +599,7 @@ class MusicLibraryDatabase(context: Context) :
         try {
             db.rawQuery("SELECT DISTINCT track_id FROM track_sources WHERE source_uri=?",arrayOf(sourceUri)).use { c -> while(c.moveToNext()) affected+=c.getString(0) }
             db.delete("track_sources","source_uri=?",arrayOf(sourceUri));db.delete("library_sources","uri=?",arrayOf(sourceUri));db.delete("library_file_sources","uri=?",arrayOf(sourceUri))
-            affected.chunked(900).forEach { batch ->
+            affected.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
                 val placeholders = batch.joinToString(",") { "?" }
                 db.execSQL(
                     """UPDATE tracks SET is_available=CASE
@@ -581,7 +639,7 @@ class MusicLibraryDatabase(context: Context) :
         root.put("library_sources",rows("library_sources","uri=?"))
         root.put("library_file_sources",rows("library_file_sources","uri=?"))
         val availability=JSONArray()
-        ids.distinct().chunked(900).forEach { batch ->
+        ids.distinct().asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
             val placeholders = batch.joinToString(",") { "?" }
             readableDatabase.rawQuery("SELECT id,is_available FROM tracks WHERE id IN ($placeholders)", batch.toTypedArray()).use { cursor ->
                 while (cursor.moveToNext()) availability.put(JSONObject().put("id",cursor.getString(0)).put("is_available",cursor.getInt(1)))
@@ -632,13 +690,20 @@ class MusicLibraryDatabase(context: Context) :
         readableDatabase.rawQuery("SELECT uri,display_name FROM library_file_sources ORDER BY display_name COLLATE NOCASE",null)
             .use { c -> buildList { while(c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
 
-    fun recordScanError(sourceUri:String?,fileUri:String?,message:String) {
-        writableDatabase.insert("library_scan_errors",null,ContentValues().apply {
+    private fun trimScanErrors(db: SQLiteDatabase) {
+        db.execSQL("""DELETE FROM library_scan_errors WHERE id <= (
+            SELECT id FROM library_scan_errors ORDER BY id DESC LIMIT 1 OFFSET ${SoundprintLimits.MAX_ERRORS}
+        )""")
+    }
+
+    fun recordScanError(sourceUri:String?,fileUri:String?,message:String) = writableDatabase.transaction {
+        insertOrThrow("library_scan_errors",null,ContentValues().apply {
             put("source_uri",sourceUri);put("file_uri",fileUri);put("message",message.take(1000));put("occurred_at",System.currentTimeMillis())
         })
+        trimScanErrors(this)
     }
-    fun scanErrors(limit:Int=100):List<LibraryScanError> =
-        readableDatabase.rawQuery("SELECT file_uri,message FROM library_scan_errors ORDER BY occurred_at DESC LIMIT ?",arrayOf(limit.coerceIn(1,1000).toString()))
+    fun scanErrors(limit:Int=SoundprintLimits.BATCH_SIZE):List<LibraryScanError> =
+        readableDatabase.rawQuery("SELECT file_uri,message FROM library_scan_errors ORDER BY occurred_at DESC,id DESC LIMIT ?",arrayOf(limit.coerceIn(1,SoundprintLimits.MAX_ERRORS).toString()))
             .use { c -> buildList { while(c.moveToNext()) add(LibraryScanError(c.getString(0),c.getString(1))) } }
     fun hasLibraryDataToClear(): Boolean {
         val tables = listOf(
@@ -654,6 +719,8 @@ class MusicLibraryDatabase(context: Context) :
     fun clearLibrary() {
         val db=writableDatabase; db.beginTransaction()
         try {
+            TwinSenseStore.clear(db)
+            db.delete("clap_scan_failures",null,null)
             db.delete("tracks",null,null);db.delete("playlist_tracks",null,null);db.delete("playlists",null,null)
             db.delete("soundprint_trash",null,null);db.delete("soundprint_fingerprints",null,null)
             // Keep library_sources and library_file_sources as recovery bookmarks.
@@ -662,9 +729,20 @@ class MusicLibraryDatabase(context: Context) :
             db.delete("audio_analysis_cache",null,null);db.delete("clap_audio_embeddings",null,null);db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    /** Bulk delete: one DELETE per table per 900 ids instead of seven statements per track. */
+    /**
+     * Fingerprints are prefixed by "kind:trackId:". In the binary primary-key index
+     * the next delimiter after ':' is ';'. Range bounds keep IDs containing LIKE
+     * wildcards literal, and allow one indexed DELETE for an entire batch.
+     */
+    private fun deleteAnalysisBatch(db: SQLiteDatabase, ids: List<String>, kind: String) {
+        require(ids.size in 1..SoundprintLimits.BATCH_SIZE)
+        val args = ids.flatMap { listOf("$kind:$it:", "$kind:$it;") }
+        db.delete("audio_analysis_cache", ids.joinToString(" OR ") { "(fingerprint>=? AND fingerprint<?)" }, args.toTypedArray())
+    }
+
+    /** Bulk delete inside the caller's transaction, with a bounded bind count. */
     private fun deleteTracksAndReferences(db:SQLiteDatabase,ids:List<String>) {
-        ids.distinct().chunked(900).forEach { batch ->
+        ids.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
             val ph=batch.joinToString(",") { "?" }
             val args=batch.toTypedArray()
             db.delete("playlist_tracks","track_id IN ($ph)",args)
@@ -672,25 +750,15 @@ class MusicLibraryDatabase(context: Context) :
             db.delete("soundprint_trash","track_id IN ($ph)",args)
             db.delete("soundprint_fingerprints","track_id IN ($ph)",args)
             db.delete("clap_audio_embeddings","track_id IN ($ph)",args)
-            // Cache keys are "clap:<id>:..." / "twinsense:<id>:..."; prefix match cannot use IN.
-            batch.forEach { id ->
-                db.delete("audio_analysis_cache","fingerprint LIKE ? OR fingerprint LIKE ?",arrayOf("clap:"+id+":%","twinsense:"+id+":%"))
-            }
+            db.delete("clap_scan_failures","track_id IN ($ph)",args)
+            deleteAnalysisBatch(db, batch, "clap")
+            deleteAnalysisBatch(db, batch, "twinsense")
             db.delete("tracks","id IN ($ph)",args)
         }
     }
-    private fun deleteTrackAndReferences(db:SQLiteDatabase,id:String) {
-        db.delete("playlist_tracks","track_id=?",arrayOf(id))
-        db.delete("track_sources","track_id=?",arrayOf(id))
-        db.delete("soundprint_trash","track_id=?",arrayOf(id))
-        db.delete("soundprint_fingerprints","track_id=?",arrayOf(id))
-        db.delete("audio_analysis_cache","fingerprint LIKE ? OR fingerprint LIKE ?",arrayOf("clap:"+id+":%","twinsense:"+id+":%"))
-        db.delete("clap_audio_embeddings","track_id=?",arrayOf(id))
-        db.delete("tracks","id=?",arrayOf(id))
-    }
     fun removeTrackRecord(id:String) {
         val db=writableDatabase;db.beginTransaction()
-        try { deleteTrackAndReferences(db,id);db.setTransactionSuccessful() }
+        try { deleteTracksAndReferences(db,listOf(id));db.setTransactionSuccessful() }
         finally { db.endTransaction() }
     }
     fun moveToTrash(id:String,reason:String="user") {
@@ -708,6 +776,8 @@ class MusicLibraryDatabase(context: Context) :
             put("track_id",id);put("removed_at",removedAt);put("reason",reason)
         },SQLiteDatabase.CONFLICT_REPLACE)
     }
+    fun isInTrash(id:String):Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM soundprint_trash WHERE track_id=?",arrayOf(id)).use { it.moveToFirst() }
     fun recycleBinRecords():List<Triple<String,Long,String>> =
         readableDatabase.rawQuery("SELECT track_id,removed_at,reason FROM soundprint_trash ORDER BY removed_at DESC",null).use { c ->
             buildList { while(c.moveToNext()) add(Triple(c.getString(0),c.getLong(1),c.getString(2))) }
@@ -775,7 +845,33 @@ class MusicLibraryDatabase(context: Context) :
     fun twinSenseFingerprint(trackId:String,sourceSize:Long,sourceModifiedAt:Long):TwinSenseFingerprint? =
         readableDatabase.rawQuery("SELECT * FROM soundprint_fingerprints WHERE track_id=? AND source_size=? AND source_modified_at=? AND fingerprint_version=? AND length(compressed_features) BETWEEN 1 AND $MAX_TWINSENSE_COMPRESSED_BYTES",
             arrayOf(trackId,sourceSize.toString(),sourceModifiedAt.toString(),TwinSenseFingerprint.CURRENT_VERSION.toString())).use { c ->
-            if(!c.moveToFirst()) null else TwinSenseFingerprint(
+            if(!c.moveToFirst()) null else readTwinSenseFingerprint(c)
+        }
+
+    fun twinSenseFingerprints(tracks:List<MusicTrack>):Map<String,TwinSenseFingerprint> = buildMap {
+        tracks.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
+            val requested = batch.associateBy { it.id }
+            val marks = requested.keys.joinToString(",") { "?" }
+            readableDatabase.rawQuery(
+                """SELECT f.* FROM soundprint_fingerprints f JOIN tracks t ON t.id=f.track_id
+                   WHERE f.track_id IN ($marks) AND f.fingerprint_version=?
+                     AND f.source_size=t.size_bytes AND f.source_modified_at=t.modified_at
+                     AND f.frame_count BETWEEN 8 AND $MAX_TWINSENSE_FRAMES AND f.feature_bands=24
+                     AND length(f.compressed_features) BETWEEN 1 AND $MAX_TWINSENSE_COMPRESSED_BYTES""",
+                (requested.keys.toList() + TwinSenseFingerprint.CURRENT_VERSION.toString()).toTypedArray()
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val fingerprint = readTwinSenseFingerprint(cursor)
+                    val track = requested.getValue(fingerprint.trackId)
+                    if (fingerprint.sourceSize == track.sizeBytes && fingerprint.sourceModifiedAt == track.modifiedAt) {
+                        put(track.id, fingerprint)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readTwinSenseFingerprint(c: Cursor) = TwinSenseFingerprint(
                 trackId=c.getString(c.getColumnIndexOrThrow("track_id")),
                 sourceSize=c.getLong(c.getColumnIndexOrThrow("source_size")),
                 sourceModifiedAt=c.getLong(c.getColumnIndexOrThrow("source_modified_at")),
@@ -787,7 +883,6 @@ class MusicLibraryDatabase(context: Context) :
                 generatedAt=c.getLong(c.getColumnIndexOrThrow("generated_at")),
                 version=c.getInt(c.getColumnIndexOrThrow("fingerprint_version"))
             )
-        }
     fun deleteTwinSenseFingerprint(trackId:String) { writableDatabase.delete("soundprint_fingerprints","track_id=?",arrayOf(trackId)) }
 
     fun saveClapEmbedding(track: MusicTrack, modelVersion: String, embedding: FloatArray) {
@@ -827,7 +922,7 @@ class MusicLibraryDatabase(context: Context) :
     private fun readClapEmbedding(cursor: android.database.Cursor, dimensionIndex: Int, blobIndex: Int): FloatArray? {
         val dimension = cursor.getInt(dimensionIndex)
         val bytes = cursor.getBlob(blobIndex)
-        if (dimension <= 0 || bytes.size != dimension * 4) return null
+        if (dimension <= 0 || bytes.size.toLong() != dimension.toLong() * Float.SIZE_BYTES) return null
         val buffer = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         val values = FloatArray(dimension) { buffer.float }
         if (values.any { !it.isFinite() }) return null
@@ -860,8 +955,28 @@ class MusicLibraryDatabase(context: Context) :
      * The fingerprint join validates source size, modified time, content hash, MIME type and
      * profile version before JSON is parsed; no per-track follow-up SELECT is needed.
      */
-    fun forEachClapMoodProfile(profileVersion: String, action: (MusicTrack, ClapMoodProfile) -> Unit): Int {
+    fun forEachClapMoodProfile(profileVersion: String, action: (MusicTrack, ClapMoodProfile) -> Unit): Int =
+        visitClapProfiles(profileVersion, null, action)
+
+    fun clapMoodProfiles(tracks: List<MusicTrack>, profileVersion: String): Map<String, ClapMoodProfile> = buildMap {
+        tracks.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
+            val requested = batch.associateBy { it.id }
+            visitClapProfiles(profileVersion, requested.keys) { track, profile ->
+                val expected = requested.getValue(track.id)
+                if (expected.sizeBytes == track.sizeBytes && expected.modifiedAt == track.modifiedAt &&
+                    expected.mimeType == track.mimeType && expected.contentHash.orEmpty() == track.contentHash.orEmpty()
+                ) put(track.id, profile)
+            }
+        }
+    }
+
+    private fun visitClapProfiles(
+        profileVersion: String,
+        ids: Set<String>?,
+        action: (MusicTrack, ClapMoodProfile) -> Unit
+    ): Int {
         var visited = 0
+        val filter = if (ids == null) "" else " AND t.id IN (${ids.joinToString(",") { "?" }})"
         readableDatabase.rawQuery(
             """SELECT t.*, a.profile_json
                FROM tracks t
@@ -873,8 +988,8 @@ class MusicLibraryDatabase(context: Context) :
                 AND a.source_size = t.size_bytes
                 AND a.source_mime = t.mime_type
                WHERE t.is_available=1
-                 AND t.id NOT IN(SELECT track_id FROM soundprint_trash)""",
-            arrayOf(profileVersion)
+                 AND t.id NOT IN(SELECT track_id FROM soundprint_trash)$filter""",
+            (listOf(profileVersion) + ids.orEmpty()).toTypedArray()
         ).use { cursor ->
             val profileIndex = cursor.getColumnIndexOrThrow("profile_json")
             while (cursor.moveToNext()) {
@@ -953,6 +1068,31 @@ class MusicLibraryDatabase(context: Context) :
             if (!cursor.moveToFirst()) null else readClapEmbedding(cursor, 0, 1)
         }
 
+    /** Read one vector per track, including the compatible legacy model if requested. */
+    fun clapEmbeddings(tracks: List<MusicTrack>, modelVersion: String, legacyVersion: String): Map<String, FloatArray> = buildMap {
+        tracks.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
+            val requested = batch.associateBy { it.id }
+            val marks = requested.keys.joinToString(",") { "?" }
+            readableDatabase.rawQuery(
+                """SELECT e.track_id,e.dimension,e.embedding,e.source_size,e.source_modified_at,e.content_hash,e.mime_type
+                   FROM clap_audio_embeddings e JOIN tracks t ON t.id=e.track_id
+                   WHERE e.track_id IN ($marks) AND e.model_version IN (?,?)
+                     AND e.source_size=t.size_bytes AND e.source_modified_at=t.modified_at
+                     AND e.content_hash=COALESCE(t.content_hash,'') AND e.mime_type=t.mime_type
+                     AND t.is_available=1 AND t.id NOT IN(SELECT track_id FROM soundprint_trash)""",
+                (requested.keys.toList() + modelVersion + legacyVersion).toTypedArray()
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val track = requested.getValue(cursor.getString(0))
+                    if (track.sizeBytes != cursor.getLong(3) || track.modifiedAt != cursor.getLong(4) ||
+                        track.contentHash.orEmpty() != cursor.getString(5) || track.mimeType != cursor.getString(6)
+                    ) continue
+                    readClapEmbedding(cursor, 1, 2)?.let { put(track.id, it) }
+                }
+            }
+        }
+    }
+
     fun deleteClapEmbedding(trackId: String) {
         writableDatabase.delete("clap_audio_embeddings", "track_id=?", arrayOf(trackId))
     }
@@ -962,44 +1102,73 @@ class MusicLibraryDatabase(context: Context) :
             put("fingerprint",fingerprint);put("profile_json",profileJson);put("source_size",sourceSize);put("source_mime",sourceMime);put("created_at",System.currentTimeMillis())
         },SQLiteDatabase.CONFLICT_REPLACE)
     }
+    fun analyses(keys:List<String>):Map<String,String> = buildMap {
+        keys.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
+            val marks = batch.joinToString(",") { "?" }
+            readableDatabase.rawQuery("SELECT fingerprint,profile_json FROM audio_analysis_cache WHERE fingerprint IN ($marks)", batch.toTypedArray()).use { cursor ->
+                while (cursor.moveToNext()) put(cursor.getString(0),cursor.getString(1))
+            }
+        }
+    }
     fun analysis(fingerprint:String):String? =
         readableDatabase.rawQuery("SELECT profile_json FROM audio_analysis_cache WHERE fingerprint=?",arrayOf(fingerprint)).use { if(it.moveToFirst()) it.getString(0) else null }
-    fun deleteAnalysisForTrack(trackId:String) {
-        writableDatabase.delete("audio_analysis_cache","fingerprint LIKE ?",arrayOf("clap:"+trackId+":%"))
-        deleteClapEmbedding(trackId)
+    fun deleteAnalysisForTrack(trackId:String) = deleteClapProfiles(listOf(trackId))
+    fun deleteClapProfiles(ids:List<String>) = deleteCachedProfiles(ids, clap = true)
+    fun deleteTwinSenseFingerprints(ids:List<String>) = deleteCachedProfiles(ids, clap = false)
+
+    private fun deleteCachedProfiles(ids:List<String>, clap:Boolean) {
+        if (ids.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            ids.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
+                val placeholders = batch.joinToString(",") { "?" }
+                deleteAnalysisBatch(db, batch, if (clap) "clap" else "twinsense")
+                db.delete(if (clap) "clap_audio_embeddings" else "soundprint_fingerprints",
+                    "track_id IN ($placeholders)", batch.toTypedArray())
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
-    fun deleteTwinSenseAudioAnalysis(trackId:String) {
-        writableDatabase.delete("audio_analysis_cache","fingerprint LIKE ?",arrayOf("twinsense:"+trackId+":%"))
+
+    fun deleteTwinSenseAudioAnalysis(trackId:String) =
+        deleteAnalysisBatch(writableDatabase, listOf(trackId), "twinsense")
+
+    fun replaceTwinSenseAudioAnalysis(trackId:String,fingerprint:String,profileJson:String,size:Long,mime:String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            deleteTwinSenseAudioAnalysis(trackId)
+            saveAnalysis(fingerprint,profileJson,size,mime)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
     private val backupTables=listOf("tracks","library_sources","library_file_sources","track_sources","playlists","playlist_tracks","soundprint_trash","soundprint_fingerprints","audio_analysis_cache","clap_audio_embeddings","library_scan_errors")
 
+    private val scanUndoTables = listOf("clap_scan_failures", "ts_nodes", "ts_matches", "ts_state")
+
     fun writeBackup(output:OutputStream, managementTables:JSONObject? = null) {
-        val root=JSONObject().put("format","soundprint-native-library").put("formatVersion",1).put("exportedAt",System.currentTimeMillis())
-        val tables=JSONObject()
-        backupTables.forEach { table ->
-            val rows=JSONArray()
-            readableDatabase.rawQuery("SELECT * FROM $table",null).use { cursor ->
-                while(cursor.moveToNext()) {
-                    val row=JSONObject()
-                    cursor.columnNames.forEachIndexed { index,name ->
-                        val value:Any?=when(cursor.getType(index)) {
-                            Cursor.FIELD_TYPE_NULL -> JSONObject.NULL
-                            Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(index)
-                            Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(index)
-                            Cursor.FIELD_TYPE_BLOB -> android.util.Base64.encodeToString(cursor.getBlob(index),android.util.Base64.NO_WRAP)
-                            else -> cursor.getString(index)
-                        }
-                        row.put(name,value ?: JSONObject.NULL)
-                    }
-                    rows.put(row)
-                }
-            }
-            tables.put(table,rows)
+        streamBackup(output, LibraryBackupScope.EXPORT, emptySet(),
+            managementTables?.let { tables -> { writer: java.io.Writer -> writer.write(tables.toString()) } })
+    }
+
+    internal fun streamBackup(
+        output: OutputStream,
+        scope: LibraryBackupScope,
+        recycled: Set<String>,
+        writeManagement: ((java.io.Writer) -> Unit)?
+    ) {
+        val writer = output.bufferedWriter(Charsets.UTF_8)
+        writer.write("""{"format":"soundprint-native-library","formatVersion":1,"exportedAt":${System.currentTimeMillis()},"tables":""")
+        val tables = if (scope == LibraryBackupScope.EXPORT) backupTables else backupTables + scanUndoTables
+        readableDatabase.writeLibraryTables(writer, tables, scope, recycled)
+        if (writeManagement != null) {
+            writer.write(""","managementTables":""")
+            writeManagement(writer)
         }
-        root.put("tables",tables)
-        if (managementTables != null) root.put("managementTables", managementTables)
-        output.write(root.toString().toByteArray(Charsets.UTF_8));output.flush()
+        writer.write("}")
+        writer.flush()
     }
 
     fun restoreBackup(input:InputStream,replaceExisting:Boolean,preserveAvailability:Boolean = false):Int {
@@ -1012,19 +1181,20 @@ class MusicLibraryDatabase(context: Context) :
         require(root.optInt("formatVersion",0) in 1..1) { "This backup version is not supported." }
         val tables=root.optJSONObject("tables") ?: throw IllegalArgumentException("Backup is missing its data tables.")
         require(tables.optJSONArray("tracks") != null) { "Backup is missing the tracks table." }
-        backupTables.forEach { table ->
+        // Only process-generated Undo snapshots can restore a cleanup decision.
+        val order = if (preserveAvailability) backupTables + scanUndoTables else backupTables
+        order.forEach { table ->
             tables.optJSONArray(table)?.let { rows ->
                 for (index in 0 until rows.length()) rows.getJSONObject(index)
             }
         }
-        // Snapshot existing track IDs once instead of SELECTing once per restored row.
-        val existingTrackIds = if (replaceExisting) emptySet() else readableDatabase.rawQuery("SELECT id FROM tracks", null).use { cursor ->
-            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
-        }
         val db=writableDatabase;var restored=0;db.beginTransaction()
         try {
-            if(replaceExisting) backupTables.asReversed().forEach { db.delete(it,null,null) }
-            val order=listOf("tracks","library_sources","library_file_sources","track_sources","playlists","playlist_tracks","soundprint_trash","soundprint_fingerprints","audio_analysis_cache","clap_audio_embeddings","library_scan_errors")
+            if (replaceExisting) {
+                if (preserveAvailability) TwinSenseStore.clear(db)
+                db.delete("clap_scan_failures", null, null)
+                backupTables.asReversed().forEach { db.delete(it,null,null) }
+            }
             order.forEach { table ->
                 val rows=tables.optJSONArray(table) ?: JSONArray()
                 // Column names from the backup file end up in SQL text, so only accept real columns.
@@ -1032,7 +1202,24 @@ class MusicLibraryDatabase(context: Context) :
                 db.rawQuery("PRAGMA table_info($table)",null).use { c ->
                     while(c.moveToNext()) knownColumns += c.getString(c.getColumnIndexOrThrow("name"))
                 }
+                var existingById: Map<String,Pair<String,Int>> = emptyMap()
+                var existingUris: Set<String> = emptySet()
                 for(index in 0 until rows.length()) {
+                    if (table == "tracks" && !replaceExisting && !preserveAvailability &&
+                        index % SoundprintLimits.BATCH_SIZE == 0
+                    ) {
+                        val end = minOf(index + SoundprintLimits.BATCH_SIZE, rows.length())
+                        val ids = (index until end).map { rows.getJSONObject(it).getString("id") }
+                        val uris = (index until end).map { rows.getJSONObject(it).getString("uri") }
+                        val marks = ids.joinToString(",") { "?" }
+                        existingById = db.rawQuery(
+                            "SELECT id,uri,is_available FROM tracks WHERE id IN ($marks) OR uri IN ($marks)",
+                            (ids + uris).toTypedArray()
+                        ).use { cursor ->
+                            buildMap { while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1) to cursor.getInt(2)) }
+                        }
+                        existingUris = existingById.values.mapTo(hashSetOf()) { it.first }
+                    }
                     val row=rows.getJSONObject(index);val values=ContentValues()
                     row.keys().forEach { key ->
                         if(key !in knownColumns) return@forEach
@@ -1052,9 +1239,17 @@ class MusicLibraryDatabase(context: Context) :
                             else -> values.put(key,value.toString())
                         }
                     }
-                    if(table=="tracks" && !preserveAvailability &&
-                        (replaceExisting || row.optString("id") !in existingTrackIds)
-                    ) values.put("is_available",0)
+                    if (table == "tracks" && !preserveAvailability) {
+                        val id = row.getString("id")
+                        val uri = row.getString("uri")
+                        require(id.isNotBlank() && uri.isNotBlank()) { "A backup track is missing its identity." }
+                        val existing = existingById[id]
+                        require(if (existing == null) uri !in existingUris else existing.first == uri) {
+                            "A backup song conflicts with an existing file location. The restore was cancelled."
+                        }
+                        // Imported availability flags never grant access, even for a known ID.
+                        values.put("is_available",existing?.second ?: 0)
+                    }
                     if(table=="track_sources" && !preserveAvailability) values.put("is_available",0)
                     check(db.insertWithOnConflict(table,null,values,SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
                         "Could not restore row ${index + 1} from $table."
@@ -1062,6 +1257,7 @@ class MusicLibraryDatabase(context: Context) :
                     restored++
                 }
             }
+            trimScanErrors(db)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         return restored
@@ -1089,6 +1285,10 @@ class MusicLibraryRepository(context:Context) {
     private val db=MusicLibraryDatabase.getInstance(app)
     /** Batch lookup includes trashed rows for history and Recycle Bin screens. */
     fun tracksByIds(ids:List<String>) = db.findByIds(ids)
+    fun activeTracksByIds(ids:List<String>) = db.findByIds(ids, activeOnly = true)
+    fun trackPage(afterId: String?, limit: Int) = db.trackPage(afterId, limit)
+    fun trackByUri(uri:String) = db.findByUri(uri)
+    fun isInTrash(id:String) = db.isInTrash(id)
     private val artworkDir=java.io.File(app.filesDir,"music-artwork")
     private val twinSenseTrashDir=java.io.File(app.filesDir,"twinsense-trash")
 
@@ -1132,7 +1332,9 @@ class MusicLibraryRepository(context:Context) {
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
-        runCatching { app.contentResolver.takePersistableUriPermission(treeUri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        if (!hasPersistedReadPermission(treeUri)) {
+            app.contentResolver.takePersistableUriPermission(treeUri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         val root=DocumentFile.fromTreeUri(app,treeUri) ?: throw IllegalArgumentException("Android could not open the selected folder.")
         if(!hasPersistedReadPermission(treeUri)) throw SecurityException("Folder permission is not persisted. Re-select the folder to grant access.")
         if(!root.canRead()) throw SecurityException("Soundprint cannot read this folder. Re-select it to grant access.")
@@ -1154,15 +1356,10 @@ class MusicLibraryRepository(context:Context) {
         }
         val directories = ArrayDeque<DocumentFile>().apply { add(root) }
         val audioFiles = mutableListOf<DocumentFile>()
-        val errors = mutableListOf<LibraryScanError>()
+        val errors = MusicScanErrors()
         var scannedDirectories = 0
         val discoveredUris = mutableListOf<String>()
         var traversalLimitReached = false
-        fun recordError(error: LibraryScanError) {
-            synchronized(errors) {
-                if (errors.size < MAX_SCAN_ERRORS_RETAINED) errors.add(error)
-            }
-        }
         while (directories.isNotEmpty() && !traversalLimitReached) {
             coroutineContext.ensureActive()
             val directory = directories.removeLast()
@@ -1189,18 +1386,19 @@ class MusicLibraryRepository(context:Context) {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                recordError(LibraryScanError(directory.uri.toString(), error.message ?: "Could not read this folder."))
+                errors += LibraryScanError(directory.uri.toString(), error.message ?: "Could not read this folder.")
             }
         }
         if (traversalLimitReached) {
-            recordError(LibraryScanError(root.uri.toString(),
-                "Folder scan reached Soundprint's safety limit of $MAX_FOLDER_SCAN_FILES audio files or $MAX_FOLDER_SCAN_DIRECTORIES folders. Narrow the selected folder and scan again."))
+            errors += LibraryScanError(root.uri.toString(),
+                "Folder scan reached Soundprint's safety limit of $MAX_FOLDER_SCAN_FILES audio files or $MAX_FOLDER_SCAN_DIRECTORIES folders. Narrow the selected folder and scan again.")
         }
         var visited = 0
         var skipped = 0
-        val knownByUri = db.knownTracksByUri()
-        onProgress(LibraryScanProgress(root.name ?: "Watched folder", 0, 0, 0, errors.size, audioFiles.size, 0, "Checking for new audio files", "Scanning folders"))
-        audioFiles.forEach { file ->
+        onProgress(LibraryScanProgress(root.name ?: "Watched folder", 0, 0, 0, errors.total, audioFiles.size, 0, "Checking for new audio files", "Scanning folders"))
+        audioFiles.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { page ->
+            val knownByUri = db.tracksForImport(page.map { it.uri.toString() })
+            page.forEach { file ->
             coroutineContext.ensureActive()
             visited++
             val fileUri = file.uri.toString()
@@ -1213,7 +1411,7 @@ class MusicLibraryRepository(context:Context) {
                 // Folder access can expose a different SAF URI for audio already imported
                 // through MediaStore or another picker. Compare the actual file hash so
                 // choosing a watched folder never queues an already-known song again.
-                val contentHash = hashContent(file.uri)
+                val contentHash = SoundprintLimits.withScanWorker { hashContent(file.uri) }
                 val canonicalId = contentHash?.let { db.findCanonicalByHash(it, fileUri) }
                 if (canonicalId != null) {
                     db.recordTrackSource(canonicalId, treeUri.toString(), fileUri, null, true)
@@ -1227,14 +1425,15 @@ class MusicLibraryRepository(context:Context) {
                 visited = visited,
                 imported = 0,
                 skipped = skipped,
-                errors = errors.size,
+                errors = errors.total,
                 total = audioFiles.size,
                 updated = 0,
                 currentTitle = currentTitle,
                 stage = "Finding new songs"
             ))
         }
-        LibraryScanResult(visited, 0, 0, skipped, 0, errors.toList(), discoveredUris)
+        }
+        LibraryScanResult(visited, 0, 0, skipped, 0, errors.snapshot(), discoveredUris, errors.total)
     }
 
     /**
@@ -1253,7 +1452,7 @@ class MusicLibraryRepository(context:Context) {
             throw SecurityException("Folder access is no longer available. Choose the watched folder again.")
         }
         val selected = fileUris.distinctBy { it.toString() }
-        val errors = mutableListOf<LibraryScanError>()
+        val errors = MusicScanErrors()
         var visited = 0
         var imported = 0
         var updated = 0
@@ -1263,6 +1462,10 @@ class MusicLibraryRepository(context:Context) {
             visited++
             var currentTitle = "Audio file $visited"
             try {
+                require(uri.scheme == "content" && uri.authority == treeUri.authority &&
+                    android.provider.DocumentsContract.isTreeUri(uri) &&
+                    android.provider.DocumentsContract.getTreeDocumentId(uri) == android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                ) { "This file does not belong to the selected folder." }
                 val file = DocumentFile.fromSingleUri(app, uri)
                 currentTitle = file?.name ?: currentTitle
                 if (file == null || !file.isFile || !isSupported(file)) {
@@ -1292,48 +1495,55 @@ class MusicLibraryRepository(context:Context) {
                 visited = visited,
                 imported = imported,
                 skipped = skipped,
-                errors = errors.size,
+                errors = errors.total,
                 total = selected.size,
                 updated = updated,
                 currentTitle = currentTitle,
                 stage = "Adding discovered songs"
             ))
         }
-        LibraryScanResult(visited, imported, updated, skipped, 0, errors)
+        LibraryScanResult(visited, imported, updated, skipped, 0, errors.snapshot(), errorCount = errors.total)
     }
-
-    private data class ZipAudioExtraction(val uris: List<Uri>, val skippedEntries: Int)
 
     /**
      * Extract audio entries only. Entries are streamed directly into app-owned
      * Music/SoundPrint storage; archive paths are never written to disk.
      */
-    private suspend fun extractAudioFromZip(archiveUri: Uri): ZipAudioExtraction {
-        val maxEntryBytes = 250L * 1024L * 1024L
-        val maxArchiveAudioBytes = 500L * 1024L * 1024L
+    private suspend fun extractAudioFromZip(
+        archiveUri: Uri, checkpoint: ImportMediaCheckpoint?
+    ): ImportMediaCheckpoint.Output {
+        val context = coroutineContext
         val resolver = app.contentResolver
+        fun publish(uris: List<Uri>) {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val published = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+                uris.forEach { destination ->
+                    context.ensureActive()
+                    check(resolver.update(destination, published, null, null) == 1) { "Android could not publish extracted audio." }
+                }
+            }
+        }
+        checkpoint?.read()?.let { ready ->
+            publish(ready.uris)
+            return ready
+        }
         val created = mutableListOf<Uri>()
-        var totalBytes = 0L
         var skippedEntries = 0
         try {
             val source = resolver.openInputStream(archiveUri)
                 ?: throw java.io.IOException("Soundprint could not open this ZIP archive.")
-            ZipInputStream(source.buffered()).use { zip ->
-                var entryCount = 0
+            BoundedZipReader(source.buffered()) { context.ensureActive() }.use { zip ->
                 while (true) {
-                    coroutineContext.ensureActive()
-                    val entry = zip.nextEntry ?: break
-                    entryCount++
-                    require(entryCount <= 1000) { "This ZIP contains too many entries (maximum 1,000)." }
+                    val entry = zip.nextEntry() ?: break
                     if (entry.isDirectory) {
-                        zip.closeEntry()
+                        zip.copyEntry(null)
                         continue
                     }
                     val entryName = entry.name.substringAfterLast('/').substringAfterLast(92.toChar())
                     val extension = entryName.substringAfterLast('.', "").lowercase(Locale.ROOT)
                     if (extension !in AUDIO_EXTENSIONS) {
                         skippedEntries++
-                        zip.closeEntry()
+                        zip.copyEntry(null)
                         continue
                     }
                     val safeName = entryName.filter { it.isLetterOrDigit() || it in " ._()-" }
@@ -1359,44 +1569,30 @@ class MusicLibraryRepository(context:Context) {
                     val destination = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                         ?: throw java.io.IOException("Android could not create an extracted audio file.")
                     created += destination
-                    var entryBytes = 0L
-                    try {
-                        val output = resolver.openOutputStream(destination, "w")
-                            ?: throw java.io.IOException("Android could not write an extracted audio file.")
-                        output.use { out ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                coroutineContext.ensureActive()
-                                val count = zip.read(buffer)
-                                if (count < 0) break
-                                entryBytes += count
-                                totalBytes += count
-                                require(entryBytes <= maxEntryBytes) { "A ZIP audio file exceeds the 250 MB extraction limit." }
-                                require(totalBytes <= maxArchiveAudioBytes) { "This ZIP exceeds the 500 MB total audio extraction limit." }
-                                out.write(buffer, 0, count)
-                            }
-                        }
-                        if (entryBytes == 0L) {
-                            resolver.delete(destination, null, null)
-                            created.remove(destination)
-                            skippedEntries++
-                        } else if (Build.VERSION.SDK_INT >= 29) {
-                            resolver.update(destination, ContentValues().apply {
-                                put(MediaStore.Audio.Media.IS_PENDING, 0)
-                            }, null, null)
-                        }
-                    } catch (error: Exception) {
-                        resolver.delete(destination, null, null)
-                        created.remove(destination)
-                        throw error
-                    } finally {
-                        zip.closeEntry()
+                    val output = resolver.openOutputStream(destination, "w")
+                        ?: throw java.io.IOException("Android could not write an extracted audio file.")
+                    if (output.use { zip.copyEntry(it) } == 0L) {
+                        check(resolver.delete(destination, null, null) == 1) { "Could not remove empty music file." }
+                        created.removeAt(created.lastIndex)
+                        skippedEntries++
                     }
                 }
             }
-            return ZipAudioExtraction(created, skippedEntries)
+            // Do not expose partial audio if a later entry fails CRC or violates a limit.
+            context.ensureActive()
+            val result = ImportMediaCheckpoint.Output(created, skippedEntries)
+            checkpoint?.save(result)
+            publish(created)
+            return result
         } catch (error: Exception) {
-            created.forEach { uri -> runCatching { resolver.delete(uri, null, null) } }
+            checkpoint?.clear()
+            created.forEach { uri ->
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (cleanup: Exception) {
+                    error.addSuppressed(cleanup)
+                }
+            }
             throw error
         }
     }
@@ -1405,52 +1601,22 @@ class MusicLibraryRepository(context:Context) {
         fileUris:List<Uri>,
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
+    ):LibraryScanResult = importQueuedFiles(fileUris, useCustomArtwork, null, onProgress)
+
+    internal suspend fun importQueuedFiles(
+        fileUris: List<Uri>,
+        useCustomArtwork: Boolean,
+        checkpointDir: java.io.File?,
+        onProgress: (LibraryScanProgress) -> Unit
     ):LibraryScanResult = withContext(Dispatchers.IO) {
-        val errors:MutableList<LibraryScanError> =java.util.Collections.synchronizedList(mutableListOf<LibraryScanError>())
+        val errors = MusicScanErrors()
         val selected=fileUris.distinctBy { it.toString() }
-        val audioUris=mutableListOf<Uri>()
-        var archiveCount=0
-        var skipped=0
-        selected.forEach { uri ->
-            coroutineContext.ensureActive()
-            val name=DocumentFile.fromSingleUri(app,uri)?.name.orEmpty()
-            val mime=app.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
-            val isZip=name.endsWith(".zip", ignoreCase=true) || mime == "application/zip" || mime == "application/x-zip-compressed"
-            if (isZip) {
-                archiveCount++
-                onProgress(LibraryScanProgress(
-                    sourceName = "Selected audio files",
-                    visited = archiveCount - 1,
-                    imported = 0,
-                    skipped = skipped,
-                    errors = errors.size,
-                    total = selected.size,
-                    currentTitle = name.ifBlank { "ZIP archive" },
-                    stage = "Extracting audio from ZIP"
-                ))
-                try {
-                    val extraction = extractAudioFromZip(uri)
-                    audioUris += extraction.uris
-                    skipped += extraction.skippedEntries
-                    if (extraction.uris.isEmpty()) skipped++
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (error: Exception) {
-                    skipped++
-                    errors += LibraryScanError(uri.toString(), error.message ?: "Could not extract audio from this ZIP archive.")
-                }
-            } else {
-                audioUris += uri
-            }
-        }
-        val selectedAudio=audioUris.distinctBy { it.toString() }
-        val totalFiles=selectedAudio.size + archiveCount
-        val importGate=Semaphore(importParallelism())
+        var totalFiles = selected.size
         val dbLock=Mutex()
-        val aVisited=AtomicInteger(archiveCount)
+        val aVisited=AtomicInteger(0)
         val aImported=AtomicInteger(0)
         val aUpdated=AtomicInteger(0)
-        val aSkipped=AtomicInteger(skipped)
+        val aSkipped=AtomicInteger(0)
         val throttle=ScanProgressThrottle(onProgress)
         var lastTitle="Audio file"
         fun snapshot(title:String)=LibraryScanProgress(
@@ -1458,31 +1624,40 @@ class MusicLibraryRepository(context:Context) {
             visited = aVisited.get(),
             imported = aImported.get(),
             skipped = aSkipped.get(),
-            errors = errors.size,
+            errors = errors.total,
             total = totalFiles,
             updated = aUpdated.get(),
             currentTitle = title
         )
-        coroutineScope {
-            selectedAudio.chunked(importParallelism()).forEach { batch ->
+        suspend fun importAudioPage(page: List<Uri>) = coroutineScope {
+            val known = db.tracksForImport(page.map(Uri::toString))
+            page.chunked(importParallelism()).forEach { batch ->
                 batch.map { uri ->
                 async {
-                    importGate.withPermit {
+                    SoundprintLimits.withScanWorker {
                         coroutineContext.ensureActive()
                         var currentTitle="Audio file"
                         try {
-                            runCatching { app.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                            if(!hasPersistedReadPermission(uri)) throw SecurityException("Android did not grant persistent access to this audio file.")
+                            if (!hasPersistedReadPermission(uri)) {
+                                app.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                check(hasPersistedReadPermission(uri)) { "Android did not grant persistent access to this audio file." }
+                            }
                             val file=DocumentFile.fromSingleUri(app,uri)
                             currentTitle = file?.name ?: currentTitle
-                            if(file==null || !file.isFile || !isSupported(file)) aSkipped.incrementAndGet()
+                            if (file == null || !file.canRead()) throw SecurityException("This audio file is no longer readable.")
+                            if(!file.isFile || !isSupported(file)) aSkipped.incrementAndGet()
                             else {
-                                val track=readMetadata(file,uri.toString(),useCustomArtwork)
+                                val track=decodeMetadata(file,uri.toString(),useCustomArtwork,known[uri.toString()])
                                 currentTitle = track.title
                                 dbLock.withLock {
-                                    val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                                    if(db.upsert(track.copy(duplicateOf=canonical))) aImported.incrementAndGet() else aUpdated.incrementAndGet()
-                                    db.saveFileSource(uri.toString(),file.name ?: "Audio file")
+                                    coroutineContext.ensureActive()
+                                    val inserted = db.writableDatabase.transaction {
+                                        val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
+                                        val added=db.upsert(track.copy(duplicateOf=canonical))
+                                        db.saveFileSource(uri.toString(),track.fileName.ifBlank { "Audio file" })
+                                        added
+                                    }
+                                    if(inserted) aImported.incrementAndGet() else aUpdated.incrementAndGet()
                                 }
                             }
                         } catch(cancel:CancellationException) { throw cancel }
@@ -1500,13 +1675,76 @@ class MusicLibraryRepository(context:Context) {
                 }.awaitAll()
             }
         }
+        // Import each archive as it completes. A selection containing many ZIPs must
+        // never accumulate all of their output URIs or schedule all imports at once.
+        val pending = ArrayList<Uri>(SoundprintLimits.BATCH_SIZE)
+        suspend fun flush() {
+            if (pending.isEmpty()) return
+            importAudioPage(pending)
+            pending.clear()
+        }
+        for ((index, uri) in selected.withIndex()) {
+            coroutineContext.ensureActive()
+            val name: String
+            val mime: String
+            try {
+                require(uri.scheme == "content" && !uri.authority.isNullOrBlank()) { "Choose a document or media file." }
+                name = DocumentFile.fromSingleUri(app,uri)?.name.orEmpty()
+                mime = app.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                errors += LibraryScanError(uri.toString(), error.message ?: "Could not read this file.")
+                aVisited.incrementAndGet()
+                aSkipped.incrementAndGet()
+                continue
+            }
+            if (name.endsWith(".zip", ignoreCase=true) || mime == "application/zip" || mime == "application/x-zip-compressed") {
+                flush()
+                onProgress(snapshot(name.ifBlank { "ZIP archive" }).copy(stage = "Extracting audio from ZIP"))
+                val extraction = try {
+                    val checkpoint = checkpointDir?.let { ImportMediaCheckpoint(it, index) }
+                    SoundprintLimits.withScanWorker { extractAudioFromZip(uri, checkpoint) }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    aSkipped.incrementAndGet()
+                    val item = LibraryScanError(uri.toString(), error.message ?: "Could not extract this ZIP archive.")
+                    errors += item
+                    db.recordScanError(null,item.uri,item.message)
+                    null
+                }
+                aVisited.incrementAndGet()
+                if (extraction != null) {
+                    aSkipped.addAndGet(extraction.skippedEntries)
+                    if (extraction.uris.isEmpty()) aSkipped.incrementAndGet()
+                    totalFiles += extraction.uris.size
+                    extraction.uris.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { importAudioPage(it) }
+                }
+            } else {
+                pending.add(uri)
+                if (pending.size == SoundprintLimits.BATCH_SIZE) flush()
+            }
+        }
+        flush()
         throttle.publish(snapshot(lastTitle),force=true)
-        LibraryScanResult(aVisited.get(),aImported.get(),aUpdated.get(),aSkipped.get(),0,errors.toList())
+        LibraryScanResult(aVisited.get(),aImported.get(),aUpdated.get(),aSkipped.get(),0,errors.snapshot(),errorCount=errors.total)
+    }
+
+    private suspend fun forEachSavedSource(files: Boolean, action: suspend (MusicLibrarySource) -> Unit) {
+        var afterUri = ""
+        while (true) {
+            coroutineContext.ensureActive()
+            val page = db.scanSourcePage(files, afterUri)
+            if (page.isEmpty()) break
+            for (source in page) action(source)
+            afterUri = page.last().uri
+        }
     }
 
     suspend fun rescanSavedFolders(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult = withContext(Dispatchers.IO) {
         val total=MutableScanResult()
-        db.sources().forEach { source ->
+        forEachSavedSource(files = false) { source ->
             coroutineContext.ensureActive()
             try {
                 val sourceUri=Uri.parse(source.uri)
@@ -1526,8 +1764,8 @@ class MusicLibraryRepository(context:Context) {
     }
 
     suspend fun rescanSavedFiles(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult = withContext(Dispatchers.IO) {
-        val errors=mutableListOf<LibraryScanError>();var visited=0;var imported=0;var updated=0;var unavailable=0
-        db.fileSources().forEach { (rawUri,name) ->
+        val errors=MusicScanErrors();var visited=0;var imported=0;var updated=0;var unavailable=0
+        forEachSavedSource(files = true) { (rawUri,name) ->
             coroutineContext.ensureActive()
             val uri=Uri.parse(rawUri)
             if(!hasPersistedReadPermission(uri)) {
@@ -1547,9 +1785,9 @@ class MusicLibraryRepository(context:Context) {
                 val message=error.message ?: "Could not rescan this audio file."
                 errors+=LibraryScanError(rawUri,message);db.recordScanError(rawUri,rawUri,message)
             }
-            visited++;onProgress(LibraryScanProgress(name,visited,imported,0,errors.size))
+            visited++;onProgress(LibraryScanProgress(name,visited,imported,0,errors.total))
         }
-        LibraryScanResult(visited,imported,updated,0,unavailable,errors)
+        LibraryScanResult(visited,imported,updated,0,unavailable,errors.snapshot(),errorCount=errors.total)
     }
 
     /** Scan the device-wide MediaStore audio collection after Android grants audio access. */
@@ -1567,7 +1805,7 @@ class MusicLibraryRepository(context:Context) {
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.DISPLAY_NAME
         )
-        val errors = mutableListOf<LibraryScanError>()
+        val errors = MusicScanErrors()
         var visited = 0
         var imported = 0
         var updated = 0
@@ -1611,7 +1849,7 @@ class MusicLibraryRepository(context:Context) {
                     visited = visited,
                     imported = imported,
                     skipped = skipped,
-                    errors = errors.size,
+                    errors = errors.total,
                     total = total,
                     updated = updated,
                     currentTitle = name,
@@ -1619,23 +1857,21 @@ class MusicLibraryRepository(context:Context) {
                 ))
             }
         }
-        LibraryScanResult(visited, imported, updated, skipped, 0, errors)
+        LibraryScanResult(visited, imported, updated, skipped, 0, errors.snapshot(), errorCount = errors.total)
     }
 
     suspend fun rescanAllSavedSources(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult {
         val folders=rescanSavedFolders(onProgress);val files=rescanSavedFiles(onProgress)
-        return LibraryScanResult(folders.visited+files.visited,folders.imported+files.imported,
-            folders.updated+files.updated,folders.skipped+files.skipped,folders.unavailable+files.unavailable,
-            folders.errors+files.errors)
+        return MutableScanResult().apply { add(folders); add(files) }.result()
     }
 
     private fun hasPersistedReadPermission(uri:Uri):Boolean =
-        uri.authority == android.provider.MediaStore.AUTHORITY ||
-            app.contentResolver.persistedUriPermissions.any { it.uri==uri && it.isReadPermission }
+        uri.scheme == "content" && (uri.authority == android.provider.MediaStore.AUTHORITY ||
+            app.contentResolver.persistedUriPermissions.any { it.uri==uri && it.isReadPermission })
 
-    private suspend fun scanRoot(root:DocumentFile,sourceUri:String,onProgress:(LibraryScanProgress)->Unit,useCustomArtwork:Boolean = isCustomArtworkEnabled()):LibraryScanResult {
+    private suspend fun scanRoot(root:DocumentFile,sourceUri:String,onProgress:(LibraryScanProgress)->Unit,useCustomArtwork:Boolean = isCustomArtworkEnabled()):LibraryScanResult = folderScanLock.withLock {
         val scanId=UUID.randomUUID().toString()
-        val errors:MutableList<LibraryScanError> =java.util.Collections.synchronizedList(mutableListOf<LibraryScanError>())
+        val errors = MusicScanErrors()
         var skipped=0
         var traversalFailed=false
 
@@ -1645,11 +1881,6 @@ class MusicLibraryRepository(context:Context) {
         val directories=ArrayDeque<DocumentFile>()
         var scannedDirectories=0
         var traversalLimitReached=false
-        fun recordError(error: LibraryScanError) {
-            synchronized(errors) {
-                if (errors.size < MAX_SCAN_ERRORS_RETAINED) errors.add(error)
-            }
-        }
         onProgress(LibraryScanProgress(
             sourceName = root.name ?: "Music folder",
             visited = 0, imported = 0, skipped = 0, errors = 0,
@@ -1663,7 +1894,7 @@ class MusicLibraryRepository(context:Context) {
             val directory=directories.removeLast()
             onProgress(LibraryScanProgress(
                 sourceName = root.name ?: "Music folder",
-                visited = 0, imported = 0, skipped = skipped, errors = errors.size,
+                visited = 0, imported = 0, skipped = skipped, errors = errors.total,
                 total = 0, updated = 0,
                 currentTitle = "Scanning folders · $scannedDirectories checked · ${audioFiles.size} audio files found",
                 stage = "Scanning folders"
@@ -1672,7 +1903,7 @@ class MusicLibraryRepository(context:Context) {
             catch(cancel:CancellationException) { throw cancel }
             catch(error:Exception) {
                 val message=error.message ?: "Cannot read this folder."
-                recordError(LibraryScanError(directory.uri.toString(),message))
+                errors += LibraryScanError(directory.uri.toString(),message)
                 db.recordScanError(sourceUri,directory.uri.toString(),message)
                 traversalFailed=true
                 continue
@@ -1693,7 +1924,7 @@ class MusicLibraryRepository(context:Context) {
             }
             onProgress(LibraryScanProgress(
                 sourceName = root.name ?: "Music folder",
-                visited = 0, imported = 0, skipped = skipped, errors = errors.size,
+                visited = 0, imported = 0, skipped = skipped, errors = errors.total,
                 total = 0, updated = 0,
                 currentTitle = "Scanning folders · $scannedDirectories checked · ${audioFiles.size} audio files found",
                 stage = "Scanning folders"
@@ -1701,22 +1932,20 @@ class MusicLibraryRepository(context:Context) {
         }
         if (traversalLimitReached) {
             traversalFailed = true
-            recordError(LibraryScanError(root.uri.toString(),
-                "Folder scan reached Soundprint's safety limit of $MAX_FOLDER_SCAN_FILES audio files or $MAX_FOLDER_SCAN_DIRECTORIES folders. Narrow the selected folder and scan again."))
+            errors += LibraryScanError(root.uri.toString(),
+                "Folder scan reached Soundprint's safety limit of $MAX_FOLDER_SCAN_FILES audio files or $MAX_FOLDER_SCAN_DIRECTORIES folders. Narrow the selected folder and scan again.")
         }
 
         onProgress(LibraryScanProgress(
             sourceName = root.name ?: "Music folder",
-            visited = 0, imported = 0, skipped = skipped, errors = errors.size,
+            visited = 0, imported = 0, skipped = skipped, errors = errors.total,
             total = audioFiles.size, updated = 0,
             currentTitle = "Found ${audioFiles.size} audio files",
             stage = "Importing tracks"
         ))
         // Files are read in parallel (hashing and tag reading dominate the time); database writes stay
         // serialized so duplicate detection and source bookkeeping behave exactly as before.
-        val importGate=Semaphore(importParallelism())
         val dbLock=Mutex()
-        val knownByUri=db.knownTracksByUri()
         val aVisited=AtomicInteger(0)
         val aImported=AtomicInteger(0)
         val aUpdated=AtomicInteger(0)
@@ -1729,16 +1958,18 @@ class MusicLibraryRepository(context:Context) {
             visited = aVisited.get(),
             imported = aImported.get(),
             skipped = aSkipped.get(),
-            errors = errors.size,
+            errors = errors.total,
             total = audioFiles.size,
             updated = aUpdated.get(),
             currentTitle = title
         )
         coroutineScope {
-            audioFiles.chunked(importParallelism()).forEach { batch ->
+            audioFiles.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { page ->
+                val knownByUri = db.tracksForImport(page.map { it.uri.toString() })
+                page.chunked(importParallelism()).forEach { batch ->
                 batch.map { child ->
                 async {
-                    importGate.withPermit {
+                    SoundprintLimits.withScanWorker {
                         coroutineContext.ensureActive()
                         var currentTitle=child.name ?: "Audio file"
                         try {
@@ -1753,7 +1984,7 @@ class MusicLibraryRepository(context:Context) {
                                 dbLock.withLock { db.recordTrackSource(existing.id,sourceUri,existing.uri,scanId,true) }
                                 aSkipped.incrementAndGet()
                             } else {
-                                val track=readMetadata(child,sourceUri,useCustomArtwork)
+                                val track=decodeMetadata(child,sourceUri,useCustomArtwork,existing)
                                 currentTitle=track.title
                                 dbLock.withLock {
                                     val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
@@ -1765,10 +1996,10 @@ class MusicLibraryRepository(context:Context) {
                         catch(error:Exception) {
                             aSkipped.incrementAndGet()
                             val message=error.message ?: "Could not read audio metadata."
-                            recordError(LibraryScanError(child.uri.toString(),message))
+                            errors += LibraryScanError(child.uri.toString(),message)
                             dbLock.withLock {
                                 db.recordScanError(sourceUri,child.uri.toString(),message)
-                                db.findByUri(child.uri.toString())?.let { existing ->
+                                knownByUri[child.uri.toString()]?.let { existing ->
                                     db.recordTrackSource(existing.id,sourceUri,existing.uri,scanId,true)
                                 }
                             }
@@ -1779,13 +2010,16 @@ class MusicLibraryRepository(context:Context) {
                     }
                 }
                 }.awaitAll()
+                }
             }
         }
         throttle.publish(snapshot(lastTitle),force=true)
-
-        db.saveSource(sourceUri,root.name ?: "Music folder",scanId)
-        val unavailable=db.completeSourceScan(sourceUri,scanId,!traversalFailed && errors.isEmpty())
-        return LibraryScanResult(aVisited.get(),aImported.get(),aUpdated.get(),aSkipped.get(),unavailable,errors.toList())
+        coroutineContext.ensureActive()
+        val unavailable = db.writableDatabase.transaction {
+            db.saveSource(sourceUri,sourceName,scanId)
+            db.completeSourceScan(sourceUri,scanId,!traversalFailed && errors.total == 0)
+        }
+        LibraryScanResult(aVisited.get(),aImported.get(),aUpdated.get(),aSkipped.get(),unavailable,errors.snapshot(),errorCount=errors.total)
     }
 
     private fun isSupported(file:DocumentFile):Boolean {
@@ -1794,9 +2028,15 @@ class MusicLibraryRepository(context:Context) {
         return mime.startsWith("audio/") || ext in AUDIO_EXTENSIONS
     }
 
-    private suspend fun readMetadata(file:DocumentFile,sourceUri:String?,useCustomArtwork:Boolean):MusicTrack {
-        val uri=file.uri;val retriever=MediaMetadataRetriever()
-        val old=db.findByUri(uri.toString())
+    private suspend fun readMetadata(file:DocumentFile,sourceUri:String?,useCustomArtwork:Boolean): MusicTrack =
+        SoundprintLimits.withScanWorker {
+            decodeMetadata(file, sourceUri, useCustomArtwork, db.findByUri(file.uri.toString()))
+        }
+
+    private suspend fun decodeMetadata(
+        file: DocumentFile, sourceUri: String?, useCustomArtwork: Boolean, old: MusicTrack?
+    ): MusicTrack = SoundprintLimits.withDecoder {
+        val uri=file.uri
         val fileSize=file.length().coerceAtLeast(0)
         val fileModified=file.lastModified().coerceAtLeast(0)
         var title=old?.title ?: file.name?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Unknown title"
@@ -1805,6 +2045,7 @@ class MusicLibraryRepository(context:Context) {
         var duration=old?.durationMs ?: 0L;var trackNumber=old?.trackNumber ?: 0
         var discNumber=old?.discNumber ?: 0;var year=old?.year ?: 0;var bitrate=old?.bitrate ?: 0
         var embeddedArt:ByteArray?=null;var sampleRate=0;var channels=0;var encoding=old?.encoding.orEmpty()
+        val retriever=MediaMetadataRetriever()
         try {
             retriever.setDataSource(app,uri)
             fun value(key:Int)=retriever.extractMetadata(key)
@@ -1820,8 +2061,10 @@ class MusicLibraryRepository(context:Context) {
                 ?: trackTag.substringAfter('/',"").toIntOrNull() ?: discNumber
             year=value(MediaMetadataRetriever.METADATA_KEY_YEAR)?.take(4)?.toIntOrNull() ?: year
             bitrate=value(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
-            embeddedArt=retriever.embeddedPicture
-        } catch(_:Exception) {
+            if (old?.artworkUri.isNullOrBlank()) embeddedArt=retriever.embeddedPicture
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (denied: SecurityException) { throw denied }
+        catch(_:Exception) {
             // Preserve filename fallbacks; one malformed file must not abort a folder scan.
         } finally { runCatching { retriever.release() } }
 
@@ -1838,7 +2081,9 @@ class MusicLibraryRepository(context:Context) {
                     break
                 }
             }
-        } catch(_:Exception) {
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (denied: SecurityException) { throw denied }
+        catch(_:Exception) {
             // MediaExtractor is not supported by every provider/codec; basic metadata remains usable.
         } finally { runCatching { extractor.release() } }
 
@@ -1852,7 +2097,7 @@ class MusicLibraryRepository(context:Context) {
         val artwork=old?.artworkUri?.takeIf { it.isNotBlank() }
             ?: embeddedArt?.let { cacheArtwork(it,uri.toString()) }
             ?: if(useCustomArtwork && isProArtworkEntitled()) SoundprintArtwork.uri(app,trackId) else null
-        return MusicTrack(
+        MusicTrack(
             id=trackId,
             uri=uri.toString(),title=title.trim().ifBlank { "Unknown title" },artist=artist.trim().ifBlank { "Unknown artist" },
             album=album.trim().ifBlank { "Unknown album" },albumArtist=albumArtist.trim(),genre=genre.trim(),
@@ -1876,11 +2121,16 @@ class MusicLibraryRepository(context:Context) {
             }
             digest.digest().joinToString("") { "%02x".format(it) }
         } catch(cancel:CancellationException) { throw cancel }
-        catch(_:Exception) { null }
+        catch(denied:SecurityException) { throw denied }
+        catch(_:java.io.IOException) { null }
     }
 
     suspend fun ensureArtwork(trackId:String):MusicTrack? = withContext(Dispatchers.IO) {
         val current = db.findById(trackId) ?: return@withContext null
+        ensureArtwork(current)
+    }
+
+    private suspend fun ensureArtwork(current: MusicTrack): MusicTrack? {
         val existing = current.artworkUri
         if (!existing.isNullOrBlank()) {
             val usable = if (existing.startsWith("/")) {
@@ -1890,28 +2140,51 @@ class MusicLibraryRepository(context:Context) {
                     app.contentResolver.openInputStream(Uri.parse(existing))?.use { it.read() >= 0 } ?: false
                 }.getOrDefault(false)
             }
-            if (usable) return@withContext current
+            if (usable) return current
         }
 
         // A stale URI must not block recovery. Try the original audio's embedded cover first.
-        val recovered = try {
-            val retriever = MediaMetadataRetriever()
+        val recovered = SoundprintLimits.withDecoder {
             try {
-                retriever.setDataSource(app, Uri.parse(current.uri))
-                retriever.embeddedPicture?.let { cacheArtwork(it, current.uri) }
-            } finally {
-                runCatching { retriever.release() }
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(app, Uri.parse(current.uri))
+                    retriever.embeddedPicture?.let { cacheArtwork(it, current.uri) }
+                } finally {
+                    retriever.release()
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // A missing URI or malformed cover falls through to the configured fallback.
+                null
             }
-        } catch (_: Exception) {
-            null
         }
 
         // If embedded art is absent (or unreadable), use the deterministic in-app fallback
         // only when the Pro display setting is enabled. Never write to the audio file.
         val replacement = recovered
             ?: if (isCustomArtworkEnabled()) SoundprintArtwork.uri(app, current.id) else null
-        if (replacement == existing) current
-        else current.copy(artworkUri = replacement).also(db::updateTrack)
+        coroutineContext.ensureActive()
+        return when {
+            replacement == existing -> current
+            db.updateArtworkIfUnchanged(current, replacement) -> current.copy(artworkUri = replacement)
+            else -> db.findById(current.id)
+        }
+    }
+
+    private suspend fun forEachArtworkTrack(availableOnly:Boolean = true, action:suspend (MusicTrack)->Unit) {
+        var afterId: String? = null
+        while (true) {
+            coroutineContext.ensureActive()
+            val page = db.trackPage(afterId, availableOnly = availableOnly)
+            if (page.isEmpty()) return
+            for (track in page) {
+                coroutineContext.ensureActive()
+                action(track)
+            }
+            afterId = page.last().id
+        }
     }
 
     private fun isProArtworkEntitled(): Boolean =
@@ -1928,41 +2201,26 @@ class MusicLibraryRepository(context:Context) {
                 .edit().putBoolean("custom_artwork_enabled", false).apply()
             return@withContext 0
         }
-        var changed=0
-        db.tracks().forEach { track ->
-            coroutineContext.ensureActive()
-            try {
-                if (!enabled) {
-                    // Remove only Soundprint-generated covers. Embedded/cached covers stay intact.
-                    if (SoundprintArtwork.isBundledUri(app, track.artworkUri)) {
-                        db.updateTrack(track.copy(artworkUri=null))
-                        changed++
-                    }
-                } else if (applyArtworkFor(track)) changed++
-            } catch (cancel:CancellationException) {
-                throw cancel
-            } catch (_:Exception) {
-                // One unreadable song must not stop the rest of the library from being updated.
-            }
+        var changed = 0
+        forEachArtworkTrack { track ->
+            if (!enabled) {
+                // Remove only Soundprint-generated covers. Embedded/cached covers stay intact.
+                if (SoundprintArtwork.isBundledUri(app, track.artworkUri) &&
+                    db.updateArtworkIfUnchanged(track, null)
+                ) changed++
+            } else if (applyArtworkFor(track)) changed++
         }
         changed
     }
 
     /** One-time: rewrite saved numeric cover ids (which change between builds) to stable drawable names. */
     suspend fun migrateBundledArtworkUris():Int = withContext(Dispatchers.IO) {
-        var changed=0
-        db.tracks(availableOnly=false).forEach { track ->
-            coroutineContext.ensureActive()
-            try {
-                val migrated = SoundprintArtwork.migrateLegacyUri(app, track.artworkUri, track.id)
-                if (migrated != null && migrated != track.artworkUri) {
-                    db.updateTrack(track.copy(artworkUri=migrated))
-                    changed++
-                }
-            } catch (cancel:CancellationException) {
-                throw cancel
-            } catch (_:Exception) {
-            }
+        var changed = 0
+        forEachArtworkTrack(availableOnly = false) { track ->
+            val migrated = SoundprintArtwork.migrateLegacyUri(app,track.artworkUri,track.id)
+            if (migrated != null && migrated != track.artworkUri &&
+                db.updateArtworkIfUnchanged(track,migrated)
+            ) changed++
         }
         changed
     }
@@ -1970,33 +2228,34 @@ class MusicLibraryRepository(context:Context) {
     /** Gives every song that currently has no cover its Custom artwork, when the setting is on. */
     suspend fun repairMissingArtwork():Int = withContext(Dispatchers.IO) {
         if (!isCustomArtworkEnabled()) return@withContext 0
-        var changed=0
-        db.tracks().filter { it.artworkUri.isNullOrBlank() }.forEach { track ->
-            coroutineContext.ensureActive()
-            try {
-                if (applyArtworkFor(track)) changed++
-            } catch (cancel:CancellationException) {
-                throw cancel
-            } catch (_:Exception) {
-            }
+        var changed = 0
+        forEachArtworkTrack { track ->
+            if (track.artworkUri.isNullOrBlank() && applyArtworkFor(track)) changed++
         }
         changed
     }
 
     private suspend fun applyArtworkFor(track:MusicTrack):Boolean {
-        val before = track.artworkUri
-        val recovered = ensureArtwork(track.id) ?: track
-        if (recovered.artworkUri.isNullOrBlank()) {
-            db.updateTrack(recovered.copy(artworkUri=SoundprintArtwork.uri(app,track.id)))
+        val recovered = ensureArtwork(track) ?: return false
+        if (recovered.artworkUri.isNullOrBlank() && isProArtworkEntitled()) {
+            return db.updateArtworkIfUnchanged(recovered, SoundprintArtwork.uri(app, track.id))
         }
-        return db.findById(track.id)?.artworkUri != before
+        return recovered.artworkUri != track.artworkUri
     }
 
     private fun cacheArtwork(bytes:ByteArray,uri:String):String? = runCatching {
         if(!artworkDir.exists()) artworkDir.mkdirs()
         val key=MessageDigest.getInstance("SHA-256").digest(uri.toByteArray()).joinToString("") { "%02x".format(it) }
         val target=java.io.File(artworkDir,"${key}.jpg")
-        if(!target.exists()) target.writeBytes(bytes)
+        if (!target.isFile || target.length() == 0L) {
+            val staging = java.io.File.createTempFile("cover-", ".tmp", artworkDir)
+            try {
+                staging.writeBytes(bytes)
+                check(staging.renameTo(target)) { "Could not persist the cached artwork." }
+            } finally {
+                staging.delete()
+            }
+        }
         target.absolutePath
     }.getOrNull()
 
@@ -2079,7 +2338,11 @@ class MusicLibraryRepository(context:Context) {
         db.clearLibrary()
         twinSenseTrashDir.listFiles()?.forEach { it.delete() }
     }
+    internal fun <T> inLibraryTransaction(action: () -> T): T = db.writableDatabase.transaction { action() }
     fun writeBackup(output:OutputStream, managementTables:JSONObject? = null)=db.writeBackup(output, managementTables)
+    internal fun streamBackup(
+        output:OutputStream, scope:LibraryBackupScope, recycled:Set<String>, writeManagement:(java.io.Writer)->Unit
+    ) = db.streamBackup(output, scope, recycled, writeManagement)
     fun restoreBackup(input:InputStream,replaceExisting:Boolean=false,preserveAvailability:Boolean=false)=db.restoreBackup(input,replaceExisting,preserveAvailability)
     fun restoreBackup(root:JSONObject,replaceExisting:Boolean=false,preserveAvailability:Boolean=false)=db.restoreBackup(root,replaceExisting,preserveAvailability)
 
@@ -2089,15 +2352,18 @@ class MusicLibraryRepository(context:Context) {
     }
     fun saveAnalysis(fingerprint:String,profileJson:String,size:Long,mime:String)=db.saveAnalysis(fingerprint,profileJson,size,mime)
     fun saveTwinSenseFingerprint(fingerprint:TwinSenseFingerprint)=db.saveTwinSenseFingerprint(fingerprint)
+    fun twinSenseFingerprints(tracks:List<MusicTrack>) = db.twinSenseFingerprints(tracks)
+    fun cachedAnalyses(keys:List<String>) = db.analyses(keys)
+    fun clapAudioEmbeddings(tracks:List<MusicTrack>, modelVersion:String, legacyVersion:String) =
+        db.clapEmbeddings(tracks, modelVersion, legacyVersion)
+    fun clapMoodProfiles(tracks:List<MusicTrack>, profileVersion:String) = db.clapMoodProfiles(tracks, profileVersion)
     fun twinSenseFingerprint(trackId:String,size:Long,modifiedAt:Long)=db.twinSenseFingerprint(trackId,size,modifiedAt)
-    fun deleteTwinSenseFingerprint(trackId:String) {
-        db.deleteTwinSenseFingerprint(trackId)
-        db.deleteTwinSenseAudioAnalysis(trackId)
-    }
+    fun deleteTwinSenseFingerprint(trackId:String) = deleteTwinSenseFingerprints(listOf(trackId))
+    fun deleteTwinSenseFingerprints(trackIds:List<String>) = db.deleteTwinSenseFingerprints(trackIds)
+    fun clearClapMoodProfiles(trackIds:List<String>) = db.deleteClapProfiles(trackIds)
     fun cachedAnalysis(fingerprint:String)=db.analysis(fingerprint)
     fun saveTwinSenseAudioAnalysis(trackId:String,fingerprint:String,profileJson:String,size:Long,mime:String) {
-        db.deleteTwinSenseAudioAnalysis(trackId)
-        db.saveAnalysis(fingerprint,profileJson,size,mime)
+        db.replaceTwinSenseAudioAnalysis(trackId,fingerprint,profileJson,size,mime)
     }
     fun saveClapMoodProfile(
         track: MusicTrack,
@@ -2142,11 +2408,13 @@ class MusicLibraryRepository(context:Context) {
 
     private class MutableScanResult {
         var visited=0;var imported=0;var updated=0;var skipped=0;var unavailable=0
-        val errors=mutableListOf<LibraryScanError>()
-        fun add(r:LibraryScanResult) { visited+=r.visited;imported+=r.imported;updated+=r.updated;skipped+=r.skipped;unavailable+=r.unavailable;errors+=r.errors }
-        fun result()=LibraryScanResult(visited,imported,updated,skipped,unavailable,errors)
+        val errors=MusicScanErrors()
+        fun add(r:LibraryScanResult) { visited+=r.visited;imported+=r.imported;updated+=r.updated;skipped+=r.skipped;unavailable+=r.unavailable;errors.merge(r) }
+        fun result()=LibraryScanResult(visited,imported,updated,skipped,unavailable,errors.snapshot(),errorCount=errors.total)
     }
     companion object {
+        // Concurrent traversals must not invalidate each other's last_seen_scan_id markers.
+        private val folderScanLock = Mutex()
         private val holder = ContextScopedSingleton { MusicLibraryRepository(it) }
         fun getInstance(context: Context): MusicLibraryRepository = holder.get(context)
 

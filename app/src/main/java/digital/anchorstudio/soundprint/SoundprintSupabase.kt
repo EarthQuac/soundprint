@@ -3,7 +3,21 @@ package digital.anchorstudio.soundprint
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.FlowType
-import io.github.jan.supabase.auth.handleDeeplinks
+import android.content.Intent
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.logging.LogLevel
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.header
+import io.ktor.client.request.preparePost
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.sync.Mutex
+import kotlin.time.Duration.Companion.seconds
 import io.github.jan.supabase.postgrest.Postgrest
 
 /**
@@ -22,7 +36,15 @@ internal object SoundprintSupabase {
             supabaseUrl = SUPABASE_URL,
             supabaseKey = PUBLISHABLE_KEY
         ) {
+            // Supabase 3.2.3 owns refresh-token rotation, retry on network/5xx failure,
+            // and Android process stop/start. Never start a competing refresh timer.
+            defaultLogLevel = LogLevel.NONE
+            requestTimeout = 10.seconds
             install(Auth) {
+                alwaysAutoRefresh = true
+                autoLoadFromStorage = true
+                autoSaveToStorage = true
+                enableLifecycleCallbacks = true
                 flowType = FlowType.PKCE
                 scheme = "soundprint"
                 host = "auth"
@@ -30,4 +52,90 @@ internal object SoundprintSupabase {
             install(Postgrest)
         }
     }
+
+    // An exported Activity can be launched explicitly, bypassing the manifest filters.
+    fun callback(intent: Intent, authority: String): Boolean {
+        val data = intent.data ?: return false
+        return intent.action == Intent.ACTION_VIEW && data.isHierarchical &&
+            data.scheme == "soundprint" && data.encodedAuthority == authority &&
+            data.encodedPath.orEmpty() in setOf("", "/") && data.toString().length <= 4096
+    }
+
+    fun pkceCode(intent: Intent): String? {
+        if (!callback(intent, "auth")) return null
+        val uri = intent.data ?: return null
+        if (uri.fragment != null || uri.queryParameterNames.any { it != "code" }) return null
+        return uri.getQueryParameters("code").singleOrNull()
+            ?.takeIf { it.matches(Regex("[A-Za-z0-9._~-]{1,1024}")) }
+    }
+
+    private val codeExchange = Mutex()
+
+    suspend fun exchangeCode(code: String) {
+        if (!codeExchange.tryLock()) return
+        try {
+            SoundprintLimits.withNetwork {
+                client.auth.awaitInitialization()
+                // The SDK checks and consumes its stored verifier on success.
+                client.auth.exchangeCodeForSession(code)
+            }
+        } finally {
+            codeExchange.unlock()
+        }
+    }
+
+    private val edgeClient by lazy {
+        HttpClient(Android) {
+            followRedirects = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000
+                requestTimeoutMillis = 30_000
+                socketTimeoutMillis = 30_000
+            }
+        }
+    }
+
+    // These three endpoints return a handful of scalar fields, never media or collections.
+    // Stream even error bodies, avoid forwarding bearer credentials, and never replay POSTs.
+    suspend fun postFunction(
+        function: String,
+        payload: String,
+        expectedUserId: String? = null
+    ): Pair<Int, String> = SoundprintLimits.withNetwork {
+        require(function in setOf("delete-account", "request-password-reset", "soundprint-pro"))
+        require(function != "delete-account" || !expectedUserId.isNullOrBlank())
+        val token = expectedUserId?.let { id ->
+            client.auth.currentSessionOrNull()?.takeIf { it.user?.id == id }?.accessToken
+                ?: error("Your session has expired. Sign in again.")
+        }
+        edgeClient.preparePost("$SUPABASE_URL/functions/v1/$function") {
+            if (token != null) header("Authorization", "Bearer $token")
+            header("apikey", PUBLISHABLE_KEY)
+            header("Content-Type", "application/json")
+            header("Accept", "application/json")
+            header("Cache-Control", "no-store")
+            setBody(payload.toByteArray(Charsets.UTF_8))
+        }.execute { response ->
+            response.status.value to readEdgeBody(response.bodyAsChannel())
+        }
+    }
+
+    private const val MAX_EDGE_BYTES = 16 * 1024
+
+    internal suspend fun readEdgeBody(channel: ByteReadChannel): String {
+        val buffer = ByteArray(MAX_EDGE_BYTES + 1)
+        var size = 0
+        while (size <= MAX_EDGE_BYTES) {
+            val count = channel.readAvailable(buffer, size, buffer.size - size)
+            if (count < 0) break
+            size += count
+        }
+        channel.closedCause?.let { throw it }
+        check(size <= MAX_EDGE_BYTES) { "Account service response exceeded its size limit." }
+        return buffer.decodeToString(0, size, throwOnInvalidSequence = true)
+    }
 }
+
+// Both states can have a null currentSessionOrNull(). Neither proves a sign-out.
+internal fun SessionStatus.isRestoringOrRetrying(): Boolean =
+    this is SessionStatus.Initializing || this is SessionStatus.RefreshFailure

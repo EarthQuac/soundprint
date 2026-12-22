@@ -1,21 +1,11 @@
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
+import { authorize, bearer, client, guarded, perMinute, reply } from "../_shared/request.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Content-Type": "application/json; charset=utf-8",
-  "Cache-Control": "no-store",
-};
+const allowAvailability = perMinute(120);
 
-function reply(status: number, body: Record<string, unknown>) {
-  return new Response(JSON.stringify(body), { status, headers: corsHeaders });
-}
-
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "POST") return reply(405, { error: "method_not_allowed" });
+Deno.serve(guarded(async (req, body, signal) => {
+  if (body.action !== "founder-availability" && body.action !== "status" && body.action !== "claim-founder") {
+    return reply(400, { error: "unknown_action" });
+  }
 
   const url = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
@@ -25,24 +15,18 @@ Deno.serve(async (req: Request) => {
     return reply(503, { error: "service_unavailable" });
   }
 
-  let body: { action?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return reply(400, { error: "invalid_json" });
-  }
-
-  const admin = createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const admin = client(url, serviceKey, signal);
 
   // Public, read-only availability: deliberately returns no account or entitlement details.
   if (body.action === "founder-availability") {
+    if (!allowAvailability()) return reply(429, { error: "rate_limited" });
     const { data, error } = await admin.rpc("get_soundprint_pro_status", {
       p_user_id: null,
     });
-    if (error) {
-      console.error("Founder availability RPC failed:", error.message);
+    if (error || !data || typeof data.founder_offer_enabled !== "boolean" ||
+      !Number.isInteger(data.founder_capacity) || !Number.isInteger(data.founder_remaining) ||
+      data.founder_capacity < 1 || data.founder_remaining < 0 || data.founder_remaining > data.founder_capacity) {
+      console.error("Founder availability RPC failed.");
       return reply(503, { error: "status_unavailable" });
     }
     const status = data as Record<string, unknown>;
@@ -56,23 +40,31 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  const authorization = req.headers.get("Authorization") ?? "";
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
-  if (!match) return reply(401, { error: "authentication_required" });
-
-  const authClient = createClient(url, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: authData, error: authError } = await authClient.auth.getUser(match[1]);
+  const token = bearer(req);
+  if (!token) return reply(401, { error: "authentication_required" });
+  const authClient = client(url, anonKey, signal);
+  const { data: authData, error: authError } = await authClient.auth.getUser(token);
+  if (authError?.status === 429) return reply(429, { error: "rate_limited" });
+  if (authError && (!authError.status || authError.status >= 500)) {
+    return reply(503, { error: "service_unavailable" });
+  }
   if (authError || !authData.user) return reply(401, { error: "invalid_session" });
 
   const user = authData.user;
+  if (body.action === "claim-founder" && !user.email_confirmed_at) {
+    return reply(403, { error: "verified_email_required" });
+  }
+  const denied = await authorize(admin, token, user.id, body.action);
+  if (denied) return denied;
   if (body.action === "status") {
     const { data, error } = await admin.rpc("get_soundprint_pro_status", {
       p_user_id: user.id,
     });
-    if (error) {
-      console.error("Pro status RPC failed:", error.message);
+    if (error || !data || typeof data.has_pro !== "boolean" ||
+      !Number.isFinite(Date.parse(data.server_now)) ||
+      (data.has_pro && (typeof data.source !== "string" || !data.source)) ||
+      (data.expires_at !== null && !Number.isFinite(Date.parse(data.expires_at)))) {
+      console.error("Pro status RPC failed.");
       return reply(503, { error: "status_unavailable" });
     }
     const status = data as Record<string, unknown>;
@@ -89,22 +81,15 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  if (body.action === "claim-founder") {
-    if (!user.email_confirmed_at) {
-      return reply(403, { error: "verified_email_required" });
-    }
-    const { data, error } = await admin.rpc("claim_soundprint_founder_access", {
-      p_user_id: user.id,
+  const { data, error } = await admin.rpc("claim_soundprint_founder_access", {
+    p_user_id: user.id,
+  });
+  if (error || !data || typeof data.claimed !== "boolean") {
+    const rejected = error?.code === "42501";
+    console.error("Founder claim RPC failed.");
+    return reply(rejected ? 403 : 503, {
+      error: rejected ? "verified_email_required" : "founder_claim_unavailable",
     });
-    if (error) {
-      const denied = error.code === "42501";
-      console.error("Founder claim RPC failed:", error.message);
-      return reply(denied ? 403 : 503, {
-        error: denied ? "verified_email_required" : "founder_claim_unavailable",
-      });
-    }
-    return reply(200, { ok: true, result: data });
   }
-
-  return reply(400, { error: "unknown_action" });
-});
+  return reply(200, { ok: true, result: data });
+}));

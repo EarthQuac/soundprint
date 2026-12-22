@@ -87,7 +87,7 @@ const deleteAccountHtmlTemplate = `<!doctype html>
 <p id="status" class="status" role="status" aria-live="polite"></p><p id="error" class="error" role="alert" hidden></p><p><a href="mailto:soundprint.support@gmail.com">Contact Soundprint support</a></p></main>
 <script>window.SOUNDPRINT_SUPABASE=__SUPABASE_CONFIG__;</script>
 <script type="module">
-  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+  import { createClient } from "https://esm.sh/@supabase/supabase-js@2.120.1";
   const config = window.SOUNDPRINT_SUPABASE;
   const supabase = createClient(config.url, config.key, { auth: { autoRefreshToken: true, persistSession: false, detectSessionInUrl: false } });
   const byId = (id) => document.getElementById(id);
@@ -118,6 +118,7 @@ const deleteAccountHtmlTemplate = `<!doctype html>
     if (!/^\\d{6}$/.test(token)) throw new Error("Enter the six-digit sign-in code.");
     const { data, error } = await supabase.auth.verifyOtp({ email: accountEmail, token, type: "email" });
     if (error || !data.user || !data.session) throw new Error("That sign-in code is invalid or expired. Request a new one.");
+    byId("login-code").value = "";
     accountUserId = data.user.id;
     showStep("step-delete-code");
   }, "Email verified."));
@@ -136,8 +137,11 @@ const deleteAccountHtmlTemplate = `<!doctype html>
     if (!/^\\d{6}$/.test(token)) throw new Error("Enter the six-digit deletion code.");
     const { data } = await supabase.auth.getSession();
     if (!data.session || data.session.user.id !== accountUserId) throw new Error("Your session changed. Restart account deletion.");
-    const { error } = await supabase.functions.invoke("delete-account", { body: { action: "verify", email: accountEmail, token } });
-    if (error) throw new Error("That deletion code is invalid or expired. Request a new one and try again.");
+    const { data: proof, error } = await supabase.functions.invoke("delete-account", { body: { action: "verify", email: accountEmail, token } });
+    byId("delete-code").value = "";
+    if (error || proof?.success !== true || proof?.verified !== true || proof?.expires_in_seconds !== 600) {
+      throw new Error("Could not verify the deletion code. Request a new one and try again.");
+    }
     showStep("step-confirm");
   }, "Email verified. Confirm permanent deletion below."));
   byId("delete-account").addEventListener("click", () => void run(async () => {
@@ -145,7 +149,11 @@ const deleteAccountHtmlTemplate = `<!doctype html>
     const { data } = await supabase.auth.getSession();
     if (!data.session || data.session.user.id !== accountUserId) throw new Error("Your session changed. Restart account deletion.");
     const { data: result, error } = await supabase.functions.invoke("delete-account", { body: { action: "delete", confirmation: "SOUNDPRINT/DELETE" } });
-    if (error || result?.success !== true) throw new Error("We couldn't confirm account deletion. Please try again.");
+    byId("confirmation").value = "";
+    if (error || result?.success !== true) {
+      showStep("step-delete-code");
+      throw new Error("We couldn't confirm account deletion. If the account still exists, request a new deletion code.");
+    }
     await supabase.auth.signOut({ scope: "local" });
     showStep("");
     status.textContent = "Your Soundprint account has been permanently deleted. Local music files and the library on this device were not changed.";

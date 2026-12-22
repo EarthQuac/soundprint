@@ -248,7 +248,6 @@ class ClapMoodScanWorker(
         } finally {
             reporter.cancelAndJoin()
             scanner.close()
-            reporterScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             notifications.dismiss()
             telemetrySpan?.end()
         }

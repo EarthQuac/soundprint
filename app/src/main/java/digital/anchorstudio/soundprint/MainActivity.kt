@@ -9,7 +9,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.AnimatedVisibility
 import android.os.Bundle
 import android.app.Activity
-import io.github.jan.supabase.auth.handleDeeplinks
+import androidx.lifecycle.lifecycleScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import android.Manifest
@@ -308,8 +308,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleAccountReturnIntent(intent: Intent) {
-        if (intent.data?.scheme == "soundprint" && intent.data?.host == "account") {
+        if (SoundprintSupabase.callback(intent, "account")) {
             accountReturnRequestCount.intValue += 1
+        }
+    }
+
+    private fun handleAuthCallback(intent: Intent) {
+        val code = SoundprintSupabase.pkceCode(intent) ?: return
+        // Do not re-submit or keep the one-time code on Activity recreation.
+        intent.setData(null)
+        lifecycleScope.launch {
+            try {
+                SoundprintSupabase.exchangeCode(code)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                SoundprintNotificationCenter.error("Sign-in link unavailable", "Request a new link or use your email code.")
+            }
         }
     }
 
@@ -327,7 +342,7 @@ class MainActivity : ComponentActivity() {
         SoundprintTimeAwareIntelligence.schedule(applicationContext)
         cleanupRetiredAudioSeparationData()
         handleAccountReturnIntent(intent)
-        SoundprintSupabase.client.handleDeeplinks(intent)
+        handleAuthCallback(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val activityWindow = window
         setContent {
@@ -436,7 +451,7 @@ class MainActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
                     }
                     refreshLibraryState()
-                    libraryStatus = if (deviceScan.visited == 0 && savedScan.visited == 0 && deviceScan.errors.isEmpty() && savedScan.errors.isEmpty() && deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated == 0) "No music was found on this device." else "Music scan complete: ${deviceScan.imported + savedScan.imported} added, ${deviceScan.updated + savedScan.updated} updated, ${deviceScan.skipped + savedScan.skipped} skipped, ${deviceScan.errors.size + savedScan.errors.size} errors."
+                    libraryStatus = if (deviceScan.visited == 0 && savedScan.visited == 0 && deviceScan.errors.isEmpty() && savedScan.errors.isEmpty() && deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated == 0) "No music was found on this device." else "Music scan complete: ${deviceScan.imported + savedScan.imported} added, ${deviceScan.updated + savedScan.updated} updated, ${deviceScan.skipped + savedScan.skipped} skipped, ${deviceScan.errorCount + savedScan.errorCount} errors."
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (error: Exception) {
@@ -458,43 +473,46 @@ class MainActivity : ComponentActivity() {
                 val pending = watchedFolderPendingUris.distinct()
                 if (pending.isEmpty()) return@recordSuspend 0
                 val watchedTreeUri = Uri.parse(watchedFolderUri ?: return@recordSuspend 0)
-                val scan = withContext(Dispatchers.IO) {
-                    libraryRepository.importDiscoveredWatchedFolderFiles(
-                        watchedTreeUri,
-                        pending.map { Uri.parse(it) }
-                    )
+                var imported = 0
+                var updated = 0
+                val succeeded = mutableSetOf<String>()
+                for (batch in pending.asSequence().chunked(SoundprintLimits.BATCH_SIZE)) {
+                    if (watchedFolderUri != watchedTreeUri.toString()) break
+                    val scan = withContext(Dispatchers.IO) {
+                        libraryRepository.importDiscoveredWatchedFolderFiles(watchedTreeUri, batch.map { Uri.parse(it) })
+                    }
+                    val failedUris = scan.errors.mapNotNull { it.uri }.toSet()
+                    // An unattributed failure must not silently discard pending selections.
+                    if (scan.errorCount == scan.errors.size && scan.errors.none { it.uri == null }) {
+                        succeeded.addAll(batch.filterNot { it in failedUris })
+                    }
+                    imported += scan.imported
+                    updated += scan.updated
                 }
-                val attempted = pending.toSet()
-                val failedUris = scan.errors.mapNotNull { it.uri }.toSet()
-                val remaining = (
-                    watchedFolderPendingUris.filterNot { it in attempted } +
-                        pending.filter { it in failedUris }
-                    ).distinct()
-                watchedFolderPendingUris = remaining
-                preferences.edit().putStringSet("watched_folder_pending_uris", remaining.toSet()).apply()
-                if (scan.imported > 0 || scan.updated > 0) {
+                if (watchedFolderUri == watchedTreeUri.toString()) {
+                    val remaining = watchedFolderPendingUris.filterNot { it in succeeded }
+                    watchedFolderPendingUris = remaining
+                    preferences.edit().putStringSet("watched_folder_pending_uris", remaining.toSet()).apply()
+                }
+                if (imported > 0 || updated > 0) {
                     withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
                 }
                 refreshLibraryState()
-                scan.imported
+                imported
             }
             fun enqueueMusicImport(label: String, enqueue: () -> Unit) {
-                try {
-                    enqueue()
-                    libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app."
-                } catch (error: Exception) {
-                    libraryStatus = "$label could not be queued: ${error.message ?: "Check the selected file permissions and try again."}"
+                scope.launch {
+                    runCatchingSuspend { withContext(Dispatchers.IO) { enqueue() } }
+                        .onSuccess { libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app." }
+                        .onFailure { libraryStatus = "$label could not be queued. Check the selected file permissions and try again." }
                 }
             }
-            fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false): Boolean {
+            fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false) {
                 val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
-                val result = runCatching {
-                    if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
+                if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
+                enqueueMusicImport("Link import") {
                     SoundprintMusicImportQueue.enqueueUrl(applicationContext, url, allowed)
                 }
-                result.onSuccess { libraryStatus = "Link import queued. SoundPrint will download the audio and add it to your library." }
-                    .onFailure { libraryStatus = it.message ?: "Could not queue this audio link." }
-                return result.isSuccess
             }
             fun finishArtworkImportChoice(pending: PendingArtworkImport, useArtwork: Boolean) {
                 val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
@@ -525,7 +543,7 @@ class MainActivity : ComponentActivity() {
                 // Verify the signed-in account for each import. The cached gate can still
                 // reflect a previous account/session while auth restoration is completing.
                 scope.launch {
-                    val status = runCatching { SoundprintProAccess.refresh() }.getOrNull()
+                    val status = runCatchingSuspend { SoundprintProAccess.refresh() }.getOrNull()
                     if (!SoundprintProAccess.hasSession()) {
                         enqueue(false)
                     } else if (status != null) {
@@ -910,7 +928,7 @@ class MainActivity : ComponentActivity() {
                     watchedFolderPendingCount = watchedFolderPendingUris.size,
                     onAddWatchedFolderPending = {
                         scope.launch {
-                            runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
+                            runCatchingSuspend { folderWatchMutex.withLock { importPendingWatchedFolderSongs() } }.fold(
                                 { added -> libraryStatus = if (added > 0) "Added $added discovered songs to your library." else "Those discovered songs are already in your library." },
                                 { error -> libraryStatus = "Could not add discovered songs: ${error.message ?: "Unknown error"}" }
                             )
@@ -922,7 +940,7 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().putBoolean("auto_add_new_songs", enabled).apply()
                         if (enabled && watchedFolderPendingUris.isNotEmpty()) {
                             scope.launch {
-                                runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
+                                runCatchingSuspend { folderWatchMutex.withLock { importPendingWatchedFolderSongs() } }.fold(
                                     { added -> if (added > 0) libraryStatus = "Auto-add imported $added discovered songs." },
                                     { error -> libraryStatus = "Auto-add could not import discovered songs: ${error.message ?: "Unknown error"}" }
                                 )
@@ -1111,8 +1129,8 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = {
                                 val url = linkImportText.trim()
                                 val parsedUrl = Uri.parse(url)
-                                if (parsedUrl.scheme !in listOf("http", "https") || parsedUrl.host.isNullOrBlank()) {
-                                    libraryStatus = "Enter a valid http or https audio link."
+                                if (parsedUrl.scheme != "https" || parsedUrl.host.isNullOrBlank() || parsedUrl.userInfo != null) {
+                                    libraryStatus = "Enter a valid HTTPS audio link without credentials."
                                 } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                                     checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
                                 ) {
@@ -1209,7 +1227,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAccountReturnIntent(intent)
-        SoundprintSupabase.client.handleDeeplinks(intent)
+        handleAuthCallback(intent)
     }
 }
 
@@ -1322,6 +1340,8 @@ private fun SoundprintApp(
     val screenStateHolder = rememberSaveableStateHolder()
     var addMusicDialogOpen by remember { mutableStateOf(false) }
     var proStatus by remember { mutableStateOf(SoundprintProStatus()) }
+    var founderAvailability by remember { mutableStateOf<FounderAvailability?>(null) }
+    var founderClaimPending by remember { mutableStateOf(false) }
     var proMessage by remember { mutableStateOf<String?>(null) }
     val authSessionState by SoundprintSupabase.client.auth.sessionStatus.collectAsState()
 
@@ -1359,9 +1379,25 @@ private fun SoundprintApp(
             }
         }
     }
+    suspend fun applyVerifiedPro(status: SoundprintProStatus) {
+        if (!SoundprintProAccess.isCurrent(status)) return
+        withContext(Dispatchers.IO) { SoundprintProGate.updateEntitlement(status) }
+        if (!SoundprintProAccess.isCurrent(status)) return
+        proStatus = status
+        if (status.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
+    }
+
+    suspend fun clearSignedOutPro() {
+        withContext(Dispatchers.IO) { SoundprintProGate.updateEntitlement(false) }
+        if (SoundprintSupabase.client.auth.sessionStatus.value is SessionStatus.NotAuthenticated) {
+            proStatus = SoundprintProStatus()
+            enforceFreeTierRestrictions()
+        }
+    }
+
     LaunchedEffect(authSessionState, libraryTrackCount, proStatus.hasPro) {
         val userId = SoundprintProAccess.currentUserId()
-        if (SoundprintProAccess.hasSession() && proStatus.hasPro && libraryTrackCount > 0 &&
+        if (SoundprintProAccess.hasSession() && userId == proStatus.accountId && proStatus.hasPro && libraryTrackCount > 0 &&
             !appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
                 .getBoolean("custom_artwork_enabled", false) &&
             userId != null &&
@@ -1382,46 +1418,38 @@ private fun SoundprintApp(
                 if (userId.isNullOrBlank()) ListeningStatsSync.onSignedOut(appContext)
                 else ListeningStatsSync.onAuthenticatedAccount(appContext, userId)
             }
-            is SessionStatus.NotAuthenticated, is SessionStatus.Initializing ->
-                ListeningStatsSync.onSignedOut(appContext)
+            is SessionStatus.NotAuthenticated -> ListeningStatsSync.onSignedOut(appContext)
+            // The SDK also enters Initializing on process backgrounding. Preserve
+            // the last authenticated history owner and configured background sync.
             else -> Unit
         }
     }
     LaunchedEffect(authSessionState) {
         // Keep the account-bound cached grant while Supabase restores or refreshes auth.
         // A refresh failure is transient and must never be treated as subscription revocation.
-        if (authSessionState is SessionStatus.Initializing) {
-            SoundprintProGate.beginVerification()
-            return@LaunchedEffect
-        }
-        if (authSessionState is SessionStatus.RefreshFailure) {
+        if (authSessionState.isRestoringOrRetrying()) {
             SoundprintProGate.beginVerification()
             return@LaunchedEffect
         }
         if (SoundprintProAccess.hasSession()) {
             val userId = SoundprintProAccess.currentUserId()
             val verifiedUser = SoundprintProGate.cachedAccountId
+            if (proStatus.accountId != userId) proStatus = SoundprintProStatus()
             if (verifiedUser != null && userId != null && verifiedUser != userId) {
-                // A different account signed in: drop the previous account's grant before checking.
-                SoundprintProGate.clearForAccountChange()
-                proStatus = SoundprintProStatus()
+                // Drop only the previous account's grant. A worker may already have verified the new one.
+                withContext(Dispatchers.IO) { SoundprintProGate.clearForAccountChange(verifiedUser) }
             }
-            runCatching { SoundprintProAccess.refresh() }
+            runCatchingSuspend { SoundprintProAccess.refresh() }
                 .onSuccess {
-                    if (SoundprintProAccess.currentUserId() != it.accountId) return@onSuccess
-                    proStatus = it
-                    SoundprintProGate.updateEntitlement(it)
-                    if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
+                    applyVerifiedPro(it)
                 }
                 .onFailure {
                     // A network/service failure does not prove expiry. Preserve the complete
                     // same-account cached grant, including Founder/Lifetime artwork permission.
                     SoundprintProGate.beginVerification()
                 }
-        } else {
-            proStatus = SoundprintProStatus()
-            SoundprintProGate.updateEntitlement(false)
-            enforceFreeTierRestrictions()
+        } else if (SoundprintSupabase.client.auth.sessionStatus.value is SessionStatus.NotAuthenticated) {
+            clearSignedOutPro()
         }
     }
     // If the app stayed open through an outage, revalidate quietly when Android
@@ -1447,13 +1475,9 @@ private fun SoundprintApp(
                 if (justReconnected) {
                     appScope.launch {
                         if (!SoundprintProAccess.hasSession()) return@launch
-                        runCatching { SoundprintProAccess.refresh() }
+                        runCatchingSuspend { SoundprintProAccess.refresh() }
                             .onSuccess { status ->
-                                if (SoundprintProAccess.currentUserId() != status.accountId) return@onSuccess
-                                proStatus = status
-                                SoundprintProGate.updateEntitlement(status)
-                                if (status.hasPro) rememberVerifiedPro()
-                                else enforceFreeTierRestrictions()
+                                applyVerifiedPro(status)
                             }
                             .onFailure {
                                 // Connectivity can return before Supabase is reachable.
@@ -1479,34 +1503,25 @@ private fun SoundprintApp(
     LaunchedEffect(proOpen) {
         if (proOpen) {
             proMessage = "Checking spots left..."
-            runCatching { SoundprintProAccess.refreshFounderAvailability() }
+            runCatchingSuspend { SoundprintProAccess.refreshFounderAvailability() }
                 .onSuccess { availability ->
-                    proStatus = proStatus.copy(
-                        founderOfferEnabled = availability.founderOfferEnabled,
-                        founderCapacity = availability.founderCapacity,
-                        founderRemaining = availability.founderRemaining
-                    )
+                    founderAvailability = availability
                     proMessage = null
                 }
                 .onFailure {
-                    proMessage = it.message ?: "Could not check Founder Access spots. Try again."
+                    proMessage = (it as? ProServiceFailure)?.message ?: "Could not check Founder Access spots. Try again."
                 }
 
             if (SoundprintProAccess.hasSession()) {
-                runCatching { SoundprintProAccess.refresh() }
+                runCatchingSuspend { SoundprintProAccess.refresh() }
                     .onSuccess {
-                        if (SoundprintProAccess.currentUserId() != it.accountId) return@onSuccess
-                        proStatus = it
-                        SoundprintProGate.updateEntitlement(it)
-                        if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
+                        applyVerifiedPro(it)
                     }
                     .onFailure {
-                        proMessage = it.message ?: "Could not verify Pro access. Try again."
+                        proMessage = (it as? ProServiceFailure)?.message ?: "Could not verify Pro access. Try again."
                     }
-            } else {
-                proStatus = proStatus.copy(hasPro = false, source = null, isFounder = false, isLifetime = false)
-                SoundprintProGate.updateEntitlement(false)
-                enforceFreeTierRestrictions()
+            } else if (SoundprintSupabase.client.auth.sessionStatus.value is SessionStatus.NotAuthenticated) {
+                clearSignedOutPro()
             }
         }
     }
@@ -1744,10 +1759,13 @@ private fun SoundprintApp(
                         "pro" -> ProScreen(
                             onBack = { closePro() },
                             focusFeature = proFocusFeature,
-                            entitled = proStatus.hasPro,
-                            founderRemaining = proStatus.founderRemaining,
-                            founderCapacity = proStatus.founderCapacity,
-                            founderOfferEnabled = proStatus.founderOfferEnabled,
+                            entitled = SoundprintProGate.hasPro,
+                            entitlementSource = proStatus.source,
+                            founderRemaining = founderAvailability?.founderRemaining ?: 0,
+                            founderCapacity = founderAvailability?.founderCapacity ?: 100,
+                            founderOfferEnabled = founderAvailability?.founderOfferEnabled == true,
+                            founderAvailabilityKnown = founderAvailability != null,
+                            founderClaimPending = founderClaimPending,
                             founderMessage = proMessage,
                             signedIn = SoundprintProAccess.hasSession(),
                             onSignIn = {
@@ -1758,26 +1776,37 @@ private fun SoundprintApp(
                             },
                             onClaimFounder = {
                                 appScope.launch {
+                                    if (founderClaimPending) return@launch
                                     val claimAccountId = SoundprintProAccess.currentUserId()
                                     if (claimAccountId.isNullOrBlank()) {
                                         proMessage = "Sign in to your verified Soundprint account to continue."
                                         return@launch
                                     }
                                     proMessage = "Checking eligibility and claiming your founder spot…"
-                                    runCatching { SoundprintProAccess.claimFounder(claimAccountId) }
+                                    founderClaimPending = true
+                                    val claim = try {
+                                        runCatchingSuspend { SoundprintProAccess.claimFounder(claimAccountId) }
+                                    } finally {
+                                        founderClaimPending = false
+                                    }
+                                    claim
                                         .onSuccess { result ->
                                             if (SoundprintProAccess.currentUserId() != claimAccountId) return@onSuccess
-                                            if (result.optBoolean("claimed") || result.optBoolean("already_entitled")) {
+                                            founderAvailability = founderAvailability?.afterClaim(result)
+                                            if (result.opt("claimed") == true || result.opt("already_entitled") == true) {
                                                 val source = result.optString("source").takeUnless { it == "null" }
-                                                proStatus = proStatus.copy(hasPro = true, source = source, isFounder = source == "founder", isLifetime = source == "lifetime")
-                                                SoundprintProGate.updateEntitlement(
-                                                    entitled = true,
-                                                    canWriteSoundprintArtwork = source == "founder" || source == "lifetime",
-                                                    verifiedAccountId = claimAccountId,
-                                                    expiresAtMillis = ProGrantPolicy.expiryMillis(
-                                                        result.optString("ends_at"), System.currentTimeMillis()
+                                                proStatus = SoundprintProStatus(accountId = claimAccountId, hasPro = true, source = source, isFounder = source == "founder", isLifetime = source == "lifetime")
+                                                withContext(Dispatchers.IO) {
+                                                    SoundprintProGate.updateEntitlement(
+                                                        entitled = true,
+                                                        canWriteSoundprintArtwork = source == "founder" || source == "lifetime",
+                                                        verifiedAccountId = claimAccountId,
+                                                        expiresAtMillis = ProGrantPolicy.expiryMillis(
+                                                            result.optString("ends_at"), System.currentTimeMillis()
+                                                        )
                                                     )
-                                                )
+                                                }
+                                                if (SoundprintProAccess.currentUserId() != claimAccountId) return@onSuccess
                                                 // Celebrate only a newly completed Founder claim, never a retry
                                                 // that reports this account was already entitled.
                                                 if (result.optBoolean("claimed") && !result.optBoolean("already_entitled")) {
@@ -1787,13 +1816,15 @@ private fun SoundprintApp(
                                                     }
                                                 }
                                             }
-                                            runCatching { SoundprintProAccess.refresh() }
+                                            runCatchingSuspend { SoundprintProAccess.refresh() }
                                                 .onSuccess {
-                                                    if (SoundprintProAccess.currentUserId() != it.accountId) return@onSuccess
-                                                    proStatus = it
-                                                    SoundprintProGate.updateEntitlement(it)
-                                                    if (it.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
+                                                    applyVerifiedPro(it)
                                                 }
+                                                .onFailure {
+                                                    // Claim response is authoritative even if revalidation fails.
+                                                    SoundprintProGate.beginVerification()
+                                                }
+                                            if (SoundprintProAccess.currentUserId() != claimAccountId) return@onSuccess
                                             proMessage = when {
                                                 result.optBoolean("already_entitled") -> "This account already has active Pro access."
                                                 result.optBoolean("claimed") -> "Founder Access claimed. Lifetime Pro is now active on this account."
@@ -1801,7 +1832,7 @@ private fun SoundprintApp(
                                                 else -> "Founder Access could not be claimed. Please check eligibility and try again."
                                             }
                                         }
-                                        .onFailure { proMessage = it.message ?: "Founder Access could not be claimed. Please try again." }
+                                        .onFailure { proMessage = (it as? ProServiceFailure)?.message ?: "Founder Access could not be claimed. Please try again." }
                                 }
                             }
                         )
@@ -2340,7 +2371,7 @@ private fun HomeScreen(
         // Today's mix stays on Home for the rest of the day, even if the library changes meanwhile.
         val shownToday = withContext(Dispatchers.IO) { libraryManager.rediscoverySessionShownToday(now) }
         if (shownToday != null) {
-            val byId = withContext(Dispatchers.IO) { libraryManager.allSongs().associateBy { it.id } }
+            val byId = withContext(Dispatchers.IO) { libraryManager.activeTracksByIds(shownToday.trackIds) }
             rediscoverySession = shownToday
             rediscoveryTracks = shownToday.trackIds.mapNotNull { byId[it] }.filter { it.isAvailable }
             return@LaunchedEffect
@@ -2353,7 +2384,7 @@ private fun HomeScreen(
                 now = now,
                 previewMode = SoundprintRediscoveryEngine.PREVIEW_MODE
             )
-            Triple(eligible, libraryManager.rediscoveryMoodLabels(eligible), tracks)
+            eligible to libraryManager.rediscoveryMoodLabels(eligible)
         }
         val session = withContext(Dispatchers.IO) {
             libraryManager.getOrCreateRediscoverySession(
@@ -2374,7 +2405,10 @@ private fun HomeScreen(
         if (shouldShow) {
             rediscoverySession = session
             rediscoveryTracks = if (session.startedAt != null) {
-                session.trackIds.mapNotNull { id -> candidateSnapshot.third.firstOrNull { it.id == id } }
+                withContext(Dispatchers.IO) {
+                    val byId = libraryManager.activeTracksByIds(session.trackIds)
+                    session.trackIds.mapNotNull(byId::get)
+                }
             } else {
                 candidateSnapshot.first
             }

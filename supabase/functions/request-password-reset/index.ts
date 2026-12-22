@@ -1,34 +1,14 @@
-import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
+import { client, guarded, perMinute, reply } from "../_shared/request.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Content-Type": "application/json; charset=utf-8",
-  "Cache-Control": "no-store",
-};
+const allowReset = perMinute(60);
 
-function reply(status: number, body: Record<string, unknown>) {
-  return new Response(JSON.stringify(body), { status, headers: corsHeaders });
-}
-
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "POST") return reply(405, { error: "method_not_allowed" });
-
-  let body: { email?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return reply(400, { message: "Enter a valid email address." });
-  }
-
+Deno.serve(guarded(async (_req, body, signal) => {
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) {
     return reply(400, { message: "Enter a valid email address." });
   }
 
+  if (!allowReset()) return reply(429, { message: "Please wait before requesting another password reset." });
   const url = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -48,30 +28,29 @@ Deno.serve(async (req: Request) => {
     new Uint8Array(await crypto.subtle.sign("HMAC", hmacKey, new TextEncoder().encode(email))),
     (byte) => byte.toString(16).padStart(2, "0"),
   ).join("");
-  const admin = createClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
+  const admin = client(url, serviceKey, signal);
   const { data: allowed, error: rateLimitError } = await admin.rpc(
     "consume_password_reset_rate_limit",
     { p_email_hash: emailHash },
   );
   if (rateLimitError || typeof allowed !== "boolean") {
-    console.error("Password reset rate limit check failed:", rateLimitError?.message);
+    console.error("Password reset rate limit check failed.");
     return reply(503, { message: "Password reset is temporarily unavailable. Please try again." });
   }
   if (!allowed) {
     return reply(429, { message: "Please wait before requesting another password reset." });
   }
 
-  const auth = createClient(url, anonKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
+  const auth = client(url, anonKey, signal);
   const { error } = await auth.auth.resetPasswordForEmail(email, {
     redirectTo: "https://soundprint.anchorstuds.com/reset-password",
   });
   if (error) {
-    console.error("Password reset email request failed:", error.message);
+    // Do not disclose recipient-specific provider errors or log email details.
+    console.error("Password reset request unavailable.");
+    return reply(503, { message: "Password reset is temporarily unavailable. Please try again." });
   }
 
+  // Supabase Auth deliberately acknowledges unknown addresses the same way.
   return reply(200, { sent: true });
-});
+}));

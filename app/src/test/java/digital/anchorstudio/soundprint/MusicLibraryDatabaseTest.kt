@@ -21,10 +21,12 @@ class MusicLibraryDatabaseTest {
     @Before fun setUp() {
         context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("soundprint_music_library.db")
+        context.deleteDatabase("soundprint_library_management.db")
     }
 
     @After fun tearDown() {
         context.deleteDatabase("soundprint_music_library.db")
+        context.deleteDatabase("soundprint_library_management.db")
     }
 
     private fun track(uri: String, source: String? = null) = MusicTrack(
@@ -291,7 +293,7 @@ class MusicLibraryDatabaseTest {
 
         val migrated = MusicLibraryDatabase(context)
         assertEquals("Version one track", migrated.findById("v1")!!.title)
-        assertEquals(10, migrated.readableDatabase.version)
+        assertEquals(11, migrated.readableDatabase.version)
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         val sourceColumns = mutableSetOf<String>()
         migrated.readableDatabase.rawQuery("PRAGMA table_info(library_sources)", null).use { cursor ->
@@ -330,7 +332,7 @@ class MusicLibraryDatabaseTest {
         val migrated = MusicLibraryDatabase(context)
         val item = migrated.findById("legacy")!!
         assertEquals("Legacy track", item.title)
-        assertEquals(10, migrated.readableDatabase.version)
+        assertEquals(11, migrated.readableDatabase.version)
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM track_sources WHERE track_id='legacy' AND source_uri='legacy-folder'", null).use { it.moveToFirst() })
         migrated.close()
@@ -522,4 +524,199 @@ class MusicLibraryDatabaseTest {
         migrated.close()
     }
 
+    @Test fun versionTenUpgradesWithoutLosingTracksOrSourceBoundVectors() {
+        val existing = track("content://music/v10")
+        val old = MusicLibraryDatabase(context)
+        old.upsert(existing)
+        old.setFavorite(existing.id, true)
+        old.saveClapEmbedding(existing, CLAP_MODEL_VERSION, floatArrayOf(1f, 0f))
+        val sql = old.writableDatabase
+        for (table in listOf("ts_state", "ts_nodes", "ts_matches", "ts_undo", "ts_input", "ts_samples", "ts_keys", "clap_scan_failures")) {
+            sql.execSQL("DROP TABLE IF EXISTS $table")
+        }
+        sql.execSQL("DROP INDEX tracks_active_id_idx")
+        sql.version = 10
+        old.close()
+
+        val upgraded = MusicLibraryDatabase(context)
+        assertEquals(11, upgraded.readableDatabase.version)
+        assertTrue(upgraded.trackPage().single().isFavorite)
+        assertArrayEquals(floatArrayOf(1f,0f), upgraded.clapEmbedding(existing,CLAP_MODEL_VERSION)!!, 0f)
+        for (table in listOf("ts_state","ts_nodes","ts_matches","clap_scan_failures")) {
+            assertTrue(upgraded.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(table)).use { it.moveToFirst() })
+        }
+        upgraded.close()
+    }
+
+    @Test fun activeTrackPaginationContinuesBeyondFiveHundredAndSurvivesDeletes() {
+        val db = MusicLibraryDatabase(context)
+        val rows = (0 until 1207).map { track("content://music/page/$it") }.sortedBy { it.id }
+        db.writableDatabase.beginTransaction()
+        try {
+            rows.forEach { db.upsert(it) }
+            db.moveToTrash(rows.last().id)
+            db.updateTrack(rows[1205].copy(isAvailable = false))
+            db.writableDatabase.setTransactionSuccessful()
+        } finally { db.writableDatabase.endTransaction() }
+        assertEquals(100, db.trackPage().size)
+        val page = db.trackPage(limit = Int.MAX_VALUE)
+        assertEquals(500, page.size)
+        db.removeTrackRecord(page.first().id)
+        db.removeTrackRecord(page.last().id)
+        val second = db.trackPage(page.last().id, 500)
+        val last = db.trackPage(second.last().id, 500)
+        assertEquals(205, last.size)
+        assertEquals(rows.take(1205).map { it.id }, (page + second + last).map { it.id })
+        assertTrue(db.trackPage(last.last().id, 500).isEmpty())
+        assertEquals(1203, db.findByIds(rows.map { it.id }, activeOnly = true).size)
+        db.close()
+    }
+
+    @Test fun bulkCachesValidateEverySourceAndDeleteLiteralIdsAcrossBatches() {
+        val db = MusicLibraryDatabase.getInstance(context)
+        val manager = MusicLibraryManager(context)
+        val rows = (0..206).map { track("content://music/cache/$it") } +
+            listOf(track("content://music/literal").copy(id="foo_%"), track("content://music/keep").copy(id="fooXkeep"))
+        db.writableDatabase.beginTransaction()
+        try {
+            rows.forEach { item ->
+                db.upsert(item)
+                manager.saveClapMoodProfile(item,mapOf("focus" to 0.75f),floatArrayOf(0.6f,0.8f))
+                db.saveTwinSenseFingerprint(TwinSenseFingerprint(
+                    trackId=item.id,sourceSize=item.sizeBytes,sourceModifiedAt=item.modifiedAt,
+                    durationMs=item.durationMs,sampleRate=22050,frameCount=8,featureBands=24,
+                    compressedFeatures=byteArrayOf(1,2,3,4),generatedAt=500L
+                ))
+                db.saveAnalysis("twinsense:${item.id}:v1","{}",item.sizeBytes,item.mimeType)
+            }
+            db.writableDatabase.setTransactionSuccessful()
+        } finally { db.writableDatabase.endTransaction() }
+        assertEquals(rows.size, manager.clapAudioEmbeddings(rows).size)
+        assertEquals(rows.size, manager.clapMoodProfiles(rows).size)
+        assertEquals(rows.size, manager.twinSenseFingerprints(rows).size)
+        assertEquals(rows.size, manager.cachedTwinSenseAnalyses(rows.map { "twinsense:${it.id}:v1" }).size)
+        val changed = rows.first().copy(modifiedAt = rows.first().modifiedAt + 1)
+        db.upsert(changed)
+        for (batch in listOf(rows, listOf(changed))) {
+            assertFalse(manager.clapAudioEmbeddings(batch).containsKey(changed.id))
+            assertFalse(manager.clapMoodProfiles(batch).containsKey(changed.id))
+            assertFalse(manager.twinSenseFingerprints(batch).containsKey(changed.id))
+        }
+        val removals = rows.dropLast(1).map { it.id }
+        manager.deleteTwinSenseFingerprints(removals)
+        manager.clearClapMoodProfiles(removals)
+        val expected = setOf(rows.last().id)
+        assertEquals(expected, manager.clapAudioEmbeddings(rows).keys)
+        assertEquals(expected, manager.clapMoodProfiles(rows).keys)
+        assertEquals(expected, manager.twinSenseFingerprints(rows).keys)
+        assertEquals(setOf("twinsense:fooXkeep:v1"), manager.cachedTwinSenseAnalyses(rows.map { "twinsense:${it.id}:v1" }).keys)
+        db.close()
+    }
+
+    @Test fun artworkRepairCannotOverwriteANewerEdit() {
+        val db = MusicLibraryDatabase(context)
+        val item = track("content://music/user-cover")
+        db.upsert(item)
+        assertTrue(db.updateArtworkIfUnchanged(item, "content://cover/user"))
+        assertFalse(db.updateArtworkIfUnchanged(item, "content://cover/old"))
+        assertEquals("content://cover/user",db.findById(item.id)!!.artworkUri)
+        db.close()
+    }
+
+    @Test fun undoSnapshotsKeepOnlyTheRequestedDataAndRestorePublishedTwinSenseState() {
+        val manager = MusicLibraryManager(context)
+        val db = MusicLibraryDatabase.getInstance(context)
+        val item = track("content://music/undo-stream")
+        val other = track("content://music/do-not-include")
+        db.upsert(item)
+        db.upsert(other)
+        db.moveToTrash(item.id)
+        manager.recordPlay(other.id, 0L, other.durationMs)
+        db.writableDatabase.execSQL("INSERT INTO ts_state(slot,run,scanned) VALUES(1,'published',1),(2,'building',2)")
+        val history = org.json.JSONObject(captureSoundprintHistoryUndoSnapshot(manager).toString(Charsets.UTF_8))
+        assertEquals(1, history.getJSONObject("managementTables").getJSONArray("history_events").length())
+        assertFalse(history.getJSONObject("tables").has("clap_audio_embeddings"))
+        assertEquals(other.id,history.getJSONObject("tables").getJSONArray("tracks").getJSONObject(0).getString("id"))
+        val trash = org.json.JSONObject(captureRecycleBinUndoSnapshot(manager,listOf(RecycleBinEntry(item,0L,"test"))).toString(Charsets.UTF_8))
+        assertEquals(1,trash.getJSONObject("tables").getJSONArray("tracks").length())
+        assertEquals(item.id,trash.getJSONObject("tables").getJSONArray("tracks").getJSONObject(0).getString("id"))
+        assertEquals(0,trash.getJSONObject("managementTables").getJSONArray("history_events").length())
+        val snapshot = captureSoundprintUndoSnapshot(manager)
+        manager.clearAllLibraryData()
+        restoreSoundprintUndoSnapshot(manager,snapshot)
+        assertEquals(other.id, manager.trackPage().single().id)
+        db.readableDatabase.rawQuery("SELECT run FROM ts_state",null).use {
+            assertTrue(it.moveToFirst())
+            assertEquals("published",it.getString(0))
+            assertFalse(it.moveToNext())
+        }
+        db.close()
+    }
+
+    @Test fun routinePaginationHandlesTiesAcrossTracksAndTenThousandEvents() {
+        val manager = MusicLibraryManager(context)
+        val events = (0 until 10037).map { index ->
+            LibraryHistoryEvent(0L,if (index % 2 == 0) "b" else "a",HistoryEventType.LISTEN,
+                5L,1000L,2000L,"event-$index","owner",true)
+        }
+        events.chunked(100).forEach { manager.mergeRemoteListeningEvents(it) }
+        manager.mergeRemoteListeningEvents(events.take(100))
+        manager.mergeRemoteListeningEvent(events.first().copy(type=HistoryEventType.SKIP,syncId="excluded"))
+        manager.mergeRemoteListeningEvent(events.first().copy(timestamp=6,syncId="future"))
+        val seen = mutableSetOf<String>()
+        var after: LibraryHistoryEvent? = null
+        while (true) {
+            val page = manager.routineListeningPage(listOf("a","b"),5L,5L,after,999)
+            if (page.isEmpty()) break
+            assertTrue(page.size <= 500)
+            for (event in page) assertTrue(seen.add(requireNotNull(event.syncId)))
+            after = page.last()
+        }
+        assertEquals(events.map { it.syncId }.toSet(),seen)
+        assertEquals(10039,manager.listeningEvents(11000).size)
+        assertEquals(100,manager.listeningEventPage().size)
+    }
+
+    @Test fun mergeRejectsUriSubstitutionAndRollsBackMalformedHistory() {
+        val manager = MusicLibraryManager(context)
+        val db = MusicLibraryDatabase.getInstance(context)
+        val item = track("content://music/original")
+        db.upsert(item)
+        manager.recordPlay(item.id, 0L, item.durationMs)
+        val root = org.json.JSONObject(ByteArrayOutputStream().also { manager.writeBackup(it) }.toString("UTF-8"))
+        val song = root.getJSONObject("tables").getJSONArray("tracks").getJSONObject(0)
+        song.put("uri","file:///unexpected").put("title","Unexpected title")
+        val event = root.getJSONObject("managementTables").getJSONArray("history_events").getJSONObject(0)
+        fun assertFailedRestore() {
+            try {
+                manager.restoreBackup(ByteArrayInputStream(root.toString().toByteArray()))
+                fail("An invalid merge must roll back")
+            } catch (_: IllegalArgumentException) {
+                assertEquals(item.uri,db.findById(item.id)!!.uri)
+                assertEquals(item.title,db.findById(item.id)!!.title)
+                assertEquals(1,manager.listeningEvents().size)
+            }
+        }
+        assertFailedRestore()
+        song.put("uri",item.uri)
+        event.put("event_type","invalid")
+        assertFailedRestore()
+        db.close()
+    }
+
+    @Test fun duplicateBackupMergesNeverReplaceUnrelatedLocalHistoryOrQueueUploads() {
+        val manager = MusicLibraryManager(context)
+        val db = MusicLibraryDatabase.getInstance(context)
+        val item = track("content://music/history-merge")
+        db.upsert(item)
+        manager.recordPlay(item.id, 0L, item.durationMs)
+        val root = org.json.JSONObject(ByteArrayOutputStream().also { manager.writeBackup(it) }.toString("UTF-8"))
+        val incoming = root.getJSONObject("managementTables").getJSONArray("history_events").getJSONObject(0)
+        incoming.put("sync_id","another-event").put("owner_user_id","account-from-file").put("synced",0)
+        repeat(2) { manager.restoreBackup(ByteArrayInputStream(root.toString().toByteArray())) }
+        assertEquals(2,manager.listeningEvents().size)
+        assertEquals(1,manager.listeningEvents().count { it.syncId == "another-event" })
+        assertTrue(manager.pendingListeningEvents("account-from-file").isEmpty())
+        db.close()
+    }
 }

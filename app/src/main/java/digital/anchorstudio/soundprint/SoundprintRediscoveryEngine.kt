@@ -157,23 +157,25 @@ internal fun RediscoveryBackdrop(artworkUri: String?, modifier: Modifier = Modif
         value = withContext(Dispatchers.IO) {
             try {
                 if (artworkUri.isNullOrBlank()) return@withContext null
-                val uri = Uri.parse(artworkUri)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    BitmapFactory.decodeStream(input, null, bounds)
-                }
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
-                // Artwork is decorative; decode only enough pixels for a large phone display.
-                var sampleSize = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > MAX_REDISCOVERY_ART_DIMENSION) {
-                    sampleSize *= 2
-                }
-                val options = BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                }
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    BitmapFactory.decodeStream(input, null, options)?.asImageBitmap()
+                SoundprintLimits.withDecoder {
+                    val uri = Uri.parse(artworkUri)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        BitmapFactory.decodeStream(input, null, bounds)
+                    }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withDecoder null
+                    // Artwork is decorative; decode only enough pixels for a large phone display.
+                    var sampleSize = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > MAX_REDISCOVERY_ART_DIMENSION) {
+                        sampleSize *= 2
+                    }
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                    }
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        BitmapFactory.decodeStream(input, null, options)?.asImageBitmap()
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
