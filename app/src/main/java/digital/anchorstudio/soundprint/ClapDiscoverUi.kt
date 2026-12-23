@@ -42,6 +42,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -852,7 +854,10 @@ fun ClapDiscoverScreen(
     }
     val scan by scanner.state.collectAsState()
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
-    var profiles by remember { mutableStateOf(emptyMap<String,ClapMoodProfile>()) }
+    // SnapshotStateMap.toMap shares immutable storage with the current snapshot.
+    // Do not copy the whole library on every single-track checkpoint.
+    val liveProfiles = remember(libraryManager) { mutableStateMapOf<String, ClapMoodProfile>() }
+    val profiles = liveProfiles.toMap()
     var libraryLoaded by remember { mutableStateOf(false) }
     val revision by libraryManager.metadataRevision.collectAsState()
     var profilesLoaded by remember(scan.running, scan.lastScanAt, revision, scan.stage == "Ready", resultRequest) {
@@ -865,7 +870,9 @@ fun ClapDiscoverScreen(
         val songs = withContext(Dispatchers.IO) { libraryManager.allSongs() }
         tracks = songs
         libraryLoaded = true
-        profiles = withContext(Dispatchers.IO) { libraryManager.clapMoodProfiles(songs) }
+        val saved = withContext(Dispatchers.IO) { libraryManager.clapMoodProfiles(songs) }
+        liveProfiles.clear()
+        liveProfiles.putAll(saved)
         profilesLoaded = true
     }
     LaunchedEffect(scanner, tracks, profilesLoaded, scan.running) {
@@ -875,12 +882,9 @@ fun ClapDiscoverScreen(
         val byId = withContext(Dispatchers.Default) { tracks.associateBy { it.id } }
         scanner.state.map { it.lastCompletedTrackId }.distinctUntilChanged().collect { id ->
             val song = byId[id] ?: return@collect
-            if (song.id !in profiles) {
-                val snapshot = profiles
-                profiles = withContext(Dispatchers.IO) {
-                    val added = libraryManager.clapMoodProfiles(listOf(song))
-                    if (added.isEmpty()) snapshot else snapshot + added
-                }
+            if (song.id !in liveProfiles) {
+                val added = withContext(Dispatchers.IO) { libraryManager.clapMoodProfiles(listOf(song)) }
+                liveProfiles.putAll(added)
             }
         }
     }
@@ -969,7 +973,7 @@ fun ClapDiscoverScreen(
         run {
             val songSnapshot = tracks
             val correctionSnapshot = corrections
-            recommendationsLoading = true
+            recommendationsLoading = rankedMatches.isEmpty()
             recommendationError = null
             try {
                 val profileSnapshot = profiles
@@ -1570,9 +1574,12 @@ private fun DiscoverScanSongs(
                 val songs = if (searching) emptyList() else queueSongs
                 val offset = minOf(page, (songs.size - 1).coerceAtLeast(0) / pageSize) * pageSize
                 val visible = songs.subList(offset, minOf(offset + pageSize, songs.size))
-                var status by remember(visible) { mutableStateOf<Map<String, String>?>(null) }
+                // Keep unchanged rows mounted when the previous song leaves the queue.
+                // An absent key means not loaded yet. A null value means pending.
+                var status by remember { mutableStateOf(emptyMap<String, String?>()) }
                 LaunchedEffect(visible, scan.lastCompletedTrackId, scan.running, corrections) {
-                    status = scanner.trackStatus(visible)
+                    val loaded = scanner.trackStatus(visible)
+                    status = visible.associate { it.id to loaded[it.id] }
                 }
                 if (songs.size > pageSize) Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(enabled = offset > 0, onClick = { page = offset / pageSize - 1 }) { Text("Previous") }
@@ -1582,10 +1589,10 @@ private fun DiscoverScanSongs(
                 if (searchOpen && !searching && songs.isEmpty()) {
                     Text("No matching songs", Modifier.padding(vertical = 10.dp), fontSize = 12.sp)
                 }
-                visible.forEach { track ->
-                    val isComplete = status?.get(track.id) == "" || track.id in profiles || track.id in corrections
+                for (track in visible) key(track.id) {
+                    val isComplete = status[track.id] == "" || track.id in profiles || track.id in corrections
                     val isCurrent = scan.currentTrackId == track.id
-                    val failure = status?.get(track.id)?.takeIf { !isCurrent && !isComplete && it.isNotEmpty() }
+                    val failure = status[track.id]?.takeIf { !isCurrent && !isComplete && it.isNotEmpty() }
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1636,9 +1643,9 @@ private fun DiscoverScanSongs(
                                 fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
                                 color = if (isComplete) soundprintSuccessColor() else MaterialTheme.colorScheme.primary
                             )
-                        } else if (status != null) {
+                        } else if (track.id in status) {
                             val assigned = assignments.firstOrNull { it.id == track.id }?.priority
-                            var open by remember(track.id) { mutableStateOf(false) }
+                            var open by remember { mutableStateOf(false) }
                             Box {
                                 TextButton(onClick = { open = true }) {
                                     Text(assigned?.label ?: "A–Z", fontSize = 11.sp)

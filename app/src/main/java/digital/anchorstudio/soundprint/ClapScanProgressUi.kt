@@ -101,8 +101,8 @@ internal fun ClapScanProgress(
         val detail = when {
             autoStarting -> "Checking saved profiles…"
             state.modelDownloadRequired -> {
-                val size = state.modelDownloadBytes?.let { "${(it + 999_999) / 1_000_000} MB" } ?: "about 200 MB"
-                "Download CLAP2 once ($size). Analysis runs offline."
+                val size = state.modelDownloadBytes?.let { " (${(it + 999_999) / 1_000_000} MB)" }.orEmpty()
+                "Download CLAP2 once$size. Analysis runs offline."
             }
             state.running && state.currentTitle.isNotBlank() -> state.currentTitle
             state.ready && state.lastScanAt > 0L -> "Last scanned " +
