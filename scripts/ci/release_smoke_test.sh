@@ -26,7 +26,7 @@ adb shell input keyevent 82 || true   # dismiss keyguard
 
 adb logcat -c
 echo "== install"
-if ! INSTALL_OUT="$(adb install -r -t -g "$APK" 2>&1)"; then
+if ! INSTALL_OUT="$(adb install -r -t "$APK" 2>&1)"; then
   echo "$INSTALL_OUT"
   annotate error "adb install failed: $INSTALL_OUT"
   exit 1
@@ -67,6 +67,9 @@ else
   sleep 25
   [[ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]] || echo "note: process not alive after workers (it may have exited normally)"
 fi
+
+# Do not pre-grant notifications. Exercise onboarding, denial, a real import and a cold reopen.
+python3 scripts/ci/check_home_import.py "$PKG" "$ACTIVITY" "$OUT" || fail "Home and first import checks failed"
 
 # Match this app across restarts. Unrelated Android workers log reflection failures too.
 adb logcat -d --uid="$APP_UID" > "$OUT/logcat.txt" || fail "Could not capture app logs"

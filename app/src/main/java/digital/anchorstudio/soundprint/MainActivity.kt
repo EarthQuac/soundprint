@@ -284,6 +284,18 @@ internal fun palette(name: String, dark: Boolean): SoundprintPalette = when (nam
     else -> if (dark) AmberDark else AmberLight
 }
 
+internal enum class HomeLibraryState {
+    LOADING, EMPTY, POPULATED;
+
+    companion object {
+        fun fromCount(count: Int?) = when (count) {
+            null -> LOADING
+            0 -> EMPTY
+            else -> POPULATED
+        }
+    }
+}
+
 private data class PendingArtworkImport(val enqueue: (Boolean) -> Unit)
 
 class MainActivity : ComponentActivity() {
@@ -416,7 +428,16 @@ class MainActivity : ComponentActivity() {
             }
             val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-            var libraryTrackCount by remember { mutableIntStateOf(0) }
+            fun requestImportNotifications() {
+                SoundprintNotificationCenter.requestOnFirstImport(this@MainActivity) { permission ->
+                    notificationPermissionLauncher.launch(permission)
+                }
+            }
+
+            // Only a completed active-track count can determine the Home layout.
+            var indexedTrackCount by remember(libraryManager) { mutableStateOf<Int?>(null) }
+            val libraryTrackCount = indexedTrackCount ?: 0
+            val indexLock = remember(libraryManager) { Mutex() }
             var librarySources by remember { mutableStateOf(emptyList<MusicLibrarySource>()) }
             var libraryStatus by remember { mutableStateOf("Checking your saved music locations…") }
             var watchedFolderUri by remember { mutableStateOf(preferences.getString("watched_folder_uri", null)) }
@@ -462,16 +483,23 @@ class MainActivity : ComponentActivity() {
             var linkImportText by remember { mutableStateOf("") }
             var pendingUrlImport by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
-            suspend fun refreshLibraryState() {
-                val snapshot = withContext(Dispatchers.IO) {
-                    libraryRepository.count() to libraryRepository.allSources()
+            // Serialize startup, worker completions and edits. Keep the last resolved
+            // layout visible throughout refreshes, including refreshes of an empty library.
+            suspend fun refreshLibraryState(includeSources: Boolean = true) {
+                indexLock.withLock {
+                    val count = withContext(Dispatchers.IO) { libraryManager.trackCount() }
+                    indexedTrackCount = count
+                    if (includeSources) {
+                        librarySources = withContext(Dispatchers.IO) { libraryRepository.allSources() }
+                    }
                 }
-                libraryTrackCount = snapshot.first
-                librarySources = snapshot.second
             }
             LaunchedEffect(libraryManager) {
-                libraryManager.metadataRevision.collect { revision ->
-                    if (revision > 0) libraryTrackCount = withContext(Dispatchers.IO) { libraryManager.trackCount() }
+                // StateFlow emits its current revision immediately, including on a cold start.
+                var initial = true
+                libraryManager.metadataRevision.collect {
+                    refreshLibraryState(includeSources = initial)
+                    initial = false
                 }
             }
             suspend fun scanDeviceAndSavedMusic() = SoundprintTelemetry.recordSuspend("library.import") {
@@ -490,6 +518,10 @@ class MainActivity : ComponentActivity() {
                     libraryStatus = "Music scan failed: ${error.message ?: "Unknown error"}"
                 }
             }
+            fun startDeviceImport() {
+                scope.launch { scanDeviceAndSavedMusic() }
+                requestImportNotifications()
+            }
             val audioLibraryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Manifest.permission.READ_MEDIA_AUDIO
             } else {
@@ -498,7 +530,7 @@ class MainActivity : ComponentActivity() {
             val audioLibraryPermissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { granted ->
-                if (granted) scope.launch { scanDeviceAndSavedMusic() }
+                if (granted) startDeviceImport()
                 else libraryStatus = "Music access was not allowed. You can still add music by choosing a folder or individual audio files."
             }
             suspend fun importPendingWatchedFolderSongs(): Int = SoundprintTelemetry.recordSuspend("library.import") {
@@ -538,6 +570,8 @@ class MainActivity : ComponentActivity() {
                         .onSuccess { libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app." }
                         .onFailure { libraryStatus = "$label could not be queued. Check the selected file permissions and try again." }
                 }
+                // The worker is independent of the permission result, even on dismissal.
+                requestImportNotifications()
             }
             fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false) {
                 val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
@@ -718,12 +752,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(Unit) {
-                refreshLibraryState()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
                 val queuedImports = WorkManager.getInstance(applicationContext)
                     .getWorkInfosForUniqueWorkFlow("soundprint_music_import_queue")
                     .first()
@@ -932,7 +960,8 @@ class MainActivity : ComponentActivity() {
                         enteredLibrary = true
                         preferences.edit().putBoolean("has_seen_launch_landing", true).apply()
                     },
-                    libraryTrackCount = libraryTrackCount,
+                    indexedTrackCount = indexedTrackCount,
+                    onRefreshLibraryIndex = { refreshLibraryState() },
                     librarySources = librarySources,
                     libraryStatus = libraryStatus,
                     watchedFolderName = watchedFolderName,
@@ -940,6 +969,7 @@ class MainActivity : ComponentActivity() {
                     folderWatchLastScan = folderWatchLastScan,
                     watchedFolderPendingCount = watchedFolderPendingUris.size,
                     onAddWatchedFolderPending = {
+                        if (watchedFolderPendingUris.isNotEmpty()) requestImportNotifications()
                         scope.launch {
                             runCatchingSuspend { folderWatchMutex.withLock { importPendingWatchedFolderSongs() } }.fold(
                                 { added -> libraryStatus = if (added > 0) "Added $added discovered songs to your library." else "Those discovered songs are already in your library." },
@@ -1007,7 +1037,7 @@ class MainActivity : ComponentActivity() {
                     onImportLink = { linkImportDialogOpen = true },
                     onRescan = {
                         if (checkSelfPermission(audioLibraryPermission) == PackageManager.PERMISSION_GRANTED) {
-                            scope.launch { scanDeviceAndSavedMusic() }
+                            startDeviceImport()
                         } else {
                             audioLibraryPermissionLauncher.launch(audioLibraryPermission)
                         }
@@ -1309,7 +1339,8 @@ private fun SoundprintApp(
     enteredLibrary: Boolean,
     appReady: Boolean,
     onEnterLibrary: () -> Unit,
-    libraryTrackCount: Int,
+    indexedTrackCount: Int?,
+    onRefreshLibraryIndex: suspend () -> Unit,
     librarySources: List<MusicLibrarySource>,
     libraryStatus: String,
     watchedFolderName: String?,
@@ -1336,6 +1367,7 @@ private fun SoundprintApp(
     onProArtworkAvailable: () -> Unit
 ) {
     val appContext = LocalContext.current
+    val libraryTrackCount = indexedTrackCount ?: 0
     var nowPlayingOpen by remember { mutableStateOf(false) }
     var miniPlayerExpanded by remember { mutableStateOf(false) }
     var playbackHasMedia by remember { mutableStateOf(false) }
@@ -1989,13 +2021,10 @@ private fun SoundprintApp(
                                 libraryManager = libraryManager,
                                 playback = playbackConnection,
                                 favoriteRefreshSignal = soundprintFavoriteRefreshSignal.intValue,
-                                libraryTrackCount = libraryTrackCount,
+                                indexedTrackCount = indexedTrackCount,
+                                onRefreshLibraryIndex = onRefreshLibraryIndex,
                                 onSettings = { settingsOpen = true },
-                                onImportAudio = { addMusicDialogOpen = true },
-                                onImportSingle = onImportSingle,
-                                onImportLink = onImportLink,
-                                onImportFolder = onImportMusic,
-                                onRescan = onRescan,
+                                onAddMusic = { addMusicDialogOpen = true },
                                 onListeningStats = { statsOpen = true },
                                 onAccount = { accountReturnToPro = false; accountOpen = true },
                                 onOpenPro = { openPro() },
@@ -2331,13 +2360,10 @@ private fun HomeScreen(
     libraryManager: MusicLibraryManager,
     playback: SoundprintPlaybackConnection,
     favoriteRefreshSignal: Int,
-    libraryTrackCount: Int,
+    indexedTrackCount: Int?,
+    onRefreshLibraryIndex: suspend () -> Unit,
     onSettings: () -> Unit,
-    onImportAudio: () -> Unit,
-    onImportSingle: () -> Unit,
-    onImportLink: () -> Unit,
-    onImportFolder: () -> Unit,
-    onRescan: () -> Unit,
+    onAddMusic: () -> Unit,
     onListeningStats: () -> Unit,
     onAccount: () -> Unit,
     onOpenPro: () -> Unit,
@@ -2366,7 +2392,6 @@ private fun HomeScreen(
     var refreshVersion by remember { mutableIntStateOf(0) }
     val artworkRevision by libraryManager.artworkRevision.collectAsState()
     val metadataRevision by libraryManager.metadataRevision.collectAsState()
-    LaunchedEffect(favoriteRefreshSignal) { refreshVersion++ }
     var playlistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingPlaylistAddition by remember { mutableStateOf<Pair<MusicTrack, ManagedPlaylist>?>(null) }
     var pendingCreatePlaylist by remember { mutableStateOf<Pair<MusicTrack, String>?>(null) }
@@ -2410,16 +2435,12 @@ private fun HomeScreen(
         )
         return
     }
-    // Loaded on Dispatchers.IO: querying the full library on the UI thread freezes large libraries.
-    var loadedLibraryTracks by remember { mutableStateOf<List<MusicTrack>?>(null) }
-    LaunchedEffect(libraryTrackCount, refreshVersion) {
-        loadedLibraryTracks = withContext(Dispatchers.IO) {
-            libraryManager.allSongs(sort = TrackSort.DATE_ADDED, ascending = false)
-        }
-    }
-    val libraryTracks = loadedLibraryTracks.orEmpty()
-    var recentlyPlayedTracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
-    var homeAlbums by remember { mutableStateOf<List<LibraryAlbum>>(emptyList()) }
+    val libraryState = HomeLibraryState.fromCount(indexedTrackCount)
+    val populated = libraryState == HomeLibraryState.POPULATED
+    // The lists supply content only. An unfinished detail query never decides which page to show.
+    var libraryTracks by remember(populated) { mutableStateOf(emptyList<MusicTrack>()) }
+    var recentlyPlayedTracks by remember(populated) { mutableStateOf(emptyList<MusicTrack>()) }
+    var homeAlbums by remember(populated) { mutableStateOf(emptyList<LibraryAlbum>()) }
     // Held outside HomeScreen so the open mix page survives Now Playing and coming back.
     var rediscoverySession by SoundprintRediscoveryHomeState.session
     var rediscoveryTracks by SoundprintRediscoveryHomeState.tracks
@@ -2432,20 +2453,11 @@ private fun HomeScreen(
     }
     val rediscoveryRevision by libraryManager.rediscoveryRevision.collectAsState()
     var selectedShortcut by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(libraryTrackCount, refreshVersion, historyPreferenceVersion) {
-        val homeData = withContext(Dispatchers.IO) {
-            (if (SoundprintListeningPreferences.historyEnabled(context)) libraryManager.recentlyPlayed(8) else emptyList<MusicTrack>()) to libraryManager.albums().take(10)
-        }
-        recentlyPlayedTracks = homeData.first
-        homeAlbums = homeData.second
-    }
-    LaunchedEffect(artworkRevision, metadataRevision) {
-        if (artworkRevision > 0 || metadataRevision > 0) refreshVersion++
-    }
     // A completed local import is the trigger. This keeps rediscovery out of the
     // ordinary cold-launch path while allowing a pending import to surface after restart.
-    LaunchedEffect(artworkRevision, metadataRevision, libraryTrackCount, rediscoveryEnabled) {
-        if (!rediscoveryEnabled) {
+    LaunchedEffect(artworkRevision, metadataRevision, indexedTrackCount, rediscoveryEnabled) {
+        if (libraryState == HomeLibraryState.LOADING) return@LaunchedEffect
+        if (!populated || !rediscoveryEnabled) {
             rediscoverySession = null
             rediscoveryTracks = emptyList()
             rediscoveryMixOpen = false
@@ -2516,6 +2528,7 @@ private fun HomeScreen(
         }
     }
     suspend fun refreshHomeContent() {
+        if (!populated) return
         val refreshed = withContext(Dispatchers.IO) {
             Triple(
                 libraryManager.allSongs(sort = TrackSort.DATE_ADDED, ascending = false),
@@ -2523,9 +2536,12 @@ private fun HomeScreen(
                 libraryManager.albums().take(10)
             )
         }
-        loadedLibraryTracks = refreshed.first
+        libraryTracks = refreshed.first
         recentlyPlayedTracks = refreshed.second
         homeAlbums = refreshed.third
+    }
+    LaunchedEffect(indexedTrackCount, artworkRevision, metadataRevision, favoriteRefreshSignal, refreshVersion, historyPreferenceVersion) {
+        refreshHomeContent()
     }
     selectedShortcut?.let { shortcut ->
         SoundprintHomeShortcutScreen(
@@ -2537,7 +2553,7 @@ private fun HomeScreen(
         return
     }
     val openMixSession = rediscoverySession
-    if (rediscoveryMixOpen && openMixSession != null && rediscoveryTracks.isNotEmpty()) {
+    if (populated && rediscoveryMixOpen && openMixSession != null && rediscoveryTracks.isNotEmpty()) {
         SoundprintRediscoveryMixScreen(
             tracks = rediscoveryTracks,
             artworkUri = rediscoveryArtUri,
@@ -2570,7 +2586,10 @@ private fun HomeScreen(
         hintKey = "home",
         tracks = libraryTracks,
         modifier = Modifier.fillMaxSize(),
-        onRefresh = { refreshHomeContent() }
+        onRefresh = {
+            onRefreshLibraryIndex()
+            refreshHomeContent()
+        }
     ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -2599,7 +2618,9 @@ private fun HomeScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (rediscoverySession != null && rediscoveryTracks.size >= SoundprintRediscoveryEngine.MINIMUM_TRACKS) item {
+            // Keep only the existing fixed header until the local index has answered.
+            if (libraryState == HomeLibraryState.LOADING) return@LazyColumn
+            if (populated && rediscoverySession != null && rediscoveryTracks.size >= SoundprintRediscoveryEngine.MINIMUM_TRACKS) item {
                 val session = rediscoverySession!!
                 SoundprintRediscoveryCard(
                     songCount = rediscoveryTracks.size,
@@ -2628,7 +2649,7 @@ private fun HomeScreen(
                     }
                 )
             }
-            if (loadedLibraryTracks != null && libraryTracks.isEmpty()) item {
+            if (libraryState == HomeLibraryState.EMPTY) item {
                 val importCardShape = RoundedCornerShape(28.dp)
                 Column(
                     Modifier.fillMaxWidth()
@@ -2670,11 +2691,7 @@ private fun HomeScreen(
                     Spacer(Modifier.height(18.dp))
                     AddMusicMenuButton(
                         modifier = Modifier.fillMaxWidth().height(44.dp),
-                        onAudioPicker = onImportAudio,
-                        onSinglePicker = onImportSingle,
-                         onLinkImport = onImportLink,
-                        onFolderPicker = onImportFolder,
-                        onRescan = onRescan
+                        onClick = onAddMusic
                     )
                     Spacer(Modifier.height(20.dp))
                     Spacer(Modifier.height(16.dp))
@@ -2719,11 +2736,7 @@ private fun HomeScreen(
                     AddMusicMenuButton(
                         modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 4.dp),
                         secondary = true,
-                        onAudioPicker = onImportAudio,
-                        onSinglePicker = onImportSingle,
-                         onLinkImport = onImportLink,
-                        onFolderPicker = onImportFolder,
-                        onRescan = onRescan
+                        onClick = onAddMusic
                     )
                 }
                 if (recentlyPlayedTracks.isNotEmpty()) item {
@@ -3547,20 +3560,15 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
 @Composable
 private fun AddMusicMenuButton(
     modifier: Modifier = Modifier,
-    onAudioPicker: () -> Unit,
-    onSinglePicker: () -> Unit,
-    onLinkImport: () -> Unit,
-    onFolderPicker: () -> Unit,
-    onRescan: () -> Unit,
+    onClick: () -> Unit,
     secondary: Boolean = false
 ) {
-    var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
             modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(if (secondary) 18.dp else 50.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f), RoundedCornerShape(if (secondary) 18.dp else 50.dp))
-                .clickable { expanded = true }.padding(horizontal = 18.dp),
+                .clickable(onClick = onClick).padding(horizontal = 18.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -3568,61 +3576,6 @@ private fun AddMusicMenuButton(
             Spacer(Modifier.width(10.dp))
             Text("Add music", color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
-    }
-    if (expanded) SoundprintAddMusicDialog(
-        onDismiss = { expanded = false },
-        onChooseFiles = { expanded = false; onAudioPicker() },
-        onChooseSingle = { expanded = false; onSinglePicker() },
-        onChooseFolder = { expanded = false; onFolderPicker() },
-        onImportLink = { expanded = false; onLinkImport() },
-        onRescan = { expanded = false; onRescan() }
-    )
-}
-
-@Composable
-private fun ImportMenuRow(icon: Int, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(11.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            SoundprintIcon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        Spacer(Modifier.width(11.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SoundprintIcon(SoundprintIcons.ChevronRight, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun GoogleDriveMark(modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(modifier) {
-        val s = size.width / 24f
-        val green = Color(0xFF0F9D58)
-        val yellow = Color(0xFFFFBA00)
-        val blue = Color(0xFF4285F4)
-        val left = androidx.compose.ui.graphics.Path().apply {
-            moveTo(8f*s, 2f*s); lineTo(13f*s, 2f*s); lineTo(4f*s, 18f*s); lineTo(0f, 18f*s)
-            close()
-        }
-        val right = androidx.compose.ui.graphics.Path().apply {
-            moveTo(13f*s, 2f*s); lineTo(24f*s, 20f*s); lineTo(19f*s, 20f*s); lineTo(8f*s, 2f*s)
-            close()
-        }
-        val base = androidx.compose.ui.graphics.Path().apply {
-            moveTo(4f*s, 18f*s); lineTo(24f*s, 18f*s); lineTo(21f*s, 23f*s); lineTo(1f*s, 23f*s)
-            close()
-        }
-        drawPath(left, green)
-        drawPath(right, yellow)
-        drawPath(base, blue)
     }
 }
 

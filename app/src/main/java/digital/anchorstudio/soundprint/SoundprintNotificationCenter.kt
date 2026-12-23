@@ -1,6 +1,9 @@
 package digital.anchorstudio.soundprint
 
+import android.Manifest
+import android.app.Activity
 import android.app.Notification
+import android.content.pm.PackageManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -40,6 +43,25 @@ internal class NotificationResultRequest(val destination: ResultDestination, val
 
 internal object SoundprintNotificationCenter {
     private const val IMPORT_WORK_ID = "import_work_id"
+
+    private const val IMPORT_PERMISSION_HANDLED = "import_notification_permission_handled"
+
+    /** Called on the main thread only for a confirmed, user-initiated music import. */
+    internal fun requestOnFirstImport(activity: Activity, launch: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val preferences = activity.getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
+        if (preferences.getBoolean(IMPORT_PERMISSION_HANDLED, false)) return
+        // Record the attempt before launching so dismissal, denial and recreation all count.
+        preferences.edit().putBoolean(IMPORT_PERMISSION_HANDLED, true).apply()
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ||
+            activity.shouldShowRequestPermissionRationale(permission)) return // Denied in an earlier build.
+        try {
+            launch(permission)
+        } catch (error: IllegalStateException) {
+            Log.w(TAG, "Notification request unavailable. Import will continue.", error)
+        }
+    }
 
     internal fun resultIntent(
         context: Context,
