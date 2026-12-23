@@ -40,10 +40,31 @@ db -c "set role service_role; $claim" > "$tmp/b" & second=$!
 wait "$locker"
 wait "$first"
 wait "$second"
+echo "Concurrent Founder responses: $(cat "$tmp/a") and $(cat "$tmp/b")"
 [[ "$(cat "$tmp/a" "$tmp/b")" == $'true\ntrue' ]]
 [[ "$(db -c 'select count(*) from private.pro_founder_claims')" == 1 ]]
 [[ "$(db -c 'select count(*) from private.pro_entitlements')" == 1 ]]
 echo "Concurrent Founder claims returned one durable grant"
+# A transaction opened before another connection commits must see its newer grant.
+# The psql client signals the test driver after establishing its transaction time.
+db > "$tmp/older" <<SQL &
+begin;
+select now() \g /dev/null
+\! touch "$tmp/started"
+\! while test ! -f "$tmp/winner"; do sleep 0.05; done
+set role service_role;
+$claim;
+commit;
+SQL
+older=$!
+for ((n=0; n<200; n++)); do [[ -f "$tmp/started" ]] && break; sleep 0.05; done
+[[ -f "$tmp/started" ]]
+# Give the existing fixture grant a start time after the waiting transaction began.
+db -c "update private.pro_entitlements set starts_at=clock_timestamp() where source='founder'"
+touch "$tmp/winner"
+wait "$older"
+[[ "$(cat "$tmp/older")" == true ]]
+echo "Older transaction recognized the committed Founder grant"
 proof="set role service_role; select public.authorize_soundprint_action('delete','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',encode(sha256(convert_to('one@example.invalid','UTF8')),'hex'))"
 db -c "${proof/\'delete\'/\'record\'}" | grep -qx 'allowed'
 db -c "$proof" > "$tmp/c" & first=$!
