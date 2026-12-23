@@ -148,6 +148,13 @@ dependencies {
 }
 
 
+// Robolectric reads the SDK repository from the test JVM, independently of Gradle.
+// Root-project task configuration does not reach the Android variant test tasks.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+}
+
 tasks.matching { it.name == "mergeDebugAssets" || (it.name.startsWith("assetPack") && it.name.endsWith("PreBundleTask")) || it.name == "bundleRelease" }.configureEach {
     dependsOn(rootProject.tasks.named("prepareClapModelAssets"))
 }
