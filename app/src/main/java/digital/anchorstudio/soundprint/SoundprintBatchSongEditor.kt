@@ -2,12 +2,8 @@ package digital.anchorstudio.soundprint
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -112,8 +108,11 @@ internal fun SoundprintSongsLibraryScreen(
     var artistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var artistTracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var recycleTrackToConfirm by remember { mutableStateOf<MusicTrack?>(null) }
-    var confirmBatchDelete by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val actions = LocalSongActions.current
+    var selection by actions::selection
+    val selectedIds = selection.ids
+    var confirmBatchDelete by remember { mutableStateOf<List<String>?>(null) }
+    var editTargets by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var batchEditOpen by remember { mutableStateOf(false) }
     var pendingBatchChanges by remember { mutableStateOf<SoundprintBatchChanges?>(null) }
     var batchBusy by remember { mutableStateOf(false) }
@@ -122,31 +121,58 @@ internal fun SoundprintSongsLibraryScreen(
     val context = LocalContext.current
     val artworkRevision by library.artworkRevision.collectAsState()
     val metadataRevision by library.metadataRevision.collectAsState()
-    val selectionMode = selectedIds.isNotEmpty()
+    val selectionMode = selection.active
     val selectedTracks = remember(tracks, selectedIds) { tracks.filter { it.id in selectedIds } }
-    fun toggleSelection(track: MusicTrack) { selectedIds = if (track.id in selectedIds) selectedIds - track.id else selectedIds + track.id }
+    fun toggleSelection(track: MusicTrack) {
+        if (!actions.busy) selection = selection.toggle(track.id)
+    }
+
+    fun runBatch(block: suspend () -> Unit) {
+        if (actions.busy) return
+        actions.busy = true
+        actions.scope.launch {
+            try {
+                block()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                SoundprintNotificationCenter.error("Song action failed", error.message.orEmpty())
+            } finally {
+                batchBusy = false
+                actions.busy = false
+            }
+        }
+    }
+
+    fun choosePlaylist(targets: List<MusicTrack>) {
+        if (targets.isEmpty()) return
+        runBatch {
+            playlistChoices = withContext(Dispatchers.IO) { library.playlists() }
+            newPlaylistName = ""
+            playlistBatchIds = targets.map { it.id }
+            playlistTrack = targets.first()
+        }
+    }
 
     suspend fun refreshLibrary() {
         val loaded = withContext(Dispatchers.IO) {
             library.allSongs() to library.recycleBin()
         }
         tracks = loaded.first
+        if (selection.active) selection = selection.retain(tracks.mapTo(hashSetOf()) { it.id })
         recycleItems = loaded.second
     }
 
     // Keep the complete library in memory and filter it with the shared search
     // matcher. This avoids query-dependent database refresh races while typing.
-    LaunchedEffect(library) {
-        loading = true
-        val loaded = withContext(Dispatchers.IO) {
-            library.allSongs() to library.recycleBin()
+    LaunchedEffect(library, artworkRevision, metadataRevision, actions.busy) {
+        if (!actions.busy) {
+            refreshLibrary()
+            loading = false
         }
-        tracks = loaded.first
-        recycleItems = loaded.second
-        loading = false
     }
-    LaunchedEffect(artworkRevision, metadataRevision) {
-        if (artworkRevision > 0 || metadataRevision > 0) refreshLibrary()
+    BackHandler(enabled = selectionMode && !recycleOpen) {
+        if (!actions.busy) selection = SoundprintSongSelection()
     }
     LaunchedEffect(initialRecycleBinOpen) {
         if (initialRecycleBinOpen) {
@@ -206,6 +232,7 @@ internal fun SoundprintSongsLibraryScreen(
     }
 
 
+    val shown = remember(visibleTracks) { visibleTracks.mapTo(linkedSetOf()) { it.id } }
     SoundprintPullToRefresh(
         hintKey = "songs",
         tracks = tracks,
@@ -224,7 +251,7 @@ internal fun SoundprintSongsLibraryScreen(
     } else Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.IconButton(onClick = { if (selectionMode) selectedIds = emptySet() else onBack() }, modifier = Modifier.size(38.dp)) {
+                androidx.compose.material3.IconButton(onClick = { if (selectionMode) selection = SoundprintSongSelection() else onBack() }, enabled = !actions.busy, modifier = Modifier.size(38.dp)) {
                     SoundprintIcon(if (selectionMode) SoundprintIcons.X else SoundprintIcons.ArrowLeft, if (selectionMode) "Exit selection" else "Back")
                 }
                 Spacer(Modifier.width(8.dp))
@@ -232,10 +259,11 @@ internal fun SoundprintSongsLibraryScreen(
                     Text(if (selectionMode) "${selectedIds.size} selected" else "Songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
                     Text(if (selectionMode) "Select songs to edit or organize" else "${tracks.size} songs", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (selectionMode) TextButton(onClick = { selectedIds = if (selectedIds.size == visibleTracks.size) emptySet() else visibleTracks.map { it.id }.toSet() }) { Text("Select all") }
-                else TextButton(onClick = { selectedIds = visibleTracks.map { it.id }.toSet() }) { Text("Select") }
+                if (!selectionMode) TextButton(enabled = tracks.isNotEmpty() && !actions.busy, onClick = { selection = selection.clear() }) { Text("Select") }
             }
-            Button(
+            if (selectionMode) {
+                SoundprintSelectionControls(selection, shown, !actions.busy) { selection = it }
+            } else Button(
                 onClick = onImport,
                 modifier = Modifier.padding(start = 12.dp, top = 10.dp).height(42.dp),
                 shape = RoundedCornerShape(50),
@@ -267,7 +295,7 @@ internal fun SoundprintSongsLibraryScreen(
                     }
                     SoundprintDropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
                         listOf("Title", "Artist", "Album", "Date added", "Duration").forEach { option ->
-                            DropdownMenuItem(text = { Text(if (sortBy == option) "✓ $option" else option) }, onClick = { sortBy = option; sortMenuExpanded = false })
+                            SoundprintMenuItem(label = if (sortBy == option) "✓ $option" else option) { sortBy = option; sortMenuExpanded = false }
                         }
                     }
                 }
@@ -281,7 +309,7 @@ internal fun SoundprintSongsLibraryScreen(
                     Text(if (descending) "Descending" else "Ascending", fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
-            TwinSenseDropdown(
+            if (!selectionMode) TwinSenseDropdown(
                 library = library,
                 controller = twinSenseController,
                 onLibraryChanged = { scope.launch { refreshLibrary() } },
@@ -290,7 +318,20 @@ internal fun SoundprintSongsLibraryScreen(
                     scope.launch { recycleItems = withContext(Dispatchers.IO) { library.recycleBin() } }
                 }
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (selectionMode) {
+                val ready = selectedTracks.isNotEmpty() && !actions.busy
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val inset = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
+                    Button(enabled = ready, onClick = { editTargets = selectedTracks; batchEditOpen = true },
+                        modifier = Modifier.weight(1f), contentPadding = inset) { Text("Edit") }
+                    OutlinedButton(enabled = ready, onClick = { choosePlaylist(selectedTracks) },
+                        modifier = Modifier.weight(1.6f), contentPadding = inset) { Text("Add to playlist", fontSize = 12.sp) }
+                    OutlinedButton(enabled = ready, onClick = { confirmBatchDelete = selectedTracks.map { it.id } },
+                        modifier = Modifier.weight(1f), contentPadding = inset) {
+                        Text("Delete", color = if (ready) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks) },
                     enabled = visibleTracks.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(28.dp),
@@ -336,13 +377,20 @@ internal fun SoundprintSongsLibraryScreen(
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                             .background(androidx.compose.ui.graphics.Color.Transparent)
-                            .combinedClickable(onClick = { if (selectionMode) toggleSelection(track) else playback.playTracks(visibleTracks, visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0), openNowPlayingIfSameTrackIsPlaying = true) }, onLongClick = { toggleSelection(track) })
+                            .then(if (selectionMode) Modifier.toggleable(
+                                value = track.id in selectedIds, enabled = !actions.busy, role = Role.Checkbox,
+                                onValueChange = { toggleSelection(track) }
+                            ) else Modifier.combinedClickable(
+                                enabled = !actions.busy,
+                                onClick = { playback.playTracks(visibleTracks, visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0), openNowPlayingIfSameTrackIsPlaying = true) },
+                                onLongClickLabel = "Select song", onLongClick = { toggleSelection(track) }
+                            ))
                             .background(if (track.id in selectedIds) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (selectionMode) {
-                            Checkbox(checked = track.id in selectedIds, onCheckedChange = { toggleSelection(track) })
+                            Checkbox(checked = track.id in selectedIds, onCheckedChange = null)
                             Spacer(Modifier.width(4.dp))
                         }
                         NativeArtwork(track.artworkUri, track.id, Modifier.size(48.dp), 10)
@@ -362,12 +410,7 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                                         withContext(Dispatchers.IO) { library.toggleFavorite(track.id) }
                                         refreshLibrary()
                                     }
-                                    "Playlist" -> scope.launch {
-                                        playlistChoices = withContext(Dispatchers.IO) { library.playlists() }
-                                        newPlaylistName = ""
-                                        playlistBatchIds = listOf(track.id)
-                                        playlistTrack = track
-                                    }
+                                    "Playlist" -> choosePlaylist(listOf(track))
                                     "Edit" -> {
                                         editTitle = track.title
                                         editArtist = track.artist
@@ -392,23 +435,14 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
     }
     }
 
-    AnimatedVisibility(visible = selectionMode, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp) {
-            Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(24.dp)).clickable { batchEditOpen = true }, shape = RoundedCornerShape(24.dp), color = Color.Transparent) { Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF36D9E8), Color(0xFFE77BCB)))), contentAlignment = Alignment.Center) { Text("Edit", color = Color(0xFF1B1230), fontWeight = FontWeight.SemiBold) } }
-                OutlinedButton(onClick = { scope.launch { playlistChoices = withContext(Dispatchers.IO) { library.playlists() }; newPlaylistName = ""; playlistBatchIds = selectedTracks.map { it.id }; playlistTrack = selectedTracks.firstOrNull() } }, modifier = Modifier.weight(1f)) { Text("Add to playlist") }
-                OutlinedButton(onClick = { confirmBatchDelete = true }, modifier = Modifier.weight(1f)) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            }
-        }
-    }
-    if (batchEditOpen) SoundprintBatchEditSheet(selectedTracks, onDismiss = { if (!batchBusy) batchEditOpen = false }) { changes ->
+    if (batchEditOpen) SoundprintBatchEditSheet(editTargets, onDismiss = { if (!batchBusy) batchEditOpen = false }) { changes ->
         pendingBatchChanges = changes
         batchEditOpen = false
     }
     pendingBatchChanges?.let { changes ->
         SoundprintConfirmationDialog(
             action = SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA_BATCH,
-            itemCount = selectedTracks.size,
+            itemCount = editTargets.size,
             context = SoundprintTabContext.LIBRARY,
             onDismiss = { pendingBatchChanges = null },
             onConfirm = {
@@ -416,15 +450,14 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                 batchBusy = true
                 batchProgress = 0f
                 SoundprintNotificationCenter.loading("Updating songs", "Writing metadata safely…")
-                scope.launch {
-                    val result = applySoundprintBatchMetadata(context, library, selectedTracks, changes) { done, total -> batchProgress = done.toFloat() / total.coerceAtLeast(1) }
+                runBatch {
+                    val result = applySoundprintBatchMetadata(context, library, editTargets, changes) { done, total -> batchProgress = done.toFloat() / total.coerceAtLeast(1) }
                     batchFailures = result.second
                     val undoTracks = result.first
-                    batchBusy = false
-                    selectedIds = emptySet()
+                    selection = selection.completed(undoTracks.mapTo(hashSetOf()) { it.id })
                     refreshLibrary()
                     if (result.first.isNotEmpty()) SoundprintNotificationCenter.successWithAction(result.first.size.toString() + " songs updated", "Undo") {
-                        scope.launch {
+                        actions.scope.launch {
                             SoundprintNotificationCenter.loading("Undoing batch edit")
                             val undoFailures = restoreSoundprintBatchMetadata(context, library, undoTracks)
                             refreshLibrary()
@@ -432,7 +465,7 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                             else SoundprintNotificationCenter.error("Undo incomplete", undoFailures.joinToString { it.first.title + ": " + it.second })
                         }
                     }
-                    if (result.second.isNotEmpty()) SoundprintNotificationCenter.warning(result.first.size.toString() + " updated · " + result.second.size + " failed", result.second.take(6).joinToString { it.first.title + ": " + it.second })
+                    if (undoTracks.isEmpty()) SoundprintNotificationCenter.warning(result.first.size.toString() + " updated · " + result.second.size + " failed", result.second.take(6).joinToString { it.first.title + ": " + it.second })
                 }
             }
         )
@@ -483,7 +516,8 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
     }
 
     playlistTrack?.let { track ->
-        AlertDialog(
+        SoundprintAlertTab(
+            context = SoundprintTabContext.LIBRARY,
             onDismissRequest = { playlistTrack = null },
             title = { Text("Add to playlist") },
             text = {
@@ -536,18 +570,17 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
             onDismiss = { pendingPlaylistAddition = null },
             onConfirm = {
                 pendingPlaylistAddition = null
-                scope.launch {
-                    val newlyAddedIds = ids.filterNot { it in playlist.trackIds }
-                    runCatching { withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, newlyAddedIds) } }
-                        .onSuccess {
-                            selectedIds = emptySet()
+                runBatch {
+                    runCatching { withContext(Dispatchers.IO) { library.addToPlaylist(playlist.id, ids) } }
+                        .onSuccess { newlyAddedIds ->
+                            if (newlyAddedIds.isNotEmpty()) selection = selection.completed(ids.toSet())
                             refreshLibrary()
                             if (newlyAddedIds.isNotEmpty()) {
                                 SoundprintNotificationCenter.successWithAction(
                                     if (newlyAddedIds.size == 1) "Song added to playlist" else "${newlyAddedIds.size} songs added to playlist",
                                     "Undo"
                                 ) {
-                                    scope.launch {
+                                    actions.scope.launch {
                                         runCatching { withContext(Dispatchers.IO) { newlyAddedIds.forEach { id -> library.removeFromPlaylist(playlist.id, id) } } }
                                             .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Playlist additions undone") }
                                             .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo playlist additions.") }
@@ -569,13 +602,13 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
             onDismiss = { pendingPlaylistCreation = null },
             onConfirm = {
                 pendingPlaylistCreation = null
-                scope.launch {
+                runBatch {
                     runCatching { withContext(Dispatchers.IO) { library.createPlaylist(name, ids) } }
                         .onSuccess { createdId ->
-                            selectedIds = emptySet()
+                            selection = selection.completed(ids.toSet())
                             refreshLibrary()
                             SoundprintNotificationCenter.successWithAction("Playlist created", "Undo") {
-                                scope.launch {
+                                actions.scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { library.deletePlaylist(createdId) } }
                                         .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Playlist creation undone") }
                                         .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the created playlist.") }
@@ -634,24 +667,27 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
             }
         )
     }
-    if (confirmBatchDelete) {
-        val selectedCount = selectedTracks.size
+    confirmBatchDelete?.let { targets ->
         SoundprintConfirmationDialog(
             action = SoundprintConfirmationAction.MOVE_TRACKS_TO_RECYCLE_BIN,
-            itemCount = selectedCount,
+            itemCount = targets.size,
             context = SoundprintTabContext.LIBRARY,
-            onDismiss = { confirmBatchDelete = false },
+            onDismiss = { confirmBatchDelete = null },
             onConfirm = {
-                confirmBatchDelete = false
-                val ids = selectedTracks.map { it.id }
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        ids.forEach { library.moveToRecycleBin(it, "Batch delete") }
+                confirmBatchDelete = null
+                runBatch {
+                    val ids = withContext(Dispatchers.IO) {
+                        targets.filter { id -> runCatching { library.moveToRecycleBin(id, "Batch delete") }.isSuccess }
                     }
-                    selectedIds = emptySet()
+                    playback.removeTracksFromQueue(ids.toSet())
+                    selection = selection.completed(ids.toSet())
                     refreshLibrary()
-                    SoundprintNotificationCenter.successWithAction("${ids.size} songs moved to Recycle Bin", "Undo") {
-                        scope.launch {
+                    val failures = targets.size - ids.size
+                    if (ids.isEmpty()) SoundprintNotificationCenter.error("Could not move the selected songs")
+                    else SoundprintNotificationCenter.successWithAction(
+                        "${ids.size} moved to Recycle Bin" + if (failures > 0) " · $failures failed" else "", "Undo"
+                    ) {
+                        actions.scope.launch {
                             val restored = mutableListOf<String>()
                             val failed = mutableListOf<String>()
                             ids.forEach { id ->

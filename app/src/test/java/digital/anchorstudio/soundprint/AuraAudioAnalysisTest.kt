@@ -120,4 +120,23 @@ class AuraAudioAnalysisTest {
         assertEquals(1f, AuraPresets.playbackSpeed("Slowed + Reverb", auraEnabled = false), 0.0001f)
     }
 
+    @Test
+    fun bassDropsOutweighQuietPassagesAndTrebleWithoutRetriggeringOnSustainedNotes() {
+        for (rate in listOf(44100, 48000)) {
+            val analyzer = AuraAudioAnalyzer(rate)
+            fun tone(hz: Int, gain: Float) {
+                repeat(rate / 5) { i -> analyzer.processFrame(gain * sin(2 * PI * i * hz / rate).toFloat()) }
+            }
+            tone(3000, .8f)
+            assertTrue(analyzer.level > .8f && analyzer.bass < .05f && analyzer.impact < .05f)
+            tone(60, .02f)
+            assertTrue(analyzer.impact < .10f)
+            tone(60, .9f)
+            assertTrue(analyzer.bass > .9f && analyzer.impact > .20f)
+            repeat(5) { tone(60, .9f) }
+            assertTrue(analyzer.impact < .01f && analyzer.bass > .9f)
+            analyzer.reset()
+            assertTrue(analyzer.impact == 0f && analyzer.level == 0f && analyzer.bass == 0f)
+        }
+    }
 }

@@ -263,6 +263,16 @@ private val VesperDark = SoundprintPalette(
     border = Color(0xFF4D5136), onPrimary = Color(0xFF20250D)
 )
 
+internal fun soundprintColorScheme(colors: SoundprintPalette, darkTheme: Boolean, selectedPalette: String) =
+    (if (darkTheme) darkColorScheme() else lightColorScheme()).copy(
+        primary = colors.primary, onPrimary = colors.onPrimary, surfaceTint = colors.primary,
+        background = colors.background, onBackground = colors.foreground,
+        surface = colors.surface, onSurface = colors.foreground,
+        surfaceVariant = colors.surface2, onSurfaceVariant = colors.muted,
+        outline = colors.border,
+        outlineVariant = if (selectedPalette == "Lavender" && darkTheme) Color(0xFF444746) else colors.border
+    )
+
 internal fun palette(name: String, dark: Boolean): SoundprintPalette = when (name) {
     "Blue", "Blue & white" -> if (dark) BlueDark else BlueLight
     "Emerald" -> if (dark) EmeraldDark else EmeraldLight
@@ -888,25 +898,7 @@ class MainActivity : ComponentActivity() {
             }
 
             MaterialTheme(
-                colorScheme = if (darkTheme) darkColorScheme(
-                    primary = colors.primary, onPrimary = colors.onPrimary,
-                    background = colors.background, onBackground = colors.foreground,
-                    surface = colors.surface, onSurface = colors.foreground,
-                    surfaceVariant = colors.surface2, onSurfaceVariant = colors.muted,
-                    outline = colors.border,
-                    outlineVariant = if (selectedPalette == "Lavender") {
-                        if (darkTheme) Color(0xFF444746) else colors.border
-                    } else colors.border
-                ) else lightColorScheme(
-                    primary = colors.primary, onPrimary = colors.onPrimary,
-                    background = colors.background, onBackground = colors.foreground,
-                    surface = colors.surface, onSurface = colors.foreground,
-                    surfaceVariant = colors.surface2, onSurfaceVariant = colors.muted,
-                    outline = colors.border,
-                    outlineVariant = if (selectedPalette == "Lavender") {
-                        if (darkTheme) Color(0xFF444746) else colors.border
-                    } else colors.border
-                ),
+                colorScheme = soundprintColorScheme(colors, darkTheme, selectedPalette),
                 shapes = SoundprintShapes
             ) {
                 CompositionLocalProvider(
@@ -1770,6 +1762,7 @@ private fun SoundprintApp(
     }
 
     CompositionLocalProvider(
+        LocalSongActions provides remember(appScope) { SoundprintSongActions(appScope) },
         LocalSoundprintProUiAccess provides SoundprintProUiAccess(
             entitled = SoundprintProGate.isResolved && SoundprintProGate.hasPro,
             canWriteSoundprintArtworkToFile = SoundprintProGate.isResolved && SoundprintProGate.hasPro && SoundprintProGate.canWriteSoundprintArtworkToFile && proStatus.canWriteSoundprintArtworkToFile,

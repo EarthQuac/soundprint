@@ -7,7 +7,7 @@ import kotlin.math.sqrt
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
-internal data class AuraAnalysisSnapshot(val level: Float = 0f, val bassBeat: Float = 0f, val energy: Float = 0f, val bpm: Float = 0f, val confidence: Float = 0f, val orbitAngle: Float = 0f)
+internal data class AuraAnalysisSnapshot(val level: Float = 0f, val impact: Float = 0f, val bass: Float = 0f, val bpm: Float = 0f, val confidence: Float = 0f, val orbitAngle: Float = 0f)
 internal object AuraAnalysisStore {
     @Volatile var snapshot: AuraAnalysisSnapshot = AuraAnalysisSnapshot()
         private set
@@ -18,13 +18,12 @@ internal object AuraAnalysisStore {
 internal class AuraAudioAnalyzer(private val sampleRate: Int) {
     private val rmsWindowSamples = max(1, sampleRate / 50)
     private val bassAlpha = (1.0 - exp(-2.0 * Math.PI * 150.0 / sampleRate)).toFloat()
-    private val bassEnvelopeAlpha = (1.0 - exp(-1.0 / (0.020 * sampleRate))).toFloat()
-    private val bassAverageAlpha = (1.0 - exp(-1.0 / sampleRate.toDouble())).toFloat()
-    private val beatDecay = exp(-1.0 / (0.200 * sampleRate)).toFloat()
+    private var bassStage = 0f
+    private var bassSquares = 0.0
+    private var previousBass = 0f
     private val intervals = FloatArray(9)
     private val sortedIntervals = FloatArray(9)
     private var bassLowPass = 0f
-    private var bassEnvelope = 0f
     private var bassAverage = 0f
     private var bassBeat = 0f
     private var samplesSinceBeat = sampleRate / 4
@@ -34,15 +33,15 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
     private var totalSamples = 0L
     private var squareSum = 0.0
     private var rmsSamples = 0
-    private var autoGain = 1f
-    private var loudness = 0f
-    private var energyValue = 0f
+    var impact = 0f
+        private set
+    var bass = 0f
+        private set
     private var bpmValue = 0f
     private var confidenceValue = 0f
     var level: Float = 0f
         private set
     val beat: Float get() = bassBeat
-    val energy: Float get() = energyValue
     val bpm: Float get() = bpmValue
     val confidence: Float get() = confidenceValue
     fun processFrame(mono: Float) {
@@ -50,16 +49,28 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
         if (samplesSinceBeat < sampleRate / 4) samplesSinceBeat++
         val sample = mono.coerceIn(-1f, 1f)
         squareSum += sample * sample; rmsSamples++
-        bassLowPass += bassAlpha * (sample - bassLowPass)
-        val magnitude = abs(bassLowPass)
-        bassEnvelope += bassEnvelopeAlpha * (magnitude - bassEnvelope)
-        val normalizedBass = bassEnvelope * autoGain
-        bassAverage += bassAverageAlpha * (normalizedBass - bassAverage)
-        bassBeat *= beatDecay
-        if (samplesSinceBeat >= sampleRate / 4 &&
-            normalizedBass > max(0.005f, bassAverage * 1.4f) &&
-            normalizedBass > bassAverage + 0.0025f
-        ) {
+        // Cascaded low passes reject treble. Do the remaining work once per 20 ms of PCM.
+        bassStage += bassAlpha * (sample - bassStage)
+        bassLowPass += bassAlpha * (bassStage - bassLowPass)
+        bassSquares += bassLowPass * bassLowPass
+        if (rmsSamples < rmsWindowSamples) return
+
+        val rms = sqrt(squareSum / rmsSamples).toFloat()
+        val low = sqrt(bassSquares / rmsSamples).toFloat()
+        squareSum = 0.0
+        bassSquares = 0.0
+        rmsSamples = 0
+        // Compress without normalizing away the difference between a whisper and a drop.
+        level = max(level * 0.88f, (rms * 3.2f).coerceAtMost(1f))
+        bass = max(bass * 0.85f, (low * 4f).coerceAtMost(1f))
+        bassBeat *= 0.88f
+        impact *= 0.87f
+        val rise = low - previousBass
+        previousBass = low
+        val onset = rise > max(0.004f, low * 0.32f) && low > bassAverage * 1.4f && low > rms * 0.1f
+        bassAverage += 0.055f * (low - bassAverage)
+        if (onset) impact = max(impact, (rise * 3.8f).coerceAtMost(1f))
+        if (onset && samplesSinceBeat >= sampleRate / 4) {
             bassBeat = 1f
             if (previousBeatSample >= 0L) {
                 val interval = (totalSamples - previousBeatSample).toFloat() / sampleRate
@@ -71,17 +82,6 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
                 }
             }
             previousBeatSample = totalSamples; samplesSinceBeat = 0
-        }
-        if (rmsSamples >= rmsWindowSamples) {
-            val rms = sqrt(squareSum / rmsSamples).toFloat()
-            squareSum = 0.0; rmsSamples = 0
-            val desiredGain = (0.22f / max(rms, 0.005f)).coerceIn(0.5f, 32f)
-            autoGain += 0.005f * (desiredGain - autoGain)
-            val target = (rms * autoGain).coerceIn(0f, 1f)
-            loudness += 0.22f * (target - loudness)
-            level = loudness.coerceIn(0f, 1f)
-            val alpha = (1.0 - exp(-0.020 / 5.0)).toFloat()
-            energyValue = (energyValue + alpha * (level - energyValue)).coerceIn(0f, 1f)
         }
     }
     private fun updateTempo() {
@@ -101,10 +101,10 @@ internal class AuraAudioAnalyzer(private val sampleRate: Int) {
     }
     fun recommendedOrbitSeconds(): Float = recommendedAuraOrbitSeconds(bpmValue, confidenceValue)
     fun reset() {
-        bassLowPass = 0f; bassEnvelope = 0f; bassAverage = 0f; bassBeat = 0f
+        bassLowPass = 0f; bassStage = 0f; bassSquares = 0.0; previousBass = 0f; bassAverage = 0f; bassBeat = 0f
         samplesSinceBeat = sampleRate / 4; intervalCount = 0; intervalWrite = 0
         previousBeatSample = -1L; totalSamples = 0L; squareSum = 0.0; rmsSamples = 0
-        autoGain = 1f; loudness = 0f; level = 0f; energyValue = 0f; bpmValue = 0f; confidenceValue = 0f
+        impact = 0f; bass = 0f; level = 0f; bpmValue = 0f; confidenceValue = 0f
         intervals.fill(0f); sortedIntervals.fill(0f)
     }
 }

@@ -295,6 +295,16 @@ fun SoundprintNowPlayingScreen(
             VinylArm(controller, trackId)
         } else null
     }
+    val togglePlayback: () -> Unit = {
+        when {
+            arm == null || controller == null -> playback.toggle()
+            arm.motion == TonearmMotion.HELD -> Unit
+            arm.motion == TonearmMotion.LOWERING -> arm.motion = TonearmMotion.REST
+            controller.isPlaying -> playback.toggle()
+            controller.expectsPlayback -> controller.pause()
+            else -> arm.motion = TonearmMotion.LOWERING
+        }
+    }
     // Keep cueing alive while the artwork scrolls out of the LazyColumn.
     if (arm != null) {
         val motion = arm.motion
@@ -556,13 +566,6 @@ fun SoundprintNowPlayingScreen(
             }
             if (key == "audio_lab_ab_reference") {
                 eqCompareReference = preferences.getBoolean("audio_lab_ab_reference", false)
-            }
-            // Service recreation clears Aura to guarantee 1.0x playback speed. Keep the UI
-            // honest without closing it when the user deliberately selects the Off preset.
-            if ((key == null || key == "aura_mode_active") &&
-                !preferences.getBoolean("aura_mode_active", false) && auraPreset != "Off"
-            ) {
-                aura = false
             }
             if (key == "aura_mode_active" && !preferences.getBoolean("aura_mode_active", false)) {
                 aura = false
@@ -838,16 +841,7 @@ fun SoundprintNowPlayingScreen(
                         SoundprintIcon(SoundprintIcons.SkipBack, "Previous track", modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface)
                     }
                     FilledIconButton(
-                        onClick = {
-                            when {
-                                arm == null || controller == null -> playback.toggle()
-                                arm.motion == TonearmMotion.HELD -> Unit
-                                arm.motion == TonearmMotion.LOWERING -> arm.motion = TonearmMotion.REST
-                                controller.isPlaying -> playback.toggle()
-                                controller.expectsPlayback -> controller.pause()
-                                else -> arm.motion = TonearmMotion.LOWERING
-                            }
-                        },
+                        onClick = togglePlayback,
                         modifier = Modifier.size(64.dp),
                         shape = CircleShape
                     ) {
@@ -877,7 +871,10 @@ fun SoundprintNowPlayingScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlayerQuickAction("Audio Lab", SoundprintIcons.SquareActivity, Modifier.weight(1f), selected = audioLabOpen) { audioLabOpen = true }
-                        PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) { aura = true }
+                        PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) {
+                            if (auraPreset == "Off") auraPreset = "Custom"
+                            aura = true
+                        }
                         PlayerQuickAction("Playlist", SoundprintIcons.Plus, Modifier.weight(1f)) {
                             if (playlistOpen) {
                                 playlistOpen = false
@@ -1441,7 +1438,10 @@ fun SoundprintNowPlayingScreen(
         )
     }
     if (aura) AuraModeScreen(
-        livePlayback = true,
+        trackId = trackId,
+        onToggle = togglePlayback,
+        onPrevious = { controller?.run { if (currentPosition > 4_000L) seekTo(0L) else seekToPreviousMediaItem() } },
+        onNext = { skipToNextAndPreservePlaybackState(controller) },
         title = title,
         artist = artist,
         isPlaying = playing,
@@ -1461,7 +1461,7 @@ fun SoundprintNowPlayingScreen(
                 auraOrbitSeconds = mode.orbitSeconds
                 auraBeatSync = mode.beatSync
                 auraOrbitEnabled = mode.name != "Off"
-                if (mode.name == "Off") spatialAudio = false
+                if (mode.name == "Off") { spatialAudio = false; aura = false }
             }
         },
         beatSyncEnabled = auraBeatSync,

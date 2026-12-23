@@ -23,6 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -846,7 +851,9 @@ private fun PlaylistDetailNative(
     var playlist by remember { mutableStateOf<ManagedPlaylist?>(null) }
     var albumChoices by remember { mutableStateOf(emptyList<LibraryAlbum>()) }
     var albumPickerTrack by remember { mutableStateOf<MusicTrack?>(null) }
-    var pendingAddTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    val appScope = LocalSongActions.current.scope
+    var pendingAdd by remember(playlistId) { mutableStateOf<List<MusicTrack>?>(null) }
+    var picks by remember(playlistId) { mutableStateOf(SoundprintSongSelection(active = true)) }
     var pendingAlbumAddition by remember { mutableStateOf<Pair<MusicTrack, LibraryAlbum>?>(null) }
     var editTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var pendingSongInfoSave by remember { mutableStateOf<Pair<MusicTrack, MusicTrack>?>(null) }
@@ -962,7 +969,8 @@ private fun PlaylistDetailNative(
                 }
             }
             Button(
-                onClick = { addOpen = true },
+                enabled = !busy,
+                onClick = { candidateQuery = ""; picks = picks.clear(); addOpen = true },
                 modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
@@ -1135,11 +1143,10 @@ private fun PlaylistDetailNative(
         existingIds = selected?.trackIds.orEmpty(),
         query = candidateQuery,
         onQuery = { candidateQuery = it },
-        onAdd = { id ->
-            pendingAddTrack = libraryTracks.firstOrNull { it.id == id }
-            addOpen = false
-        },
-        onDismiss = { addOpen = false }
+        selection = picks,
+        onChange = { picks = it },
+        onAdd = { pendingAdd = it; addOpen = false },
+        onDismiss = { picks = picks.clear(); addOpen = false }
     )
     albumPickerTrack?.let { target ->
         SoundprintDialog(
@@ -1177,25 +1184,41 @@ private fun PlaylistDetailNative(
             }
         )
     }
-    pendingAddTrack?.let { target ->
+    pendingAdd?.let { targets ->
         SoundprintConfirmationDialog(
-            action = SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST,
-            itemName = target.title,
+            action = if (targets.size == 1) SoundprintConfirmationAction.ADD_TRACK_TO_PLAYLIST else SoundprintConfirmationAction.ADD_TRACKS_TO_PLAYLIST,
+            itemName = targets.singleOrNull()?.title ?: selected.name,
+            itemCount = targets.size,
             context = SoundprintTabContext.PLAYLIST,
-            onDismiss = { pendingAddTrack = null },
+            onDismiss = { pendingAdd = null; addOpen = true },
             onConfirm = {
-                pendingAddTrack = null
-                runCatching { libraryManager.addToPlaylist(playlistId, listOf(target.id)) }
-                    .onSuccess {
-                        refresh++
-                        onChanged()
-                        SoundprintNotificationCenter.successWithAction("Added to playlist", "Undo") {
-                            runCatching { libraryManager.removeFromPlaylist(playlistId, target.id) }
-                                .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Song removed from playlist") }
-                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the addition.") }
+                if (!busy && pendingAdd != null) {
+                    pendingAdd = null
+                    busy = true
+                    appScope.launch {
+                        try {
+                            val added = withContext(Dispatchers.IO) { libraryManager.addToPlaylist(playlistId, targets.map { it.id }) }
+                            picks = picks.clear()
+                            refresh++
+                            onChanged()
+                            if (added.isEmpty()) SoundprintNotificationCenter.info("Already in this playlist")
+                            else SoundprintNotificationCenter.successWithAction("Added ${added.size} to playlist", "Undo") {
+                                appScope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { added.forEach { libraryManager.removeFromPlaylist(playlistId, it) } } }
+                                        .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Playlist additions undone") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message.orEmpty()) }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            if (error is kotlinx.coroutines.CancellationException) throw error
+                            refresh++
+                            addOpen = true
+                            SoundprintNotificationCenter.error("Could not add songs", error.message.orEmpty())
+                        } finally {
+                            busy = false
                         }
                     }
-                    .onFailure { actionError = it.message ?: "Could not add song to playlist." }
+                }
             }
         )
     }
@@ -1914,22 +1937,34 @@ private fun AddSongsDialog(
     existingIds: List<String>,
     query: String,
     onQuery: (String) -> Unit,
-    onAdd: (String) -> Unit,
+    selection: SoundprintSongSelection,
+    onChange: (SoundprintSongSelection) -> Unit,
+    onAdd: (List<MusicTrack>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val candidates = allTracks.filter {
-        it.id !in existingIds && soundprintSearchMatches(query, it.title, it.artist, it.album)
+    val available = remember(allTracks, existingIds) {
+        val excluded = existingIds.toHashSet()
+        allTracks.filterNot { it.id in excluded }.associateBy { it.id }
     }
+    val current = remember(available, selection) { selection.retain(available.keys) }
+    val candidates = remember(available, query) {
+        available.values.filter { soundprintSearchMatches(query, it.title, it.artist, it.album) }
+    }
+    val shown = remember(candidates) { candidates.mapTo(linkedSetOf()) { it.id } }
     SoundprintAlertTab(
-            context = SoundprintTabContext.PLAYLIST,
+        context = SoundprintTabContext.PLAYLIST,
         onDismissRequest = onDismiss,
-        title = { Text("Add songs") },
+        title = { Text("Add songs · ${current.ids.size} selected") },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
                 PlaylistSearchBox(query, onQuery, "Search songs to add…")
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-                    candidates.forEach { track ->
-                        Row(Modifier.fillMaxWidth().clickable { onAdd(track.id) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                SoundprintSelectionControls(current, shown, true, onChange)
+                LazyColumn(Modifier.weight(1f, fill = false)) {
+                    items(candidates, key = { it.id }) { track ->
+                        val checked = track.id in current.ids
+                        Row(Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Checkbox, onValueChange = {
+                            onChange(current.toggle(track.id))
+                        }).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             NativeArtwork(track.artworkUri, track.id, Modifier.size(42.dp), 8)
                             Column(Modifier.weight(1f).padding(start = 9.dp)) {
                                 Text(track.title, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1937,14 +1972,21 @@ private fun AddSongsDialog(
                             }
                             SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
 if (track.isFavorite) Spacer(Modifier.width(6.dp))
-                            SoundprintIcon(SoundprintIcons.AddMusic, null, tint = MaterialTheme.colorScheme.primary)
+                            Checkbox(checked, onCheckedChange = null)
                         }
                     }
-                    if (candidates.isEmpty()) Text("No songs match this search.", Modifier.padding(14.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (candidates.isEmpty()) item {
+                        Text(if (available.isEmpty()) "No more songs to add." else "No songs match this search.", Modifier.padding(14.dp))
+                    }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+        confirmButton = {
+            TextButton(enabled = current.ids.isNotEmpty(), onClick = { onAdd(current.ids.mapNotNull(available::get)) }) {
+                Text("Add ${current.ids.size}")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 

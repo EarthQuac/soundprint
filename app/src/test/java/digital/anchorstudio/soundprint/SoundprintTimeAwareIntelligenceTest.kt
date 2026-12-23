@@ -132,4 +132,36 @@ class SoundprintIntelligenceStoreTest {
             .commit()
         assertTrue(SoundprintIntelligenceStore.get(context, timeBased.id) == null)
     }
+
+    @Test fun notificationIdentityAndOrderedSnapshotSurviveReplacementAndRecreation() {
+        val first = recommendation("TIME_BASED").copy(id = "Aa")
+        val second = recommendation("TIME_BASED").copy(id = "BB")
+        assertEquals(first.id.hashCode(), second.id.hashCode())
+        val intent = recommendationIntent(context, first.id)
+        assertFalse(intent.filterEquals(recommendationIntent(context, second.id)))
+        val id = android.content.Intent(intent).getStringExtra(SoundprintIntelligenceRecommendationActivity.EXTRA_RECOMMENDATION_ID)!!
+        assertEquals(id, intent.data?.lastPathSegment)
+        assertTrue(SoundprintIntelligenceStore.save(context, first))
+        assertTrue(SoundprintIntelligenceStore.save(context, second))
+        assertFalse(SoundprintIntelligenceStore.save(context, first.copy(trackIds = first.trackIds.reversed())))
+        repeat(20) { assertTrue(SoundprintIntelligenceStore.save(context, recommendation("TIME_BASED"))) }
+        // A direct launch can see an unresolved grant. A denied read must not consume the snapshot.
+        assertTrue(SoundprintIntelligenceStore.get(context, id) == null)
+        val prefs = context.getSharedPreferences("soundprint_intelligence_private", android.content.Context.MODE_PRIVATE)
+        val persisted = prefs.getString("recommendations_v1", null)!!
+        val now = first.createdAt + 5000
+        assertEquals(first, SoundprintIntelligenceStore.decode(persisted, id, null, now, false))
+        assertEquals(second, SoundprintIntelligenceStore.decode(persisted, second.id, null, now, false))
+        assertTrue(SoundprintIntelligenceStore.decode(persisted, id, null, now + 31L * 86400000, false) == null)
+        assertTrue(SoundprintIntelligenceStore.decode(persisted, "missing", null, now, false) == null)
+    }
+
+    @Test fun hydrationPreservesRankingAndSkipsOnlyRemovedOrUnavailableSongs() {
+        val mix = recommendation("TIME_BASED")
+        fun track(id: String) = MusicTrack(id, "content://music/$id", id, "", "", "", "", 60000,
+            0, 0, "audio/mpeg", 0, 0, "", null, 0, false, 0, null)
+        val byId = listOf(track("track-d"), track("track-c").copy(isAvailable = false), track("track-a"), track("extra")).associateBy { it.id }
+        assertEquals(listOf("track-a", "track-d"), mix.availableSongs(byId).map { it.id })
+        assertTrue(mix.availableSongs(emptyMap()).isEmpty())
+    }
 }

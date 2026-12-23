@@ -2075,10 +2075,12 @@ class SoundprintPlaybackConnection(
         if (index in 0 until player.mediaItemCount) player.removeMediaItem(index)
     }
 
-    fun removeTrackFromQueue(trackId: String) {
+    fun removeTrackFromQueue(trackId: String) = removeTracksFromQueue(setOf(trackId))
+
+    fun removeTracksFromQueue(trackIds: Set<String>) {
         val player = controller ?: return
         for (index in player.mediaItemCount - 1 downTo 0) {
-            if (player.getMediaItemAt(index).mediaId == trackId) player.removeMediaItem(index)
+            if (player.getMediaItemAt(index).mediaId in trackIds) player.removeMediaItem(index)
         }
     }
 

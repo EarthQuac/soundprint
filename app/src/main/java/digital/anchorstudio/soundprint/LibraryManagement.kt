@@ -585,15 +585,17 @@ private class LibraryManagementDatabase(context:Context):SQLiteOpenHelper(contex
         } finally { db.endTransaction() }
     }
     fun deletePlaylist(id:String) { val db=writableDatabase;db.beginTransaction();try { db.delete("managed_playlist_tracks","playlist_id=?",arrayOf(id));db.delete("managed_playlists","id=?",arrayOf(id));db.setTransactionSuccessful() } finally { db.endTransaction() } }
-    fun addToPlaylist(id:String,trackIds:List<String>) {
+    fun addToPlaylist(id:String,trackIds:List<String>): List<String> {
         val db=writableDatabase;db.beginTransaction()
         try {
             db.rawQuery("SELECT 1 FROM managed_playlists WHERE id=?",arrayOf(id)).use { check(it.moveToFirst()) { "Playlist not found." } }
             val existing=mutableSetOf<String>()
             db.rawQuery("SELECT track_id FROM managed_playlist_tracks WHERE playlist_id=?",arrayOf(id)).use { c -> while(c.moveToNext()) existing+=c.getString(0) }
             var position=db.rawQuery("SELECT COALESCE(MAX(position),-1)+1 FROM managed_playlist_tracks WHERE playlist_id=?",arrayOf(id)).use { if(it.moveToFirst()) it.getInt(0) else 0 }
-            trackIds.distinct().filterNot { it in existing }.forEach { trackId -> db.insertOrThrow("managed_playlist_tracks",null,ContentValues().apply { put("playlist_id",id);put("track_id",trackId);put("position",position++) }) }
+            val added = trackIds.distinct().filterNot { it in existing }
+            added.forEach { trackId -> db.insertOrThrow("managed_playlist_tracks",null,ContentValues().apply { put("playlist_id",id);put("track_id",trackId);put("position",position++) }) }
             db.execSQL("UPDATE managed_playlists SET updated_at=? WHERE id=?",arrayOf(System.currentTimeMillis(),id));db.setTransactionSuccessful()
+            return added
         } finally { db.endTransaction() }
     }
     fun removeFromPlaylist(id:String,trackId:String) {
@@ -1247,11 +1249,12 @@ class MusicLibraryManager(context:Context) {
     }
     fun renamePlaylist(id:String,name:String) { state.renamePlaylist(id,name); notifyMetadataChanged() }
     fun deletePlaylist(id:String) { state.deletePlaylist(id); notifyMetadataChanged() }
-    fun addToPlaylist(id:String,trackIds:List<String>) {
+    fun addToPlaylist(id:String,trackIds:List<String>): List<String> {
         val distinctIds=trackIds.distinct()
         require(repository.tracksByIds(distinctIds).size==distinctIds.size) { "A selected song no longer exists in the library." }
-        state.addToPlaylist(id,trackIds)
-        notifyMetadataChanged()
+        val added = state.addToPlaylist(id,distinctIds)
+        if (added.isNotEmpty()) notifyMetadataChanged()
+        return added
     }
     fun removeFromPlaylist(id:String,trackId:String) { state.removeFromPlaylist(id,trackId); notifyMetadataChanged() }
     fun moveTrackToPlaylist(id:String,trackId:String) {
