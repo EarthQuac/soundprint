@@ -1,5 +1,8 @@
 package digital.anchorstudio.soundprint
 
+internal fun clapTransferPercent(bytes: Long, total: Long): Int =
+    if (total <= 0L) -1 else (bytes.coerceIn(0L, total) * 100.0 / total).toInt()
+
 enum class ClapScanStep { LIBRARY, MODEL, ANALYSIS, RESULTS }
 
 internal enum class ClapScanAction { EMPTY, FINISHED, CONSENT, PREPARE, RECLASSIFY }
@@ -24,7 +27,7 @@ data class ClapLibraryScanState(
     val downloadingModel: Boolean = false,
     val modelDownloadRequired: Boolean = false,
     val modelDownloadBytes: Long? = null,
-    val modelPercent: Int = 0,
+    val modelPercent: Int = -1,
     val completed: Int = 0,
     val total: Int = 0,
     val failed: Int = 0,
@@ -50,6 +53,11 @@ data class ClapLibraryScanState(
 
     val canAutoStart: Boolean get() = !running && !modelDownloadRequired && pending > 0 &&
         stage !in setOf("Error", "Queued", "Paused")
+
+    // Transfer completion alone does not mean the ONNX session can analyse audio.
+    val showDiscover: Boolean get() = ready || visibleStep == ClapScanStep.ANALYSIS
+
+    val modelFraction: Float? get() = modelPercent.takeIf { it in 0..100 }?.div(100f)
 
     val visibleStep: ClapScanStep get() = when {
         ready -> ClapScanStep.RESULTS

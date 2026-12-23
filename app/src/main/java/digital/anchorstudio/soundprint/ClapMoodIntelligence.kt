@@ -56,7 +56,8 @@ data class ClapModelInstallProgress(
     val currentAsset: String,
     val downloadedBytes: Long,
     val totalBytes: Long,
-    val percent: Int
+    val percent: Int = clapTransferPercent(downloadedBytes, totalBytes),
+    val phase: String = "Downloading offline model"
 )
 
 data class ClapModelFiles(val audioModel: File)
@@ -92,18 +93,24 @@ class ClapModelManager(context: Context) {
         else -> false
     }
 
+    private fun verifyInstall(files: ClapModelFiles, onProgress: (ClapModelInstallProgress) -> Unit) {
+        verifyIfNeeded(files) { checked, total ->
+            onProgress(ClapModelInstallProgress(MODEL_FILE, checked, total, phase = "Verifying offline model"))
+        }
+    }
+
     suspend fun install(onProgress: (ClapModelInstallProgress) -> Unit = {}): ClapModelFiles = withContext(Dispatchers.IO) {
         val packed = packFiles()
-        if (packed != null && runCatching { verifyIfNeeded(packed) }.isSuccess) {
+        if (packed != null && runCatching { verifyInstall(packed, onProgress) }.isSuccess) {
             return@withContext packed
         }
         if (BuildConfig.DEBUG) {
             val cached = debugFiles()
-            if (cached != null && runCatching { verifyIfNeeded(cached) }.isSuccess) {
+            if (cached != null && runCatching { verifyInstall(cached, onProgress) }.isSuccess) {
                 return@withContext cached
             }
             // A stale .verified marker or a partially corrupted copy must not strand debug builds.
-            return@withContext installDebugAssets(onProgress).also(::verifyIfNeeded)
+            return@withContext installDebugAssets(onProgress)
         }
         if (packed != null) {
             error("The installed CLAP2 Play Asset Pack failed its SHA-256 check. Remove and reinstall the model pack.")
@@ -111,7 +118,7 @@ class ClapModelManager(context: Context) {
         val files = kotlinx.coroutines.withTimeoutOrNull(30 * 60_000L) {
             fetchPlayAssetPack(onProgress)
         } ?: error("The offline model download timed out. Retry to resume.")
-        files.also(::verifyIfNeeded)
+        files.also { verifyInstall(it, onProgress) }
     }
 
     fun removeInstalledModel() {
@@ -140,6 +147,8 @@ class ClapModelManager(context: Context) {
         if (!debugModelFile.isFile || sha256(debugModelFile) != CLAP2_AUDIO_MODEL_SHA256) {
             val temporary = File(debugModelFile.parentFile, debugModelFile.name + ".copy")
             temporary.delete()
+            // ONNX assets are stored uncompressed. Never substitute the minimum file size.
+            val length = runCatching { app.assets.openFd(MODEL_FILE).use { it.length } }.getOrDefault(-1L)
             app.assets.open(MODEL_FILE).use { input ->
                 FileOutputStream(temporary).use { output ->
                     val buffer = ByteArray(1024 * 1024)
@@ -149,12 +158,12 @@ class ClapModelManager(context: Context) {
                         if (count < 0) break
                         output.write(buffer, 0, count)
                         copied += count
-                        onProgress(ClapModelInstallProgress(MODEL_FILE, copied, MIN_MODEL_BYTES, 99))
+                        onProgress(ClapModelInstallProgress(MODEL_FILE, copied, length, phase = "Copying offline model"))
                     }
                     output.fd.sync()
                 }
             }
-            check(sha256(temporary) == CLAP2_AUDIO_MODEL_SHA256) { "The bundled CLAP2 model failed its integrity check." }
+            verifyInstall(modelAt(temporary), onProgress)
             val backup = File(debugModelFile.parentFile, debugModelFile.name + ".previous")
             backup.delete()
             if (debugModelFile.exists()) {
@@ -167,7 +176,6 @@ class ClapModelManager(context: Context) {
             backup.delete()
         }
         File(debugModelFile.parentFile, ".verified").writeText(CLAP_MODEL_VERSION)
-        onProgress(ClapModelInstallProgress(MODEL_FILE, debugModelFile.length(), debugModelFile.length(), 100))
         return modelAt(debugModelFile)
     }
 
@@ -185,9 +193,12 @@ class ClapModelManager(context: Context) {
                 if (state.name() != PACK_NAME || !continuation.isActive) return
                 val total = state.totalBytesToDownload()
                 val downloaded = state.bytesDownloaded()
-                val percent = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                else state.transferProgressPercentage()
-                onProgress(ClapModelInstallProgress("CLAP2 audio model", downloaded, total, percent))
+                if (state.status() == AssetPackStatus.TRANSFERRING) {
+                    onProgress(ClapModelInstallProgress(MODEL_FILE, downloaded, total,
+                        state.transferProgressPercentage(), "Installing offline model"))
+                } else {
+                    onProgress(ClapModelInstallProgress(MODEL_FILE, downloaded, total))
+                }
                 when (state.status()) {
                     AssetPackStatus.COMPLETED -> {
                         val files = runCatching {
@@ -228,16 +239,18 @@ class ClapModelManager(context: Context) {
                 .addOnFailureListener { fail("Could not check the model in Google Play. Check your connection and retry.") }
         }
 
-    private fun verifyIfNeeded(files: ClapModelFiles) {
+    private fun verifyIfNeeded(files: ClapModelFiles, progress: ((Long, Long) -> Unit)? = null) {
         // Verify the actual bytes whenever a model is opened. A persisted "verified" flag
         // must never allow a replaced or damaged on-disk model to bypass the checksum.
-        check(sha256(files.audioModel) == CLAP2_AUDIO_MODEL_SHA256) {
+        check(sha256(files.audioModel, progress) == CLAP2_AUDIO_MODEL_SHA256) {
             "The CLAP2 audio model failed its integrity check."
         }
         preferences.edit().putString("verified_model_version", CLAP_MODEL_VERSION).apply()
     }
 
-    private fun sha256(file: File): String {
+    private fun sha256(file: File, progress: ((Long, Long) -> Unit)? = null): String {
+        val total = file.length()
+        var checked = 0L
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered(1024 * 1024).use { input ->
             val buffer = ByteArray(1024 * 1024)
@@ -245,6 +258,8 @@ class ClapModelManager(context: Context) {
                 val count = input.read(buffer)
                 if (count < 0) break
                 digest.update(buffer, 0, count)
+                checked += count
+                progress?.invoke(checked, total)
             }
         }
         return digest.digest().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }

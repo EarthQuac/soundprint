@@ -140,16 +140,17 @@ internal class ClapMoodScanNotifications(context: Context) {
     }
 
     fun foregroundInfo(state: ClapLibraryScanState): ForegroundInfo {
+        val preparing = state.step == ClapScanStep.MODEL
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
-            .setContentTitle(if (state.downloadingModel) "Preparing offline mood scan" else "Scanning your music")
+            .setContentTitle(if (preparing) "Preparing offline mood scan" else "Scanning your music")
             .setContentText(state.currentTitle.ifBlank { state.stage.ifBlank { "Preparing your library" } })
             .setSubText(state.message.ifBlank { "Analysis stays on this device" })
             .setProgress(
-                state.total.coerceAtLeast(0),
-                (state.completed + state.failed).coerceAtLeast(0),
-                state.total <= 0
+                100,
+                if (preparing) state.modelPercent.coerceIn(0, 100) else state.percent,
+                if (preparing) state.modelFraction == null else state.total <= 0
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)

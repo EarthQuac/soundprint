@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,7 +26,12 @@ import androidx.core.content.ContextCompat
 
 /** All entry points drive the same WorkManager request and observe its persisted stages. */
 @Composable
-internal fun ClapScanProgress(scanner: ClapLibraryScanner, state: ClapLibraryScanState) {
+internal fun ClapScanProgress(
+    scanner: ClapLibraryScanner,
+    state: ClapLibraryScanState,
+    discover: Boolean = false,
+    autoStarting: Boolean = false
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -43,13 +49,15 @@ internal fun ClapScanProgress(scanner: ClapLibraryScanner, state: ClapLibrarySca
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        ClapScanStep.entries.forEach { step ->
+        // Discover follows the current task inline. Settings and the player retain the guided view.
+        val steps = if (discover) listOf(current) else ClapScanStep.entries
+        steps.forEach { step ->
             val done = state.ready || step < current
             val active = !done && step == current
-            val running = active && state.running
+            val running = active && (state.running || autoStarting)
             val fraction = when (step) {
                 ClapScanStep.LIBRARY -> state.libraryPercent?.div(100f)
-                ClapScanStep.MODEL -> if (state.downloadingModel && state.modelPercent > 0) state.modelPercent / 100f else null
+                ClapScanStep.MODEL -> state.modelFraction
                 ClapScanStep.ANALYSIS -> state.percent / 100f
                 ClapScanStep.RESULTS -> null
             }
@@ -69,8 +77,14 @@ internal fun ClapScanProgress(scanner: ClapLibraryScanner, state: ClapLibrarySca
                 SoundprintScanMark(done, running, fraction)
                 Text(
                     when (step) {
-                        ClapScanStep.LIBRARY -> if (done) "${state.total} local songs" else "Find local music"
-                        ClapScanStep.MODEL -> if (state.downloadingModel) "Download model · ${state.modelPercent}%" else "Prepare offline model"
+                        ClapScanStep.LIBRARY -> when {
+                            done -> "${state.total} local songs"
+                            discover && running && !state.scanDevice -> "Preparing offline analysis"
+                            else -> "Find local music"
+                        }
+                        ClapScanStep.MODEL -> if (running && fraction != null) {
+                            "${state.stage} · ${state.modelPercent}%"
+                        } else "Prepare offline model"
                         ClapScanStep.ANALYSIS -> if (active || done) "Analyse songs · ${state.completed} of ${state.total}" else "Analyse songs"
                         ClapScanStep.RESULTS -> if (state.ready) "Mood results ready" else "Mood results"
                     },
@@ -78,8 +92,14 @@ internal fun ClapScanProgress(scanner: ClapLibraryScanner, state: ClapLibrarySca
                     color = if (active || done) colors.onSurface else colors.onSurfaceVariant
                 )
             }
+            if (running && (step == ClapScanStep.MODEL || (discover && step == ClapScanStep.ANALYSIS))) {
+                val bar = Modifier.fillMaxWidth().height(6.dp)
+                if (fraction == null) LinearProgressIndicator(modifier = bar)
+                else LinearProgressIndicator(progress = { fraction }, modifier = bar)
+            }
         }
         val detail = when {
+            autoStarting -> "Checking saved profiles…"
             state.modelDownloadRequired -> {
                 val size = state.modelDownloadBytes?.let { "${(it + 999_999) / 1_000_000} MB" } ?: "about 200 MB"
                 "Download CLAP2 once ($size). Analysis runs offline."
@@ -95,7 +115,7 @@ internal fun ClapScanProgress(scanner: ClapLibraryScanner, state: ClapLibrarySca
         }
         if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = if (error) colors.error else colors.onSurfaceVariant)
-        TextButton(
+        if (!autoStarting) TextButton(
             modifier = Modifier.align(Alignment.End),
             onClick = {
                 when {

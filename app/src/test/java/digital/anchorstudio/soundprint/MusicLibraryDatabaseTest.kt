@@ -56,6 +56,49 @@ class MusicLibraryDatabaseTest {
         db.close()
     }
 
+    @Test fun discoverReordersLiveAcrossTitlePagesAndReusesSavedResults() {
+        val db = MusicLibraryDatabase.getInstance(context)
+        val prefs = context.getSharedPreferences("test_scan_priorities", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            val alpha = track("content://music/a").copy(title = "alpha")
+            val zulu = track("content://music/z").copy(title = "Zulu")
+            val saved = track("content://music/cached").copy(title = "Already saved")
+            val ties = (0..110).map { track("content://music/$it").copy(title = "Day") }
+            (listOf(zulu, saved, alpha) + ties).forEach { db.upsert(it) }
+            val repo = MusicLibraryRepository.getInstance(context)
+            repo.saveClapMoodProfile(saved, CLAP_PROFILE_VERSION, mapOf("focus" to 0.8f),
+                floatArrayOf(1f, 0f), CLAP_MODEL_VERSION)
+            val before = db.clapMoodProfiles(listOf(saved), CLAP_PROFILE_VERSION)
+            check(before.size == 1)
+            val queue = ClapAnalysisQueue()
+            var after: MusicTrack? = null
+            while (true) {
+                val page = db.clapTitlePage(after)
+                if (page.isEmpty()) break
+                val cached = db.clapMoodProfiles(page, CLAP_PROFILE_VERSION)
+                page.filterNot { it.id in cached }.forEach { queue.add(it.id) }
+                after = page.last()
+            }
+            val ui = ClapScanPriorities(prefs)
+            val worker = ClapScanPriorities(prefs)
+            check(queue.next(worker.read()) == alpha.id)
+            val found = db.tracks(query = "Zulu Artist").single()
+            ui.assign(found.id, ClapPriority.HIGH)
+            ui.assign(saved.id, ClapPriority.HIGH)
+            val first = ties.minBy { it.id }
+            ui.assign(first.id, ClapPriority.LOW)
+            check(queue.next(worker.read()) == zulu.id)
+            check(ClapScanPriorities(prefs).read() == ui.read())
+            val rest = generateSequence { queue.next(worker.read()) }.toList()
+            check(rest == ties.map { it.id }.sorted().drop(1) + first.id)
+            check(db.clapMoodProfiles(listOf(saved), CLAP_PROFILE_VERSION) == before)
+        } finally {
+            prefs.edit().clear().commit()
+            db.close()
+        }
+    }
+
     @Test fun upsertPreservesUserStateAndSupportsOverlappingSources() {
         val db = MusicLibraryDatabase(context)
         val original = track("content://music/one", "folder-A")

@@ -397,6 +397,18 @@ class MusicLibraryDatabase(context: Context) :
             .use { c -> buildList { while(c.moveToNext()) add(c.toMusicTrack()) } }
     }
 
+    /** Use tracks_available_title_idx. The ID breaks ties even across page boundaries. */
+    internal fun clapTitlePage(after: MusicTrack?): List<MusicTrack> {
+        val seek = if (after == null) "" else " AND (title COLLATE NOCASE, id) > (?, ?)"
+        val args = if (after == null) emptyArray<String>() else arrayOf(after.title, after.id)
+        return readableDatabase.rawQuery(
+            """SELECT * FROM tracks WHERE is_available=1
+               AND id NOT IN(SELECT track_id FROM soundprint_trash)$seek
+               ORDER BY title COLLATE NOCASE, id LIMIT ${SoundprintLimits.BATCH_SIZE}""",
+            args
+        ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.toMusicTrack()) } }
+    }
+
     /** Seek by the stable binary ID. Deletes in earlier pages cannot skip later rows. */
     fun trackPage(
         afterId: String? = null,

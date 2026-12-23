@@ -40,4 +40,20 @@ class ClapScanWorkflowTest {
         check(resumed.copy(stage = "Error").retryOnContinue)
         check(!resumed.copy(stage = "New music", failed = 0).retryOnContinue)
     }
+
+    @Test fun transferIsMeasuredAndOnlyThePreparedSessionOpensDiscover() {
+        check(clapTransferPercent(8, 0) == -1)
+        check(clapTransferPercent(0, 100) == 0)
+        check(clapTransferPercent(43, 200) == 21)
+        check(clapTransferPercent(201, 200) == 100)
+        val preparing = ClapLibraryScanState(step = ClapScanStep.MODEL, running = true, pending = 3, total = 4, completed = 1)
+        check(preparing.modelFraction == null && !preparing.showDiscover)
+        check(preparing.copy(modelPercent = 50).modelFraction == 0.5f)
+        val downloaded = preparing.copy(modelPercent = 100)
+        check(!downloaded.showDiscover)
+        check(!downloaded.copy(running = false, stage = "Error").showDiscover)
+        val scanning = downloaded.copy(step = ClapScanStep.ANALYSIS)
+        check(scanning.showDiscover && !scanning.ready && scanning.percent == 25)
+        check(scanning.copy(running = false, pending = 0, completed = 4).ready)
+    }
 }

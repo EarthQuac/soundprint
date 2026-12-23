@@ -35,19 +35,28 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
 
     suspend fun prepare(onProgress: (ClapModelInstallProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
         val file = modelManager.install(onProgress).audioModel
+        // ONNX has no fractional progress callback. Count actual completed setup steps.
+        fun initializing(completed: Long) = onProgress(
+            ClapModelInstallProgress(file.name, completed, 3L, phase = "Initializing offline model")
+        )
+        initializing(0)
         val embeddings = moodEmbeddings
+        initializing(1)
         val session = OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(2)
             environment.createSession(file.absolutePath, options)
         }
         try {
+            initializing(2)
             validateModelContract(session, embeddings)
+            coroutineContext.ensureActive()
         } catch (error: Exception) {
             session.close()
             throw error
         }
         audioSession?.close()
         audioSession = session
+        initializing(3)
     }
 
     suspend fun analyse(track: MusicTrack, onInferenceStart: () -> Unit = {}): ClapAnalysisResult {
