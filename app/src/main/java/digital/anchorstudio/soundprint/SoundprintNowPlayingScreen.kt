@@ -347,10 +347,6 @@ fun SoundprintNowPlayingScreen(
     var forceAuraOrbitOnSpeakers by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("aura_force_speaker_orbit", false)) }
     var spatialAudio by remember { mutableStateOf(auraPreset != "Off" && playbackOptionsPrefs.getBoolean("spatial_audio_enabled", false)) }
     var auraBeatSync by remember { mutableStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getBoolean("aura_beat_sync_enabled", false) else AuraPresets.find(auraPreset).beatSync) }
-    var auraAnalysisLevel by remember { mutableFloatStateOf(0f) }
-    var auraAnalysisBassBeat by remember { mutableFloatStateOf(0f) }
-    var auraAnalysisEnergy by remember { mutableFloatStateOf(0f) }
-    var auraAnalysisAngle by remember { mutableFloatStateOf(0f) }
     var auraAccentA by remember { mutableStateOf(Color(0xFF22D3EE)) }
     var auraAccentB by remember { mutableStateOf(Color(0xFFEC4899)) }
     var audioLabOpen by remember { mutableStateOf(false) }
@@ -507,23 +503,6 @@ fun SoundprintNowPlayingScreen(
     }
     LaunchedEffect(auraBeatSync) {
         playbackOptionsPrefs.edit().putBoolean("aura_beat_sync_enabled", auraBeatSync).apply()
-    }
-    LaunchedEffect(aura, trackId) {
-        if (!aura) {
-            auraAnalysisLevel = 0f
-            auraAnalysisBassBeat = 0f
-            auraAnalysisEnergy = 0f
-            auraAnalysisAngle = 0f
-            return@LaunchedEffect
-        }
-        while (true) {
-            val snapshot = AuraAnalysisStore.snapshot
-            auraAnalysisLevel = snapshot.level
-            auraAnalysisBassBeat = snapshot.bassBeat
-            auraAnalysisEnergy = snapshot.energy
-            auraAnalysisAngle = snapshot.orbitAngle
-            delay(33L)
-        }
     }
     LaunchedEffect(trackId, artwork) {
         val paletteColors = withContext(Dispatchers.IO) { extractAuraArtworkColors(context, artwork) }
@@ -1432,6 +1411,7 @@ fun SoundprintNowPlayingScreen(
         )
     }
     if (aura) AuraModeScreen(
+        livePlayback = true,
         title = title,
         artist = artist,
         isPlaying = playing,
@@ -1440,9 +1420,6 @@ fun SoundprintNowPlayingScreen(
         headphonesConnected = auraHeadphonesConnected,
         onOrbitEnabledChange = { auraOrbitEnabled = it; auraPreset = "Custom" },
         onOrbitSecondsChange = { auraOrbitSeconds = it.roundToInt().coerceIn(10, 20); auraPreset = "Custom" },
-        level = auraAnalysisLevel,
-        bassBeat = auraAnalysisBassBeat,
-        energy = auraAnalysisEnergy,
         accentA = animatedAuraAccentA,
         accentB = animatedAuraAccentB,
         modes = AuraPresets.all.map { it.name },
@@ -1459,7 +1436,6 @@ fun SoundprintNowPlayingScreen(
         },
         beatSyncEnabled = auraBeatSync,
         onBeatSyncChange = { auraBeatSync = it; auraPreset = "Custom" },
-        externalAngle = { auraAnalysisAngle },
         spatialAudioEnabled = spatialAudio,
         onSpatialAudioChange = { spatialAudio = it; auraPreset = "Custom" },
         forceOrbitOnSpeakers = forceAuraOrbitOnSpeakers,
