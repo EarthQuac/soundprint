@@ -142,7 +142,7 @@ fun SoundprintNowPlayingScreen(
     var artwork by remember { mutableStateOf<String?>(null) }
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
-    var playing by remember { mutableStateOf(false) }
+    var playing by remember(controller) { mutableStateOf(controller?.isPlaying == true) }
     var shuffle by remember { mutableStateOf(false) }
     var originalQueueIds by remember { mutableStateOf(emptyList<String>()) }
     var repeatMode by remember { mutableIntStateOf(controller?.repeatMode ?: Player.REPEAT_MODE_OFF) }
@@ -262,7 +262,6 @@ fun SoundprintNowPlayingScreen(
             trackId = player.currentMediaItem?.mediaId.orEmpty()
             position = player.currentPosition.coerceAtLeast(0L)
             duration = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET } ?: 0L
-            playing = player.isPlaying
             repeatMode = player.repeatMode
             mediaVolumeIndex = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(0)
             currentIndex = player.currentMediaItemIndex
@@ -291,6 +290,32 @@ fun SoundprintNowPlayingScreen(
     var spin by remember { mutableStateOf(playerPrefs.getBoolean("disc-spin", true)) }
     var spinSpeed by remember { mutableIntStateOf(playerPrefs.getInt("disc-speed", 4).coerceIn(2, 8)) }
     var tonearm by remember { mutableStateOf(playerPrefs.getBoolean("disc-tonearm", true)) }
+    val arm = remember(controller, trackId, tonearm, discStyle) {
+        if (controller != null && trackId.isNotBlank() && tonearm && discStyle == PlayerDiscStyle.VINYL) {
+            VinylArm(controller, trackId)
+        } else null
+    }
+    // Keep cueing alive while the artwork scrolls out of the LazyColumn.
+    if (arm != null) {
+        val motion = arm.motion
+        LaunchedEffect(arm, motion, arm.gesture) { arm.move(motion) }
+    }
+    DisposableEffect(controller, arm) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                playing = player.isPlaying
+                val mediaId = player.currentMediaItem?.mediaId.orEmpty()
+                if (mediaId != trackId || events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
+                    trackId = mediaId
+                    position = player.currentPosition.coerceAtLeast(0L)
+                    duration = player.duration.coerceAtLeast(0L)
+                }
+                arm?.sync()
+            }
+        }
+        controller?.addListener(listener)
+        onDispose { controller?.removeListener(listener) }
+    }
     var ambientGlow by remember { mutableStateOf(playerPrefs.getBoolean("disc-glow", true)) }
     var queueOpen by remember { mutableStateOf(false) }
     var confirmClearQueue by remember { mutableStateOf(false) }
@@ -682,14 +707,9 @@ fun SoundprintNowPlayingScreen(
                         } else if (discStyle == PlayerDiscStyle.VINYL) {
                             SoundprintVinylDeck(
                                 artwork = artwork, title = title, trackId = trackId, finish = discFinish,
-                                showArm = tonearm, playing = playing, spin = spin, spinSeconds = spinSpeed,
+                                arm = arm, grooveAngle = TonearmMotion.groove(position, duration),
+                                playing = playing, spin = spin, spinSeconds = spinSpeed,
                                 accent = MaterialTheme.colorScheme.primary,
-                                onPlaybackChange = { shouldPlay ->
-                                    controller?.let { player ->
-                                        if (shouldPlay && !player.isPlaying) player.play()
-                                        else if (!shouldPlay && player.isPlaying) player.pause()
-                                    }
-                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         } else {
@@ -818,11 +838,21 @@ fun SoundprintNowPlayingScreen(
                         SoundprintIcon(SoundprintIcons.SkipBack, "Previous track", modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface)
                     }
                     FilledIconButton(
-                        onClick = { playback.toggle() },
+                        onClick = {
+                            when {
+                                arm == null || controller == null -> playback.toggle()
+                                arm.motion == TonearmMotion.HELD -> Unit
+                                arm.motion == TonearmMotion.LOWERING -> arm.motion = TonearmMotion.REST
+                                controller.isPlaying -> playback.toggle()
+                                controller.expectsPlayback -> controller.pause()
+                                else -> arm.motion = TonearmMotion.LOWERING
+                            }
+                        },
                         modifier = Modifier.size(64.dp),
                         shape = CircleShape
                     ) {
-                        SoundprintIcon(if (playing) SoundprintIcons.Pause else SoundprintIcons.Play, if (playing) "Pause" else "Play", modifier = Modifier.size(30.dp))
+                        val canPause = playing || arm?.motion == TonearmMotion.LOWERING || arm?.motion == TonearmMotion.CONTACT
+                        SoundprintIcon(if (canPause) SoundprintIcons.Pause else SoundprintIcons.Play, if (canPause) "Pause" else "Play", modifier = Modifier.size(30.dp))
                     }
                     IconButton(onClick = { skipToNextAndPreservePlaybackState(controller) }, modifier = Modifier.size(48.dp)) {
                         SoundprintIcon(SoundprintIcons.SkipForward, "Next track", modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface)

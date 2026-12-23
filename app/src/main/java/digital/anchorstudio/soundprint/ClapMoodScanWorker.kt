@@ -23,6 +23,9 @@ import kotlin.coroutines.coroutineContext
 
 internal object ClapMoodScanWork {
     const val WORK_NAME = "soundprint_clap_mood_scan"
+    const val INPUT_SCAN_DEVICE = "scan_device"
+    const val PROGRESS_STEP = "scan_step"
+    const val PROGRESS_LIBRARY_PERCENT = "library_percent"
     const val INPUT_RETRY_FAILED_ONLY = "retry_failed_only"
     const val INPUT_ALLOW_MODEL_DOWNLOAD = "allow_model_download"
     const val OUTPUT_MODEL_REQUIRED = "model_download_required"
@@ -44,6 +47,10 @@ internal object ClapMoodScanWork {
     const val PROGRESS_SCAN_STARTED_AT = "scan_started_at"
 
     fun progressData(state: ClapLibraryScanState): Data = workDataOf(
+        PROGRESS_STEP to state.step.name,
+        INPUT_SCAN_DEVICE to state.scanDevice,
+        INPUT_RETRY_FAILED_ONLY to state.retryFailedOnly,
+        PROGRESS_LIBRARY_PERCENT to (state.libraryPercent ?: -1),
         PROGRESS_STAGE to state.stage,
         PROGRESS_MESSAGE to state.message,
         PROGRESS_TITLE to state.currentTitle,
@@ -111,6 +118,9 @@ internal class ClapMoodScanNotifications(context: Context) {
 
     private fun postResult(title: String, summary: String) {
         val notification = NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
+            .setContentIntent(SoundprintNotificationCenter.resultIntent(
+                app, ResultDestination.MOOD_SCAN, RESULT_NOTIFICATION_ID
+            ))
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle(title)
@@ -206,6 +216,7 @@ class ClapMoodScanWorker(
         val telemetrySpan = SoundprintTelemetry.startSpan("clap.analyze")
         return try {
             scanner.startScanInProcess(
+                scanDevice = inputData.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, false),
                 retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
                 allowModelDownload = inputData.getBoolean(ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD, false)
             )
@@ -215,7 +226,7 @@ class ClapMoodScanWorker(
                 .putAll(ClapMoodScanWork.progressData(state))
                 .putBoolean(ClapMoodScanWork.OUTPUT_MODEL_REQUIRED, state.modelDownloadRequired)
                 .build()
-            if (state.scanStartedAt > 0L && state.stage != "Paused") {
+            if (state.scanStartedAt > 0L && state.stage !in setOf("Paused", "New music")) {
                 if (state.stage == "Error") notifications.failed(state.message, id.toString())
                 else notifications.complete(state, id.toString())
                 SoundprintTimeAwareIntelligence.evaluateAfterLibraryScan(applicationContext)

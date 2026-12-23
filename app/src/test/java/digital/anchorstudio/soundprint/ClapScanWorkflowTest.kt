@@ -1,0 +1,43 @@
+package digital.anchorstudio.soundprint
+
+import org.junit.Test
+
+class ClapScanWorkflowTest {
+    @Test fun emptyAndCachedLibrariesNeverRequestDownloads() {
+        check(clapScanAction(0, 0, false, false, false) == ClapScanAction.EMPTY)
+        check(clapScanAction(1001, 0, false, false, false) == ClapScanAction.FINISHED)
+        check(clapScanAction(1001, 800, false, false, false) == ClapScanAction.RECLASSIFY)
+        check(!ClapLibraryScanState().ready)
+    }
+
+    @Test fun onlyMissingAudioModelRequiresConsent() {
+        check(clapScanAction(10, 4, true, false, false) == ClapScanAction.CONSENT)
+        check(clapScanAction(10, 4, true, true, false) == ClapScanAction.PREPARE)
+        check(clapScanAction(10, 4, true, false, true) == ClapScanAction.PREPARE)
+    }
+
+    @Test fun partialResultsAndInterruptionsNeverUnlockCompletion() {
+        val scanning = ClapLibraryScanState(total = 1001, completed = 1000, pending = 1, running = true)
+        check(!scanning.ready && !scanning.canAutoStart)
+        val idle = scanning.copy(running = false)
+        check(idle.canAutoStart && !idle.ready)
+        for (stage in listOf("Paused", "Error", "Queued")) {
+            check(!idle.copy(stage = stage).canAutoStart)
+        }
+        check(!idle.copy(pending = 0, failed = 1).ready)
+        check(!idle.copy(pending = 0, completed = 1001, stage = "Error").ready)
+        check(idle.copy(pending = 0, completed = 1001).visibleStep == ClapScanStep.RESULTS)
+    }
+
+    @Test fun failedOnlyRetrySurvivesConsentPauseAndDownloadFailure() {
+        val failed = ClapLibraryScanState(total = 10, completed = 7, failed = 3, stage = "Retry needed")
+        check(failed.retryOnContinue)
+        val waiting = failed.copy(retryFailedOnly = true, pending = 3, modelDownloadRequired = true)
+        check(waiting.retryOnContinue && !waiting.canAutoStart)
+        check(waiting.visibleStep == ClapScanStep.MODEL && waiting.percent == 70)
+        val resumed = waiting.copy(modelDownloadRequired = false, downloadApproved = true)
+        check(resumed.copy(stage = "Paused").retryOnContinue)
+        check(resumed.copy(stage = "Error").retryOnContinue)
+        check(!resumed.copy(stage = "New music", failed = 0).retryOnContinue)
+    }
+}

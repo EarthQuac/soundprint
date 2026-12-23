@@ -74,7 +74,7 @@ class SoundprintImportNotifications(context: Context) {
         post(ongoingNotification(title, summary, total, completed, total <= 0))
     }
 
-    fun complete(result: LibraryScanResult) {
+    fun complete(result: LibraryScanResult, workId: java.util.UUID? = null) {
         // The in-app card already reports this while Soundprint is on screen.
         val state = android.app.ActivityManager.RunningAppProcessInfo()
         android.app.ActivityManager.getMyMemoryState(state)
@@ -88,6 +88,9 @@ class SoundprintImportNotifications(context: Context) {
             else "✓ $done ${if (done == 1) "song" else "songs"} added"
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
+                .setContentIntent(SoundprintNotificationCenter.resultIntent(
+                    app, ResultDestination.IMPORT, COMPLETION_NOTIFICATION_ID, workId
+                ))
                 .setSmallIcon(R.drawable.ic_stat_notification)
                 .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle(if (noMusicFound) "No music found" else "Music ready")
@@ -102,9 +105,12 @@ class SoundprintImportNotifications(context: Context) {
         )
     }
 
-    fun failed(message: String) {
+    fun failed(message: String, workId: java.util.UUID? = null) {
         post(
             NotificationCompat.Builder(app, RESULT_CHANNEL_ID)
+                .setContentIntent(SoundprintNotificationCenter.resultIntent(
+                    app, ResultDestination.IMPORT, COMPLETION_NOTIFICATION_ID, workId
+                ))
                 .setSmallIcon(R.drawable.ic_stat_notification)
                 .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle("Music import stopped")

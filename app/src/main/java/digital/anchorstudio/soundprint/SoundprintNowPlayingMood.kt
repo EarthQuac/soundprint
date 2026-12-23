@@ -5,7 +5,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -140,9 +138,12 @@ fun SoundprintNowPlayingMoodSection(
 
     // Stream saved profiles from SQLite and retain only matching tracks, not a second
     // library-sized map of every profile. These are the same current CLAP2 profiles used by Discover.
-    LaunchedEffect(library, scanner, selectedMood?.id, musicRecommendationsEnabled) {
+    val revision by library.metadataRevision.collectAsState()
+    LaunchedEffect(library, scanner, selectedMood?.id, musicRecommendationsEnabled, revision,
+        scan.running, scan.lastScanAt, scan.moodRevision, expanded) {
+        if (!musicRecommendationsEnabled || (!expanded && selectedMood == null)) return@LaunchedEffect
         val selectedMoodId = selectedMood?.clapMoodId
-        while (true) {
+        do {
             val snapshot = withContext(Dispatchers.IO) {
                 val songs = library.allSongs()
                 val savedCorrections = scanner.moodCorrections()
@@ -189,8 +190,8 @@ fun SoundprintNowPlayingMoodSection(
             profiledTrackIds = snapshot.profiledTrackIds
             corrections = snapshot.corrections
             recommendations = snapshot.recommendations
-            delay(1400L)
-        }
+            if (scan.running) delay(1400L)
+        } while (scan.running)
     }
     val queueRecommendations = recommendations.filter { it.first.id != currentTrackId }
     val recommendationIds = queueRecommendations.map { it.first.id }
@@ -223,7 +224,7 @@ fun SoundprintNowPlayingMoodSection(
         val mood = selectedMood ?: return@LaunchedEffect
         val unanalysed = scan.pending
         moodStatus = when {
-            scan.modelDownloadRequired -> "Download the offline CLAP2 model once to start matching your songs."
+            scan.modelDownloadRequired -> null
             recommendations.isNotEmpty() && unanalysed > 0 ->
                 "Found " + recommendations.size + " matching songs. Added " + queueRecommendations.size + " upcoming songs; checking " + unanalysed + " unscanned songs for more matches."
             recommendations.isNotEmpty() ->
@@ -236,20 +237,6 @@ fun SoundprintNowPlayingMoodSection(
                 "No strong mood matches were found in your library. Try another mood."
             else -> "Preparing your mood matches…"
         }
-    }
-
-    val completeCount = tracks.count { it.id in profiledTrackIds || corrections.containsKey(it.id) }
-    val failedCount = scan.failed
-    val scanningCount = tracks.count { scan.currentTrackId == it.id }
-    val pendingCount = (tracks.size - completeCount - failedCount - scanningCount).coerceAtLeast(0)
-    val processedCount = (completeCount + failedCount).coerceAtMost(tracks.size)
-    val progress = if (tracks.isEmpty()) 0f else processedCount.toFloat() / tracks.size.toFloat()
-    val animatedProgress by animateFloatAsState(progress, tween(500), label = "now-playing-clap-progress")
-    val statusColor = when {
-        failedCount > 0 && !scan.running -> Color(0xFFD97968)
-        scan.running -> MaterialTheme.colorScheme.primary
-        completeCount == tracks.size && tracks.isNotEmpty() -> Color(0xFF32A56A)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
@@ -328,7 +315,7 @@ fun SoundprintNowPlayingMoodSection(
                                         .clickable {
                                             selectedMood = mood
                                             moodStatus = "Finding " + mood.label.lowercase() + " songs in your library…"
-                                            if (!scan.running && scan.pending > 0) scanner.startScanAutomatically()
+                                            if (scan.canAutoStart) scanner.startScanAutomatically()
                                         }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -421,67 +408,8 @@ fun SoundprintNowPlayingMoodSection(
                     }
                 }
 
+                ClapScanProgress(scanner, scan)
                 if (tracks.isNotEmpty()) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                when {
-                                    scan.running && scan.currentTitle.isNotBlank() -> "Analysing your songs"
-                                    scan.running -> "Preparing your library"
-                                    failedCount > 0 -> "Needs attention"
-                                    completeCount == tracks.size -> "Your library is ready"
-                                    else -> "Ready to discover"
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                completeCount.toString() + " completed · " + pendingCount + " pending · " + failedCount + " error",
-                                Modifier.padding(top = 3.dp),
-                                fontSize = 10.sp,
-                                color = statusColor
-                            )
-                        }
-                        Text(
-                            (progress * 100).toInt().toString() + "%",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = statusColor
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(5.dp).clip(CircleShape),
-                        color = Color(0xFF32A56A),
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {}
-                    )
-                    if (scan.currentTrackId != null) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.8.dp)
-                            Text(
-                                "Scanning · " + scan.currentTitle + " · " + scan.stage,
-                                Modifier.padding(start = 8.dp).weight(1f),
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else if (scan.stage == "Error") {
-                        Text(
-                            scan.message,
-                            Modifier.padding(top = 7.dp),
-                            fontSize = 10.sp,
-                            lineHeight = 15.sp,
-                            color = Color(0xFFD97968)
-                        )
-                    }
-
                     Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -499,16 +427,6 @@ fun SoundprintNowPlayingMoodSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             SoundprintDropdownArrow(showSongStatuses, Modifier.padding(start = 6.dp))
-                        }
-                        if (failedCount > 0) {
-                            TextButton(
-                                onClick = { scanner.retryFailed() },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                SoundprintIcon(SoundprintIcons.RefreshCw, null, modifier = Modifier.size(13.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Retry errors", fontSize = 10.sp)
-                            }
                         }
                     }
 
@@ -565,28 +483,6 @@ fun SoundprintNowPlayingMoodSection(
                                 }
                             }
                         }
-                    }
-                } else {
-                    Text(
-                        "Add music to your library to discover songs by mood.",
-                        Modifier.padding(top = 13.dp),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                if (scan.modelDownloadRequired) {
-                    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                        Text(
-                            "Mood discovery needs a one-time offline model download. Download it once while online; analysis then runs on this device.",
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        TextButton(
-                            onClick = { scanner.startScan(allowModelDownload = true) },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) { Text("Download model and analyse", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }

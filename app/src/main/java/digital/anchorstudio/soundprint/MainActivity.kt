@@ -104,6 +104,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -302,6 +303,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var resultRequest by mutableStateOf<NotificationResultRequest?>(null)
+    private var openedResultWorkId: java.util.UUID? = null
+
+    private fun handleResultIntent(intent: Intent) {
+        resultRequest = SoundprintNotificationCenter.consumeResultIntent(intent)
+        openedResultWorkId = resultRequest?.importWorkId
+    }
+
     private val accountReturnRequestCount = mutableIntStateOf(0)
     private val proCelebrationViewModel by lazy {
         ViewModelProvider(this)[SoundprintProCelebrationViewModel::class.java]
@@ -343,6 +352,7 @@ class MainActivity : ComponentActivity() {
         cleanupRetiredAudioSeparationData()
         handleAccountReturnIntent(intent)
         handleAuthCallback(intent)
+        handleResultIntent(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val activityWindow = window
         setContent {
@@ -370,7 +380,7 @@ class MainActivity : ComponentActivity() {
             )
             val themeMode = themeSettings.themeMode
             val selectedPalette = themeSettings.palette
-            var enteredLibrary by remember { mutableStateOf(preferences.getBoolean("has_seen_launch_landing", false)) }
+            var enteredLibrary by rememberSaveable { mutableStateOf(preferences.getBoolean("has_seen_launch_landing", false)) }
             LaunchedEffect(accountReturnRequestCount.intValue) {
                 if (accountReturnRequestCount.intValue > 0) {
                     enteredLibrary = true
@@ -413,6 +423,13 @@ class MainActivity : ComponentActivity() {
             val proEntitled = SoundprintProGate.hasPro
             val folderWatchMutex = remember { Mutex() }
             var importUiProgress by remember { mutableStateOf<SoundprintImportUiProgress?>(null) }
+            LaunchedEffect(resultRequest) {
+                val request = resultRequest ?: return@LaunchedEffect
+                enteredLibrary = true
+                if (request.destination == ResultDestination.IMPORT && importUiProgress?.finished == true) {
+                    importUiProgress = null
+                }
+            }
             var pendingArtworkImport by remember { mutableStateOf<PendingArtworkImport?>(null) }
             var customArtworkOfferOpen by remember { mutableStateOf(false) }
             var linkImportDialogOpen by remember { mutableStateOf(false) }
@@ -441,6 +458,11 @@ class MainActivity : ComponentActivity() {
                 }
                 libraryTrackCount = snapshot.first
                 librarySources = snapshot.second
+            }
+            LaunchedEffect(libraryManager) {
+                libraryManager.metadataRevision.collect { revision ->
+                    if (revision > 0) libraryTrackCount = withContext(Dispatchers.IO) { libraryManager.trackCount() }
+                }
             }
             suspend fun scanDeviceAndSavedMusic() = SoundprintTelemetry.recordSuspend("library.import") {
                 libraryStatus = "Scanning music on this device…"
@@ -657,22 +679,17 @@ class MainActivity : ComponentActivity() {
                                 val latest = workInfos.last()
                                 val seenBefore = preferences.getString("last_handled_import_work", null) == latest.id.toString()
                                 if (!seenBefore) preferences.edit().putString("last_handled_import_work", latest.id.toString()).apply()
+                                // A tapped import has a persistent results card on Songs.
+                                if (latest.id == openedResultWorkId) {
+                                    refreshLibraryState()
+                                    return@collect
+                                }
                                 when (if (seenBefore) null else latest.state) {
                                     WorkInfo.State.SUCCEEDED -> {
                                         refreshLibraryState()
                                         val output = latest.outputData
                                         libraryStatus = "Import complete: ${output.getInt("imported", 0)} added, ${output.getInt("updated", 0)} updated, ${output.getInt("skipped", 0)} skipped, ${output.getInt("errors", 0)} errors."
-                                        importUiProgress = SoundprintImportUiProgress(
-                                            stage = "Finished",
-                                            currentTitle = "",
-                                            total = 0,
-                                            visited = 0,
-                                            imported = output.getInt("imported", 0),
-                                            updated = output.getInt("updated", 0),
-                                            skipped = output.getInt("skipped", 0),
-                                            errors = output.getInt("errors", 0),
-                                            finished = true
-                                        )
+                                        importUiProgress = finishedImportProgress(output)
                                     }
                                     WorkInfo.State.FAILED -> libraryStatus = "Music import failed: ${latest.outputData.getString("error") ?: "Open the notification for details."}"
                                     WorkInfo.State.CANCELLED -> libraryStatus = "Music import was cancelled."
@@ -901,6 +918,10 @@ class MainActivity : ComponentActivity() {
                 SoundprintApp(
                     libraryManager = libraryManager,
                     accountReturnRequestCount = accountReturnRequestCount.intValue,
+                    resultRequest = resultRequest,
+                    onResultOpened = { request ->
+                        if (request === resultRequest) resultRequest = null
+                    },
                     onFounderAccessClaimed = proCelebrationViewModel::onFounderAccessClaimed,
                     proEntitled = proEntitled,
                     themeMode = themeMode,
@@ -1228,8 +1249,48 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleAccountReturnIntent(intent)
         handleAuthCallback(intent)
+        handleResultIntent(intent)
     }
 }
+
+// The result notification can be tapped before the worker has returned Result.success.
+// Wait for that exact job, even if a later import has already started.
+@Composable
+private fun ImportNotificationResult(workId: java.util.UUID, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var progress by remember(workId) { mutableStateOf<SoundprintImportUiProgress?>(null) }
+    LaunchedEffect(workId) {
+        val work = WorkManager.getInstance(context).getWorkInfoByIdFlow(workId)
+            .first { it == null || it.state.isFinished || SoundprintMusicImportQueue.UNIQUE_WORK !in it.tags }
+        if (work == null || SoundprintMusicImportQueue.UNIQUE_WORK !in work.tags) {
+            onDismiss()
+            return@LaunchedEffect
+        }
+        when (work.state) {
+            WorkInfo.State.SUCCEEDED -> progress = finishedImportProgress(work.outputData)
+            WorkInfo.State.FAILED -> {
+                SoundprintNotificationCenter.error("Music import failed", work.outputData.getString("error"))
+                onDismiss()
+            }
+            else -> onDismiss()
+        }
+    }
+    progress?.let {
+        SoundprintImportProgressBanner(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onDismiss)
+    }
+}
+
+private fun finishedImportProgress(output: androidx.work.Data) = SoundprintImportUiProgress(
+    stage = "Finished",
+    currentTitle = "",
+    total = 0,
+    visited = 0,
+    imported = output.getInt("imported", 0),
+    updated = output.getInt("updated", 0),
+    skipped = output.getInt("skipped", 0),
+    errors = output.getInt("errors", 0),
+    finished = true
+)
 
 private data class TabItem(val label: String, val icon: Int)
 
@@ -1245,6 +1306,8 @@ private val tabs = listOf(
 private fun SoundprintApp(
     libraryManager: MusicLibraryManager,
     accountReturnRequestCount: Int,
+    resultRequest: NotificationResultRequest?,
+    onResultOpened: (NotificationResultRequest) -> Unit,
     onFounderAccessClaimed: (String) -> Unit,
     proEntitled: Boolean,
     themeMode: String,
@@ -1318,7 +1381,7 @@ private fun SoundprintApp(
             clapScanner.pause()
         }
     }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var settingsOpen by remember { mutableStateOf(false) }
     var accountOpen by remember { mutableStateOf(false) }
     var accountReturnToSignInKey by remember { mutableIntStateOf(0) }
@@ -1555,6 +1618,44 @@ private fun SoundprintApp(
     var activeSmartDetailIntelligence by remember { mutableStateOf(false) }
     var albumsOpenedFromHome by remember { mutableStateOf(false) }
 
+    var scanResultRequest by rememberSaveable { mutableIntStateOf(0) }
+    var openedImportId by rememberSaveable { mutableStateOf<java.util.UUID?>(null) }
+    fun selectTab(index: Int) {
+        // Selecting a destination must dismiss every full-screen overlay.
+        proOpen = false
+        settingsOpen = false
+        accountOpen = false
+        accountReturnToPro = false
+        statsOpen = false
+        recapOpen = false
+        tagEditorOpen = false
+        nowPlayingOpen = false
+        if (index == 2) albumsOpenedFromHome = false
+        activeAlbumDetailId = null
+        activePlaylistDetailId = null
+        activeSmartDetailId = null
+        activeSmartDetailIntelligence = false
+        selectedTab = index
+        scanResultRequest = 0
+        openedImportId = null
+    }
+
+    LaunchedEffect(resultRequest, appReady, enteredLibrary) {
+        val request = resultRequest ?: return@LaunchedEffect
+        if (!appReady || !enteredLibrary) return@LaunchedEffect
+        val nextScanRequest = scanResultRequest + 1
+        selectTab(request.destination.tab)
+        miniPlayerExpanded = false
+        addMusicDialogOpen = false
+        openSongsRecycleBin = false
+        returnToSettingsAfterRecycleBin = false
+        when (request.destination) {
+            ResultDestination.MOOD_SCAN -> scanResultRequest = nextScanRequest
+            ResultDestination.IMPORT -> openedImportId = request.importWorkId
+        }
+        onResultOpened(request)
+    }
+
     // Modal destinations remember where they came from. This prevents an upsell or
     // editor from discarding Now Playing while the media session keeps running.
     fun openPro(feature: String? = null) {
@@ -1627,7 +1728,7 @@ private fun SoundprintApp(
             statsOpen -> statsOpen = false
             settingsOpen -> settingsOpen = false
             accountOpen -> closeAccount()
-            selectedTab != 0 -> selectedTab = 0
+            selectedTab != 0 -> selectTab(0)
             else -> (appContext as? Activity)?.finish()
         }
     }
@@ -1909,19 +2010,24 @@ private fun SoundprintApp(
                                 onOpenTab = { tab -> albumsOpenedFromHome = tab == 2; selectedTab = tab },
                                 onOpenAlbum = { albumId -> albumsOpenedFromHome = true; homeAlbumToOpen = albumId; selectedTab = 2 }
                             )
-                            1 -> LibraryScreen(
-                                "Songs", "Your music, all in one place.", SoundprintIcons.EighthNotes,
-                                libraryManager, playbackConnection, { addMusicDialogOpen = true },
-                                initialRecycleBinOpen = openSongsRecycleBin,
-                                onInitialRecycleBinConsumed = { openSongsRecycleBin = false },
-                                onBack = { selectedTab = 0 },
-                                onRecycleBinBack = if (returnToSettingsAfterRecycleBin) ({
-                                    returnToSettingsAfterRecycleBin = false
-                                    openSongsRecycleBin = false
-                                    settingsOpen = true
-                                }) else null,
-                                twinSenseController = twinSenseController
-                            )
+                            1 -> Column(Modifier.fillMaxSize()) {
+                                openedImportId?.let { workId ->
+                                    ImportNotificationResult(workId) { openedImportId = null }
+                                }
+                                LibraryScreen(
+                                    "Songs", "Your music, all in one place.", SoundprintIcons.EighthNotes,
+                                    libraryManager, playbackConnection, { addMusicDialogOpen = true },
+                                    initialRecycleBinOpen = openSongsRecycleBin,
+                                    onInitialRecycleBinConsumed = { openSongsRecycleBin = false },
+                                    onBack = { selectTab(0) },
+                                    onRecycleBinBack = if (returnToSettingsAfterRecycleBin) ({
+                                        returnToSettingsAfterRecycleBin = false
+                                        openSongsRecycleBin = false
+                                        settingsOpen = true
+                                    }) else null,
+                                    twinSenseController = twinSenseController
+                                )
+                            }
                             2 -> SoundprintAlbumsScreen(
                                 libraryManager, playbackConnection, { addMusicDialogOpen = true }, libraryTrackCount,
                                 initialAlbumId = homeAlbumToOpen,
@@ -1939,7 +2045,10 @@ private fun SoundprintApp(
                                 selectedSmartIntelligence = activeSmartDetailIntelligence,
                                 onSelectedSmartIntelligenceChange = { activeSmartDetailIntelligence = it }
                             )
-                            else -> ClapDiscoverScreen(libraryManager, clapScanner, playbackConnection, appScope) { selectedTab = 0 }
+                            else -> ClapDiscoverScreen(
+                                libraryManager, clapScanner, playbackConnection, appScope,
+                                resultRequest = scanResultRequest
+                            ) { selectTab(0) }
                         }
                     }
                     }
@@ -2004,23 +2113,7 @@ private fun SoundprintApp(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable {
-                                    // Selecting a destination must dismiss every full-screen overlay.
-                                    proOpen = false
-                                    settingsOpen = false
-                                    accountOpen = false
-                                    accountReturnToPro = false
-                                    statsOpen = false
-                                    recapOpen = false
-                                    tagEditorOpen = false
-                                    nowPlayingOpen = false
-                                    if (index == 2) albumsOpenedFromHome = false
-                                    activeAlbumDetailId = null
-                                    activePlaylistDetailId = null
-                                    activeSmartDetailId = null
-                                    activeSmartDetailIntelligence = false
-                                    selectedTab = index
-                                }
+                                .clickable { selectTab(index) }
                                 .padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -2066,7 +2159,7 @@ private fun SoundprintApp(
                 onDismiss = { SoundprintProGate.lockedFeature = null }
             )
         }
-        if (appReady && enteredLibrary) {
+        if (appReady && enteredLibrary && resultRequest == null && openedImportId == null && scanResultRequest == 0) {
             resumePrompt?.let { prompt ->
                 SoundprintTab(
                     title = "Pick up where you left off?",
@@ -4473,13 +4566,7 @@ private fun SettingsScreen(
                             backgroundMoodScan = enabled
                             scanner.setAutoScanEnabled(enabled)
                         }
-                        ClapScanSettingsStatus(
-                            state = scanState,
-                            enabled = backgroundMoodScan,
-                            onStart = { if (SoundprintProGate.require("Discover music for your mood")) scanner.startScan(allowModelDownload = true) },
-                            onPause = { if (SoundprintProGate.require("Discover music for your mood")) scanner.pause() },
-                            onRetry = { if (SoundprintProGate.require("Discover music for your mood")) scanner.startScan(retryFailedOnly = true, allowModelDownload = true) }
-                        )
+                        ClapScanProgress(scanner, scanState)
                     } else {
                         SettingsActionRow(
                             "Mood discovery",
@@ -4693,64 +4780,6 @@ private fun SettingsScreen(
         actions = listOf(SoundprintTabAction("Got it", { helpDialog = false }, SoundprintTabActionStyle.PRIMARY))
     )
     if (policiesOpen) SoundprintPolicyCenter(onDismissRequest = { policiesOpen = false })
-}
-
-@Composable
-private fun ClapScanSettingsStatus(
-    state: ClapLibraryScanState,
-    enabled: Boolean,
-    onStart: () -> Unit,
-    onPause: () -> Unit,
-    onRetry: () -> Unit
-) {
-    val progress = if (state.downloadingModel) state.modelPercent.coerceIn(0, 100) / 100f else state.percent / 100f
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Offline mood scan", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                when {
-                    state.running && state.downloadingModel -> "Preparing model"
-                    state.running -> "Scanning"
-                    !enabled -> "Off"
-                    state.modelDownloadRequired -> "Setup needed"
-                    state.failed > 0 -> "Retry needed"
-                    else -> "Ready"
-                },
-                fontSize = 10.sp,
-                color = if (state.failed > 0 && !state.running) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-            )
-        }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {}
-        )
-        Text(
-            when {
-                state.downloadingModel -> "Model download · " + state.modelPercent + "%"
-                state.total > 0 -> state.completed.toString() + " of " + state.total + " tracks complete · " + state.pending + " pending · " + state.failed + " failed"
-                else -> state.message.ifBlank { "No scan has run yet." }
-            },
-            modifier = Modifier.padding(top = 7.dp),
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (state.currentTitle.isNotBlank()) {
-            Text("Now scanning · " + state.currentTitle, modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
-        }
-        if (state.message.isNotBlank() && state.total > 0) {
-            Text(state.message, modifier = Modifier.padding(top = 4.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (state.failed > 0) TextButton(onClick = onRetry) { Text("Retry failed") }
-            if (state.running) TextButton(onClick = onPause) { Text("Pause") }
-            else TextButton(onClick = onStart) { Text(if (state.modelDownloadRequired) "Download & scan" else "Scan now") }
-        }
-        if (state.modelDownloadRequired) {
-            Text("A one-time model download is required before offline mood analysis can run.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
 }
 
 @Composable

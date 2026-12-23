@@ -3,7 +3,9 @@ package digital.anchorstudio.soundprint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
@@ -13,6 +15,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.work.ForegroundInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import java.util.UUID
 
 /**
  * The single notification entry point for Soundprint.
@@ -28,7 +31,46 @@ internal fun SoundprintNotificationHost(modifier: Modifier = Modifier) {
     SoundprintToastHost(modifier)
 }
 
+internal enum class ResultDestination(val action: String, val tab: Int) {
+    IMPORT("com.anchorstudios.soundprint.IMPORT_RESULT", 1),
+    MOOD_SCAN("com.anchorstudios.soundprint.MOOD_SCAN_RESULT", 4)
+}
+
+internal class NotificationResultRequest(val destination: ResultDestination, val importWorkId: UUID?)
+
 internal object SoundprintNotificationCenter {
+    private const val IMPORT_WORK_ID = "import_work_id"
+
+    internal fun resultIntent(
+        context: Context,
+        destination: ResultDestination,
+        notificationId: Int,
+        importWorkId: UUID? = null
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(destination.action)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (importWorkId != null) intent.putExtra(IMPORT_WORK_ID, importWorkId.toString())
+        return PendingIntent.getActivity(
+            context, notificationId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    internal fun consumeResultIntent(intent: Intent): NotificationResultRequest? {
+        if (intent.data != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        val destination = ResultDestination.entries.firstOrNull { it.action == intent.action } ?: return null
+        // MainActivity is exported. Accept only a navigation target and an optional ID.
+        // Counts and messages come from the app's own WorkManager records.
+        val workId = if (destination == ResultDestination.IMPORT) {
+            intent.getStringExtra(IMPORT_WORK_ID)?.takeIf { it.length == 36 }?.let {
+                runCatching { UUID.fromString(it) }.getOrNull()
+            }
+        } else null
+        intent.action = Intent.ACTION_MAIN
+        intent.removeExtra(IMPORT_WORK_ID)
+        return NotificationResultRequest(destination, workId)
+    }
+
     fun success(title: String, description: String? = null) =
         SoundprintToast.success(title, description)
 

@@ -38,7 +38,7 @@ import kotlin.random.Random
  * the request itself is stored on disk (WorkManager Data has a small size cap).
  */
 object SoundprintMusicImportQueue {
-    private const val UNIQUE_WORK = "soundprint_music_import_queue"
+    internal const val UNIQUE_WORK = "soundprint_music_import_queue"
     private const val INPUT_REQUEST_ID = "request_id"
 
     fun enqueueFolder(context: Context, treeUri: Uri, useCustomArtwork: Boolean = false): UUID =
@@ -415,7 +415,7 @@ class SoundprintMusicImportWorker(
             if (result.errorCount > 0 && result.imported + result.updated == 0) {
                 throw IllegalStateException("No selected songs could be imported.")
             }
-            notifications.complete(result)
+            notifications.complete(result, id)
             if (result.imported > 0 || result.updated > 0) {
                 // The import worker writes directly through the repository, so explicitly
                 // notify the in-process player screens that track artwork may have changed.
@@ -450,7 +450,7 @@ class SoundprintMusicImportWorker(
                     transient -> "Download interrupted. Check your connection and try again."
                     else -> "Music import failed. Check the selected audio, archive limits and available space."
                 }
-                notifications.failed(reason)
+                notifications.failed(reason, id)
                 Result.failure(workDataOf("error" to reason))
             }
         } finally {

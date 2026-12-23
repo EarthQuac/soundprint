@@ -2,6 +2,7 @@ package digital.anchorstudio.soundprint
 
 import android.content.Context
 import com.google.android.play.core.assetpacks.AssetPackManagerFactory
+import com.google.android.play.core.assetpacks.AssetPackState
 import com.google.android.play.core.assetpacks.AssetPackStateUpdateListener
 import com.google.android.play.core.assetpacks.model.AssetPackStatus
 import kotlinx.coroutines.Dispatchers
@@ -75,15 +76,20 @@ class ClapModelManager(context: Context) {
         return files
     }
 
-    suspend fun downloadSizeBytes(): Long? = withContext(Dispatchers.IO) {
+    internal suspend fun downloadState(): AssetPackState? = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
         suspendCancellableCoroutine { continuation ->
             assetPackManager.getPackStates(listOf(PACK_NAME))
                 .addOnSuccessListener { states ->
-                    val bytes = states.packStates()[PACK_NAME]?.totalBytesToDownload()?.takeIf { it > 0L }
-                    if (continuation.isActive) continuation.resumeWith(Result.success(bytes))
+                    if (continuation.isActive) continuation.resumeWith(Result.success(states.packStates()[PACK_NAME]))
                 }
                 .addOnFailureListener { if (continuation.isActive) continuation.resumeWith(Result.success(null)) }
         }
+    }
+
+    internal fun inProgress(state: AssetPackState?): Boolean = when (state?.status()) {
+        AssetPackStatus.PENDING, AssetPackStatus.DOWNLOADING, AssetPackStatus.TRANSFERRING,
+        AssetPackStatus.WAITING_FOR_WIFI -> true
+        else -> false
     }
 
     suspend fun install(onProgress: (ClapModelInstallProgress) -> Unit = {}): ClapModelFiles = withContext(Dispatchers.IO) {
@@ -102,7 +108,10 @@ class ClapModelManager(context: Context) {
         if (packed != null) {
             error("The installed CLAP2 Play Asset Pack failed its SHA-256 check. Remove and reinstall the model pack.")
         }
-        fetchPlayAssetPack(onProgress).also(::verifyIfNeeded)
+        val files = kotlinx.coroutines.withTimeoutOrNull(30 * 60_000L) {
+            fetchPlayAssetPack(onProgress)
+        } ?: error("The offline model download timed out. Retry to resume.")
+        files.also(::verifyIfNeeded)
     }
 
     fun removeInstalledModel() {
@@ -199,9 +208,24 @@ class ClapModelManager(context: Context) {
             listener = AssetPackStateUpdateListener(::handle)
             manager.registerListener(listener)
             continuation.invokeOnCancellation { manager.unregisterListener(listener) }
-            manager.fetch(listOf(PACK_NAME))
-                .addOnSuccessListener { states -> states.packStates()[PACK_NAME]?.let(::handle) }
-                .addOnFailureListener { fail(it.message ?: "Google Play could not start the offline mood model download.") }
+            // Observe an existing Play transfer after process recreation. Register first so
+            // completion between the state query and the response cannot be missed.
+            manager.getPackStates(listOf(PACK_NAME))
+                .addOnSuccessListener { states ->
+                    if (!continuation.isActive) return@addOnSuccessListener
+                    val current = states.packStates()[PACK_NAME]
+                    if (current != null && (inProgress(current) || current.status() == AssetPackStatus.COMPLETED)) {
+                        handle(current)
+                    } else {
+                        manager.fetch(listOf(PACK_NAME))
+                            .addOnSuccessListener { result ->
+                                val started = result.packStates()[PACK_NAME]
+                                if (started != null) handle(started) else fail("Google Play returned no model status. Retry.")
+                            }
+                            .addOnFailureListener { fail(it.message ?: "Google Play could not start the offline mood model download.") }
+                    }
+                }
+                .addOnFailureListener { fail("Could not check the model in Google Play. Check your connection and retry.") }
         }
 
     private fun verifyIfNeeded(files: ClapModelFiles) {

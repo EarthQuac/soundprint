@@ -1,6 +1,6 @@
 package digital.anchorstudio.soundprint
 
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.fadeOut
@@ -9,7 +9,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
 import android.content.Context
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,9 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -75,29 +72,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkInfo
 import androidx.work.workDataOf
 import org.json.JSONObject
-
-data class ClapLibraryScanState(
-    val running: Boolean = false,
-    val downloadingModel: Boolean = false,
-    val modelDownloadRequired: Boolean = false,
-    val modelDownloadBytes: Long? = null,
-    val modelPercent: Int = 0,
-    val completed: Int = 0,
-    val total: Int = 0,
-    val failed: Int = 0,
-    val pending: Int = 0,
-    val moodRevision: Int = 0,
-    val currentTitle: String = "",
-    val currentTrackId: String? = null,
-    val lastCompletedTrackId: String? = null,
-    val stage: String = "",
-    val message: String = "",
-    val failureMessages: Map<String,String> = emptyMap(),
-    val lastScanAt: Long = 0L,
-    val scanStartedAt: Long = 0L
-) {
-    val percent: Int get() = if (total <= 0) 0 else ((completed + failed) * 100 / total).coerceIn(0,100)
-}
 
 /**
  * One sequential scanner shared by Discover and Settings. Each completed track
@@ -162,6 +136,11 @@ class ClapLibraryScanner(
         return plan
     }
 
+    internal suspend fun trackStatus(tracks: List<MusicTrack>) = withContext(Dispatchers.IO) {
+        val completed = library.clapMoodProfiles(tracks)
+        failures.forTracks(tracks.map { it.id }) + completed.keys.associateWith { "" }
+    }
+
     internal suspend fun failurePage(offset: Int) = withContext(Dispatchers.IO) { failures.page(offset) }
 
     @Synchronized
@@ -169,19 +148,41 @@ class ClapLibraryScanner(
         if (mutableState.value.running) return
         summaryJob?.cancel()
         summaryJob = scope.launch {
-            val summary = SoundprintLimits.withScanWorker { plan(false, false) }
-            val page = failures.page(0)
+            val (summary, page) = try {
+                SoundprintLimits.withScanWorker { plan(false, false) to failures.page(0) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                val previous = mutableState.value
+                if (!previous.running) mutableState.compareAndSet(previous, previous.copy(
+                    stage = "Error", step = ClapScanStep.LIBRARY, message = "Could not read your library. Try again."
+                ))
+                return@launch
+            }
             ensureActive()
             val state = mutableState.value
+            val needsModel = state.modelDownloadRequired &&
+                (if (state.retryFailedOnly) summary.failed else summary.requested) > 0
+            if (needsModel && !state.running && !isPausedByUser() && modelManager.isInstalled() &&
+                SoundprintProGate.hasVerifiedProAccess()) {
+                ensureActive()
+                startScan(retryFailedOnly = state.retryFailedOnly)
+                return@launch
+            }
             if (!state.running) mutableState.compareAndSet(state, state.copy(
                 completed = summary.done, total = summary.total, failed = summary.failed,
-                pending = summary.requested,
+                pending = if (state.retryFailedOnly && state.modelDownloadRequired) summary.failed else summary.requested,
+                modelDownloadRequired = needsModel,
                 lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                 failureMessages = page,
                 lastScanAt = preferences.getLong("last_scan_at", 0L)
             ))
         }
     }
+
+    private fun restoreStep(data: androidx.work.Data): ClapScanStep =
+        ClapScanStep.entries.firstOrNull { it.name == data.getString(ClapMoodScanWork.PROGRESS_STEP) }
+            ?: ClapScanStep.LIBRARY
 
     init {
         // Remove the retired optional mood-bookmark setting; it is not part of Discover.
@@ -200,11 +201,13 @@ class ClapLibraryScanner(
                     val data = active.progress
                     val stage = data.getString(ClapMoodScanWork.PROGRESS_STAGE)
                         ?: if (active.state == WorkInfo.State.ENQUEUED) "Queued" else "Preparing"
-                    val fallbackRunning = stage.isNotBlank() && stage !in setOf(
-                        "Queued", "Preparing", "Model download required", "Ready", "Paused", "Error"
-                    )
                     mutableState.value = mutableState.value.copy(
-                        running = data.getBoolean(ClapMoodScanWork.PROGRESS_RUNNING, fallbackRunning),
+                        running = true,
+                        step = restoreStep(data),
+                        scanDevice = data.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, ClapMoodScanWork.INPUT_SCAN_DEVICE in active.tags),
+                        retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in active.tags,
+                        downloadApproved = ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD in active.tags,
+                        libraryPercent = data.getInt(ClapMoodScanWork.PROGRESS_LIBRARY_PERCENT, -1).takeIf { it >= 0 },
                         downloadingModel = data.getBoolean(
                             ClapMoodScanWork.PROGRESS_DOWNLOADING_MODEL,
                             stage == "Downloading offline model"
@@ -228,17 +231,25 @@ class ClapLibraryScanner(
                 } else if (workInfos.isNotEmpty()) {
                     val latest = workInfos.last()
                     val output = latest.outputData
+                    val terminal = mutableState.value.copy(
+                        step = restoreStep(output),
+                        downloadApproved = ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD in latest.tags,
+                        retryFailedOnly = output.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
+                        scanDevice = output.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, false),
+                        modelDownloadBytes = output.getLong(ClapMoodScanWork.PROGRESS_MODEL_DOWNLOAD_BYTES, -1L).takeIf { it > 0 },
+                        modelDownloadRequired = false, libraryPercent = null,
+                        total = output.getInt(ClapMoodScanWork.PROGRESS_TOTAL, mutableState.value.total),
+                        completed = output.getInt(ClapMoodScanWork.PROGRESS_COMPLETED, mutableState.value.completed),
+                        failed = output.getInt(ClapMoodScanWork.PROGRESS_FAILED, mutableState.value.failed),
+                        pending = output.getInt(ClapMoodScanWork.PROGRESS_PENDING, mutableState.value.pending)
+                    )
                     when (latest.state) {
                         WorkInfo.State.SUCCEEDED -> {
-                            mutableState.value = mutableState.value.copy(
+                            mutableState.value = terminal.copy(
                                 running = false,
                                 downloadingModel = false,
                                 modelDownloadRequired = output.getBoolean(ClapMoodScanWork.OUTPUT_MODEL_REQUIRED, false),
                                 scanStartedAt = output.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, 0L)),
-                                completed = output.getInt(ClapMoodScanWork.PROGRESS_COMPLETED, mutableState.value.completed),
-                                total = output.getInt(ClapMoodScanWork.PROGRESS_TOTAL, mutableState.value.total),
-                                failed = output.getInt(ClapMoodScanWork.PROGRESS_FAILED, mutableState.value.failed),
-                                pending = output.getInt(ClapMoodScanWork.PROGRESS_PENDING, 0),
                                 currentTitle = "",
                                 currentTrackId = null,
                                 lastCompletedTrackId = output.getString(ClapMoodScanWork.PROGRESS_LAST_COMPLETED_TRACK_ID)
@@ -250,7 +261,7 @@ class ClapLibraryScanner(
                             refreshSummary()
                         }
                         WorkInfo.State.FAILED -> {
-                            mutableState.value = mutableState.value.copy(
+                            mutableState.value = terminal.copy(
                                 running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
                                 scanStartedAt = output.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, mutableState.value.scanStartedAt)),
                                 stage = "Error",
@@ -259,6 +270,9 @@ class ClapLibraryScanner(
                             notifyScanResultOnce(latest, mutableState.value)
                         }
                         WorkInfo.State.CANCELLED -> mutableState.value = mutableState.value.copy(
+                            retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in latest.tags,
+                            downloadApproved = ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD in latest.tags,
+                            scanDevice = ClapMoodScanWork.INPUT_SCAN_DEVICE in latest.tags && mutableState.value.step == ClapScanStep.LIBRARY,
                             running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
                             scanStartedAt = latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, mutableState.value.scanStartedAt),
                             stage = "Paused",
@@ -272,7 +286,7 @@ class ClapLibraryScanner(
     }
 
     private fun notifyScanResultOnce(workInfo: WorkInfo, result: ClapLibraryScanState) {
-        if (!notifyOnScanResults) return
+        if (!notifyOnScanResults || result.stage == "New music") return
         val startedAt = result.scanStartedAt.takeIf { it > 0L }
             ?: workInfo.outputData.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, 0L).takeIf { it > 0L }
             ?: workInfo.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, 0L)
@@ -289,7 +303,7 @@ class ClapLibraryScanner(
             )
             result.failed > 0 -> SoundprintNotificationCenter.error(
                 "Mood results ready · ${result.failed} need attention",
-                "${result.completed} songs are ready. Tap Rescan to retry the remaining songs."
+                "${result.completed} songs are ready. Retry the remaining songs in Discover."
             )
             else -> SoundprintNotificationCenter.success(
                 "Mood results ready",
@@ -318,49 +332,68 @@ class ClapLibraryScanner(
     }
 
     @Synchronized
-    fun startScan(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false) {
+    fun startScan(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false, scanDevice: Boolean = false) {
+        if (state.value.running || !SoundprintProGate.require("Discover music for your mood")) return
         val wasPaused = isPausedByUser()
         ClapMoodScanLifecycle.resume(app)
-        enqueueScan(retryFailedOnly, allowModelDownload, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
+        enqueueScan(retryFailedOnly, allowModelDownload, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice)
     }
 
     /** Automatic triggers must never override a user's explicit pause. */
     @Synchronized
     fun startScanAutomatically() {
-        if (isPausedByUser()) return
+        if (isPausedByUser() || state.value.running || state.value.modelDownloadRequired ||
+            state.value.stage == "Error" || !SoundprintProGate.hasVerifiedProAccess()) return
         enqueueScan(retryFailedOnly = false, allowModelDownload = false, policy = ExistingWorkPolicy.KEEP)
     }
 
     private fun enqueueScan(
         retryFailedOnly: Boolean,
         allowModelDownload: Boolean,
-        policy: ExistingWorkPolicy
+        policy: ExistingWorkPolicy,
+        scanDevice: Boolean = false
     ) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
-            mutableState.value = mutableState.value.copy(message = "Music recommendations are disabled in Settings.")
+            mutableState.value = mutableState.value.copy(stage = "Error", message = "Music recommendations are disabled in Settings.")
             return
         }
+        summaryJob?.cancel()
         val request = OneTimeWorkRequestBuilder<ClapMoodScanWorker>()
             .setInputData(workDataOf(
                 ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY to retryFailedOnly,
+                ClapMoodScanWork.INPUT_SCAN_DEVICE to scanDevice,
                 ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD to allowModelDownload
             ))
+            .apply {
+                if (retryFailedOnly) addTag(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY)
+                if (scanDevice) addTag(ClapMoodScanWork.INPUT_SCAN_DEVICE)
+                if (allowModelDownload) addTag(ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD)
+            }
             .addTag(ClapMoodScanWork.WORK_NAME)
             .build()
-        WorkManager.getInstance(app).enqueueUniqueWork(ClapMoodScanWork.WORK_NAME, policy, request)
         mutableState.value = mutableState.value.copy(
-            running = false,
-            modelDownloadRequired = false,
-            scanStartedAt = 0L,
-            stage = "Queued",
-            message = "Checking whether new songs need the offline model."
+            running = true, step = ClapScanStep.LIBRARY, retryFailedOnly = retryFailedOnly,
+            scanDevice = scanDevice, modelDownloadRequired = false, scanStartedAt = 0L,
+            downloadApproved = allowModelDownload, modelPercent = 0, libraryPercent = null,
+            stage = "Queued", message = "Checking local music…"
         )
+        val queued = mutableState.value
+        val operation = WorkManager.getInstance(app).enqueueUniqueWork(ClapMoodScanWork.WORK_NAME, policy, request)
+        operation.result.addListener({
+            try {
+                operation.result.get()
+            } catch (error: Exception) {
+                mutableState.compareAndSet(queued, queued.copy(
+                    running = false, stage = "Error", message = "Could not queue the scan. Try again."
+                ))
+            }
+        }, androidx.core.content.ContextCompat.getMainExecutor(app))
     }
 
     @Synchronized
-    internal fun startScanInProcess(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false) {
+    internal fun startScanInProcess(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false, scanDevice: Boolean = false) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
-            mutableState.value = mutableState.value.copy(message = "Music recommendations are disabled in Settings.")
+            mutableState.value = mutableState.value.copy(stage = "Error", message = "Music recommendations are disabled in Settings.")
             return
         }
         if (scanJob?.isCompleted == false) {
@@ -370,19 +403,56 @@ class ClapLibraryScanner(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var engine: ClapOnnxEngine? = null
             try {
+                mutableState.value = ClapLibraryScanState(
+                    running = true, scanDevice = scanDevice, retryFailedOnly = retryFailedOnly,
+                    stage = "Finding music", message = "Checking local music…"
+                )
+                SoundprintProGate.restoreCached(app)
+                SoundprintProAccess.awaitSessionResolved()
+                check(SoundprintProGate.hasVerifiedProAccess()) { "Verify Pro access before scanning." }
+                if (scanDevice) {
+                    val result = SoundprintLimits.withScanWorker {
+                        MusicLibraryRepository.getInstance(app).scanDeviceAudio { progress ->
+                            val percent = if (progress.total > 0) (progress.visited * 100L / progress.total).toInt() else null
+                            if (percent != state.value.libraryPercent) {
+                                mutableState.value = state.value.copy(
+                                    libraryPercent = percent,
+                                    message = "Checked ${progress.visited} of ${progress.total} audio files"
+                                )
+                            }
+                        }
+                    }
+                    if (result.imported + result.updated > 0) library.notifyLibraryImported()
+                    check(result.errorCount == 0) { "${result.errorCount} audio files could not be read. Check access and retry." }
+                    mutableState.value = state.value.copy(scanDevice = false, message = "Checking saved profiles…")
+                }
                 val plan = SoundprintLimits.withScanWorker { plan(retryFailedOnly, true) }
                 var done = plan.done
                 var pending = plan.requested
                 var failed = plan.failed
                 val total = plan.total
                 var errors = failures.page(0)
-                if (pending == 0) {
+                val localModel = plan.needsAudio && (BuildConfig.DEBUG || modelManager.isInstalled())
+                val transfer = if (plan.needsAudio && !localModel && !allowModelDownload) {
+                    mutableState.value = state.value.copy(
+                        step = ClapScanStep.MODEL, stage = "Preparing", message = "Checking Google Play…",
+                        completed = done, total = total, failed = failed, pending = pending
+                    )
+                    modelManager.downloadState()
+                } else null
+                val action = clapScanAction(
+                    total, pending, plan.needsAudio,
+                    localModel || modelManager.inProgress(transfer) || (transfer != null && modelManager.isInstalled()),
+                    allowModelDownload
+                )
+                if (action == ClapScanAction.EMPTY || action == ClapScanAction.FINISHED) {
                     mutableState.value = mutableState.value.copy(
                         running = false, downloadingModel = false, modelDownloadRequired = false,
                         completed = done, total = total, failed = failed, pending = 0,
                         failureMessages = errors, currentTitle = "", currentTrackId = null,
                         scanStartedAt = 0L,
-                        stage = "Ready",
+                        step = if (failed > 0) ClapScanStep.ANALYSIS else ClapScanStep.LIBRARY,
+                        stage = if (failed > 0) "Retry needed" else "Ready",
                         message = when {
                             total == 0 -> "Your library has no tracks to analyse."
                             retryFailedOnly -> "There are no failed tracks to retry."
@@ -395,8 +465,12 @@ class ClapLibraryScanner(
 
                 // Cached audio vectors can be reclassified against updated vibe descriptions
                 // without downloading the ONNX model or decoding the source audio again.
-                if (plan.needsAudio && !modelManager.isInstalled() && !allowModelDownload) {
-                    val downloadBytes = modelManager.downloadSizeBytes()
+                mutableState.value = state.value.copy(
+                    step = ClapScanStep.MODEL, stage = "Preparing", message = "Checking the offline model…",
+                    completed = done, total = total, failed = failed, pending = pending
+                )
+                if (action == ClapScanAction.CONSENT) {
+                    val downloadBytes = transfer?.totalBytesToDownload()?.takeIf { it > 0 }
                     mutableState.value = mutableState.value.copy(
                         running = false, downloadingModel = false, modelDownloadRequired = true,
                         modelDownloadBytes = downloadBytes,
@@ -409,6 +483,7 @@ class ClapLibraryScanner(
                 }
 
                 mutableState.value = ClapLibraryScanState(
+                    step = ClapScanStep.MODEL, retryFailedOnly = retryFailedOnly,
                     running = true, completed = done, total = total, failed = failed,
                     lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                     lastScanAt = preferences.getLong("last_scan_at", 0L),
@@ -418,24 +493,28 @@ class ClapLibraryScanner(
                 )
                 val activeEngine = ClapOnnxEngine(app)
                 engine = activeEngine
-                if (plan.needsAudio) {
+                if (action == ClapScanAction.PREPARE) {
                     activeEngine.prepare { progress ->
                         mutableState.value = mutableState.value.copy(
-                            downloadingModel = true, modelPercent = progress.percent,
-                            stage = "Downloading offline model",
-                            message = "Downloading the CLAP2 model from Google Play · " + progress.currentAsset
+                            downloadingModel = !BuildConfig.DEBUG, modelPercent = progress.percent,
+                            stage = if (BuildConfig.DEBUG) "Preparing" else "Downloading offline model",
+                            message = if (BuildConfig.DEBUG) "Preparing bundled audio model…" else "Downloading CLAP2 from Google Play"
                         )
                     }
                 }
                 mutableState.value = mutableState.value.copy(
-                    downloadingModel = false, stage = "Scanning your library",
+                    step = ClapScanStep.ANALYSIS, downloadingModel = false, stage = "Scanning your library",
                     message = if (!plan.needsAudio) "Refreshing vibe matches from cached audio embeddings."
                     else "CLAP is analysing new audio on this device."
                 )
                 visitPages(retryFailedOnly) { requested, _, _, _ ->
                     val embeddings = library.clapAudioEmbeddings(requested)
                     requested.forEach { track ->
+                    // A new uncached song can appear while refreshing cached vectors.
+                    // Leave it pending for a fresh plan that can request the model.
+                    if (!plan.needsAudio && track.id !in embeddings) return@forEach
                     SoundprintLimits.withScanWorker {
+                    check(SoundprintProGate.hasVerifiedProAccess()) { "Verify Pro access to continue." }
                     if (retryFailedOnly) failed = (failed - 1).coerceAtLeast(0)
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     mutableState.value = mutableState.value.copy(
@@ -489,25 +568,33 @@ class ClapLibraryScanner(
                 }
                     }
                 }
+                // Reconcile with SQLite, including songs added or corrected while this run was active.
+                val finalPlan = SoundprintLimits.withScanWorker { this@ClapLibraryScanner.plan(false, false) }
+                done = finalPlan.done
+                failed = finalPlan.failed
                 errors = failures.page(0)
                 mutableState.value = mutableState.value.copy(
                     running = false, downloadingModel = false, completed = done,
-                    total = total, failed = failed, pending = 0,
+                    total = finalPlan.total, failed = failed, pending = finalPlan.requested,
                     failureMessages = errors, currentTitle = "", currentTrackId = null,
                     lastScanAt = markScanned(),
-                    stage = if (failed == 0) "Ready" else "Retry needed",
+                    stage = when {
+                        finalPlan.requested > 0 -> "New music"
+                        failed > 0 -> "Retry needed"
+                        else -> "Ready"
+                    },
                     message = if (failed == 0) "Your library is ready for offline mood discovery." else "Scan finished. Some tracks need another attempt."
                 )
             } catch (cancel: CancellationException) {
                 mutableState.value = mutableState.value.copy(
-                    running = false, downloadingModel = false, modelDownloadRequired = !modelManager.isInstalled(), currentTitle = "", currentTrackId = null,
+                    running = false, downloadingModel = false, modelDownloadRequired = false, currentTitle = "", currentTrackId = null,
                     stage = "Paused",
                     message = "Scan paused. Completed profiles are saved and will be reused next time."
                 )
                 throw cancel
             } catch (error: Exception) {
                 mutableState.value = mutableState.value.copy(
-                    running = false, downloadingModel = false, modelDownloadRequired = !modelManager.isInstalled(), currentTitle = "", currentTrackId = null,
+                    running = false, downloadingModel = false, modelDownloadRequired = false, currentTitle = "", currentTrackId = null,
                     stage = "Error",
                     message = error.message ?: "CLAP could not be prepared on this device."
                 )
@@ -569,7 +656,14 @@ class ClapLibraryScanner(
         mutableState.value = ClapLibraryScanState()
     }
 
-    fun retryFailed() = startScan(retryFailedOnly = true)
+    fun continueScan() {
+        val current = state.value
+        startScan(
+            retryFailedOnly = current.retryOnContinue,
+            allowModelDownload = current.modelDownloadRequired || current.downloadApproved,
+            scanDevice = current.scanDevice
+        )
+    }
 
     fun modelInstalled(): Boolean = modelManager.isInstalled()
 
@@ -603,6 +697,7 @@ class ClapLibraryScanner(
         updated.remove(trackId)
         preferences.edit().putString("mood_corrections", JSONObject(updated as Map<*, *>).toString()).apply()
         mutableState.value = mutableState.value.copy(moodRevision = mutableState.value.moodRevision + 1)
+        refreshSummary()
     }
 
     override fun close() {
@@ -687,6 +782,7 @@ fun ClapDiscoverScreen(
     scanner: ClapLibraryScanner,
     playback: SoundprintPlaybackConnection,
     appScope: CoroutineScope,
+    resultRequest: Int = 0,
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -722,55 +818,29 @@ fun ClapDiscoverScreen(
         ProFeatureLockedScreen("Discover music for your mood", "Explore your library through personalized mood and activity matching.")
         return
     }
-    val vibeCatalog = remember(context) { ClapVibeCatalog(context) }
     val scan by scanner.state.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(Unit) { scanner.refreshSummary() }
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var profiles by remember { mutableStateOf(emptyMap<String,ClapMoodProfile>()) }
     var libraryLoaded by remember { mutableStateOf(false) }
-    LaunchedEffect(libraryManager, scanner) {
-        var knownTrackIds = emptySet<String>()
-        var firstLoad = true
-        libraryManager.metadataRevision.collect {
-            val refreshedTracks = withContext(Dispatchers.IO) { libraryManager.allSongs() }
-            val currentIds = refreshedTracks.map { it.id }.toSet()
-            val changedIds = currentIds - knownTrackIds
-            if (firstLoad) {
-                val savedProfiles = withContext(Dispatchers.IO) {
-                    libraryManager.clapMoodProfiles(refreshedTracks)
-                }
-                profiles = savedProfiles
-                firstLoad = false
-                libraryLoaded = true
-            } else if (changedIds.isNotEmpty()) {
-                val newProfiles = withContext(Dispatchers.IO) {
-                    libraryManager.clapMoodProfiles(refreshedTracks.filter { it.id in changedIds })
-                }
-                profiles = profiles.filterKeys { it in currentIds } + newProfiles
-                // Newly imported songs join the same sequential scan only while background
-                // activity is allowed; manual scans remain available from Discover.
-                if (currentIds != knownTrackIds && backgroundActivityEnabled) scanner.startScanAutomatically()
-            } else {
-                profiles = profiles.filterKeys { it in currentIds }
-                if (currentIds != knownTrackIds && SoundprintListeningPreferences.backgroundActivityEnabled(context)) scanner.startScanAutomatically()
-            }
-            tracks = refreshedTracks
-            knownTrackIds = currentIds
-        }
+    val revision by libraryManager.metadataRevision.collectAsState()
+    var profilesLoaded by remember(scan.running, scan.lastScanAt, revision, scan.stage == "Ready", resultRequest) {
+        mutableStateOf(false)
     }
-    androidx.compose.runtime.LaunchedEffect(scan.lastCompletedTrackId) {
-        val id = scan.lastCompletedTrackId ?: return@LaunchedEffect
-        val profile = withContext(Dispatchers.IO) {
-            libraryManager.song(id)?.let { libraryManager.clapMoodProfile(it) }
+    LaunchedEffect(libraryManager, revision, scan.running, scan.lastScanAt, scan.stage == "Ready", resultRequest) {
+        // WorkManager may conflate several completed tracks into one update. Re-read the
+        // source-validated profiles on settlement, even when the song IDs haven't changed.
+        val songs = withContext(Dispatchers.IO) { libraryManager.allSongs() }
+        val saved = if (scan.running) emptyMap() else withContext(Dispatchers.IO) {
+            libraryManager.clapMoodProfiles(songs)
         }
-        if (profile != null) profiles = profiles + (id to profile)
+        tracks = songs
+        profiles = saved
+        libraryLoaded = true
+        profilesLoaded = true
+        if (!scan.running) scanner.refreshSummary()
     }
-    androidx.compose.runtime.LaunchedEffect(libraryLoaded, tracks.size, scan.running, scan.pending, scan.stage, backgroundActivityEnabled) {
-        // Resume only genuinely pending work. Failed tracks stay available for manual
-        // correction or an explicit retry instead of causing an automatic retry loop.
-        if (libraryLoaded && tracks.isNotEmpty() && scan.pending > 0 && !scan.running && scan.stage != "Queued" && scan.stage != "Error" && scan.stage != "Paused" && !scan.modelDownloadRequired &&
-            backgroundActivityEnabled && !scanner.isPausedByUser()
-        ) {
+    LaunchedEffect(libraryLoaded, scan.canAutoStart, backgroundActivityEnabled, tracks.size) {
+        if (libraryLoaded && tracks.isNotEmpty() && scan.canAutoStart && backgroundActivityEnabled) {
             scanner.startScanAutomatically()
         }
     }
@@ -807,11 +877,39 @@ fun ClapDiscoverScreen(
     val recommendations = rankedMatches.subList(pageStart, minOf(pageStart + 30, rankedMatches.size))
     var recommendationError by remember { mutableStateOf<String?>(null) }
     var recommendationsLoading by remember { mutableStateOf(false) }
-    val trackSnapshotKey = tracks
+    val scroll = rememberScrollState()
+    val results = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var showSaved by remember(scan.running, resultRequest) { mutableStateOf(resultRequest != 0 && !scan.running) }
+    val displayResults = profilesLoaded && (scan.ready || (!scan.running && showSaved && scan.completed > 0))
+    var revealResults by remember { mutableStateOf(resultRequest != 0) }
+    LaunchedEffect(resultRequest) {
+        if (resultRequest != 0) {
+            moodActionsOpen = false
+            editingTrack = null
+            scroll.scrollTo(0)
+            revealResults = true
+        }
+    }
+    LaunchedEffect(scan.running) {
+        if (scan.running) revealResults = true
+    }
+    LaunchedEffect(displayResults, revealResults, resultRequest) {
+        if (displayResults && revealResults) {
+            if (selectedChoice != null || instrumentalOnly) {
+                androidx.compose.runtime.withFrameNanos { }
+                results.bringIntoView()
+            }
+            revealResults = false
+        }
+    }
 
-    // Profiles retain every credible vibe score, so discovery reuses the compact saved
-    // profile instead of loading every large audio embedding into memory per selection.
-    LaunchedEffect(selectedId, instrumentalOnly, trackSnapshotKey, corrections, scan.running, scan.stage, scan.modelDownloadRequired, pendingMoodPlayId) {
+    LaunchedEffect(selectedId, instrumentalOnly, tracks, profiles, corrections, displayResults, pendingMoodPlayId) {
+        if (!displayResults) {
+            recommendationsLoading = false
+            pendingMoodPlayId = null
+            moodActionsOpen = false
+            return@LaunchedEffect
+        }
         val choice = selectedChoice
         val instrumental = instrumentalOnly
         if (choice == null && !instrumental) {
@@ -904,18 +1002,146 @@ fun ClapDiscoverScreen(
                 pendingMoodPlayId = null
                 moodActionsOpen = true
             }
-            if (!scan.running && scan.pending > 0) scanner.startScanAutomatically()
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
                 Text("Discover", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = MaterialTheme.colorScheme.onSurface)
                 Text("Your library, in a different light", modifier = Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            VibeBlenderEntry(onClick = { vibeBlenderExpanded = !vibeBlenderExpanded })
+            if (displayResults) VibeBlenderEntry(onClick = { vibeBlenderExpanded = !vibeBlenderExpanded })
         }
+        ClapScanProgress(scanner, scan)
+        if (!scan.ready && scan.completed > 0 && profilesLoaded && !scan.running) {
+            TextButton(onClick = { showSaved = !showSaved }) {
+                Text(if (showSaved) "Hide saved matches" else "View saved matches (${scan.completed})")
+            }
+        }
+        if (tracks.isNotEmpty() && !scan.ready) {
+            val waitingCount = (scan.pending - if (scan.currentTrackId != null) 1 else 0).coerceAtLeast(0)
+            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { scanSongsExpanded = !scanSongsExpanded }
+                        .padding(vertical = 9.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "SONGS IN PROGRESS",
+                            fontSize = 9.sp,
+                            letterSpacing = 1.2.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "${tracks.size} songs · ${waitingCount} waiting · ${scan.completed} scanned",
+                            modifier = Modifier.padding(top = 3.dp),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    SoundprintDropdownArrow(scanSongsExpanded, description = if (scanSongsExpanded) "Hide songs" else "Show songs")
+                }
+                AnimatedVisibility(
+                    visible = scanSongsExpanded,
+                    enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        var page by remember { mutableStateOf(0) }
+                        val offset = (page * SoundprintLimits.BATCH_SIZE).coerceAtMost(
+                            (tracks.size - 1).coerceAtLeast(0) / SoundprintLimits.BATCH_SIZE * SoundprintLimits.BATCH_SIZE
+                        )
+                        val visible = tracks.subList(offset, minOf(offset + SoundprintLimits.BATCH_SIZE, tracks.size))
+                        var status by remember(visible) { mutableStateOf(emptyMap<String, String>()) }
+                        LaunchedEffect(visible, scan.lastCompletedTrackId, scan.running, corrections) {
+                            status = scanner.trackStatus(visible)
+                        }
+                        if (tracks.size > SoundprintLimits.BATCH_SIZE) Row {
+                            TextButton(enabled = offset > 0, onClick = { page = offset / SoundprintLimits.BATCH_SIZE - 1 }) { Text("Previous") }
+                            TextButton(enabled = offset + visible.size < tracks.size, onClick = { page = offset / SoundprintLimits.BATCH_SIZE + 1 }) { Text("Next") }
+                        }
+                        visible.forEach { track ->
+                            val isComplete = status[track.id] == "" || corrections.containsKey(track.id)
+                            val failure = status[track.id]?.takeIf { it.isNotEmpty() }
+                            val isCurrent = scan.currentTrackId == track.id
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                when {
+                                    failure != null -> ScanStatusMark(kind = "error")
+                                    isComplete -> ScanStatusMark(kind = "success")
+                                    isCurrent -> CircularProgressIndicator(
+                                        Modifier.size(17.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        strokeWidth = 2.dp
+                                    )
+                                    else -> ScanStatusMark(kind = "pending")
+                                }
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            track.title,
+                                            modifier = Modifier.weight(1f),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        when {
+                                            failure != null -> failure
+                                            isComplete -> "Scanned successfully"
+                                            isCurrent -> scan.stage.ifBlank { "Analysing on this device" }
+                                            else -> "Waiting to be scanned"
+                                        },
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        fontSize = 10.sp,
+                                        color = when {
+                                            failure != null -> MaterialTheme.colorScheme.error
+                                            isComplete -> soundprintSuccessColor()
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    when {
+                                        failure != null -> "Error"
+                                        isComplete -> "Done"
+                                        isCurrent -> "Scanning"
+                                        else -> "Pending"
+                                    },
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        failure != null -> MaterialTheme.colorScheme.error
+                                        isComplete -> soundprintSuccessColor()
+                                        isCurrent -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (displayResults) {
         VibeBlenderPanel(
             context = context,
             libraryManager = libraryManager,
@@ -1038,261 +1264,11 @@ fun ClapDiscoverScreen(
                 }
             )
         }
-        if (tracks.isNotEmpty()) {
-            val statusKind = when {
-                scan.running -> "running"
-                scan.failed > 0 || scan.stage == "Error" -> "error"
-                scan.pending > 0 -> "pending"
-                else -> "success"
-            }
-            val statusText = when {
-                scan.running && scan.downloadingModel -> "Downloading model · ${scan.modelPercent}%"
-                scan.running && scan.stage == "Preparing" -> "Checking model availability"
-                scan.running -> "Scanning · ${(scan.completed + scan.failed).coerceAtMost(scan.total)} of ${scan.total} songs"
-                scan.modelDownloadRequired -> "Model download required · ${scan.pending} songs waiting"
-                scan.stage == "Paused" -> "Scan paused · ${scan.pending} songs waiting"
-                scan.failed > 0 -> "${scan.failed} ${if (scan.failed == 1) "song" else "songs"} couldn't be scanned"
-                scan.pending > 0 -> "${scan.pending} ${if (scan.pending == 1) "song" else "songs"} waiting to be scanned"
-                scan.lastScanAt > 0L -> {
-                    val age = System.currentTimeMillis() - scan.lastScanAt
-                    val ago = if (age < 60_000L) "just now" else android.text.format.DateUtils.getRelativeTimeSpanString(
-                        scan.lastScanAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
-                    ).toString().replaceFirstChar { it.lowercase() }
-                    "Last scanned $ago · ${tracks.size} songs"
-                }
-                else -> "Not scanned yet · ${tracks.size} songs"
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (statusKind == "running") {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    ScanStatusMark(statusKind)
-                }
-                Text(
-                    statusText,
-                    modifier = Modifier.weight(1f).padding(start = 10.dp),
-                    fontSize = 12.sp,
-                    color = if (statusKind == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                TextButton(onClick = {
-                    when {
-                        scan.running -> scanner.pause()
-                        scan.failed > 0 && scan.stage != "Paused" -> scanner.retryFailed()
-                        else -> scanner.startScan()
-                    }
-                }) {
-                    Text(when {
-                        scan.running -> "Pause"
-                        scan.stage == "Paused" -> "Resume"
-                        else -> "Rescan"
-                    })
-                }
-            }
-        }
-        if (tracks.isNotEmpty() && (scan.running || scan.pending > 0 || scan.failed > 0)) {
-            val processed = (scan.completed + scan.failed).coerceAtMost(scan.total)
-            val waitingCount = (scan.pending - if (scan.currentTrackId != null) 1 else 0).coerceAtLeast(0)
-            val progress = if (scan.total > 0) processed.toFloat() / scan.total.toFloat() else 0f
-            val animatedProgress by animateFloatAsState(
-                targetValue = progress,
-                animationSpec = tween(durationMillis = 650),
-                label = "discover-scan-progress"
-            )
-            val percent = if (scan.total > 0) (processed * 100 / scan.total).coerceIn(0, 100) else 0
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 22.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    
-                    .padding(14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("LIBRARY SCAN", fontSize = 10.sp, letterSpacing = 1.35.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Text(
-                            when {
-                                scan.modelDownloadRequired -> "Download the model to continue"
-                                scan.running && scan.currentTitle.isNotBlank() -> "Analysing your songs"
-                                scan.running && scan.stage == "Preparing" -> "Checking model availability"
-                                scan.running -> "Preparing your library"
-                                scan.failed > 0 -> "Needs attention"
-                                percent == 100 -> "Your library is ready"
-                                else -> "Ready to discover"
-                            },
-                            modifier = Modifier.padding(top = 4.dp),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Text(
-                        "$percent%",
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (scan.failed > 0 && !scan.running) MaterialTheme.colorScheme.error else soundprintSuccessColor()
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(7.dp).clip(CircleShape),
-                    color = if (scan.running) MaterialTheme.colorScheme.primary else soundprintSuccessColor(),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {}
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 11.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("${scan.completed} scanned", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = soundprintSuccessColor())
-                    Text("$waitingCount waiting", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (scan.failed > 0) Text("${scan.failed} failed", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
-                }
-                if (scan.currentTrackId != null || scan.message.isNotBlank()) {
-                    Text(
-                        scan.currentTitle.takeIf { it.isNotBlank() }?.let { "Now scanning · $it" }
-                            ?: scan.message,
-                        modifier = Modifier.padding(top = 9.dp),
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { scanSongsExpanded = !scanSongsExpanded }
-                        .padding(vertical = 9.dp, horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "SONGS IN PROGRESS",
-                            fontSize = 9.sp,
-                            letterSpacing = 1.2.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            "${tracks.size} songs · ${waitingCount} waiting · ${scan.completed} scanned",
-                            modifier = Modifier.padding(top = 3.dp),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    SoundprintDropdownArrow(scanSongsExpanded, description = if (scanSongsExpanded) "Hide songs" else "Show songs")
-                }
-                AnimatedVisibility(
-                    visible = scanSongsExpanded,
-                    enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
-                    exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140))
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        tracks.forEach { track ->
-                            val isComplete = profiles.containsKey(track.id) || corrections.containsKey(track.id)
-                            val failure = scan.failureMessages[track.id]
-                            val isCurrent = scan.currentTrackId == track.id
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                when {
-                                    failure != null -> ScanStatusMark(kind = "error")
-                                    isComplete -> ScanStatusMark(kind = "success")
-                                    isCurrent -> CircularProgressIndicator(
-                                        Modifier.size(17.dp),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        strokeWidth = 2.dp
-                                    )
-                                    else -> ScanStatusMark(kind = "pending")
-                                }
-                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            track.title,
-                                            modifier = Modifier.weight(1f),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Text(
-                                        when {
-                                            failure != null -> failure
-                                            isComplete -> "Scanned successfully"
-                                            isCurrent -> scan.stage.ifBlank { "Analysing on this device" }
-                                            else -> "Waiting to be scanned"
-                                        },
-                                        modifier = Modifier.padding(top = 2.dp),
-                                        fontSize = 10.sp,
-                                        color = when {
-                                            failure != null -> MaterialTheme.colorScheme.error
-                                            isComplete -> soundprintSuccessColor()
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    when {
-                                        failure != null -> "Error"
-                                        isComplete -> "Done"
-                                        isCurrent -> "Scanning"
-                                        else -> "Pending"
-                                    },
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = when {
-                                        failure != null -> MaterialTheme.colorScheme.error
-                                        isComplete -> soundprintSuccessColor()
-                                        isCurrent -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (scan.modelDownloadRequired) {
-            Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp)) {
-                Text("One-time CLAP2 model download", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    "Mood discovery needs a one-time ${scan.modelDownloadBytes?.let { "${(it + 999_999L) / 1_000_000L} MB" } ?: "about 200 MB"} download. Download it once while online; analysis then runs on this device without internet. Wi-Fi is recommended.",
-                    modifier = Modifier.padding(top = 5.dp),
-                    fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Button(
-                    onClick = { scanner.startScan(allowModelDownload = true) },
-                    modifier = Modifier.padding(top = 11.dp)
-                ) { Text("Download model and analyse") }
-            }
-        }
-
-        if (scan.running && scan.downloadingModel) {
-            Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp)) {
-                Text("Downloading offline model · ${scan.modelPercent}%", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 7.dp))
-                Text(scan.message, modifier = Modifier.padding(top = 5.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
         if (selectedChoice != null || instrumentalOnly) run {
             val selectedMoodTitle = selectedChoice?.title?.let { it + if (instrumentalOnly) " · Instrumental" else "" }
                 ?: "Instrumental only"
             Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().bringIntoViewRequester(results), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(selectedMoodTitle, modifier = Modifier.padding(top = 3.dp), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     if (!recommendationsLoading) {
@@ -1318,26 +1294,6 @@ fun ClapDiscoverScreen(
                         }
                         recommendationError != null -> {
                             Text("Couldn't refresh these mood matches: ${recommendationError}", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
-                        }
-                        scan.modelDownloadRequired -> {
-                            Text("Download the offline model above to start matching your songs.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        scan.running || (scan.pending > 0 && scan.stage != "Error") -> {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Text("Finding your matches…", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                            Text(
-                                "Your songs appear here as the library analysis finishes. You can leave Discover; completed results are saved.",
-                                modifier = Modifier.padding(top = 7.dp),
-                                fontSize = 11.sp, lineHeight = 16.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        scan.stage == "Error" -> {
-                            Text("Couldn't finish analysing your library.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                            Text(scan.message, modifier = Modifier.padding(top = 5.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = { scanner.startScan(allowModelDownload = true) }) { Text("Try again") }
                         }
                         tracks.isEmpty() -> Text("Add music to your library to discover songs by mood.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else -> Text(
@@ -1404,6 +1360,8 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
                     Spacer(Modifier.height(0.dp))
                 }
             }
+        }
+
         }
 
         if (scan.failed > 0) {

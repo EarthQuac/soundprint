@@ -158,3 +158,10 @@ Android may stop ordinary app processes while WorkManager and a foreground media
 - `BoundedZipReader.java` applies the existing 1,000-entry import limit, 250 MiB single-audio limit and 500 MiB archive budget to actual expanded bytes. Directory and unsupported entries consume these same budgets. Read until EOF or rejection before advancing.
 - The scalar account endpoints accept a response body of at most 16 KiB. The ordinary network deadline is 30 seconds. The music download worker uses 15-second connection and 30-second read timeouts, with an overall ten-minute attempt window for files up to 250 MiB. The shared retry helper permits three attempts for transient connection failures on replay-safe operations. Its two jittered waits are 250–499 ms and 500–999 ms.
 - `TwinSenseCandidates.java` walks index pages. `TwinSenseStore.kt` owns SQLite staging and published matches. Read additional pages to reach later matches. The candidate stress fixture exercises 10,000 and 50,000 tracks with a 16 MiB Java heap. That heap setting applies to the fixture alone.
+
+## 15. Guided mood scans, result taps and vinyl cueing
+
+- `app/src/main/java/digital/anchorstudio/soundprint/ClapScanProgressUi.kt` owns the shared Discover, player and Settings scan controls. Read the worker state from `ClapScanWorkflow.kt` and use `ClapLibraryScanner` for all operations. Only an explicit device scan may expand the user's selected library.
+- `app/src/main/java/digital/anchorstudio/soundprint/TwinSenseScanProgressUi.kt` exposes `SoundprintScanMark` for animated stage progress and completion in both scanners.
+- `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNotificationCenter.kt` creates and consumes immutable native result intents. Route them through MainActivity on launch and reuse. Read job details from WorkManager.
+- `app/src/main/java/digital/anchorstudio/soundprint/SoundprintTurntable.kt` and `app/src/main/java/digital/anchorstudio/soundprint/TonearmMotion.kt` coordinate vinyl cueing with the Media3 controller. Use the same arm for touch and player controls.

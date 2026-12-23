@@ -1,5 +1,7 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,15 +12,17 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.media3.common.Player
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -43,11 +47,72 @@ import kotlin.math.sin
  * All geometry is expressed as fractions of the square deck so it scales cleanly.
  */
 
-private const val ARM_PLAY_DEGREES = 112f
-private const val ARM_REST_DEGREES = 84f
-private const val ARM_PLAY_THRESHOLD_DEGREES = 98f
-private const val ARM_MIN_DRAG_DEGREES = 65f
-private const val ARM_MAX_DRAG_DEGREES = 170f
+internal val Player.expectsPlayback: Boolean
+    get() = isPlaying || (playWhenReady && (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY))
+
+internal class VinylArm(private val player: Player, private val trackId: String) {
+    var motion by mutableStateOf(if (player.expectsPlayback) TonearmMotion.CONTACT else TonearmMotion.REST)
+    var gesture by mutableIntStateOf(0)
+        private set
+    private var angle by mutableFloatStateOf(TonearmMotion.PARK_ANGLE)
+    private var lift by mutableFloatStateOf(1f)
+
+    val degrees get() = if (motion == TonearmMotion.CONTACT) groove() else angle
+    val height get() = if (motion == TonearmMotion.CONTACT) 0f else lift
+
+    private fun groove() = TonearmMotion.groove(player.currentPosition, player.duration)
+
+    fun sync() {
+        if (player.currentMediaItem?.mediaId != trackId) return
+        if (motion == TonearmMotion.HELD && player.playWhenReady) {
+            player.pause()
+            return
+        }
+        if (motion == TonearmMotion.CONTACT && !player.expectsPlayback) {
+            angle = groove()
+            lift = 0f
+        }
+        motion = motion.sync(player.expectsPlayback)
+    }
+
+    fun beginDrag() {
+        gesture++
+        angle = degrees
+        lift = height
+        motion = TonearmMotion.HELD
+        // Cancel playWhenReady even when the controller is still buffering.
+        player.pause()
+    }
+
+    fun dragTo(value: Float) {
+        if (motion == TonearmMotion.HELD) angle = value.coerceIn(TonearmMotion.PARK_ANGLE, 132f)
+    }
+
+    fun release(cancelled: Boolean) {
+        if (motion == TonearmMotion.HELD) {
+            motion = if (cancelled) TonearmMotion.REST else TonearmMotion.release(angle)
+        }
+    }
+
+    suspend fun move(target: TonearmMotion) {
+        if (target == TonearmMotion.CONTACT) return
+        if (lift < 1f) animate(lift, 1f, animationSpec = tween(100)) { value, _ -> lift = value }
+        if (target == TonearmMotion.HELD) return
+        val destination = if (target == TonearmMotion.LOWERING) groove() else TonearmMotion.PARK_ANGLE
+        if (angle != destination) {
+            animate(angle, destination, animationSpec = tween(230)) { value, _ -> angle = value }
+        }
+        if (target == TonearmMotion.LOWERING) {
+            animate(lift, 0f, animationSpec = tween(125)) { value, _ -> lift = value }
+            if (motion.canStart(player.currentMediaItem?.mediaId == trackId, angle, lift)) {
+                player.play()
+            }
+            if (motion == TonearmMotion.LOWERING) {
+                motion = if (player.expectsPlayback) TonearmMotion.CONTACT else TonearmMotion.REST
+            }
+        }
+    }
+}
 
 @Composable
 internal fun SoundprintVinylDeck(
@@ -55,19 +120,17 @@ internal fun SoundprintVinylDeck(
     title: String,
     trackId: String,
     finish: PlayerDiscFinish,
-    showArm: Boolean,
+    arm: VinylArm?,
+    grooveAngle: Float,
     playing: Boolean,
     spin: Boolean,
     spinSeconds: Int,
     accent: Color,
-    onPlaybackChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    DisposableEffect(arm) { onDispose { arm?.release(cancelled = true) } }
     val seconds = spinSeconds.coerceAtLeast(1)
     var angle by remember { mutableFloatStateOf(0f) }
-    var armDegrees by remember(trackId) {
-        mutableFloatStateOf(if (playing) ARM_PLAY_DEGREES else ARM_REST_DEGREES)
-    }
     LaunchedEffect(spin, playing, seconds) {
         if (spin && playing) {
             var last = withFrameNanos { it }
@@ -78,12 +141,6 @@ internal fun SoundprintVinylDeck(
             }
         }
     }
-
-    var draggingArm by remember { mutableStateOf(false) }
-    // Pointer input is long-lived; always read the latest arm angle and callback
-    // rather than retaining values from the composition in which the gesture began.
-    val latestArmDegrees = rememberUpdatedState(armDegrees)
-    val latestPlaybackChange = rememberUpdatedState(onPlaybackChange)
 
     val colors = when (finish) {
         PlayerDiscFinish.CLASSIC -> Color(0xFF1B1B20) to Color(0xFF050507)
@@ -117,12 +174,12 @@ internal fun SoundprintVinylDeck(
                 }
             }
             Canvas(
-                Modifier.fillMaxSize().pointerInput(showArm, latestPlaybackChange) {
-                    if (showArm) detectDragGestures(
+                Modifier.fillMaxSize().pointerInput(arm) {
+                    if (arm != null) detectDragGestures(
                         onDragStart = { point ->
                             val s = minOf(size.width, size.height).toFloat()
                             val pivot = Offset(s * 0.90f, s * 0.12f)
-                            val theta = latestArmDegrees.value * (PI.toFloat() / 180f)
+                            val theta = arm.degrees * (PI.toFloat() / 180f)
                             val tip = pivot + Offset(cos(theta), sin(theta)) * (s * 0.50f)
                             val segment = tip - pivot
                             val lengthSquared = segment.x * segment.x + segment.y * segment.y
@@ -133,33 +190,28 @@ internal fun SoundprintVinylDeck(
                             if (hypot(point.x - nearest.x, point.y - nearest.y) <= s * 0.095f ||
                                 hypot(point.x - pivot.x, point.y - pivot.y) <= s * 0.105f
                             ) {
-                                draggingArm = true
-                                armDegrees = latestArmDegrees.value
+                                arm.beginDrag()
                             }
                         },
                         onDrag = { change, _ ->
-                            if (draggingArm) {
+                            if (arm.motion == TonearmMotion.HELD) {
                                 change.consume()
                                 val s = minOf(size.width, size.height).toFloat()
                                 val pivot = Offset(s * 0.90f, s * 0.12f)
                                 val vector = change.position - pivot
-                                armDegrees = Math.toDegrees(atan2(vector.y.toDouble(), vector.x.toDouble()))
-                                    .toFloat().coerceIn(ARM_MIN_DRAG_DEGREES, ARM_MAX_DRAG_DEGREES)
+                                arm.dragTo(Math.toDegrees(atan2(vector.y.coerceAtLeast(0f).toDouble(), vector.x.toDouble())).toFloat())
                             }
                         },
-                        onDragEnd = {
-                            if (draggingArm) {
-                                val shouldPlay = armDegrees >= ARM_PLAY_THRESHOLD_DEGREES
-                                draggingArm = false
-                                latestPlaybackChange.value(shouldPlay)
-                            }
-                        },
-                        onDragCancel = { draggingArm = false }
+                        onDragEnd = { arm.release(cancelled = false) },
+                        onDragCancel = { arm.release(cancelled = true) }
                     )
                 }
             ) {
                 drawSheen()
-                if (showArm) drawTonearm(armDegrees, accent)
+                if (arm != null) {
+                    val degrees = if (arm.motion == TonearmMotion.CONTACT) grooveAngle else arm.degrees
+                    drawTonearm(degrees, arm.height, accent)
+                }
             }
         }
     }
@@ -235,13 +287,13 @@ private fun DrawScope.drawSheen() {
     )
 }
 
-private fun DrawScope.drawTonearm(degrees: Float, accent: Color) {
+private fun DrawScope.drawTonearm(degrees: Float, lift: Float, accent: Color) {
     val s = size.minDimension
     val pivot = Offset(s * 0.90f, s * 0.12f)
     val theta = degrees * (PI.toFloat() / 180f)
     val direction = Offset(cos(theta), sin(theta))
-    val tip = pivot + direction * (s * 0.50f)
-    val shadow = Offset(0f, s * 0.014f)
+    val tip = pivot + direction * (s * 0.50f) - Offset(0f, s * 0.018f * lift)
+    val shadow = Offset(s * lift * 0.016f, s * (0.014f + lift * 0.025f))
     drawLine(color = Color.Black.copy(alpha = 0.35f), start = pivot + shadow, end = tip + shadow, strokeWidth = s * 0.02f, cap = StrokeCap.Round)
     drawLine(color = Color(0xFF55555C), start = pivot - direction * (s * 0.05f), end = pivot - direction * (s * 0.11f), strokeWidth = s * 0.05f, cap = StrokeCap.Round)
     drawLine(color = Color(0xFFD7D7DD), start = pivot, end = tip, strokeWidth = s * 0.018f, cap = StrokeCap.Round)

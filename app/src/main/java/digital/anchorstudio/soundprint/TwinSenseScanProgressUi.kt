@@ -77,7 +77,7 @@ internal fun TwinSenseScanProgressCard(
                         color = scheme.onSurface
                     )
                     if (progress.scanFinished) {
-                        TwinSenseCompletionMark(true)
+                        SoundprintScanMark(true)
                     } else if (progress.scanTotal > 0) {
                         Text(
                             "${twinSenseCount(progress.scanCompleted)} of ${twinSenseCount(progress.scanTotal)}",
@@ -112,7 +112,7 @@ internal fun TwinSenseScanProgressCard(
                         color = scheme.onSurface
                     )
                     when {
-                        progress.comparisonFinished -> TwinSenseCompletionMark(true)
+                        progress.comparisonFinished -> SoundprintScanMark(true)
                         progress.comparisonPreparing -> CircularProgressIndicator(
                             modifier = Modifier.size(15.dp),
                             strokeWidth = 1.8.dp,
@@ -177,7 +177,7 @@ internal fun TwinSenseScanProgressCard(
 
 /** The completion circle pops first; its white check draws in immediately after it lands. */
 @Composable
-private fun TwinSenseCompletionMark(completed: Boolean) {
+internal fun SoundprintScanMark(completed: Boolean, running: Boolean = false, fraction: Float? = null) {
     val success = soundprintSuccessColor()
     val active = MaterialTheme.colorScheme.primary
     val circleScale by animateFloatAsState(
@@ -190,41 +190,55 @@ private fun TwinSenseCompletionMark(completed: Boolean) {
         animationSpec = tween(durationMillis = 230, delayMillis = if (completed) 125 else 0),
         label = "twinSenseCheckStroke"
     )
-    Canvas(Modifier.size(21.dp)) {
-        val diameter = size.minDimension
-        if (circleScale > 0f) {
-            drawCircle(lerp(active, success, checkProgress.coerceIn(0f, 1f)), radius = diameter * 0.47f * circleScale, center = center)
+    val arc by animateFloatAsState(fraction ?: 0f, tween(240), label = "scanFraction")
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    androidx.compose.foundation.layout.Box(Modifier.size(21.dp), contentAlignment = Alignment.Center) {
+        if (running && fraction == null && !completed) {
+            CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
         }
-        val progress = checkProgress.coerceIn(0f, 1f)
-        if (progress > 0f && circleScale > 0.7f) {
-            val start = Offset(size.width * 0.27f, size.height * 0.52f)
-            val joint = Offset(size.width * 0.44f, size.height * 0.68f)
-            val end = Offset(size.width * 0.75f, size.height * 0.34f)
-            val firstProgress = (progress * 2f).coerceIn(0f, 1f)
-            val secondProgress = ((progress - 0.5f) * 2f).coerceIn(0f, 1f)
-            if (firstProgress > 0f) {
-                drawLine(
-                    Color.White,
-                    start,
-                    Offset(
-                        start.x + (joint.x - start.x) * firstProgress,
-                        start.y + (joint.y - start.y) * firstProgress
-                    ),
-                    strokeWidth = diameter * 0.105f,
-                    cap = StrokeCap.Round
-                )
+        Canvas(Modifier.size(21.dp)) {
+            if (circleScale < 1f && (!running || fraction != null)) {
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(outline, radius = size.minDimension * 0.44f, style = stroke)
+                if (running || completed) {
+                    drawArc(active, -90f, 360f * arc, useCenter = false, style = stroke)
+                }
             }
-            if (secondProgress > 0f) {
-                drawLine(
-                    Color.White,
-                    joint,
-                    Offset(
-                        joint.x + (end.x - joint.x) * secondProgress,
-                        joint.y + (end.y - joint.y) * secondProgress
-                    ),
-                    strokeWidth = diameter * 0.105f,
-                    cap = StrokeCap.Round
-                )
+            val diameter = size.minDimension
+            if (circleScale > 0f) {
+                drawCircle(lerp(active, success, checkProgress.coerceIn(0f, 1f)), radius = diameter * 0.47f * circleScale, center = center)
+            }
+            val progress = checkProgress.coerceIn(0f, 1f)
+            if (progress > 0f && circleScale > 0.7f) {
+                val start = Offset(size.width * 0.27f, size.height * 0.52f)
+                val joint = Offset(size.width * 0.44f, size.height * 0.68f)
+                val end = Offset(size.width * 0.75f, size.height * 0.34f)
+                val firstProgress = (progress * 2f).coerceIn(0f, 1f)
+                val secondProgress = ((progress - 0.5f) * 2f).coerceIn(0f, 1f)
+                if (firstProgress > 0f) {
+                    drawLine(
+                        Color.White,
+                        start,
+                        Offset(
+                            start.x + (joint.x - start.x) * firstProgress,
+                            start.y + (joint.y - start.y) * firstProgress
+                        ),
+                        strokeWidth = diameter * 0.105f,
+                        cap = StrokeCap.Round
+                    )
+                }
+                if (secondProgress > 0f) {
+                    drawLine(
+                        Color.White,
+                        joint,
+                        Offset(
+                            joint.x + (end.x - joint.x) * secondProgress,
+                            joint.y + (end.y - joint.y) * secondProgress
+                        ),
+                        strokeWidth = diameter * 0.105f,
+                        cap = StrokeCap.Round
+                    )
+                }
             }
         }
     }
