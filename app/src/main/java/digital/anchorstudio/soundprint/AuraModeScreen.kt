@@ -102,14 +102,15 @@ fun AuraModeScreen(
     onBeatSyncChange: (Boolean) -> Unit = {},
     externalAngle: (() -> Float)? = null,
     darkTheme: Boolean = LocalSoundprintDarkTheme.current,
+    livePlayback: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val fg = colors.onBackground
     val fgSoft = colors.onSurfaceVariant
     var phase by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(orbitEnabled, isPlaying, orbitSeconds, externalAngle) {
-        if (externalAngle != null || !orbitEnabled || !isPlaying) return@LaunchedEffect
+    LaunchedEffect(livePlayback, orbitEnabled, isPlaying, orbitSeconds, externalAngle) {
+        if (livePlayback || externalAngle != null || !orbitEnabled || !isPlaying) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
@@ -132,6 +133,40 @@ fun AuraModeScreen(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().blur(24.dp).alpha(if (darkTheme) 0.20f else 0.12f),
             )
+        }
+
+        val wave = remember { androidx.compose.ui.graphics.Path() }
+        var drift by remember { mutableFloatStateOf(0f) }
+        val currentEnergy by androidx.compose.runtime.rememberUpdatedState(energy)
+        LaunchedEffect(isPlaying, livePlayback) {
+            if (!isPlaying) return@LaunchedEffect
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val dt = ((now - last) / 1_000_000_000f).coerceAtMost(0.1f)
+                val activity = if (livePlayback) AuraAnalysisStore.snapshot.level else currentEnergy
+                drift = (drift + dt * (0.18f + 3f * activity)) % TWO_PI
+                last = now
+            }
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            val angle = drift
+            val beat = if (!isPlaying) 0f else if (livePlayback) AuraAnalysisStore.snapshot.bassBeat else bassBeat
+            for (lane in 1..4) {
+                val base = size.height * lane / 5f
+                val amplitude = size.height * (0.012f + 0.09f * beat)
+                wave.reset()
+                wave.moveTo(0f, base)
+                for (segment in 0 until 4) {
+                    val x = size.width * segment / 4f
+                    val bend = amplitude * sin(angle + lane + segment * 1.7f)
+                    wave.cubicTo(x + size.width / 12f, base + bend,
+                        x + size.width / 6f, base + bend, x + size.width / 4f, base)
+                }
+                val tint = if (lane % 2 == 0) accentA else accentB
+                drawPath(wave, tint.copy(alpha = 0.07f + 0.10f * beat), style = Stroke((4f + 3f * beat).dp.toPx()))
+                drawPath(wave, tint.copy(alpha = 0.28f + 0.50f * beat), style = Stroke(1.5.dp.toPx()))
+            }
         }
 
         Column(
@@ -167,7 +202,10 @@ fun AuraModeScreen(
 
             Spacer(Modifier.height(8.dp))
             Canvas(Modifier.fillMaxWidth(0.78f).aspectRatio(1f)) {
-                drawAura(externalAngle?.invoke() ?: phase, pulse, energy.coerceIn(0f, 1f), orbitEnabled, darkTheme, accentA, accentB)
+                val snapshot = if (livePlayback) AuraAnalysisStore.snapshot else null
+                if (livePlayback && isPlaying) drift // Invalidate only this draw when playback advances.
+                val hit = if (!isPlaying) 0f else snapshot?.let { max(it.level * 0.6f, it.bassBeat) } ?: pulse
+                drawAura(snapshot?.orbitAngle ?: externalAngle?.invoke() ?: phase, hit, (snapshot?.energy ?: energy).coerceIn(0f, 1f), orbitEnabled, darkTheme, accentA, accentB)
             }
             Spacer(Modifier.height(8.dp))
             Text(
