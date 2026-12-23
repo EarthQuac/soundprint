@@ -22,7 +22,13 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import java.util.UUID
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -42,11 +48,51 @@ internal class TwinSenseScanController(
         private set
     var error by mutableStateOf("")
         private set
-    private var scanJob: Job? = null
+    private val app = context.applicationContext
+    private val manager = WorkManager.getInstance(app)
+    private var activeId: UUID? = null
+    var resultsRequested by mutableStateOf(false)
     var cleaning by mutableStateOf(false)
         private set
     var loading by mutableStateOf(false)
         private set
+
+    init {
+        // Reattach after navigation or process recreation. Never replay terminal notifications here.
+        scope.launch {
+            manager.getWorkInfosForUniqueWorkFlow(TwinSenseScanWork.NAME).collect { jobs ->
+                val active = jobs.firstOrNull { !it.state.isFinished }
+                if (active != null) {
+                    scanning = true
+                    activeId = active.id
+                    advancedScanning = TwinSenseScanWork.ADVANCED in active.tags
+                    if (active.progress.keyValueMap.isNotEmpty()) {
+                        progress = TwinSenseScanWork.decode(active.progress)
+                    }
+                    return@collect
+                }
+                val terminal = jobs.firstOrNull { it.id == activeId } ?: return@collect
+                activeId = null
+                scanning = false
+                advancedScanning = false
+                when (terminal.state) {
+                    WorkInfo.State.SUCCEEDED -> {
+                        progress = TwinSenseScanWork.decode(terminal.outputData)
+                        error = if (progress.failed > 0) "${progress.failed} tracks could not be analyzed." else ""
+                        restore(0L)
+                    }
+                    WorkInfo.State.CANCELLED -> {
+                        progress = TwinSenseScanProgress()
+                        error = "Scan cancelled. Completed fingerprints remain saved for the next scan."
+                    }
+                    else -> {
+                        progress = TwinSenseScanProgress()
+                        error = terminal.outputData.getString(TwinSenseScanWork.ERROR) ?: "TwinSense could not finish this scan."
+                    }
+                }
+            }
+        }
+    }
 
     fun restore(offset: Long = result?.offset ?: 0L) {
         if (scanning || cleaning || loading) return
@@ -102,10 +148,10 @@ internal class TwinSenseScanController(
 
     fun clearError() { error = "" }
 
-    fun cancel() { scanJob?.cancel() }
+    fun cancel() { manager.cancelUniqueWork(TwinSenseScanWork.NAME) }
 
     fun cancelForEntitlementLoss() {
-        if (advancedScanning) scanJob?.cancel()
+        if (advancedScanning) cancel()
     }
 
     fun startScan(advanced: Boolean, totalTracks: Int) {
@@ -119,21 +165,30 @@ internal class TwinSenseScanController(
         scanning = true
         advancedScanning = advanced
         progress = TwinSenseScanProgress(scanTotal = totalTracks, advanced = advanced)
-        scanJob = scope.launch {
+        val request = OneTimeWorkRequestBuilder<TwinSenseScanWorker>()
+            .setInputData(workDataOf(
+                TwinSenseScanWork.ADVANCED to advanced,
+                TwinSenseScanWork.TOTAL to totalTracks,
+                TwinSenseScanWork.ACCOUNT to if (advanced) SoundprintProGate.cachedAccountId else null
+            ))
+            .apply { if (advanced) addTag(TwinSenseScanWork.ADVANCED) }
+            .build()
+        activeId = request.id
+        SoundprintNotificationCenter.cancel(app, TwinSenseScanNotifications.RESULT_ID)
+        val enqueue = manager.enqueueUniqueWork(TwinSenseScanWork.NAME, ExistingWorkPolicy.KEEP, request)
+        scope.launch {
             try {
-                result = scanner.scan(advanced = advanced) { progress = it }
-                val failed = result?.failed ?: 0
-                if (failed > 0) error = "$failed tracks could not be read or analyzed. Available tracks were still compared."
+                withContext(Dispatchers.IO) { enqueue.result.get() }
             } catch (cancel: CancellationException) {
-                error = "Scan cancelled. Completed fingerprints remain saved for the next scan."
                 throw cancel
             } catch (_: Exception) {
-                error = "TwinSense could not complete this scan. Check available storage and music permissions."
-                SoundprintNotificationCenter.error("TwinSense scan failed", error)
-            } finally {
-                scanning = false
-                advancedScanning = false
-                scanJob = null
+                if (activeId == request.id) {
+                    activeId = null
+                    scanning = false
+                    advancedScanning = false
+                    error = "TwinSense could not start this scan."
+                    SoundprintNotificationCenter.error(error)
+                }
             }
         }
     }
@@ -147,7 +202,12 @@ internal fun TwinSenseDropdown(
     onOpenRecycleBin: () -> Unit
 ) {
     val pro = LocalSoundprintProUiAccess.current
-    var expanded by remember { mutableStateOf(false) }
+    var manuallyOpened by remember { mutableStateOf(false) }
+    val expanded = manuallyOpened || controller.resultsRequested
+    fun closeResults() {
+        manuallyOpened = false
+        controller.resultsRequested = false
+    }
     var songsCount by remember { mutableIntStateOf(0) }
     val result = controller.result
     val progress = controller.progress
@@ -159,15 +219,16 @@ internal fun TwinSenseDropdown(
     var pendingRemoval by remember { mutableStateOf<MusicTrack?>(null) }
     var confirmCleanup by remember { mutableStateOf(false) }
 
-    LaunchedEffect(library, expanded, cleaning) {
+    LaunchedEffect(library, expanded, cleaning, controller.resultsRequested) {
         if (!cleaning) {
             runCatchingSuspend { songsCount = withContext(Dispatchers.IO) { library.trackCount() } }
                 .onFailure { error = "Could not load your music library." }
-            if (expanded) controller.restore()
+            if (controller.resultsRequested) controller.restore(0L)
+            else if (expanded) controller.restore()
         }
     }
     LaunchedEffect(pro.entitled, SoundprintProGate.isResolved) {
-        if (advancedScanning && !pro.entitled) controller.cancelForEntitlementLoss()
+        if (advancedScanning && SoundprintProGate.isResolved && !pro.entitled) controller.cancelForEntitlementLoss()
         // Re-check a signed-in account when this surface is opened so an external Pro
         // purchase cannot leave this screen showing stale Free-tier badge/lock state.
         if (!pro.entitled && SoundprintProGate.isResolved && SoundprintProAccess.hasSession()) {
@@ -193,7 +254,7 @@ internal fun TwinSenseDropdown(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
-                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable { expanded = !expanded },
+                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable { manuallyOpened = true },
                 shape = CircleShape,
                 color = if (expanded) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
@@ -232,7 +293,7 @@ internal fun TwinSenseDropdown(
                 context = SoundprintTabContext.LIBRARY,
                 title = "TwinSense",
                 subtitle = "Duplicate detection & library cleanup",
-                onDismissRequest = { expanded = false },
+                onDismissRequest = { closeResults() },
                 actions = when {
                     scanning -> listOf(SoundprintTabAction("Cancel scan", controller::cancel))
                     result != null && result.matchCount > TwinSenseStore.PAGE_SIZE -> listOf(

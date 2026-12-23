@@ -182,6 +182,10 @@ internal fun SoundprintSongsLibraryScreen(
         }
     }
 
+    LaunchedEffect(twinSenseController.resultsRequested) {
+        if (twinSenseController.resultsRequested) recycleOpen = false
+    }
+
     fun leaveRecycleBin() {
         if (onRecycleBinBack != null) onRecycleBinBack() else recycleOpen = false
     }
@@ -309,7 +313,7 @@ internal fun SoundprintSongsLibraryScreen(
                     Text(if (descending) "Descending" else "Ascending", fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (!selectionMode) TwinSenseDropdown(
+            if (!selectionMode || twinSenseController.resultsRequested) TwinSenseDropdown(
                 library = library,
                 controller = twinSenseController,
                 onLibraryChanged = { scope.launch { refreshLibrary() } },

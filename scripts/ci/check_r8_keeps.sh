@@ -15,6 +15,7 @@ echo "Classes defined in APK: $(grep -c '^C' "$CLASSES")"
 
 REQUIRED=(
   digital.anchorstudio.soundprint.ClapMoodScanWorker
+  digital.anchorstudio.soundprint.TwinSenseScanWorker
   digital.anchorstudio.soundprint.SoundprintMusicImportWorker
   digital.anchorstudio.soundprint.ListeningStatsSyncWorker
   digital.anchorstudio.soundprint.RoutineIntelligenceSyncWorker

@@ -44,10 +44,13 @@ def wait_for(label, *, permission=None, forbidden=None):
     raise AssertionError(f"Waiting for {label!r}, last screen: {last}")
 
 
-def tap(label, **checks):
+def tap(label, *, background=False, **checks):
     node = wait_for(label, **checks)
     left, top, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
-    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    command = f"input tap {(left + right) // 2} {(top + bottom) // 2}"
+    if background:
+        command += "; input keyevent KEYCODE_HOME"
+    adb("shell", command)
 
 
 def capture(name):
@@ -95,9 +98,36 @@ adb("shell", "am", "start", "-W", "-n", f"{package}/{activity}")
 wait_for("Artists", forbidden="Make it yours.")
 capture("existing-home")
 add_fixture("SoundprintSecond", 660)
+# Include exact duplicate audio for a real comparison and enough work to leave the app.
+for index in range(6):
+    add_fixture(f"ZZTwin{index}", 440)
 scan()
 tap("Songs")
 wait_for("SoundprintFirst")
 wait_for("SoundprintSecond")
 capture("second-import")
 print("Existing library reopened and imported again without a second prompt.", flush=True)
+
+# Simulate enabling notifications in Android Settings after the denial test.
+adb("shell", "pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
+tap("TwinSense")
+tap("Basic scan", background=True)
+deadline = time.monotonic() + 90
+while time.monotonic() < deadline:
+    notifications = adb("shell", "dumpsys", "notification", "--noredact")
+    if "TwinSense scan finished" in notifications:
+        break
+    time.sleep(0.5)
+else:
+    (output / "notifications.txt").write_text(notifications)
+    raise AssertionError("No TwinSense completion notification after leaving the app")
+
+# Evict a cached app if possible. Force-stop would also remove the notification.
+adb("shell", "am", "kill", package)
+adb("shell", "cmd", "statusbar", "expand-notifications")
+wait_for("TwinSense scan finished")
+capture("twinsense-notification")
+tap("TwinSense scan finished")
+wait_for("Duplicate detection & library cleanup")
+capture("twinsense-result")
+print("TwinSense completed in the background and tapping its system notification opened results.", flush=True)

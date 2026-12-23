@@ -2,7 +2,6 @@ package digital.anchorstudio.soundprint
 
 import android.app.Notification
 import android.content.Context
-import android.app.ActivityManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -94,7 +93,7 @@ internal class ClapMoodScanNotifications(context: Context) {
     }
 
     fun complete(state: ClapLibraryScanState, workId: String) {
-        if (isAppForeground()) return
+        if (SoundprintNotificationCenter.isAppForeground()) return
         markResultNotificationDelivered(workId)
         val title = if (state.failed > 0) "Mood results ready · ${state.failed} need attention" else "Mood results ready"
         val summary = if (state.failed > 0) {
@@ -106,7 +105,7 @@ internal class ClapMoodScanNotifications(context: Context) {
     }
 
     fun failed(message: String, workId: String) {
-        if (isAppForeground()) return
+        if (SoundprintNotificationCenter.isAppForeground()) return
         markResultNotificationDelivered(workId)
         postResult("Mood scan couldn't finish", message.ifBlank { "SoundPrint couldn't analyse your music." })
     }
@@ -131,12 +130,6 @@ internal class ClapMoodScanNotifications(context: Context) {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .build()
         SoundprintNotificationCenter.post(app, RESULT_NOTIFICATION_ID, notification)
-    }
-
-    private fun isAppForeground(): Boolean {
-        val state = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(state)
-        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     fun foregroundInfo(state: ClapLibraryScanState): ForegroundInfo {

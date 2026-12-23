@@ -2,6 +2,7 @@ package digital.anchorstudio.soundprint
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Notification
 import android.content.pm.PackageManager
 import android.app.NotificationChannel
@@ -36,7 +37,8 @@ internal fun SoundprintNotificationHost(modifier: Modifier = Modifier) {
 
 internal enum class ResultDestination(val action: String, val tab: Int) {
     IMPORT("com.anchorstudios.soundprint.IMPORT_RESULT", 1),
-    MOOD_SCAN("com.anchorstudios.soundprint.MOOD_SCAN_RESULT", 4)
+    MOOD_SCAN("com.anchorstudios.soundprint.MOOD_SCAN_RESULT", 4),
+    TWIN_SENSE("com.anchorstudios.soundprint.TWIN_SENSE_RESULT", 1)
 }
 
 internal class NotificationResultRequest(val destination: ResultDestination, val importWorkId: UUID?)
@@ -61,6 +63,12 @@ internal object SoundprintNotificationCenter {
         } catch (error: IllegalStateException) {
             Log.w(TAG, "Notification request unavailable. Import will continue.", error)
         }
+    }
+
+    internal fun isAppForeground(): Boolean {
+        val state = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(state)
+        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     internal fun resultIntent(

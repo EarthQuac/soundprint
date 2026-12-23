@@ -1662,6 +1662,7 @@ private fun SoundprintApp(
         selectedTab = index
         scanResultRequest = 0
         openedImportId = null
+        twinSenseController.resultsRequested = false
     }
 
     LaunchedEffect(resultRequest, appReady, enteredLibrary) {
@@ -1674,6 +1675,7 @@ private fun SoundprintApp(
         openSongsRecycleBin = false
         returnToSettingsAfterRecycleBin = false
         when (request.destination) {
+            ResultDestination.TWIN_SENSE -> twinSenseController.resultsRequested = true
             ResultDestination.MOOD_SCAN -> scanResultRequest = nextScanRequest
             ResultDestination.IMPORT -> openedImportId = request.importWorkId
         }
@@ -2181,7 +2183,7 @@ private fun SoundprintApp(
                 onDismiss = { SoundprintProGate.lockedFeature = null }
             )
         }
-        if (appReady && enteredLibrary && resultRequest == null && openedImportId == null && scanResultRequest == 0) {
+        if (appReady && enteredLibrary && resultRequest == null && openedImportId == null && scanResultRequest == 0 && !twinSenseController.resultsRequested) {
             resumePrompt?.let { prompt ->
                 SoundprintTab(
                     title = "Pick up where you left off?",

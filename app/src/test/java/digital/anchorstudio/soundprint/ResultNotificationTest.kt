@@ -65,4 +65,30 @@ class ResultNotificationTest {
         assertEquals("soundprint://auth", callback.dataString)
         assertEquals(Intent.ACTION_VIEW, callback.action)
     }
+
+    @Test fun twinSenseHasItsOwnOneShotResultRouteAndProgressIdentity() {
+        val results = SoundprintNotificationCenter.resultIntent(
+            app, ResultDestination.TWIN_SENSE, TwinSenseScanNotifications.RESULT_ID
+        )
+        val progress = TwinSenseScanNotifications(app).foreground(TwinSenseScanProgress(scanTotal = 2))
+        assertNotEquals(results, progress.notification.contentIntent)
+        assertNotEquals(results, SoundprintNotificationCenter.resultIntent(app, ResultDestination.MOOD_SCAN, 4111))
+        val intent = tap(results)
+        val request = requireNotNull(SoundprintNotificationCenter.consumeResultIntent(intent))
+        assertEquals(ResultDestination.TWIN_SENSE, request.destination)
+        assertEquals(1, request.destination.tab)
+        assertNull(request.importWorkId)
+        assertNull(SoundprintNotificationCenter.consumeResultIntent(intent))
+    }
+
+    @Test fun twinSenseRestoresBothStagesIncludingLongCountsAfterReconnection() {
+        val scanning = TwinSenseScanProgress(scanCompleted = 8, scanProgress = 8.75, scanTotal = 20,
+            advanced = true, fingerprintsReused = 5, failed = 1)
+        val preparing = scanning.copy(scanFinished = true, comparisonStarted = true, comparisonPreparing = true)
+        val finished = preparing.copy(comparisonPreparing = false, comparisonFinished = true,
+            comparisonTotal = 3_000_000_000L, comparisonCompleted = 3_000_000_000L)
+        listOf(scanning, preparing, finished).forEach {
+            assertEquals(it, TwinSenseScanWork.decode(TwinSenseScanWork.encode(it)))
+        }
+    }
 }

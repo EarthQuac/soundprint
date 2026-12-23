@@ -16,6 +16,7 @@
 
 # WorkManager instantiates workers by their persisted class names after process recreation.
 -keep class digital.anchorstudio.soundprint.ClapMoodScanWorker { *; }
+-keep class digital.anchorstudio.soundprint.TwinSenseScanWorker { *; }
 -keep class digital.anchorstudio.soundprint.SoundprintMusicImportWorker { *; }
 
 # ONNX Runtime bridges Java wrappers to native code through JNI.
