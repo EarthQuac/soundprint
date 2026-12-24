@@ -18,6 +18,12 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.compose.ui.graphics.toArgb
 import androidx.work.ForegroundInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import java.util.UUID
 
@@ -31,8 +37,43 @@ import java.util.UUID
  * their own meaningful content and progress data.
  */
 @Composable
-internal fun SoundprintNotificationHost(modifier: Modifier = Modifier) {
-    SoundprintToastHost(modifier)
+internal fun SoundprintNotificationHost(modifier: Modifier = Modifier, showMix: Boolean = false) {
+    // A suggestion yields to ordinary feedback and returns when the queue drains.
+    val suggestion = if (showMix) pendingMixNotification() else null
+    SoundprintToastHost(modifier, suggestion)
+}
+
+@Composable
+private fun pendingMixNotification(): SoundprintToastMessage? {
+    val context = LocalContext.current
+    val prefs = remember(context) { SoundprintIntelligenceStore.preferences(context) }
+    val key = SoundprintIntelligenceStore.PENDING_MIX
+    var pending by remember(prefs) { mutableStateOf(prefs.getString(key, null)) }
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { store, changed ->
+            if (changed == null || changed == key) pending = store.getString(key, null)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        pending = prefs.getString(key, null)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val id = pending ?: return null
+    val account = SoundprintProGate.cachedAccountId ?: return null
+    if (account != SoundprintProAccess.currentUserId()) return null
+    return remember(context, id, account) {
+        val mix = SoundprintIntelligenceStore.get(context, id) ?: return@remember null
+        val dismiss = { SoundprintIntelligenceStore.dismissPendingMix(context, id) }
+        SoundprintToastMessage(
+            id = -1L, kind = SoundprintToastKind.INFO, title = "${mix.title} · ${mix.trackIds.size} songs",
+            actionLabel = "Open mix", onDismiss = dismiss,
+            onAction = {
+                dismiss()
+                if (account == SoundprintProAccess.currentUserId() && SoundprintIntelligenceStore.get(context, id) != null) {
+                    context.startActivity(recommendationIntent(context, id))
+                }
+            }
+        )
+    }
 }
 
 internal enum class ResultDestination(val action: String, val tab: Int) {

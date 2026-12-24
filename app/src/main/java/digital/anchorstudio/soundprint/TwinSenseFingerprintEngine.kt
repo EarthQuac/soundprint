@@ -826,6 +826,8 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
             val scanContext = coroutineContext
             val checkpoint = { scanContext.ensureActive() }
             if (advanced) check(SoundprintProGate.hasVerifiedProAccess()) { "Advanced Scan requires Pro access." }
+            val benchmark = advanced && BuildConfig.DEBUG
+            val start = if (benchmark) System.nanoTime() else 0L
             store.migrate(checkpoint)
             val run = store.beginRun()
             val total = library.trackCount()
@@ -916,11 +918,13 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 scanCompleted = done, scanProgress = done.toDouble(), scanTotal = done, scanFinished = true,
                 comparisonStarted = true, advanced = advanced, fingerprintsReused = reused.get(), failed = failed.get()
             )
+            val indexedAt = if (benchmark) System.nanoTime() else 0L
             onProgress(progress.copy(comparisonPreparing = true))
             SoundprintLimits.withScanWorker {
                 // Count and compare the same immutable index. No candidate spool, pair map,
                 // collection-sized track snapshot or full-library decompression.
                 val count = TwinSenseCandidates.walk(store, advanced, checkpoint, null)
+                val countedAt = if (benchmark) System.nanoTime() else 0L
                 var compared = 0L
                 val stride = max(1L, count / 60)
                 onProgress(progress.copy(comparisonTotal = count))
@@ -977,6 +981,12 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 if (advanced && !SoundprintProGate.hasVerifiedProAccess()) throw CancellationException("Pro access changed")
                 store.publish(run, TwinSenseScanResult(emptyList(), done - failed.get(), reused.get(), failed.get()), checkpoint)
                 val result = checkNotNull(store.load(0L, checkpoint))
+                if (benchmark) {
+                    val end = System.nanoTime()
+                    android.util.Log.d("TwinSense", "Advanced tracks=$done reused=${reused.get()} failed=${failed.get()} " +
+                        "pairs=$compared indexMs=${(indexedAt - start) / 1_000_000} " +
+                        "countMs=${(countedAt - indexedAt) / 1_000_000} comparePublishMs=${(end - countedAt) / 1_000_000}")
+                }
                 onProgress(progress.copy(comparisonTotal = count, comparisonCompleted = count, comparisonFinished = true))
                 result
             }

@@ -40,7 +40,8 @@ internal fun ClapScanProgress(
         if (granted) scanner.startScan(scanDevice = true)
         else SoundprintNotificationCenter.warning("Music access needed", "Allow music access or add files from your library.")
     }
-    val needsDevice = state.scanDevice || (state.total == 0 && state.stage != "Error")
+    val needsDevice = !state.modelDownloadRequired && (state.total == 0 && state.stage != "Error" ||
+        state.scanDevice && (state.canResume || state.stage == "Error"))
     val current = state.visibleStep
     val error = state.stage == "Error" || state.stage == "Retry needed"
     Column(
@@ -65,7 +66,7 @@ internal fun ClapScanProgress(
                 done -> "Complete"
                 running -> fraction?.let { "${(it * 100).toInt()} percent" } ?: "In progress"
                 active && error -> "Needs attention"
-                active && state.stage == "Paused" -> "Paused"
+                active && state.canResume -> "Paused"
                 active -> "Ready"
                 else -> "Waiting"
             }
@@ -108,7 +109,7 @@ internal fun ClapScanProgress(
             state.ready && state.lastScanAt > 0L -> "Last scanned " +
                 android.text.format.DateUtils.getRelativeTimeSpanString(state.lastScanAt)
             state.ready -> "Using saved mood profiles"
-            error || state.stage == "Paused" -> state.message
+            error || state.canResume -> state.message
             state.running -> state.message
             state.total == 0 -> "Scan this device or add songs to your library."
             else -> "${state.pending} waiting · ${state.failed} failed"
@@ -123,7 +124,8 @@ internal fun ClapScanProgress(
                     needsDevice && ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED ->
                         launcher.launch(permission)
                     needsDevice -> scanner.startScan(scanDevice = true)
-                    state.ready -> scanner.startScan()
+                    state.ready || (state.stage == "Paused" && !state.canResume && !state.modelDownloadRequired) ->
+                        scanner.startScan()
                     else -> scanner.continueScan()
                 }
             }
@@ -131,12 +133,12 @@ internal fun ClapScanProgress(
             Text(when {
                 state.running -> "Pause"
                 state.modelDownloadRequired -> "Download and continue"
-                state.stage == "Paused" -> "Resume"
+                state.canResume -> "Resume"
                 needsDevice -> "Scan device"
                 state.ready -> "Rescan"
                 state.failed > 0 && state.pending == 0 -> "Retry ${state.failed} failed"
                 error -> "Try again"
-                else -> "Start scan"
+                else -> "Start Scan"
             })
         }
     }

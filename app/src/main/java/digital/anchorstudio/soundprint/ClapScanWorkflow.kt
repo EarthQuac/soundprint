@@ -45,8 +45,12 @@ data class ClapLibraryScanState(
     val percent: Int get() = if (total <= 0) 0 else
         ((completed + if (retryFailedOnly) 0 else failed) * 100L / total).toInt().coerceIn(0, 100)
 
+    // A boot, sign-out or disabled background setting can pause even a pristine library.
+    val canResume: Boolean get() = !running && stage == "Paused" && !modelDownloadRequired &&
+        (pending > 0 || failed > 0) && scanStartedAt > lastScanAt
+
     val ready: Boolean get() = !running && !modelDownloadRequired && stage != "Error" &&
-        stage != "Paused" && total > 0 && completed == total && pending == 0 && failed == 0
+        total > 0 && completed == total && pending == 0 && failed == 0
 
     val retryOnContinue: Boolean get() = (failed > 0 && pending == 0) ||
         (retryFailedOnly && (modelDownloadRequired || stage == "Paused" || stage == "Error"))

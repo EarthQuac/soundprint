@@ -68,7 +68,9 @@ internal object SoundprintIntelligenceStore {
     private const val PREFS = "soundprint_intelligence_private"
     private const val KEY_RECOMMENDATIONS = "recommendations_v1"
 
-    private fun preferences(context: Context) =
+    const val PENDING_MIX = "pending_foreground_mix"
+
+    fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     @Synchronized
@@ -202,7 +204,14 @@ internal object SoundprintIntelligenceStore {
 
     @Synchronized
     fun clearAll(context: Context) {
-        preferences(context).edit().remove(KEY_RECOMMENDATIONS).commit()
+        preferences(context).edit().remove(KEY_RECOMMENDATIONS).remove(PENDING_MIX).commit()
+    }
+
+    fun dismissPendingMix(context: Context, id: String) {
+        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            val prefs = preferences(context)
+            if (prefs.getString(PENDING_MIX, null) == id) prefs.edit().remove(PENDING_MIX).apply()
+        }
     }
 
     @Synchronized
@@ -292,21 +301,22 @@ internal object SoundprintTimeAwareIntelligence {
     }
 
     fun cancelPendingNotification(context: Context) {
+        SoundprintIntelligenceStore.preferences(context).edit().remove(SoundprintIntelligenceStore.PENDING_MIX).apply()
         SoundprintNotificationCenter.cancel(context, 4520)
     }
 
     fun clearPrivateRecommendations(context: Context) {
         SoundprintIntelligenceStore.clearAll(context)
-        val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
+        val prefs = SoundprintIntelligenceStore.preferences(context)
         prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").remove("last_evaluation_at").commit()
-        SoundprintNotificationCenter.cancel(context, 4520)
+        cancelPendingNotification(context)
     }
 
     fun clearPersonalRoutineRecommendations(context: Context) {
         if (SoundprintIntelligenceStore.clearPersonalRoutineRecommendations(context)) {
-            val prefs = context.applicationContext.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
+            val prefs = SoundprintIntelligenceStore.preferences(context)
             prefs.edit().remove("last_nudge_day").remove("last_nudge_id").remove("last_nudge_at").commit()
-            SoundprintNotificationCenter.cancel(context, 4520)
+            cancelPendingNotification(context)
         }
     }
 
@@ -348,7 +358,7 @@ class SoundprintIntelligenceWorker(
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val app = applicationContext
-        val prefs = app.getSharedPreferences("soundprint_intelligence_private", Context.MODE_PRIVATE)
+        val prefs = SoundprintIntelligenceStore.preferences(app)
         try {
             if (!resolveIntelligenceAccess(app)) return Result.success()
         } catch (cancelled: CancellationException) {
@@ -500,14 +510,10 @@ class SoundprintIntelligenceWorker(
             if (!SoundprintListeningPreferences.recommendationNotificationsEnabled(app)) return noRecommendation()
             if (!SoundprintIntelligenceStore.save(app, recommendation)) return Result.failure()
             val delivered = if (isAppForeground(app)) {
-                val openIntent = recommendationIntent(app, recommendation.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                SoundprintNotificationCenter.infoWithAction(
-                    notificationTitle(recommendation.moodId),
-                    "${recommendation.trackIds.size} songs are ready. ${recommendation.reason}",
-                    "Open mix"
-                ) { app.startActivity(openIntent) }
-                true
+                // Only the ID is persistent. The host resolves the account-bound snapshot.
+                prefs.edit().putString(SoundprintIntelligenceStore.PENDING_MIX, recommendation.id).commit()
             } else {
+                prefs.edit().remove(SoundprintIntelligenceStore.PENDING_MIX).apply()
                 postRecommendationNotification(app, recommendation, recommendation.trackIds.size)
             }
             prefs.edit().putLong("last_evaluation_at", now).apply()
@@ -603,7 +609,7 @@ class SoundprintIntelligenceWorker(
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(context))
             .setContentTitle(title)
-            .setContentText(recommendation.reason + " " + count + " songs are ready.")
+            .setContentText("${recommendation.title} · $count songs")
             .setStyle(NotificationCompat.BigTextStyle().bigText(
                 recommendation.reason + " " + count + " songs from your library are ready. Tap to explore your " + recommendation.title + "."
             ))

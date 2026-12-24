@@ -462,17 +462,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
             var pendingArtworkImport by remember { mutableStateOf<PendingArtworkImport?>(null) }
-            var customArtworkOfferOpen by remember { mutableStateOf(false) }
+            var homeProAccount by remember { mutableStateOf<String?>(null) }
+            var customArtworkOfferOpen by remember(homeProAccount) { mutableStateOf(false) }
             var linkImportDialogOpen by remember { mutableStateOf(false) }
-            LaunchedEffect(proEntitlementLoaded, proEntitled, libraryTrackCount) {
-                val userId = SoundprintProAccess.currentUserId()
-                if (proEntitlementLoaded && proEntitled && userId != null && libraryTrackCount > 0 &&
+            LaunchedEffect(homeProAccount, libraryTrackCount, pendingArtworkImport) {
+                val userId = homeProAccount ?: return@LaunchedEffect
+                if (pendingArtworkImport == null && libraryTrackCount > 0 &&
+                    userId == SoundprintProAccess.currentUserId() && SoundprintProGate.hasVerifiedProAccess() &&
                     !preferences.getBoolean("custom_artwork_enabled", false) &&
                     !preferences.getBoolean("custom_artwork_offer_seen_$userId", false)
                 ) {
-                    preferences.edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
                     customArtworkOfferOpen = true
-                } else if (!SoundprintProAccess.hasSession() || !proEntitled) customArtworkOfferOpen = false
+                }
             }
             // Heal songs left without a cover by an interrupted Custom artwork change.
             LaunchedEffect(proEntitlementLoaded, proEntitled, libraryTrackCount) {
@@ -618,13 +619,11 @@ class MainActivity : ComponentActivity() {
                             return@launch
                         }
                         SoundprintProGate.updateEntitlement(status)
-                        if (status.hasPro) {
-                            SoundprintProAccess.currentUserId()?.let { userId ->
-                                preferences.edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
-                            }
+                        if (status.hasPro && homeProAccount != null && homeProAccount == status.accountId) {
                             pendingArtworkImport = PendingArtworkImport(enqueue)
                         } else {
-                            enqueue(false)
+                            // An import from another screen must not wait for a Home dialog.
+                            enqueue(status.hasPro && preferences.getBoolean("custom_artwork_enabled", false))
                         }
                     } else {
                         // Offline or the server is unreachable: keep the last verified state and the
@@ -1076,14 +1075,14 @@ class MainActivity : ComponentActivity() {
                         libraryStatus = "Library cleared."
                     },
                     onLibraryRestored = { refreshLibraryState() },
-                    onProArtworkAvailable = { customArtworkOfferOpen = true }
+                    onHomeProAccount = { homeProAccount = it }
                 )
                 // Toast and import progress share one column so they stack instead of overlapping.
                 Column(
                     modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SoundprintNotificationHost()
+                    SoundprintNotificationHost(showMix = enteredLibrary && proEntitlementLoaded && proEntitled)
                     pendingBackupRestoreUri?.let { backupUri ->
                         SoundprintConfirmationDialog(
                             action = SoundprintConfirmationAction.RESTORE_LIBRARY_BACKUP,
@@ -1190,7 +1189,16 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                if (customArtworkOfferOpen) SoundprintTab(
+                val showArtworkOffer = customArtworkOfferOpen && pendingArtworkImport == null
+                LaunchedEffect(homeProAccount, showArtworkOffer, pendingArtworkImport) {
+                    val account = homeProAccount
+                    if (account != null && (showArtworkOffer || pendingArtworkImport != null)) {
+                        preferences.edit().putBoolean("custom_artwork_offer_seen_$account", true).apply()
+                    } else if (account == null) {
+                        pendingArtworkImport?.let { finishArtworkImportChoice(it, false) }
+                    }
+                }
+                if (showArtworkOffer) SoundprintTab(
                     title = "Custom artwork is now available",
                     subtitle = "Your Pro artwork tools are ready",
                     icon = SoundprintIcons.Image,
@@ -1215,7 +1223,7 @@ class MainActivity : ComponentActivity() {
                             icon = SoundprintIcons.Image,
                             onClick = {
                                 customArtworkOfferOpen = false
-                                if (SoundprintProGate.isResolved && SoundprintProGate.hasPro) {
+                                if (homeProAccount == SoundprintProAccess.currentUserId() && SoundprintProGate.hasVerifiedProAccess()) {
                                     preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
                                     scope.launch {
                                         val changed = withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
@@ -1228,7 +1236,7 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                 )
-                pendingArtworkImport?.let { pending ->
+                if (homeProAccount != null) pendingArtworkImport?.let { pending ->
                     SoundprintTab(
                         title = "A little more cover.",
                         subtitle = "Add Soundprint artwork to songs missing a cover?",
@@ -1364,7 +1372,7 @@ private fun SoundprintApp(
     onRestore: () -> Unit,
     onClearLibrary: suspend () -> Unit,
     onLibraryRestored: suspend () -> Unit,
-    onProArtworkAvailable: () -> Unit
+    onHomeProAccount: (String?) -> Unit
 ) {
     val appContext = LocalContext.current
     val libraryTrackCount = indexedTrackCount ?: 0
@@ -1482,20 +1490,6 @@ private fun SoundprintApp(
         }
     }
 
-    LaunchedEffect(authSessionState, libraryTrackCount, proStatus.hasPro) {
-        val userId = SoundprintProAccess.currentUserId()
-        if (SoundprintProAccess.hasSession() && userId == proStatus.accountId && proStatus.hasPro && libraryTrackCount > 0 &&
-            !appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
-                .getBoolean("custom_artwork_enabled", false) &&
-            userId != null &&
-            !appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
-                .getBoolean("custom_artwork_offer_seen_$userId", false)
-        ) {
-            appContext.getSharedPreferences("soundprint_native_preferences", android.content.Context.MODE_PRIVATE)
-                .edit().putBoolean("custom_artwork_offer_seen_$userId", true).apply()
-            onProArtworkAvailable()
-        }
-    }
     LaunchedEffect(authSessionState) {
         // Bind newly recorded history only after Supabase confirms the authenticated user.
         // Never migrate unowned/offline events across accounts.
@@ -1832,6 +1826,15 @@ private fun SoundprintApp(
                     settingsOpen -> "settings"
                     accountOpen -> "account"
                     else -> "tab-$selectedTab"
+                }
+                val homeAccount = proStatus.accountId.takeIf {
+                    activeScreen == "tab-0" && resultRequest == null && !addMusicDialogOpen &&
+                        !SoundprintRediscoveryHomeState.mixOpen.value && proStatus.hasPro && proEntitled &&
+                        it == SoundprintProAccess.currentUserId() && SoundprintProAccess.hasSession()
+                }
+                DisposableEffect(homeAccount) {
+                    onHomeProAccount(homeAccount)
+                    onDispose { onHomeProAccount(null) }
                 }
                 AnimatedContent(
                     targetState = activeScreen,
@@ -2622,7 +2625,7 @@ private fun HomeScreen(
         ) {
             // Keep only the existing fixed header until the local index has answered.
             if (libraryState == HomeLibraryState.LOADING) return@LazyColumn
-            if (populated && rediscoverySession != null && rediscoveryTracks.size >= SoundprintRediscoveryEngine.MINIMUM_TRACKS) item {
+            if (populated && rediscoveryEnabled && rediscoverySession != null && rediscoveryTracks.size >= SoundprintRediscoveryEngine.MINIMUM_TRACKS) item {
                 val session = rediscoverySession!!
                 SoundprintRediscoveryCard(
                     songCount = rediscoveryTracks.size,

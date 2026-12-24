@@ -102,6 +102,23 @@ class SoundprintIntelligenceStoreTest {
         reason = "A useful mix."
     )
 
+    @Test fun pendingMixSurvivesReopeningAndStaleDismissalsCannotRemoveItsReplacement() {
+        val store = SoundprintIntelligenceStore
+        val key = store.PENDING_MIX
+        val old = recommendation("TIME_BASED")
+        val current = recommendation("TIME_BASED")
+        assertTrue(store.save(context, old))
+        assertTrue(store.save(context, current))
+        store.preferences(context).edit().putString(key, current.id).commit()
+        store.dismissPendingMix(context, old.id)
+        assertEquals(current.id, store.preferences(context).getString(key, null))
+        store.dismissPendingMix(context, current.id)
+        assertFalse(store.preferences(context).contains(key))
+        store.preferences(context).edit().putString(key, old.id).commit()
+        store.clearAll(context)
+        assertFalse(store.preferences(context).contains(key))
+    }
+
     @Test fun savingARecommendationIsIdempotentAndCanBeResetAfterPlaylistDeletion() {
         val item = recommendation("TIME_BASED")
         assertTrue(SoundprintIntelligenceStore.save(context, item))

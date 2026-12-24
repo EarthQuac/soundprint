@@ -98,7 +98,37 @@ public final class TwinSenseStress {
         }
     }
 
+    // Synthetic duration index only. No decoder, SQLite or device performance claims.
+    static void benchmarkAdvanced(int tracks) {
+        final double[][] bands = new double[8][16];
+        for (int i = 0; i < bands.length; i++) bands[i][i] = 1.0;
+        Pages source = (audio, cursor) -> {
+            if (!audio) return List.of();
+            int start = cursor == null ? 0 : Integer.parseInt(cursor.row.id) + 1;
+            List<Entry> page = new ArrayList<>(100);
+            for (int i = start; i < Math.min(start + 100, tracks); i++) {
+                long duration = 60_000L + i * 30L;
+                Row row = new Row(Integer.toString(i), null, null, null, "", "", duration, bands[i % bands.length]);
+                page.add(new Entry(Long.toString(duration), row));
+            }
+            return page;
+        };
+        long start = System.nanoTime();
+        long count = TwinSenseCandidates.walk(source, true, () -> {}, null);
+        long counted = System.nanoTime();
+        long emitted = TwinSenseCandidates.walk(source, true, () -> {}, (a, b, sampled) -> {
+            int i = Integer.parseInt(a), j = Integer.parseInt(b);
+            check(!sampled && i != j && i % bands.length == j % bands.length);
+        });
+        long end = System.nanoTime();
+        check(count == emitted && count > 0);
+        System.out.printf("Advanced %d tracks / %d pairs: count %.1f ms, emit %.1f ms%n",
+                tracks, count, (counted - start) / 1e6, (end - counted) / 1e6);
+    }
+
     public static void main(String[] args) throws Exception {
+        benchmarkAdvanced(1_000);
+        for (int run = 0; run < 3; run++) benchmarkAdvanced(10_000);
         stress(10_000);
         stress(50_000);
         overlap();

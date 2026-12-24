@@ -42,7 +42,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.AnimatedContent
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,8 +97,9 @@ class ClapLibraryScanner(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val modelManager = ClapModelManager(app)
     private val preferences = app.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
+    // Cancelled WorkInfo loses its progress after process death. Only a real run writes this.
     private val mutableState = MutableStateFlow(ClapLibraryScanState(
-
+        scanStartedAt = preferences.getLong("unfinished_scan_started_at", 0L),
         lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
         lastScanAt = preferences.getLong("last_scan_at", 0L)
     ))
@@ -330,7 +337,7 @@ class ClapLibraryScanner(
 
     private fun markScanned(): Long {
         val now = System.currentTimeMillis()
-        preferences.edit().putLong("last_scan_at", now).apply()
+        preferences.edit().putLong("last_scan_at", now).remove("unfinished_scan_started_at").apply()
         return now
     }
 
@@ -463,6 +470,7 @@ class ClapLibraryScanner(
                     allowModelDownload
                 )
                 if (action == ClapScanAction.EMPTY || action == ClapScanAction.FINISHED) {
+                    preferences.edit().remove("unfinished_scan_started_at").apply()
                     mutableState.value = mutableState.value.copy(
                         running = false, downloadingModel = false, modelDownloadRequired = false,
                         completed = done, total = total, failed = failed, pending = 0,
@@ -508,6 +516,7 @@ class ClapLibraryScanner(
                     scanStartedAt = System.currentTimeMillis(),
                     stage = "Preparing", message = "Preparing offline music intelligence…"
                 )
+                preferences.edit().putLong("unfinished_scan_started_at", state.value.scanStartedAt).apply()
                 val activeEngine = ClapOnnxEngine(app)
                 engine = activeEngine
                 if (action == ClapScanAction.PREPARE) {
@@ -626,6 +635,7 @@ class ClapLibraryScanner(
                 )
                 throw cancel
             } catch (error: Exception) {
+                preferences.edit().remove("unfinished_scan_started_at").apply()
                 mutableState.value = mutableState.value.copy(
                     running = false, downloadingModel = false, modelDownloadRequired = false, currentTitle = "", currentTrackId = null,
                     stage = "Error",
@@ -685,7 +695,7 @@ class ClapLibraryScanner(
         }
         activeJob?.cancelAndJoin()
         withContext(Dispatchers.IO) { failures.clear() }
-        preferences.edit().remove(ClapScanPriorities.KEY).remove("mood_corrections").remove("failures").remove("last_scanned_track_id").remove("last_scan_at").apply()
+        preferences.edit().remove(ClapScanPriorities.KEY).remove("mood_corrections").remove("failures").remove("last_scanned_track_id").remove("last_scan_at").remove("unfinished_scan_started_at").apply()
         mutableState.value = ClapLibraryScanState()
     }
 
@@ -916,9 +926,6 @@ fun ClapDiscoverScreen(
     var moodPlaylistSaving by remember { mutableStateOf(false) }
     var pendingMoodPlaylistSave by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var vibeBlenderExpanded by remember { mutableStateOf(false) }
-    var scanSongsExpanded by remember { mutableStateOf(true) }
-    var searchOpen by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
     var editingTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var insightTrackId by remember { mutableStateOf<String?>(null) }
     var allMatchedTracks by remember(selectedId, instrumentalOnly) { mutableStateOf(emptyList<MusicTrack>()) }
@@ -1053,40 +1060,24 @@ fun ClapDiscoverScreen(
                 Text("Discover", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = MaterialTheme.colorScheme.onSurface)
                 Text("Your library, in a different light", modifier = Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (tracks.isNotEmpty()) IconButton(onClick = {
-                searchOpen = !searchOpen
-                if (searchOpen) scanSongsExpanded = true else query = ""
-            }) {
-                SoundprintIcon(
-                    if (searchOpen) SoundprintIcons.X else SoundprintIcons.Search,
-                    if (searchOpen) "Close song search" else "Search songs",
-                    Modifier.size(20.dp)
-                )
+            if (displayResults) ProFeatureGate(featureKey = "discover.vibe_blender") {
+                VibeBlenderEntry(onClick = {
+                    if (SoundprintProGate.require("Vibe Blender")) vibeBlenderExpanded = true
+                })
             }
-            if (displayResults) VibeBlenderEntry(onClick = { vibeBlenderExpanded = !vibeBlenderExpanded })
         }
         ClapScanProgress(
             scanner, scan, discover = true,
             autoStarting = autoStarting || (!scan.running && scan.stage.isEmpty() &&
                 (!libraryLoaded || (tracks.isNotEmpty() && scan.total == 0)))
         )
-        AnimatedVisibility(visible = searchOpen) {
-            SoundprintSearchField(query, { query = it }, "Search songs, artists or albums", compact = true)
-        }
         if (!scan.showDiscover && scan.completed > 0 && profilesLoaded && !scan.running) {
             TextButton(onClick = { showSaved = !showSaved }) {
                 Text(if (showSaved) "Hide saved matches" else "View saved matches (${scan.completed})")
             }
         }
-        if (tracks.isNotEmpty() && (searchOpen || (!scan.ready && (scan.showDiscover || !scan.running && !autoStarting)))) {
-            DiscoverScanSongs(libraryManager, scanner, scan, tracks, profiles, corrections,
-                searchOpen, query, scanSongsExpanded) {
-                scanSongsExpanded = !scanSongsExpanded
-                if (!scanSongsExpanded) {
-                    searchOpen = false
-                    query = ""
-                }
-            }
+        if (tracks.isNotEmpty()) {
+            DiscoverScanSongs(libraryManager, scanner, scan, tracks, profiles, corrections)
         }
 
         if (displayResults) {
@@ -1490,12 +1481,11 @@ private fun DiscoverScanSongs(
     scan: ClapLibraryScanState,
     tracks: List<MusicTrack>,
     profiles: Map<String, ClapMoodProfile>,
-    corrections: Map<String, String>,
-    searchOpen: Boolean,
-    query: String,
-    scanSongsExpanded: Boolean,
-    onToggle: () -> Unit
+    corrections: Map<String, String>
 ) {
+    var scanSongsExpanded by remember { mutableStateOf(!scan.ready) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val discoverPrefs = remember(context) { context.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE) }
     var assignments by remember(scanner) { mutableStateOf(scanner.priorities()) }
@@ -1511,13 +1501,14 @@ private fun DiscoverScanSongs(
     // Keep ranked search results stable when the worker completes a priority song.
     val phrase = query.trim()
     val order = if (phrase.isEmpty()) assignments else emptyList()
-    val knownProfiles = if (phrase.isEmpty() && !searchOpen) profiles else emptyMap()
-    LaunchedEffect(tracks, phrase, order, knownProfiles, corrections, searchOpen) {
+    val includeCompleted = searchOpen || scan.ready
+    val knownProfiles = if (!includeCompleted) profiles else emptyMap()
+    LaunchedEffect(tracks, phrase, order, knownProfiles, corrections, includeCompleted, scanSongsExpanded) {
+        if (!scanSongsExpanded) return@LaunchedEffect
         searching = phrase.isNotEmpty()
         if (searching) delay(150)
         val snapshot = tracks
         val corrected = corrections
-        val includeCompleted = searchOpen
         queueSongs = withContext(Dispatchers.IO) {
             when {
                 phrase.isNotEmpty() -> libraryManager.allSongs(phrase)
@@ -1535,13 +1526,19 @@ private fun DiscoverScanSongs(
         Row(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onToggle)
+                .clickable {
+                    scanSongsExpanded = !scanSongsExpanded
+                    if (!scanSongsExpanded) {
+                        searchOpen = false
+                        query = ""
+                    }
+                }
                 .padding(vertical = 9.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (searchOpen) "SONG SEARCH" else "SONGS IN PROGRESS",
+                    if (searchOpen) "SONG SEARCH" else if (scan.ready) "SCANNED SONGS" else "SCAN QUEUE",
                     fontSize = 9.sp,
                     letterSpacing = 1.2.sp,
                     fontWeight = FontWeight.Bold,
@@ -1554,6 +1551,17 @@ private fun DiscoverScanSongs(
                     modifier = Modifier.padding(top = 3.dp),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            IconButton(onClick = {
+                searchOpen = !searchOpen
+                scanSongsExpanded = true
+                if (!searchOpen) query = ""
+            }) {
+                SoundprintIcon(
+                    if (searchOpen) SoundprintIcons.X else SoundprintIcons.Search,
+                    if (searchOpen) "Close song search" else "Search songs",
+                    Modifier.size(18.dp)
                 )
             }
             SoundprintDropdownArrow(scanSongsExpanded, description = if (scanSongsExpanded) "Hide songs" else "Show songs")
@@ -1569,95 +1577,98 @@ private fun DiscoverScanSongs(
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                val pageSize = if (searchOpen) 20 else 4
-                var page by remember(query, searchOpen) { mutableStateOf(0) }
-                val songs = if (searching) emptyList() else queueSongs
-                val offset = minOf(page, (songs.size - 1).coerceAtLeast(0) / pageSize) * pageSize
-                val visible = songs.subList(offset, minOf(offset + pageSize, songs.size))
-                // Keep unchanged rows mounted when the previous song leaves the queue.
-                // An absent key means not loaded yet. A null value means pending.
-                var status by remember { mutableStateOf(emptyMap<String, String?>()) }
-                LaunchedEffect(visible, scan.lastCompletedTrackId, scan.running, corrections) {
-                    val loaded = scanner.trackStatus(visible)
-                    status = visible.associate { it.id to loaded[it.id] }
+                AnimatedVisibility(visible = searchOpen) {
+                    SoundprintSearchField(query, { query = it }, "Search songs, artists or albums", compact = true)
                 }
-                if (songs.size > pageSize) Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(enabled = offset > 0, onClick = { page = offset / pageSize - 1 }) { Text("Previous") }
-                    Text("${offset + 1}–${offset + visible.size} of ${songs.size}", fontSize = 11.sp)
-                    TextButton(enabled = offset + visible.size < songs.size, onClick = { page = offset / pageSize + 1 }) { Text("Next") }
+                val songs = if (searching) emptyList() else queueSongs
+                val listState = rememberLazyListState()
+                LaunchedEffect(phrase, searchOpen) { listState.scrollToItem(0) }
+                // Read only the viewport, even when the library contains thousands of tracks.
+                var status by remember { mutableStateOf(emptyMap<String, String?>()) }
+                LaunchedEffect(songs, scan.lastCompletedTrackId, scan.running, corrections) {
+                    snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
+                        .collectLatest { indices ->
+                            val visible = indices.mapNotNull { songs.getOrNull(it) }
+                            val loaded = scanner.trackStatus(visible)
+                            status = visible.associate { it.id to loaded[it.id] }
+                        }
                 }
                 if (searchOpen && !searching && songs.isEmpty()) {
                     Text("No matching songs", Modifier.padding(vertical = 10.dp), fontSize = 12.sp)
                 }
-                for (track in visible) key(track.id) {
-                    val isComplete = status[track.id] == "" || track.id in profiles || track.id in corrections
-                    val isCurrent = scan.currentTrackId == track.id
-                    val failure = status[track.id]?.takeIf { !isCurrent && !isComplete && it.isNotEmpty() }
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        when {
-                            failure != null -> ScanStatusMark(kind = "error")
-                            isComplete -> ScanStatusMark(kind = "success")
-                            isCurrent -> CircularProgressIndicator(
-                                Modifier.size(17.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp
-                            )
-                            else -> ScanStatusMark(kind = "pending")
-                        }
-                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 216.dp), state = listState) {
+                    items(songs, key = { it.id }) { track ->
+                        val isComplete = status[track.id] == "" || track.id in profiles || track.id in corrections
+                        val isCurrent = scan.currentTrackId == track.id
+                        val failure = status[track.id]?.takeIf { !isCurrent && !isComplete && it.isNotEmpty() }
+                        Row(
+                            Modifier.animateItem().fillMaxWidth().heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            when {
+                                failure != null -> ScanStatusMark(kind = "error")
+                                isComplete -> ScanStatusMark(kind = "success")
+                                isCurrent -> CircularProgressIndicator(
+                                    Modifier.size(17.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp
+                                )
+                                else -> ScanStatusMark(kind = "pending")
+                            }
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        track.title,
+                                        modifier = Modifier.weight(1f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
-                                    track.title,
-                                    modifier = Modifier.weight(1f),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    when {
+                                        failure != null -> failure
+                                        isComplete -> "Scanned successfully"
+                                        isCurrent -> scan.stage.ifBlank { "Analysing on this device" }
+                                        else -> track.artist.ifBlank { "Waiting to be scanned" }
+                                    },
+                                    modifier = Modifier.padding(top = 2.dp),
+                                    fontSize = 10.sp,
+                                    color = when {
+                                        failure != null -> MaterialTheme.colorScheme.error
+                                        isComplete -> soundprintSuccessColor()
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                when {
-                                    failure != null -> failure
-                                    isComplete -> "Scanned successfully"
-                                    isCurrent -> scan.stage.ifBlank { "Analysing on this device" }
-                                    else -> track.artist.ifBlank { "Waiting to be scanned" }
-                                },
-                                modifier = Modifier.padding(top = 2.dp),
-                                fontSize = 10.sp,
-                                color = when {
-                                    failure != null -> MaterialTheme.colorScheme.error
-                                    isComplete -> soundprintSuccessColor()
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (isComplete || isCurrent) {
-                            Text(
-                                if (isComplete) "Done" else "Scanning",
-                                fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
-                                color = if (isComplete) soundprintSuccessColor() else MaterialTheme.colorScheme.primary
-                            )
-                        } else if (track.id in status) {
-                            val assigned = assignments.firstOrNull { it.id == track.id }?.priority
-                            var open by remember { mutableStateOf(false) }
-                            Box {
-                                TextButton(onClick = { open = true }) {
-                                    Text(assigned?.label ?: "A–Z", fontSize = 11.sp)
-                                    SoundprintDropdownArrow(open, Modifier.padding(start = 4.dp),
-                                        description = "Analysis priority for ${track.title}")
-                                }
-                                SoundprintDropdownMenu(open, onDismissRequest = { open = false }, width = 160.dp) {
-                                    ClapPriority.entries.forEach { priority ->
-                                        SoundprintMenuItem(priority.label,
-                                            icon = if (priority == assigned) SoundprintIcons.Check else null) {
-                                            open = false
-                                            scanner.setPriority(track.id, priority)
+                            if (isComplete || isCurrent) {
+                                Text(
+                                    if (isComplete) "Done" else "Scanning",
+                                    fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+                                    color = if (isComplete) soundprintSuccessColor() else MaterialTheme.colorScheme.primary
+                                )
+                            } else if (track.id in status) {
+                                val assigned = assignments.firstOrNull { it.id == track.id }?.priority
+                                var open by remember { mutableStateOf(false) }
+                                Box {
+                                    TextButton(onClick = { open = true }) {
+                                        AnimatedContent(assigned, label = "Scan priority") { priority ->
+                                            Text(priority?.label ?: "A–Z", fontSize = 11.sp)
+                                        }
+                                        SoundprintDropdownArrow(open, Modifier.padding(start = 4.dp),
+                                            description = "Analysis priority for ${track.title}")
+                                    }
+                                    SoundprintDropdownMenu(open, onDismissRequest = { open = false }, width = 160.dp) {
+                                        ClapPriority.entries.forEach { priority ->
+                                            SoundprintMenuItem(priority.label,
+                                                icon = if (priority == assigned) SoundprintIcons.Check else null) {
+                                                open = false
+                                                scanner.setPriority(track.id, priority)
+                                            }
                                         }
                                     }
                                 }

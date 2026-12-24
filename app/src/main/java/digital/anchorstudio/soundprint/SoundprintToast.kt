@@ -58,7 +58,8 @@ internal data class SoundprintToastMessage(
     val title: String,
     val description: String? = null,
     val actionLabel: String? = null,
-    val onAction: (() -> Unit)? = null
+    val onAction: (() -> Unit)? = null,
+    val onDismiss: (() -> Unit)? = null
 )
 
 /**
@@ -198,8 +199,9 @@ private fun soundprintWarningColor(): Color =
     if (LocalSoundprintDarkTheme.current) Color(0xFFE5A93D) else Color(0xFFA85F00)
 
 @Composable
-internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
-    val message by SoundprintToast.message.collectAsState()
+internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: SoundprintToastMessage? = null) {
+    val transient by SoundprintToast.message.collectAsState()
+    val message = transient ?: fallback
     val maxToastHeight = (LocalConfiguration.current.screenHeightDp * 0.45f).dp
     var displayedMessage by remember { mutableStateOf<SoundprintToastMessage?>(null) }
     LaunchedEffect(message) {
@@ -213,6 +215,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
             exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 })
         ) {
             displayedMessage?.let { toast ->
+                val compact = toast.onDismiss != null
                 val scheme = MaterialTheme.colorScheme
                 val successColor = soundprintSuccessColor()
                 val warningColor = soundprintWarningColor()
@@ -231,16 +234,16 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
                         .clip(shape)
                         .background(scheme.surface)
                         .border(1.dp, accent.copy(alpha = 0.28f), shape)
-                        .heightIn(min = 60.dp, max = maxToastHeight)
+                        .heightIn(min = if (compact) 48.dp else 60.dp, max = maxToastHeight)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                        modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp, top = if (compact) 2.dp else 12.dp, bottom = if (compact) 2.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
+                        if (!compact) Box(
                             modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -269,7 +272,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
                             Text(
                                 toast.title,
                                 color = scheme.onSurface,
-                                fontSize = 14.sp,
+                                fontSize = if (compact) 12.sp else 14.sp,
                                 lineHeight = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = Int.MAX_VALUE
@@ -291,7 +294,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable(role = Role.Button) {
-                                        SoundprintToast.consumeAction(toast.id)
+                                        if (!compact) SoundprintToast.consumeAction(toast.id)
                                         toast.onAction.invoke()
                                     }
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -304,7 +307,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier) {
                     Box(
                         modifier = Modifier.padding(end = 6.dp).size(44.dp)
                             .clip(CircleShape)
-                            .clickable(role = Role.Button) { SoundprintNotificationCenter.dismiss() }
+                            .clickable(role = Role.Button) { toast.onDismiss?.invoke() ?: SoundprintNotificationCenter.dismiss() }
                             .semantics { contentDescription = "Dismiss notification" },
                         contentAlignment = Alignment.Center
                     ) {

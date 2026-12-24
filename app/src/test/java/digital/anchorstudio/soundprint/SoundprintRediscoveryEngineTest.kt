@@ -93,6 +93,23 @@ class SoundprintRediscoveryEngineTest {
         assertEquals(listOf("Never played","Old"),candidates.map { it.title })
     }
 
+    @Test fun rediscoveryRequiresNinetyDaysInLibraryAndUsesTheNewestPlay() {
+        val day = 86_400_000L
+        val now = 200 * day
+        val cutoff = now - 90 * day
+        val boundary = track("Boundary", addedAt = cutoff)
+        val recentImport = track("New", addedAt = cutoff + 1)
+        val recentPlay = track("Played", lastPlayedAt = cutoff + 1)
+        val recentStats = track("Stats", lastPlayedAt = cutoff)
+        val stats = mapOf(
+            recentPlay.id to LibraryListeningStats(recentPlay.id, 1, 0, cutoff, 0L),
+            recentStats.id to LibraryListeningStats(recentStats.id, 1, 0, cutoff + 1, 0L)
+        )
+        val tracks = listOf(boundary, recentImport, recentPlay, recentStats, boundary)
+        assertEquals(listOf(boundary), SoundprintRediscoveryEngine.candidates(tracks, stats, now, false))
+        assertEquals(4, SoundprintRediscoveryEngine.candidates(tracks, stats, now, true).size)
+    }
+
     @Test fun completionRequiresFortyPercentAndAtLeastFourDistinctSongs() {
         assertEquals(4,SoundprintRediscoveryEngine.completionTarget(10))
         assertEquals(10,SoundprintRediscoveryEngine.completionTarget(23))

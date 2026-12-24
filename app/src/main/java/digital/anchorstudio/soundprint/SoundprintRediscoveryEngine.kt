@@ -70,14 +70,14 @@ internal object SoundprintRediscoveryEngine {
         previewMode: Boolean
     ): List<MusicTrack> {
         val cutoff = now - LOOKBACK_DAYS * DAY_MS
+        // Both sources can survive an import or restore. Never let stale stats hide a recent play.
+        fun lastPlayed(track: MusicTrack) = maxOf(
+            stats[track.id]?.lastPlayedAt ?: Long.MIN_VALUE, track.lastPlayedAt ?: Long.MIN_VALUE
+        )
         return tracks.asSequence()
             .filter { it.isAvailable && it.durationMs > 0L }
             .filter { track ->
-                if (previewMode) true
-                else {
-                    val lastPlayed = stats[track.id]?.lastPlayedAt ?: track.lastPlayedAt
-                    lastPlayed == null || lastPlayed <= cutoff
-                }
+                previewMode || (track.addedAt <= cutoff && lastPlayed(track) <= cutoff)
             }
             .distinctBy { it.id }
             .sortedWith(
@@ -88,8 +88,8 @@ internal object SoundprintRediscoveryEngine {
                     }
                 } else {
                     Comparator<MusicTrack> { left, right ->
-                        val leftPlayed = stats[left.id]?.lastPlayedAt ?: left.lastPlayedAt ?: Long.MIN_VALUE
-                        val rightPlayed = stats[right.id]?.lastPlayedAt ?: right.lastPlayedAt ?: Long.MIN_VALUE
+                        val leftPlayed = lastPlayed(left)
+                        val rightPlayed = lastPlayed(right)
                         val played = leftPlayed.compareTo(rightPlayed)
                         if (played != 0) played else left.title.lowercase().compareTo(right.title.lowercase())
                     }

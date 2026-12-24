@@ -3,6 +3,19 @@ package digital.anchorstudio.soundprint
 import org.junit.Test
 
 class ClapScanWorkflowTest {
+    @Test fun pauseFlagAloneDoesNotCreateAResumableScan() {
+        val fresh = ClapLibraryScanState(stage = "Paused", total = 12, pending = 12)
+        check(!fresh.canResume && !fresh.canAutoStart)
+        check(fresh.copy(scanStartedAt = 1L).canResume)
+        val previous = fresh.copy(completed = 1, pending = 11, lastScanAt = 50L, scanStartedAt = 40L)
+        check(!previous.canResume)
+        check(previous.copy(scanStartedAt = 60L).canResume)
+        check(!previous.copy(scanStartedAt = 60L, modelDownloadRequired = true).canResume)
+        check(!previous.copy(scanStartedAt = 60L, stage = "New music").canResume)
+        val settled = fresh.copy(completed = 12, pending = 0)
+        check(!settled.canResume && settled.ready)
+    }
+
     @Test fun emptyAndCachedLibrariesNeverRequestDownloads() {
         check(clapScanAction(0, 0, false, false, false) == ClapScanAction.EMPTY)
         check(clapScanAction(1001, 0, false, false, false) == ClapScanAction.FINISHED)
