@@ -354,7 +354,7 @@ fun SoundprintPlaylistsScreen(
                                 )
                             }
                             Button(
-                                onClick = { editingId = null; draft = freshSmartPlaylist(); editorOpen = true },
+                                onClick = { if (SoundprintProGate.require("Smart playlists")) { editingId = null; draft = freshSmartPlaylist(); editorOpen = true } },
                                 modifier = Modifier.height(36.dp),
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
@@ -363,7 +363,7 @@ fun SoundprintPlaylistsScreen(
                                 ),
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                             ) {
-                                SoundprintIcon(SoundprintIcons.Plus, null, modifier = Modifier.size(14.dp))
+                                if (hasPro) SoundprintIcon(SoundprintIcons.Plus, null, modifier = Modifier.size(14.dp)) else ProFeatureBadge()
                                 Spacer(Modifier.width(4.dp))
                                 Text("New smart playlist", fontSize = 12.sp, maxLines = 1, softWrap = false)
                             }
@@ -391,6 +391,7 @@ fun SoundprintPlaylistsScreen(
                                         Text("$count songs", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
+                                ProFeatureBadge()
                                 if (rule.preset) {
                                     Text("PRESET", fontSize = 9.sp, letterSpacing = 0.7.sp, fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
@@ -430,7 +431,7 @@ fun SoundprintPlaylistsScreen(
                                                 confirmSaveSmartPlaylist = true
                                             }
                                         }
-                                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal) {
+                                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu") {
                                             ruleMenuExpanded = false
                                             onSelectedSmartIdChange(rule.id)
                                             onSelectedSmartIntelligenceChange(true)
@@ -525,25 +526,28 @@ fun SoundprintPlaylistsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             matchingSmartPlaylists.forEach { smart ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { if (hasPro) onSelectedSmartIdChange(smart.id) else proAccess.onOpenPro() }
-                                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        Modifier.size(40.dp).clip(RoundedCornerShape(11.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentAlignment = Alignment.Center
+                                ProFeatureGate(Modifier.fillMaxWidth(), featureKey = "smart_playlist_search") {
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { if (hasPro) onSelectedSmartIdChange(smart.id) else proAccess.onOpenPro() }
+                                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                                        Box(
+                                            Modifier.size(40.dp).clip(RoundedCornerShape(11.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            SoundprintIcon(SoundprintIcons.ListMusic, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                                        }
+                                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                            Text(smart.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${current?.smartResults?.get(smart.id)?.size ?: 0} songs · Smart playlist", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        ProFeatureBadge()
+                                        SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                                     }
-                                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                        Text(smart.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${current?.smartResults?.get(smart.id)?.size ?: 0} songs · Smart playlist", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -667,7 +671,7 @@ fun SoundprintPlaylistsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Playlist name") }, placeholder = { Text("e.g. Gym rotation") }, colors = soundprintOutlinedFieldColors())
                     Text("PLAYBACK STYLE", fontSize = 10.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    NativeChoice(newPlaylistStyle, listOf("custom" to "No preset", "workout" to "Workout · Bass + energy", "party" to "Party · High energy", "chill" to "Chill · Smooth", "focus" to "Focus · Consistent level", "night-drive" to "Night drive", "sleep" to "Sleep · Gentle")) { style -> if (style == "custom" || proAccess.entitled) newPlaylistStyle = style else proAccess.onOpenPro() }
+                    NativeChoice(newPlaylistStyle, listOf("custom" to "No preset", "workout" to "Workout · Bass + energy", "party" to "Party · High energy", "chill" to "Chill · Smooth", "focus" to "Focus · Consistent level", "night-drive" to "Night drive", "sleep" to "Sleep · Gentle"), paidPresets = true) { style -> if (style == "custom" || proAccess.entitled) newPlaylistStyle = style else proAccess.onOpenPro() }
                     Text("You can change or disable Playlist Intelligence at any time from the playlist.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -907,7 +911,7 @@ private fun PlaylistDetailNative(
                         onDismissRequest = { playlistMenuExpanded = false },
                         width = 238.dp
                     ) {
-                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal) {
+                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu") {
                             playlistMenuExpanded = false
                             intelligenceOpen = true
                         }
@@ -1028,7 +1032,7 @@ private fun PlaylistDetailNative(
             }
         }
     }
-    if (intelligenceOpen) {
+    if (intelligenceOpen && proAccess.entitled) {
         ProFeatureGate(Modifier, featureKey = "playlist_intelligence") {
             SoundprintTab(
                 title = "Playlist Intelligence",
@@ -1484,7 +1488,7 @@ private fun SmartPlaylistDetailNative(
                         onDismissRequest = { menuExpanded = false },
                         width = 238.dp
                     ) {
-                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal) {
+                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu") {
                             menuExpanded = false
                             intelligenceOpen = true
                         }
@@ -1559,7 +1563,7 @@ private fun SmartPlaylistDetailNative(
             }
         }
     }
-    if (intelligenceOpen && (isRule || defaultPreset != null)) {
+    if (intelligenceOpen && proAccess.entitled && (isRule || defaultPreset != null)) {
         ProFeatureGate(Modifier, featureKey = "playlist_intelligence") {
             SoundprintTab(
                 title = "Playlist Intelligence",
@@ -1915,7 +1919,7 @@ private fun SmartPlaylistEditorDialog(
 }
 
 @Composable
-private fun NativeChoice(value: String, options: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+private fun NativeChoice(value: String, options: List<Pair<String, String>>, paidPresets: Boolean = false, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val label = options.firstOrNull { it.first == value }?.second ?: value
     Box {
@@ -1926,7 +1930,14 @@ private fun NativeChoice(value: String, options: List<Pair<String, String>>, onS
             SoundprintDropdownArrow(expanded)
         }
         SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (key, text) -> DropdownMenuItem(text = { Text(text, fontSize = 12.sp) }, onClick = { onSelect(key); expanded = false }) }
+            options.forEach { (key, text) ->
+                if (paidPresets) {
+                    SoundprintMenuItem(text, proKey = if (key == "custom") null else "playlist_style:$key") {
+                        expanded = false
+                        onSelect(key)
+                    }
+                } else DropdownMenuItem(text = { Text(text, fontSize = 12.sp) }, onClick = { onSelect(key); expanded = false })
+            }
         }
     }
 }

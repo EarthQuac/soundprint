@@ -1053,14 +1053,15 @@ fun SoundprintLyricsPanel(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                             ) { Text("Change match", fontSize = 11.sp, fontWeight = FontWeight.Medium) }
                         }
-                        if (lines.isNotEmpty() && SoundprintProGate.hasPro) {
+                        if (lines.isNotEmpty()) {
                             ProFeatureGate(Modifier, featureKey = "lyrics_karaoke_action") {
                                 IconButton(
                                     onClick = { if (SoundprintProGate.require("Synced lyrics & karaoke")) openKaraoke() },
                                     enabled = !karaokeLoading,
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    if (karaokeLoading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.8.dp)
+                                    if (!SoundprintProGate.hasPro) ProFeatureBadge()
+                                    else if (karaokeLoading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 1.8.dp)
                                     else SoundprintIcon(
                                         SoundprintIcons.Maximize, "Karaoke mode",
                                         tint = MaterialTheme.colorScheme.primary,

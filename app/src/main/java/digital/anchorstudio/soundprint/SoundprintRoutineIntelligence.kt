@@ -136,9 +136,13 @@ internal fun deriveRoutineObservations(
     return learner.result()
 }
 
+// Local timing evidence only. A later scan reclassifies the original history;
+// this value must never be ranked as a mood or uploaded.
+internal const val TIMING_ONLY = "local_timing_only"
+
 /** The mood the listener reliably plays around [currentHour] (+/- 1h), if the evidence is strong. */
 internal fun routineMoodForHour(observations: List<RoutineObservation>, currentHour: Int): String? {
-    val window = observations.filter { routineHourDistance(it.hour, currentHour) <= 1 }
+    val window = observations.filter { it.moodId != TIMING_ONLY && routineHourDistance(it.hour, currentHour) <= 1 }
     val total = window.sumOf { it.sessions }
     if (total <= 0) return null
     val ranked = window.groupBy { it.moodId }.mapValues { (_, items) ->
@@ -211,6 +215,17 @@ internal object SoundprintRoutineStore {
     fun local(context: Context) = read(context, KEY_LOCAL)
     fun owned(context: Context) = read(context, KEY_OWNED)
     fun remote(context: Context) = read(context, KEY_REMOTE)
+    // Returns null when an in-flight scan lost permission to publish.
+    fun publishLearning(
+        context: Context, expectedGeneration: Long, owner: String?,
+        local: RoutineObservationAccumulator, owned: RoutineObservationAccumulator?
+    ): Boolean? = synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+        if (expectedGeneration != generation || owner != ListeningStatsSync.activeAccountId(context) ||
+            !SoundprintListeningPreferences.canLearnRoutines(context)) return@synchronized null
+        replaceLocal(context, local.result())
+        replaceOwned(context, owned?.result().orEmpty().filterNot { it.moodId == TIMING_ONLY })
+    }
+
     fun replaceLocal(context: Context, observations: List<RoutineObservation>) = replace(context, KEY_LOCAL, observations)
     fun replaceOwned(context: Context, observations: List<RoutineObservation>) = replace(context, KEY_OWNED, observations)
     fun replaceRemote(context: Context, observations: List<RoutineObservation>) = replace(context, KEY_REMOTE, observations)

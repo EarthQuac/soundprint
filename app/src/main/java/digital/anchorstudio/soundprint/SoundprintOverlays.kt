@@ -44,6 +44,7 @@ internal fun SoundprintMenuItem(
     iconContent: (@Composable () -> Unit)? = null,
     destructive: Boolean = false,
     enabled: Boolean = true,
+    proKey: String? = null,
     onClick: () -> Unit
 ) {
     val tint = when {
@@ -51,29 +52,33 @@ internal fun SoundprintMenuItem(
         enabled -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Start
-    ) {
-        if (iconContent != null) {
-            iconContent()
-            Spacer(Modifier.width(12.dp))
-        } else if (icon != null) {
-            SoundprintIcon(icon, null, modifier = Modifier.size(18.dp), tint = tint)
-            Spacer(Modifier.width(12.dp))
+    ProFeatureGate(enabled = proKey != null, featureKey = proKey.orEmpty()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(enabled = enabled, onClick = { if (proKey == null || SoundprintProGate.require(label)) onClick() })
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Start
+        ) {
+            if (iconContent != null) {
+                iconContent()
+                Spacer(Modifier.width(12.dp))
+            } else if (icon != null) {
+                SoundprintIcon(icon, null, modifier = Modifier.size(18.dp), tint = tint)
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(
+                text = label,
+                modifier = Modifier.weight(1f, fill = false),
+                color = tint,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = 2
+            )
+            if (proKey != null) ProFeatureBadge()
         }
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            maxLines = 2
-        )
     }
 }
 

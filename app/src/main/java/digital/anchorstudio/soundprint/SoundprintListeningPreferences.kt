@@ -43,6 +43,8 @@ internal object SoundprintListeningPreferences {
     fun routineLearningEnabled(context: Context): Boolean =
         preferences(context).getBoolean(KEY_ROUTINE_LEARNING_ENABLED, true)
 
+    fun canLearnRoutines(context: Context): Boolean = historyEnabled(context) && routineLearningEnabled(context)
+
     fun routineRecommendationsEnabled(context: Context): Boolean =
         preferences(context).getBoolean(KEY_ROUTINE_RECOMMENDATIONS_ENABLED, true)
 

@@ -92,6 +92,34 @@ class SoundprintIntelligenceStoreTest {
             .commit()
     }
 
+    @Test fun freeLearningPersistsWithoutNudgesAndRejectsStaleScans() {
+        val prefs = SoundprintListeningPreferences.preferences(context)
+        prefs.edit().putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, true)
+            .putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, false)
+            .putBoolean(SoundprintListeningPreferences.KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED, false).commit()
+        val now = System.currentTimeMillis()
+        val local = RoutineObservationAccumulator(now)
+        local.accept(LibraryHistoryEvent(1L, "track", HistoryEventType.LISTEN, now, 45_000L, 180_000L), "focus")
+        val store = SoundprintRoutineStore
+        store.clearAll(context)
+        val generation = store.generation
+        assertTrue(store.publishLearning(context, generation, null, local, null) != null)
+        assertTrue(store.local(context).single().moodId == "focus")
+        assertTrue(store.owned(context).isEmpty())
+        SoundprintTimeAwareIntelligence.clearPrivateRecommendations(context)
+        assertTrue(store.local(context).size == 1)
+        assertTrue(store.publishLearning(context, generation, "other-account", local, null) == null)
+        prefs.edit().putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, false).commit()
+        assertTrue(store.publishLearning(context, generation, null, local, null) == null)
+        prefs.edit().putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, true)
+            .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, false).commit()
+        assertTrue(store.publishLearning(context, generation, null, local, null) == null)
+        store.clearAll(context)
+        prefs.edit().putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, true).commit()
+        assertTrue(store.publishLearning(context, generation, null, local, null) == null)
+        assertTrue(store.local(context).isEmpty())
+    }
+
     private fun recommendation(source: String) = SoundprintPrivateRecommendation(
         id = java.util.UUID.randomUUID().toString(),
         title = "Focus Mix",

@@ -1322,14 +1322,14 @@ private fun finishedImportProgress(output: androidx.work.Data) = SoundprintImpor
     finished = true
 )
 
-private data class TabItem(val label: String, val icon: Int)
+private data class TabItem(val label: String, val icon: Int, val proFeature: Boolean = false)
 
 private val tabs = listOf(
     TabItem("Home", SoundprintIcons.House),
     TabItem("Songs", SoundprintIcons.EighthNotes),
     TabItem("Albums", SoundprintIcons.Disc3),
     TabItem("Playlists", SoundprintIcons.ListMusic),
-    TabItem("Discover", SoundprintIcons.AudioLines)
+    TabItem("Discover", SoundprintIcons.AudioLines, proFeature = true)
 )
 
 @Composable
@@ -1450,6 +1450,9 @@ private fun SoundprintApp(
     )
 
     fun enforceFreeTierRestrictions() {
+        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            SoundprintTimeAwareIntelligence.clearPrivateRecommendations(appContext)
+        }
         disableProPlaybackOptions(appContext)
         if (selectedPalette != "Amber" && selectedPalette != "Lavender") onPaletteChange("Lavender")
         if (folderWatchEnabled) onToggleFolderWatch(false)
@@ -2154,10 +2157,13 @@ private fun SoundprintApp(
                                         if (!settingsOpen && !statsOpen && selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                                         else Color.Transparent
                                     )
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = if (item.proFeature) 6.dp else 16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                SoundprintIcon(item.icon, contentDescription = item.label, modifier = Modifier.size(20.dp), tint = if (!settingsOpen && !statsOpen && selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    SoundprintIcon(item.icon, contentDescription = item.label, modifier = Modifier.size(20.dp), tint = if (!settingsOpen && !statsOpen && selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (item.proFeature) ProFeatureBadge()
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
@@ -4035,6 +4041,11 @@ private fun SettingsScreen(
         settingRequesters[target]?.bringIntoView()
         pendingSettingNavigation = null
     }
+    val paidSettings = remember {
+        setOf("gapless", "loudness", "crossfade", "lyrics-autofill", "mood-scan",
+            "routine-recommendations", "recommendation-notifications", "routine-lead-time",
+            "auto-add", "folder-watch", "custom-artwork")
+    }
     val settingSearchEntries = listOf(
         Triple("Theme", "theme", "appearance light dark system"),
         Triple("Colour palette", "palette", "appearance colors colours amber blue emerald mono lavender purple aurora teal turquoise sakura rose pink cherry blossom vesper aubergine citron lime"),
@@ -4050,7 +4061,7 @@ private fun SettingsScreen(
         Triple("Automatic playlists", "automatic-playlists", "smart playlist rules automatic refresh updates pause"),
         Triple("Background activity", "background-activity", "disable background scans folder watch auto add automation"),
         Triple("Music rediscovery", "rediscovery", "rediscover forgotten songs old music not listened to in a while home banner offline"),
-        Triple("Learn my listening routines", "routine-learning", "personal intelligence routine learning listening habits pro"),
+        Triple("Learn my listening routines", "routine-learning", "personal intelligence routine learning listening habits"),
         Triple("Routine recommendations", "routine-recommendations", "personal intelligence personalised recommendations routine patterns pro"),
         Triple("Recommendation notifications", "recommendation-notifications", "personal intelligence proactive alerts notifications pro"),
         Triple("Suggestion lead time", "routine-lead-time", "personal intelligence activity routine minutes before suggestion notification"),
@@ -4099,10 +4110,12 @@ private fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(label, Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                if (key in paidSettings) ProFeatureBadge(Modifier.padding(end = 4.dp))
                                 Text(
                                     when (key) {
                                         "theme", "palette" -> "Appearance"
                                         "gapless", "fade", "loudness", "crossfade" -> "Audio"
+                                        "lyrics-autofill" -> "Lyrics"
                                         "mood-scan" -> "Music intelligence"
                                         "history-enabled", "music-recommendations", "playlist-recommendations", "automatic-playlists", "background-activity", "rediscovery" -> "Listening & personalization"
                                         "routine-learning", "routine-recommendations", "recommendation-notifications", "routine-lead-time" -> "Personal Intelligence"
@@ -4310,6 +4323,7 @@ private fun SettingsScreen(
                             if (!enabled) SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
                         }
                         ListeningStatsSync.onHistoryPreferenceChanged(settingsContext, enabled)
+                        SoundprintTimeAwareIntelligence.schedule(settingsContext)
                     }
                     SettingsToggleRow(
                         "Music recommendations",
@@ -4322,10 +4336,10 @@ private fun SettingsScreen(
                             listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, enabled).commit()
                             if (!enabled) SoundprintTimeAwareIntelligence.clearPrivateRecommendations(settingsContext)
                         }
+                        SoundprintTimeAwareIntelligence.schedule(settingsContext)
                         if (!enabled) {
                             scanner.pause()
                         } else {
-                            SoundprintTimeAwareIntelligence.schedule(settingsContext)
                             if (backgroundActivityEnabled && scanner.autoScanEnabled()) scanner.startScan()
                         }
                     }
@@ -4375,12 +4389,11 @@ private fun SettingsScreen(
                 SettingsSection("PERSONAL INTELLIGENCE") {
                     SettingsToggleRow(
                         "Learn my listening routines",
-                        "Let SoundPrint recognise recurring listening patterns from your listening history. This does not change your separate listening-history setting.",
-                        SoundprintProGate.hasPro && routineLearningEnabled,
-                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-learning")),
-                        proFeature = true
+                        "Learn listening times on this device while listening history is on. Pro can use these patterns for recommendations. Turning learning off forgets learned routines.",
+                        routineLearningEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-learning"))
                     ) { enabled ->
-                        if (SoundprintProGate.require("Personal Intelligence")) {
+                        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
                             routineLearningEnabled = enabled
                             listeningPreferences.edit()
                                 .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, enabled)
@@ -4388,10 +4401,10 @@ private fun SettingsScreen(
                             if (!enabled) {
                                 SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
                                 RoutineIntelligenceSync.forgetEverything(settingsContext)
-                            } else {
-                                SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                            } else if (SoundprintProGate.hasVerifiedProAccess()) {
                                 RoutineIntelligenceSync.enqueueSync(settingsContext)
                             }
+                            SoundprintTimeAwareIntelligence.schedule(settingsContext)
                         }
                     }
                     SettingsToggleRow(
@@ -4402,12 +4415,14 @@ private fun SettingsScreen(
                         proFeature = true
                     ) { enabled ->
                         if (SoundprintProGate.require("Personal Intelligence")) {
-                            routineRecommendationsEnabled = enabled
-                            listeningPreferences.edit()
-                                .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_RECOMMENDATIONS_ENABLED, enabled)
-                                .apply()
-                            if (!enabled) SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
-                            else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                            synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+                                routineRecommendationsEnabled = enabled
+                                listeningPreferences.edit()
+                                    .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_RECOMMENDATIONS_ENABLED, enabled)
+                                    .apply()
+                                if (!enabled) SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
+                                else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                            }
                         }
                     }
                     SettingsToggleRow(
@@ -4418,12 +4433,14 @@ private fun SettingsScreen(
                         proFeature = true
                     ) { enabled ->
                         if (SoundprintProGate.require("Personal Intelligence")) {
-                            recommendationNotificationsEnabled = enabled
-                            listeningPreferences.edit()
-                                .putBoolean(SoundprintListeningPreferences.KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED, enabled)
-                                .apply()
-                            if (!enabled) SoundprintTimeAwareIntelligence.cancelPendingNotification(settingsContext)
-                            else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                            synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+                                recommendationNotificationsEnabled = enabled
+                                listeningPreferences.edit()
+                                    .putBoolean(SoundprintListeningPreferences.KEY_RECOMMENDATION_NOTIFICATIONS_ENABLED, enabled)
+                                    .apply()
+                                if (!enabled) SoundprintTimeAwareIntelligence.cancelPendingNotification(settingsContext)
+                                else SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                            }
                         }
                     }
                     SettingsValueRow(
@@ -4504,10 +4521,13 @@ private fun SettingsScreen(
                             "Scan entire library in background",
                             "Build offline mood profiles for personalized Discover recommendations",
                             backgroundMoodScan,
-                            modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("mood-scan"))
+                            modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("mood-scan")),
+                            proFeature = true
                         ) { enabled ->
-                            backgroundMoodScan = enabled
-                            scanner.setAutoScanEnabled(enabled)
+                            if (!enabled || SoundprintProGate.require("Discover music for your mood")) {
+                                backgroundMoodScan = enabled
+                                scanner.setAutoScanEnabled(enabled)
+                            }
                         }
                         ClapScanProgress(scanner, scanState)
                     } else {
@@ -4742,7 +4762,7 @@ private fun SettingsToggleRow(label: String, description: String, checked: Boole
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, lineHeight = 18.sp)
+                        Text(label, Modifier.weight(1f, fill = false), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, lineHeight = 18.sp)
                         if (proFeature) ProFeatureBadge()
                     }
                     Text(description, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -4782,11 +4802,11 @@ private fun FolderAutoWatchSettingsRow(
                         if (lastScan > 0L) " · Last scan ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(lastScan))}" else " · Not scanned yet"
                     Text(detail, modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (folderName.isNullOrBlank()) TextButton(onClick = onChoose) { Text("Choose", fontSize = 12.sp) }
+                if (folderName.isNullOrBlank()) TextButton(onClick = onChoose) { ProFeatureBadge(); Text("Choose", fontSize = 12.sp) }
                 else Column(horizontalAlignment = Alignment.End) {
                     Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                        TextButton(onClick = onScan) { Text("Scan", fontSize = 10.sp) }
-                        TextButton(onClick = { onToggle(!enabled) }) { Text(if (enabled) "Pause" else "Resume", fontSize = 10.sp) }
+                        TextButton(onClick = onScan) { ProFeatureBadge(); Text("Scan", fontSize = 10.sp) }
+                        TextButton(onClick = { onToggle(!enabled) }) { ProFeatureBadge(); Text(if (enabled) "Pause" else "Resume", fontSize = 10.sp) }
                     }
                     TextButton(onClick = onForget) { Text("Forget folder", fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
                 }
@@ -4837,7 +4857,7 @@ private fun SettingsActionRow(
             Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, lineHeight = 18.sp)
+                        Text(label, Modifier.weight(1f, fill = false), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, lineHeight = 18.sp)
                         if (proFeature) ProFeatureBadge()
                     }
                     Text(description, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -4863,7 +4883,7 @@ private fun SettingsValueRow(
             if (controlBelow) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(label, Modifier.weight(1f, fill = false), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                         if (proFeature) ProFeatureBadge()
                     }
                     Text(description, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -4874,7 +4894,7 @@ private fun SettingsValueRow(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(label, Modifier.weight(1f, fill = false), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             if (proFeature) ProFeatureBadge()
                         }
                         Text(description, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

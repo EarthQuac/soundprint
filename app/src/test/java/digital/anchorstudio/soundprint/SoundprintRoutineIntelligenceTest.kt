@@ -26,6 +26,20 @@ class SoundprintRoutineIntelligenceTest {
     }
 
     @Test
+    fun timingEvidenceNeverInventsAMoodAndHistoryCanBeReclassified() {
+        val events = (1..4).map { day ->
+            LibraryHistoryEvent(0L, "song", HistoryEventType.LISTEN,
+                (20_000L + day) * dayMs + 16 * 3_600_000L, 40_000L, 180_000L)
+        }
+        val now = 20_005L * dayMs
+        val timing = deriveRoutineObservations(events, { TIMING_ONLY }, now, zone = utc)
+        assertEquals(4, timing.size)
+        assertNull(routineMoodForHour(timing, 16))
+        val classified = deriveRoutineObservations(events, { "work_out" }, now, zone = utc)
+        assertEquals("work_out", routineMoodForHour(classified + timing, 16))
+    }
+
+    @Test
     fun ignoresWeakEvidence() {
         val twoDays = listOf(obs(20_001, "work_out", 965, 2), obs(20_002, "work_out", 966, 2))
         assertNull(routineMoodForHour(twoDays, 16))

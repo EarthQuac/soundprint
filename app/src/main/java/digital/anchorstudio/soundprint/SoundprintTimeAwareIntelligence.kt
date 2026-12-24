@@ -289,7 +289,7 @@ internal object SoundprintTimeAwareIntelligence {
     fun schedule(context: Context) {
         val app = context.applicationContext
         val workManager = WorkManager.getInstance(app)
-        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
+        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app) && !SoundprintListeningPreferences.canLearnRoutines(app)) {
             workManager.cancelUniqueWork(PERIODIC_WORK)
             workManager.cancelUniqueWork(EVALUATION_WORK)
             return
@@ -359,33 +359,25 @@ class SoundprintIntelligenceWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext
         val prefs = SoundprintIntelligenceStore.preferences(app)
-        try {
-            if (!resolveIntelligenceAccess(app)) return Result.success()
+        val learningEnabled = SoundprintListeningPreferences.canLearnRoutines(app)
+        val owner = ListeningStatsSync.activeAccountId(app)
+        val generation = SoundprintRoutineStore.generation
+        val pro = try {
+            resolveIntelligenceAccess(app)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            return SyncWork.failure("IntelligenceWorker", runAttemptCount, error)
+            if (!learningEnabled) return SyncWork.failure("IntelligenceWorker", runAttemptCount, error)
+            false // Offline learning does not depend on a server response.
         }
         val account = SoundprintProGate.cachedAccountId
-        if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
-            SoundprintTimeAwareIntelligence.clearPrivateRecommendations(app)
-            return Result.success()
-        }
-
-        val queue = PlaybackQueueStore(app).read()
-        val queueAge = System.currentTimeMillis() - queue.savedAtMs
-        if (queue.wasPlaying && queue.savedAtMs > 0L && queueAge < PLAYBACK_ACTIVE_GRACE_MS) return Result.success()
-
-        val foregroundAtStart = isAppForeground(app)
-        val notificationsEnabled = SoundprintListeningPreferences.recommendationNotificationsEnabled(app)
-        if (!foregroundAtStart && notificationsEnabled) {
-            ensureNotificationChannel(app)
-            if (!canPostSystemNotification(app)) return Result.success()
-        }
-
         val now = System.currentTimeMillis()
         val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(now))
-        if (shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)) return Result.success()
+
+        val canSuggest = pro && SoundprintListeningPreferences.musicRecommendationsEnabled(app) &&
+            SoundprintListeningPreferences.recommendationNotificationsEnabled(app) &&
+            !shouldThrottleIntelligenceNudge(prefs.getLong("last_nudge_at", 0L), now, prefs.getString("last_nudge_day", null), day)
+        if (!learningEnabled && !canSuggest) return Result.success()
         val forceEvaluation = inputData.getBoolean(SoundprintTimeAwareIntelligence.INPUT_FORCE_EVALUATION, false)
         if (!shouldRunIntelligenceEvaluation(prefs.getLong("last_evaluation_at", 0L), now, forceEvaluation)) return Result.success()
         fun noRecommendation(): Result {
@@ -397,35 +389,35 @@ class SoundprintIntelligenceWorker(
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = now
         val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
-        val learningEnabled = SoundprintListeningPreferences.historyEnabled(app) &&
-            SoundprintListeningPreferences.routineLearningEnabled(app)
         val routineEnabled = learningEnabled && SoundprintListeningPreferences.routineRecommendationsEnabled(app)
-        val owner = ListeningStatsSync.activeAccountId(app)
-        val generation = SoundprintRoutineStore.generation
         val local = if (learningEnabled) RoutineObservationAccumulator(now) else null
         val owned = if (learningEnabled && owner != null) RoutineObservationAccumulator(now, owner) else null
-        val rankings = SoundprintMood.entries.associateWith { RecommendationRanking() }
-        val hasProfiles = SoundprintLimits.withScanWorker {
-            collectMatches(manager, rankings, local, owned, now)
+        val rankings = if (canSuggest) SoundprintMood.entries.associateWith { RecommendationRanking() } else emptyMap()
+        val hasCandidates = SoundprintLimits.withScanWorker {
+            collectMatches(manager, rankings, local, owned, owner, now)
         }
         currentCoroutineContext().ensureActive()
-        if (!hasProfiles) return noRecommendation()
+        if (!hasCandidates) return noRecommendation()
         // Never republish stale observations after a reset, account switch or privacy change.
         val routineObservations = if (local != null) {
             synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
-                if (generation != SoundprintRoutineStore.generation ||
-                    owner != ListeningStatsSync.activeAccountId(app) ||
-                    !SoundprintListeningPreferences.historyEnabled(app) ||
-                    !SoundprintListeningPreferences.routineLearningEnabled(app) ||
-                    !SoundprintListeningPreferences.musicRecommendationsEnabled(app) ||
-                    !SoundprintProGate.hasPro) return noRecommendation()
-                SoundprintRoutineStore.replaceLocal(app, local.result())
-                val changed = SoundprintRoutineStore.replaceOwned(app, owned?.result().orEmpty())
+                val changed = SoundprintRoutineStore.publishLearning(app, generation, owner, local, owned)
+                    ?: return noRecommendation()
+                if (!pro || !SoundprintProGate.hasVerifiedProAccess() ||
+                    account != SoundprintProGate.cachedAccountId || account != owner) return noRecommendation()
                 if (changed) RoutineIntelligenceSync.enqueueSync(app) else RoutineIntelligenceSync.enqueueSyncIfStale(app)
-                SoundprintRoutineStore.effective(app, now)
+                if (!canSuggest || !routineEnabled) emptyList() else SoundprintRoutineStore.effective(app, now)
             }
         } else {
             emptyList()
+        }
+        if (!canSuggest || !SoundprintProGate.hasVerifiedProAccess() ||
+            account != SoundprintProGate.cachedAccountId) return noRecommendation()
+        val queue = PlaybackQueueStore(app).read()
+        if (queue.wasPlaying && queue.savedAtMs > 0L && now - queue.savedAtMs < PLAYBACK_ACTIVE_GRACE_MS) return noRecommendation()
+        if (!isAppForeground(app)) {
+            ensureNotificationChannel(app)
+            if (!canPostSystemNotification(app)) return noRecommendation()
         }
         val routineCandidate = if (routineEnabled) learnedRoutineMood(routineObservations, currentHour) else null
         val routine = routineCandidate?.takeIf { candidate ->
@@ -550,15 +542,16 @@ class SoundprintIntelligenceWorker(
         rankings: Map<SoundprintMood, RecommendationRanking>,
         local: RoutineObservationAccumulator?,
         owned: RoutineObservationAccumulator?,
+        ownerId: String?,
         now: Long
     ): Boolean {
         val corrections = readMoodCorrections(applicationContext)
         var afterId: String? = null
-        var hasProfiles = false
+        var hasCandidates = false
         while (true) {
             currentCoroutineContext().ensureActive()
             val page = manager.trackPage(afterId)
-            if (page.isEmpty()) return hasProfiles
+            if (page.isEmpty()) return hasCandidates
             afterId = page.last().id
             val tracks = page.filter { it.uri.isNotBlank() }
             val profiles = manager.clapMoodProfiles(tracks)
@@ -566,12 +559,12 @@ class SoundprintIntelligenceWorker(
             for (track in tracks) {
                 val profile = profiles[track.id]
                 val correction = corrections[track.id]
-                if (profile == null && correction == null) continue
-                hasProfiles = true
+                if (local == null && profile == null && correction == null) continue
+                hasCandidates = true
                 rankings.forEach { (mood, ranking) ->
                     clapMoodMatchScore(profile, correction, mood.id)?.let { ranking.offer(track, it) }
                 }
-                if (local != null) moodIdForTrack(track.id, profiles, corrections)?.let { moods[track.id] = it }
+                if (local != null) moods[track.id] = moodIdForTrack(track.id, profiles, corrections) ?: TIMING_ONLY
             }
             if (local == null || moods.isEmpty()) continue
             val ids = moods.keys.toList()
@@ -582,8 +575,8 @@ class SoundprintIntelligenceWorker(
                 if (rows.isEmpty()) break
                 rows.forEach { row ->
                     val mood = moods.getValue(row.trackId)
-                    local.accept(row, mood)
-                    owned?.accept(row, mood)
+                    if (row.ownerUserId == null || row.ownerUserId == ownerId) local.accept(row, mood)
+                    if (mood != TIMING_ONLY) owned?.accept(row, mood)
                 }
                 afterEvent = rows.last()
             }

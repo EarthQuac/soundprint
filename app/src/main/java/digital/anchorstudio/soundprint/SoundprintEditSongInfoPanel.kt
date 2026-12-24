@@ -171,7 +171,7 @@ internal fun SoundprintEditSongInfoPanel(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(17.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            onClick = { if (!busy) showArtworkPicker = true }
+                            onClick = { if (!busy && SoundprintProGate.require("Custom artwork")) showArtworkPicker = true }
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -194,10 +194,11 @@ internal fun SoundprintEditSongInfoPanel(
                                 }
                                 OutlinedButton(
                                     enabled = !busy,
-                                    onClick = { showArtworkPicker = true },
+                                    onClick = { if (SoundprintProGate.require("Custom artwork")) showArtworkPicker = true },
                                     shape = RoundedCornerShape(50),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                                 ) {
+                                    ProFeatureBadge()
                                     Text("Change", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
