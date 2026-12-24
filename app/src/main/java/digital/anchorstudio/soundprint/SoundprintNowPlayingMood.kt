@@ -128,8 +128,23 @@ fun SoundprintNowPlayingMoodSection(
     var profiledTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var corrections by remember { mutableStateOf(emptyMap<String, String>()) }
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
+    var loadedMoodId by remember { mutableStateOf<String?>(null) }
+    var requestScan by remember { mutableStateOf(false) }
     var moodStatus by remember { mutableStateOf<String?>(null) }
     var showSongStatuses by remember { mutableStateOf(false) }
+
+    val entitled = SoundprintProGate.hasPro
+    var moduleReady by remember(scanner) { mutableStateOf<Boolean?>(null) }
+    val checkingModule = scan.running && scan.step == ClapScanStep.MODEL
+    LaunchedEffect(scanner, expanded, checkingModule, scan.running, scan.stage == "Error", scan.modelDownloadRequired, entitled) {
+        if ((!expanded && selectedMood == null) || !entitled) return@LaunchedEffect
+        moduleReady = when {
+            checkingModule -> moduleReady?.takeIf { it && !scan.downloadingModel }
+            scan.modelDownloadRequired || (scan.stage == "Error" && scan.step == ClapScanStep.MODEL) -> false
+            else -> scanner.validatedModelInstalled()
+        }
+    }
+    val usable = entitled && moduleReady == true && !scan.downloadingModel && !scan.modelDownloadRequired
 
     LaunchedEffect(scanner) {
         scanner.refreshSummary()
@@ -140,8 +155,8 @@ fun SoundprintNowPlayingMoodSection(
     // library-sized map of every profile. These are the same current CLAP2 profiles used by Discover.
     val revision by library.metadataRevision.collectAsState()
     LaunchedEffect(library, scanner, selectedMood?.id, musicRecommendationsEnabled, revision,
-        scan.running, scan.lastScanAt, scan.moodRevision, expanded) {
-        if (!musicRecommendationsEnabled || (!expanded && selectedMood == null)) return@LaunchedEffect
+        scan.running, scan.lastScanAt, scan.moodRevision, expanded, usable) {
+        if (!usable || !musicRecommendationsEnabled || (!expanded && selectedMood == null)) return@LaunchedEffect
         val selectedMoodId = selectedMood?.clapMoodId
         do {
             val snapshot = withContext(Dispatchers.IO) {
@@ -190,23 +205,36 @@ fun SoundprintNowPlayingMoodSection(
             profiledTrackIds = snapshot.profiledTrackIds
             corrections = snapshot.corrections
             recommendations = snapshot.recommendations
+            loadedMoodId = selectedMoodId
             if (scan.running) delay(1400L)
         } while (scan.running)
     }
     val queueRecommendations = recommendations.filter { it.first.id != currentTrackId }
     val recommendationIds = queueRecommendations.map { it.first.id }
 
-    LaunchedEffect(musicRecommendationsEnabled) {
-        if (!musicRecommendationsEnabled) {
+    LaunchedEffect(musicRecommendationsEnabled, entitled) {
+        if (!musicRecommendationsEnabled || !entitled) {
             expanded = false
             selectedMood = null
+            requestScan = false
+            moduleReady = null
+        }
+    }
+
+    // The library summary can finish after a tap. Consume the request only once,
+    // so later progress, failures and explicit pauses cannot restart the worker.
+    LaunchedEffect(requestScan, usable, scan.pending, scan.total, scan.running, scan.ready) {
+        if (!requestScan || !usable) return@LaunchedEffect
+        if (scan.running || scan.ready || scan.total > 0) {
+            requestScan = false
+            if (!scan.running && scan.pending > 0) scanner.startScan()
         }
     }
 
     // Selecting a mood replaces the upcoming queue instead of silently leaving
     // tracks from the previously selected mood mixed in. The current song stays put.
-    LaunchedEffect(musicRecommendationsEnabled, selectedMood?.id, recommendationIds) {
-        if (musicRecommendationsEnabled && selectedMood != null) {
+    LaunchedEffect(musicRecommendationsEnabled, selectedMood?.id, recommendationIds, usable, loadedMoodId) {
+        if (usable && musicRecommendationsEnabled && selectedMood != null && loadedMoodId == selectedMood?.id) {
             // The player service can still be connecting when a mood is tapped.
             // Wait for its MediaController instead of dropping the first queue update.
             var attempts = 0
@@ -214,28 +242,29 @@ fun SoundprintNowPlayingMoodSection(
                 delay(100L)
                 attempts++
             }
-            if (playback.controller != null) {
+            if (playback.controller != null && SoundprintProGate.hasVerifiedProAccess()) {
                 playback.replaceUpcoming(queueRecommendations.map { it.first })
             }
         }
     }
 
-    LaunchedEffect(selectedMood?.id, recommendationIds, scan.pending, scan.running, scan.modelDownloadRequired, scan.failed) {
+    LaunchedEffect(selectedMood?.id, loadedMoodId, recommendationIds, scan.pending, scan.running, scan.step, scan.modelDownloadRequired, scan.failed) {
         val mood = selectedMood ?: return@LaunchedEffect
         val unanalysed = scan.pending
         moodStatus = when {
+            loadedMoodId != mood.id -> "Checking saved matches…"
             scan.modelDownloadRequired -> null
-            recommendations.isNotEmpty() && unanalysed > 0 ->
+            recommendations.isNotEmpty() && scan.analysing && unanalysed > 0 ->
                 "Found " + recommendations.size + " matching songs. Added " + queueRecommendations.size + " upcoming songs; checking " + unanalysed + " unscanned songs for more matches."
             recommendations.isNotEmpty() ->
                 "Found " + recommendations.size + " matching songs for " + mood.label + "; " + queueRecommendations.size + " upcoming songs added to your queue."
-            scan.running && unanalysed > 0 ->
+            scan.analysing && unanalysed > 0 ->
                 "Checking " + unanalysed + " songs without saved CLAP profiles. New matches will join your queue automatically."
             scan.failed > 0 && !scan.running ->
                 "Some songs need attention. Retry the failed scans below."
             scan.pending == 0 && !scan.running ->
                 "No strong mood matches were found in your library. Try another mood."
-            else -> "Preparing your mood matches…"
+            else -> if (scan.running) scan.message else "$unanalysed songs still need analysis."
         }
     }
 
@@ -245,15 +274,18 @@ fun SoundprintNowPlayingMoodSection(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (musicRecommendationsEnabled) TextButton(
-                onClick = { expanded = !expanded },
-                modifier = Modifier.clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                CadenceMoodGlyph("brain", MaterialTheme.colorScheme.primary, Modifier.size(16.dp))
-                Spacer(Modifier.width(7.dp))
-                Text("Find by mood", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+            if (musicRecommendationsEnabled) ProFeatureGate(featureKey = "player.find_by_mood") {
+                TextButton(
+                    onClick = { if (SoundprintProGate.require("Discover music for your mood")) expanded = !expanded },
+                    modifier = Modifier.clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    ProFeatureBadge()
+                    CadenceMoodGlyph("brain", MaterialTheme.colorScheme.primary, Modifier.size(16.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("Find by mood", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                }
             }
             Spacer(Modifier.width(8.dp))
             TextButton(
@@ -278,11 +310,20 @@ fun SoundprintNowPlayingMoodSection(
                     .background(MaterialTheme.colorScheme.surface)
                     
                     .padding(16.dp)
-            ) {
+            ) moodPanel@{
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Find by mood", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.weight(1f))
                     CadenceMoodGlyph("brain", MaterialTheme.colorScheme.primary, Modifier.size(20.dp))
+                }
+
+                if (!usable) {
+                    if (scan.running || moduleReady == false) {
+                        ClapScanProgress(scanner, scan, discover = true, moduleRequired = true)
+                    } else {
+                        Text("Checking mood module…", fontSize = 12.sp)
+                    }
+                    return@moodPanel
                 }
 
                 Row(
@@ -313,9 +354,14 @@ fun SoundprintNowPlayingMoodSection(
                                     Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
                                         .background(MaterialTheme.colorScheme.background)
                                         .clickable {
+                                            if (!SoundprintProGate.require("Discover music for your mood")) return@clickable
+                                            if (selectedMood != mood) {
+                                                loadedMoodId = null
+                                                recommendations = emptyList()
+                                            }
                                             selectedMood = mood
-                                            moodStatus = "Finding " + mood.label.lowercase() + " songs in your library…"
-                                            if (scan.canAutoStart) scanner.startScanAutomatically()
+                                            if (loadedMoodId != mood.id) moodStatus = "Checking saved matches…"
+                                            requestScan = !scan.running
                                         }
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -335,7 +381,7 @@ fun SoundprintNowPlayingMoodSection(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (active && scan.running) {
+                                    if (active && scan.analysing) {
                                         CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.8.dp)
                                     } else if (active) {
                                         SoundprintIcon(SoundprintIcons.Check, null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
@@ -383,7 +429,7 @@ fun SoundprintNowPlayingMoodSection(
                         }
                         if (recommendations.isEmpty()) {
                             Text(
-                                if (scan.running) "Scanning your library. New matches will appear here automatically."
+                                if (scan.analysing) "Scanning your library. New matches will appear here automatically."
                                 else "No saved matches yet. Check the scan status below or try another mood.",
                                 fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -408,7 +454,9 @@ fun SoundprintNowPlayingMoodSection(
                     }
                 }
 
-                ClapScanProgress(scanner, scan)
+                if (scan.running || selectedMood != null || scan.canResume || scan.stage == "Error") {
+                    ClapScanProgress(scanner, scan, discover = true)
+                }
                 if (tracks.isNotEmpty()) {
                     Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp),

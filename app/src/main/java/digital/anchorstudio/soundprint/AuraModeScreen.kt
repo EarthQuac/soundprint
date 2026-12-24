@@ -54,11 +54,12 @@ internal fun AuraModeScreen(
     onSpatialAudioChange: (Boolean) -> Unit,
     forceOrbitOnSpeakers: Boolean,
     onForceOrbitOnSpeakersChange: (Boolean) -> Unit,
+    onNavigateBack: () -> Unit,
     onClose: () -> Unit
 ) {
     var controls by remember { mutableStateOf(true) }
     var settings by remember { mutableStateOf(false) }
-    BackHandler(onBack = onClose)
+    BackHandler(onBack = onNavigateBack)
     Box(Modifier.fillMaxSize().background(Color(0xFF070912))) {
         AuraLightField(trackId, isPlaying, accentA, accentB, orbitEnabled)
         Box(Modifier.matchParentSize().clickable(onClickLabel = if (controls) "Hide controls" else "Show controls") {
@@ -67,6 +68,9 @@ internal fun AuraModeScreen(
         if (controls || !isPlaying) {
             CompositionLocalProvider(LocalContentColor provides Color.White) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onNavigateBack) {
+                        SoundprintIcon(SoundprintIcons.ArrowLeft, "Leave player with Aura on", tint = Color.White)
+                    }
                     IconButton(onClick = onClose) { SoundprintIcon(SoundprintIcons.X, "Close Aura Mode", tint = Color.White) }
                     Text("Aura Mode", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     IconButton(onClick = { settings = true }) {
@@ -143,7 +147,7 @@ private fun AuraLightField(trackId: String, playing: Boolean, first: Color, seco
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, motion, playing) {
         if (!playing) return@LaunchedEffect
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var last = withFrameNanos { it }
             while (isActive) withFrameNanos { now ->
                 val elapsed = now - last

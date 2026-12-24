@@ -22,6 +22,7 @@ import kotlin.coroutines.coroutineContext
 
 internal object ClapMoodScanWork {
     const val WORK_NAME = "soundprint_clap_mood_scan"
+    const val INPUT_MODULE_ONLY = "module_only"
     const val INPUT_SCAN_DEVICE = "scan_device"
     const val PROGRESS_STEP = "scan_step"
     const val PROGRESS_LIBRARY_PERCENT = "library_percent"
@@ -137,7 +138,11 @@ internal class ClapMoodScanNotifications(context: Context) {
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
-            .setContentTitle(if (preparing) "Preparing offline mood scan" else "Scanning your music")
+            .setContentTitle(when (state.step) {
+                ClapScanStep.MODEL -> "Preparing mood module"
+                ClapScanStep.ANALYSIS -> "Scanning your music"
+                else -> "Preparing your library"
+            })
             .setContentText(state.currentTitle.ifBlank { state.stage.ifBlank { "Preparing your library" } })
             .setSubText(state.message.ifBlank { "Analysis stays on this device" })
             .setProgress(
@@ -210,6 +215,7 @@ class ClapMoodScanWorker(
         val telemetrySpan = SoundprintTelemetry.startSpan("clap.analyze")
         return try {
             scanner.startScanInProcess(
+                moduleOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_MODULE_ONLY, false),
                 scanDevice = inputData.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, false),
                 retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
                 allowModelDownload = inputData.getBoolean(ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD, false)

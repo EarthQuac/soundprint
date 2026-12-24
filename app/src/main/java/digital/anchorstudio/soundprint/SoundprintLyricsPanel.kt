@@ -20,6 +20,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
@@ -307,6 +313,15 @@ internal fun soundprintLastLineAtOrBefore(startTimes: LongArray, positionMs: Lon
         }
     }
     return found
+}
+
+// Let the inner list consume first, then keep overscroll and residual velocity here.
+internal object LyricsScrollBoundary : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+        Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+        Velocity(0f, available.y)
 }
 
 /**
@@ -916,6 +931,22 @@ fun SoundprintLyricsPanel(
 
     Column(
         Modifier.fillMaxWidth().padding(top = 20.dp)
+            .nestedScroll(LyricsScrollBoundary)
+            .pointerInput(Unit) {
+                // Main pass visits line clicks and scrolling children before the page.
+                // Short lyrics and panel padding may have no scrollable child at all.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var dragging = false
+                    do {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { change ->
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) dragging = true
+                            if (dragging || !change.pressed) change.consume()
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surface)
     ) {

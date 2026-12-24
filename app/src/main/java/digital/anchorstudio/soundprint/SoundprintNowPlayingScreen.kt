@@ -117,7 +117,6 @@ fun SoundprintNowPlayingScreen(
     playback: SoundprintPlaybackConnection,
     onBack: () -> Unit,
     onMinimize: () -> Unit = onBack,
-    onOpenAudioLab: () -> Unit = {},
     onFavoriteChanged: () -> Unit = {}
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
@@ -365,7 +364,13 @@ fun SoundprintNowPlayingScreen(
     val playbackOptionsPrefs = remember { context.getSharedPreferences("soundprint_playback_options", 0) }
     var sleepRemaining by remember { mutableLongStateOf(0L) }
     var lyricsExpanded by remember { mutableStateOf(false) }
-    var aura by remember { mutableStateOf(false) }
+    var auraFullscreen by remember(playbackOptionsPrefs) {
+        mutableStateOf(playbackOptionsPrefs.getBoolean("aura_mode_active", false))
+    }
+    fun closeAura() {
+        auraFullscreen = false
+        playbackOptionsPrefs.endAuraSession()
+    }
     var auraPreset by remember {
         mutableStateOf(
             (playbackOptionsPrefs.getString("aura_preset", "Custom") ?: "Custom").let { saved ->
@@ -384,7 +389,6 @@ fun SoundprintNowPlayingScreen(
     var auraBeatSync by remember { mutableStateOf(if (auraPreset == "Custom") playbackOptionsPrefs.getBoolean("aura_beat_sync_enabled", false) else AuraPresets.find(auraPreset).beatSync) }
     var auraAccentA by remember { mutableStateOf(Color(0xFF22D3EE)) }
     var auraAccentB by remember { mutableStateOf(Color(0xFFEC4899)) }
-    var audioLabOpen by remember { mutableStateOf(false) }
     var equalizerOpen by remember { mutableStateOf(false) }
     var bass by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_bass", 0f).coerceIn(-1f, 1f)) }
     var treble by remember { mutableFloatStateOf(playbackOptionsPrefs.getFloat("audio_lab_treble", 0f).coerceIn(-1f, 1f)) }
@@ -546,9 +550,8 @@ fun SoundprintNowPlayingScreen(
     }
     val animatedAuraAccentA by animateColorAsState(auraAccentA, tween(650), label = "aura-accent-a")
     val animatedAuraAccentB by animateColorAsState(auraAccentB, tween(650), label = "aura-accent-b")
-    LaunchedEffect(aura, auraPreset, auraOrbitEnabled, auraOrbitSeconds, SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
+    LaunchedEffect(auraOrbitEnabled, auraOrbitSeconds) {
         playbackOptionsPrefs.edit()
-            .putBoolean("aura_mode_active", aura && auraPreset != "Off" && SoundprintProGate.isResolved && SoundprintProGate.hasPro)
             .putBoolean("aura_orbit_enabled", auraOrbitEnabled)
             .putInt("aura_orbit_seconds", auraOrbitSeconds.coerceIn(10, 20))
             .apply()
@@ -568,18 +571,13 @@ fun SoundprintNowPlayingScreen(
                 eqCompareReference = preferences.getBoolean("audio_lab_ab_reference", false)
             }
             if (key == "aura_mode_active" && !preferences.getBoolean("aura_mode_active", false)) {
-                aura = false
+                auraFullscreen = false
             }
         }
         playbackOptionsPrefs.registerOnSharedPreferenceChangeListener(routeListener)
         auraHeadphonesConnected = playbackOptionsPrefs.getBoolean("aura_headphones_connected", false)
         forceAuraOrbitOnSpeakers = playbackOptionsPrefs.getBoolean("aura_force_speaker_orbit", false)
         onDispose { playbackOptionsPrefs.unregisterOnSharedPreferenceChangeListener(routeListener) }
-    }
-    DisposableEffect(playbackOptionsPrefs) {
-        onDispose {
-            playbackOptionsPrefs.edit().putBoolean("aura_mode_active", false).apply()
-        }
     }
     LaunchedEffect(stopAfterCurrent) {
         playbackOptionsPrefs.edit().putBoolean("stop_after_current", stopAfterCurrent).apply()
@@ -589,7 +587,6 @@ fun SoundprintNowPlayingScreen(
     }
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) {
-            aura = false
             gapless = false
             loudness = false
             stopAfterCurrent = false
@@ -870,10 +867,18 @@ fun SoundprintNowPlayingScreen(
                 Spacer(Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerQuickAction("Audio Lab", SoundprintIcons.SquareActivity, Modifier.weight(1f), selected = audioLabOpen) { audioLabOpen = true }
+                        PlayerQuickAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f), selected = equalizerOpen) { equalizerOpen = true }
                         PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) {
-                            if (auraPreset == "Off") auraPreset = "Custom"
-                            aura = true
+                            if (!SoundprintProGate.require("Aura Mode") || controller?.currentMediaItem == null) return@PlayerQuickAction
+                            if (auraPreset == "Off") {
+                                auraPreset = "Custom"
+                                auraOrbitEnabled = true
+                            }
+                            playbackOptionsPrefs.edit()
+                                .putString("aura_preset", auraPreset)
+                                .putString("aura_session_account", SoundprintProGate.cachedAccountId)
+                                .putBoolean("aura_mode_active", true).apply()
+                            auraFullscreen = true
                         }
                         PlayerQuickAction("Playlist", SoundprintIcons.Plus, Modifier.weight(1f)) {
                             if (playlistOpen) {
@@ -940,7 +945,6 @@ fun SoundprintNowPlayingScreen(
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f)) { equalizerOpen = true }
-                            PlayerAction("Audio Lab", SoundprintIcons.SquareActivity, Modifier.weight(1f)) { audioLabOpen = true }
                         }
                     }
                 }
@@ -1437,7 +1441,7 @@ fun SoundprintNowPlayingScreen(
             }
         )
     }
-    if (aura) AuraModeScreen(
+    if (auraFullscreen && controller?.currentMediaItem != null && SoundprintProGate.hasPro) AuraModeScreen(
         trackId = trackId,
         onToggle = togglePlayback,
         onPrevious = { controller?.run { if (currentPosition > 4_000L) seekTo(0L) else seekToPreviousMediaItem() } },
@@ -1461,7 +1465,7 @@ fun SoundprintNowPlayingScreen(
                 auraOrbitSeconds = mode.orbitSeconds
                 auraBeatSync = mode.beatSync
                 auraOrbitEnabled = mode.name != "Off"
-                if (mode.name == "Off") { spatialAudio = false; aura = false }
+                if (mode.name == "Off") { spatialAudio = false; closeAura() }
             }
         },
         beatSyncEnabled = auraBeatSync,
@@ -1470,7 +1474,8 @@ fun SoundprintNowPlayingScreen(
         onSpatialAudioChange = { spatialAudio = it; auraPreset = "Custom" },
         forceOrbitOnSpeakers = forceAuraOrbitOnSpeakers,
         onForceOrbitOnSpeakersChange = { forceAuraOrbitOnSpeakers = it; auraPreset = "Custom" },
-        onClose = { aura = false }
+        onNavigateBack = onBack,
+        onClose = ::closeAura
     )
     if (customizerOpen) {
         ArtworkCustomizerDialog(
@@ -1616,67 +1621,6 @@ fun SoundprintNowPlayingScreen(
             }
         }
     }
-    if (audioLabOpen) SoundprintTab(
-        title = "Audio Lab",
-        subtitle = "Your playback sound tools, in one place.",
-        icon = SoundprintIcons.SquareActivity,
-        context = SoundprintTabContext.AUDIO_EDITOR,
-        maxWidthOverride = 480.dp,
-        onDismissRequest = { audioLabOpen = false },
-        actionsContent = {
-            Spacer(Modifier.weight(1f))
-            Button(onClick = { audioLabOpen = false }) { Text("Done") }
-        },
-        content = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Sound shaping",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f))
-                        .clickable {
-                            audioLabOpen = false
-                            equalizerOpen = true
-                        }
-                        .padding(horizontal = 14.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        Modifier.size(42.dp).clip(RoundedCornerShape(13.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        SoundprintIcon(
-                            SoundprintIcons.SlidersHorizontal,
-                            "Equalizer",
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text("Equalizer", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "10-band EQ, presets and sound controls",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    SoundprintIcon(
-                        SoundprintIcons.ChevronRight,
-                        null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    )
     if (equalizerOpen) SoundprintTab(
         title = "Equalizer",
         subtitle = "Shape the sound of every track.",
@@ -1818,17 +1762,24 @@ fun SoundprintNowPlayingScreen(
                     TextButton(onClick = { pendingDeleteEqPreset = selectedCustomPreset.name }) { Text("Delete selected") }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("Preamp", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Slider(value = preamp, onValueChange = { preamp = it }, valueRange = -1f..1f, enabled = eqEnabled)
-                Text("Reduce preamp if boosting bands causes clipping.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @Composable fun tone(label: String, value: Float, update: (Float) -> Unit) {
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant).padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        AudioLabBandFader(value, label, eqEnabled, update)
+                        Text(if (value == 0f) "0 dB" else "%+.1f dB".format(value * 12f),
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                tone("Preamp", preamp) { preamp = it }
+                tone("Bass", bass) { bass = it; selectedEqPreset = "Custom" }
+                tone("Treble", treble) { treble = it; selectedEqPreset = "Custom" }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("Bass", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                Slider(value = bass, onValueChange = { bass = it; selectedEqPreset = "Custom" }, valueRange = -1f..1f, enabled = eqEnabled)
-                Text("Treble", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                Slider(value = treble, onValueChange = { treble = it; selectedEqPreset = "Custom" }, valueRange = -1f..1f, enabled = eqEnabled)
-            }
+            Text("Reduce preamp if boosting bands causes clipping.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         }
     )

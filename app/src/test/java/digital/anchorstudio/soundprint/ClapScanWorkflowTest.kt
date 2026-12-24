@@ -3,6 +3,17 @@ package digital.anchorstudio.soundprint
 import org.junit.Test
 
 class ClapScanWorkflowTest {
+    @Test fun explicitModuleInstallWorksWithoutPendingAudioAndNeverRepresentsAnalysis() {
+        for (total in listOf(0, 42)) {
+            check(clapScanAction(total, 0, false, false, true, moduleOnly = true) == ClapScanAction.PREPARE)
+        }
+        val module = ClapLibraryScanState(running = true, step = ClapScanStep.MODEL, modelPercent = 100)
+        check(!module.analysing && !module.ready)
+        val partial = module.copy(step = ClapScanStep.ANALYSIS, total = 3, completed = 1, pending = 2)
+        check(partial.analysing && partial.percent == 33 && !partial.ready)
+        check(!partial.copy(running = false, stage = "Paused").analysing)
+    }
+
     @Test fun pauseFlagAloneDoesNotCreateAResumableScan() {
         val fresh = ClapLibraryScanState(stage = "Paused", total = 12, pending = 12)
         check(!fresh.canResume && !fresh.canAutoStart)

@@ -58,6 +58,17 @@ import kotlinx.coroutines.flow.first
 
 enum class SoundprintRepeatMode { OFF, ALL, ONE }
 
+internal fun android.content.SharedPreferences.validateAuraSession(accountId: String?, entitled: Boolean): Boolean {
+    if (!getBoolean("aura_mode_active", false)) return false
+    if (entitled && accountId != null && accountId == getString("aura_session_account", null)) return true
+    endAuraSession()
+    return false
+}
+
+internal fun android.content.SharedPreferences.endAuraSession() {
+    edit().remove("aura_session_account").putBoolean("aura_mode_active", false).apply()
+}
+
 internal fun auraReverbLevelForPreset(preset: String): Short = AuraPresets.find(preset).reverbLevel
 
 internal fun shouldEnableAuraVirtualizer(headphonesConnected: Boolean, spatialAudioEnabled: Boolean): Boolean =
@@ -589,11 +600,11 @@ class SoundprintPlaybackService : MediaSessionService() {
         })
         // A stop/close action should clear the media card instead of leaving an idle player notification.
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
-        // Aura is activated by the live Now Playing surface; don't resurrect stale slow playback after a restart.
+        // A new service owns a new session, even when restoring the previous queue.
         // A/B comparison is transient. Clear a stale reference bypass if Android killed
         // the process while the user was listening to the comparison side.
         playbackOptions.edit()
-            .putBoolean(KEY_AURA_MODE_ACTIVE, false)
+            .remove("aura_session_account").putBoolean(KEY_AURA_MODE_ACTIVE, false)
             .putBoolean("audio_lab_ab_reference", false)
             .apply()
         queueStore = PlaybackQueueStore(this)
@@ -631,9 +642,15 @@ class SoundprintPlaybackService : MediaSessionService() {
         registerAuraAudioDeviceCallback()
         applyAuraProcessorOptions()
         applyAudioLabEqualizer()
+        serviceScope.launch(Dispatchers.Main.immediate) {
+            androidx.compose.runtime.snapshotFlow { SoundprintProGate.state }.collect {
+                if (playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)) applyAuraProcessorOptions()
+            }
+        }
         handler.post(maintenance)
         servicePlayerListener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem == null) playbackOptions.endAuraSession()
                 refreshMediaSessionArtwork(mediaItem)
                 // A new item starts a fresh spatial pass, including gapless transitions.
                 auraAudioProcessor?.resetForDiscontinuity()
@@ -667,6 +684,7 @@ class SoundprintPlaybackService : MediaSessionService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    auraSessionActive() // Recheck expiry after a pause before resuming analysis.
                     applySongAutoEqualizer(player.currentMediaItem?.mediaId)
                     if (playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)) {
                         handler.removeCallbacks(auraAnalysisTicker)
@@ -732,7 +750,10 @@ class SoundprintPlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) flushListeningTime()
+                if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+                    flushListeningTime()
+                    playbackOptions.endAuraSession()
+                }
                 persistQueue()
             }
 
@@ -766,6 +787,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             runCatching { unregisterReceiver(screenOffReceiver) }
             screenOffReceiverRegistered = false
         }
+        playbackOptions.endAuraSession()
         destroyed = true
         handler.removeCallbacks(maintenance)
         handler.removeCallbacks(crossfadeTicker)
@@ -862,11 +884,16 @@ class SoundprintPlaybackService : MediaSessionService() {
         applyAuraProcessorOptions()
     }
 
+    private fun auraSessionActive(): Boolean {
+        if (!playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)) return false
+        // An in-flight refresh retains the verified grant. An account change clears it.
+        return playbackOptions.validateAuraSession(SoundprintProGate.cachedAccountId, SoundprintProGate.hasPro)
+    }
+
     private fun applyAuraProcessorOptions() {
         val selectedName = playbackOptions.getString(KEY_AURA_PRESET, "Custom") ?: "Custom"
         val preset = AuraPresets.find(selectedName)
-        val auraActive = SoundprintProGate.isResolved && SoundprintProGate.hasPro &&
-            playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) && preset.name != "Off"
+        val auraActive = auraSessionActive() && preset.name != "Off"
         val orbitEnabled = auraActive && playbackOptions.getBoolean(KEY_AURA_ORBIT_ENABLED, true)
         val headphonesConnected = playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false)
         val forceOrbitOnSpeakers = playbackOptions.getBoolean(KEY_AURA_FORCE_SPEAKER_ORBIT, false)
@@ -904,8 +931,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         if (!::player.isInitialized || destroyed) return
         val selectedName = playbackOptions.getString(KEY_AURA_PRESET, "Custom") ?: "Custom"
         val preset = AuraPresets.find(selectedName)
-        val enabled = SoundprintProGate.isResolved && SoundprintProGate.hasPro &&
-            playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) && preset.name != "Off"
+        val enabled = auraSessionActive() && preset.name != "Off"
         val headphonesConnected = playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false)
         // Keep the optional virtualizer out of speaker fallback; bass and reverb remain active.
         val spatial = shouldEnableAuraVirtualizer(

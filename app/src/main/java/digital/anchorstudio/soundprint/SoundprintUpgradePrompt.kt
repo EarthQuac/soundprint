@@ -65,8 +65,8 @@ internal fun proFeatureBlurb(feature: String): String = when {
         "Remove the silence between tracks so albums and mixes flow without a break."
     feature.equals("Gapless playback & crossfade", ignoreCase = true) ->
         "Remove gaps between tracks or blend the end of one song into the next."
-    feature.equals("Pro Audio Lab", ignoreCase = true) ->
-        "Shape your sound with a 10-band equalizer, bass and treble controls and loudness leveling."
+    feature.equals("Loudness leveling", ignoreCase = true) ->
+        "Keep playback volume more consistent between tracks."
     feature.equals("Discover music for your mood", ignoreCase = true) ->
         "Explore your library through personalized mood and activity matching."
     feature.equals("Synced lyrics & karaoke", ignoreCase = true) ->

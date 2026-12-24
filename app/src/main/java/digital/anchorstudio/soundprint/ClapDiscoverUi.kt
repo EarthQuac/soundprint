@@ -355,11 +355,14 @@ class ClapLibraryScanner(
     }
 
     @Synchronized
-    fun startScan(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false, scanDevice: Boolean = false) {
+    fun startScan(
+        retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false,
+        scanDevice: Boolean = false, moduleOnly: Boolean = false
+    ) {
         if (state.value.running || !SoundprintProGate.require("Discover music for your mood")) return
         val wasPaused = isPausedByUser()
         ClapMoodScanLifecycle.resume(app)
-        enqueueScan(retryFailedOnly, allowModelDownload, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice)
+        enqueueScan(retryFailedOnly, allowModelDownload, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice, moduleOnly)
     }
 
     /** Automatic triggers must never override a user's explicit pause. */
@@ -374,7 +377,8 @@ class ClapLibraryScanner(
         retryFailedOnly: Boolean,
         allowModelDownload: Boolean,
         policy: ExistingWorkPolicy,
-        scanDevice: Boolean = false
+        scanDevice: Boolean = false,
+        moduleOnly: Boolean = false
     ) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
             mutableState.value = mutableState.value.copy(stage = "Error", message = "Music recommendations are disabled in Settings.")
@@ -383,6 +387,7 @@ class ClapLibraryScanner(
         summaryJob?.cancel()
         val request = OneTimeWorkRequestBuilder<ClapMoodScanWorker>()
             .setInputData(workDataOf(
+                ClapMoodScanWork.INPUT_MODULE_ONLY to moduleOnly,
                 ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY to retryFailedOnly,
                 ClapMoodScanWork.INPUT_SCAN_DEVICE to scanDevice,
                 ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD to allowModelDownload
@@ -414,7 +419,10 @@ class ClapLibraryScanner(
     }
 
     @Synchronized
-    internal fun startScanInProcess(retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false, scanDevice: Boolean = false) {
+    internal fun startScanInProcess(
+        retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false,
+        scanDevice: Boolean = false, moduleOnly: Boolean = false
+    ) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
             mutableState.value = mutableState.value.copy(stage = "Error", message = "Music recommendations are disabled in Settings.")
             return
@@ -467,7 +475,7 @@ class ClapLibraryScanner(
                 val action = clapScanAction(
                     total, pending, plan.needsAudio,
                     localModel || modelManager.inProgress(transfer) || (transfer != null && modelManager.isInstalled()),
-                    allowModelDownload
+                    allowModelDownload, moduleOnly
                 )
                 if (action == ClapScanAction.EMPTY || action == ClapScanAction.FINISHED) {
                     preferences.edit().remove("unfinished_scan_started_at").apply()
@@ -513,10 +521,10 @@ class ClapLibraryScanner(
                     lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                     lastScanAt = preferences.getLong("last_scan_at", 0L),
                     pending = pending, failureMessages = errors,
-                    scanStartedAt = System.currentTimeMillis(),
+                    scanStartedAt = if (moduleOnly) 0L else System.currentTimeMillis(),
                     stage = "Preparing", message = "Preparing offline music intelligence…"
                 )
-                preferences.edit().putLong("unfinished_scan_started_at", state.value.scanStartedAt).apply()
+                if (!moduleOnly) preferences.edit().putLong("unfinished_scan_started_at", state.value.scanStartedAt).apply()
                 val activeEngine = ClapOnnxEngine(app)
                 engine = activeEngine
                 if (action == ClapScanAction.PREPARE) {
@@ -531,6 +539,13 @@ class ClapLibraryScanner(
                             }
                         )
                     }
+                }
+                if (moduleOnly) {
+                    mutableState.value = state.value.copy(
+                        running = false, downloadingModel = false, stage = "Module ready",
+                        message = "Choose a mood to find matches."
+                    )
+                    return@launch
                 }
                 mutableState.value = mutableState.value.copy(
                     step = ClapScanStep.ANALYSIS, downloadingModel = false, stage = "Scanning your library",
@@ -635,7 +650,7 @@ class ClapLibraryScanner(
                 )
                 throw cancel
             } catch (error: Exception) {
-                preferences.edit().remove("unfinished_scan_started_at").apply()
+                if (!moduleOnly) preferences.edit().remove("unfinished_scan_started_at").apply()
                 mutableState.value = mutableState.value.copy(
                     running = false, downloadingModel = false, modelDownloadRequired = false, currentTitle = "", currentTrackId = null,
                     stage = "Error",
@@ -709,6 +724,16 @@ class ClapLibraryScanner(
     }
 
     fun modelInstalled(): Boolean = modelManager.isInstalled()
+
+    internal suspend fun validatedModelInstalled(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            modelManager.installedFiles() != null
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun moodCorrections(): Map<String,String> = runCatching {
         val raw = preferences.getString("mood_corrections", null) ?: return emptyMap()

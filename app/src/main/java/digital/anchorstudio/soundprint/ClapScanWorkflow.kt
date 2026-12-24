@@ -8,8 +8,10 @@ enum class ClapScanStep { LIBRARY, MODEL, ANALYSIS, RESULTS }
 internal enum class ClapScanAction { EMPTY, FINISHED, CONSENT, PREPARE, RECLASSIFY }
 
 internal fun clapScanAction(
-    total: Int, requested: Int, needsAudio: Boolean, modelAvailable: Boolean, downloadApproved: Boolean
+    total: Int, requested: Int, needsAudio: Boolean, modelAvailable: Boolean, downloadApproved: Boolean,
+    moduleOnly: Boolean = false
 ): ClapScanAction = when {
+    moduleOnly && downloadApproved -> ClapScanAction.PREPARE
     total == 0 -> ClapScanAction.EMPTY
     requested == 0 -> ClapScanAction.FINISHED
     !needsAudio -> ClapScanAction.RECLASSIFY
@@ -54,6 +56,8 @@ data class ClapLibraryScanState(
 
     val retryOnContinue: Boolean get() = (failed > 0 && pending == 0) ||
         (retryFailedOnly && (modelDownloadRequired || stage == "Paused" || stage == "Error"))
+
+    val analysing: Boolean get() = running && step == ClapScanStep.ANALYSIS
 
     val canAutoStart: Boolean get() = !running && !modelDownloadRequired && pending > 0 &&
         stage !in setOf("Error", "Queued", "Paused")

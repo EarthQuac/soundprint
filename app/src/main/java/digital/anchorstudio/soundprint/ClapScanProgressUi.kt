@@ -30,10 +30,18 @@ internal fun ClapScanProgress(
     scanner: ClapLibraryScanner,
     state: ClapLibraryScanState,
     discover: Boolean = false,
-    autoStarting: Boolean = false
+    autoStarting: Boolean = false,
+    moduleRequired: Boolean = false
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    if (moduleRequired && !state.running) {
+        if (state.stage == "Error") Text(state.message, color = colors.error, fontSize = 12.sp)
+        TextButton(onClick = { scanner.startScan(allowModelDownload = true, moduleOnly = true) }) {
+            Text(if (state.stage == "Error") "Retry mood module download" else "Download mood module")
+        }
+        return
+    }
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
         else Manifest.permission.READ_EXTERNAL_STORAGE
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -85,7 +93,7 @@ internal fun ClapScanProgress(
                         }
                         ClapScanStep.MODEL -> if (running && fraction != null) {
                             "${state.stage} · ${state.modelPercent}%"
-                        } else "Prepare offline model"
+                        } else if (running) state.stage else "Prepare offline model"
                         ClapScanStep.ANALYSIS -> if (active || done) "Analyse songs · ${state.completed} of ${state.total}" else "Analyse songs"
                         ClapScanStep.RESULTS -> if (state.ready) "Mood results ready" else "Mood results"
                     },

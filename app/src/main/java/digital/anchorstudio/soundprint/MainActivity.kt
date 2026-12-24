@@ -4018,7 +4018,7 @@ private fun SettingsScreen(
         soundprintSearchMatches(needle, *words)
     val settingRequesters = remember {
         listOf(
-            "theme", "palette", "lock-screen-player", "telemetry", "gapless", "fade", "loudness", "equalizer", "crossfade", "lyrics-autofill", "mood-scan",
+            "theme", "palette", "lock-screen-player", "telemetry", "gapless", "fade", "loudness", "crossfade", "lyrics-autofill", "mood-scan",
             "resume", "remember-position", "double-tap", "replace-queue", "auto-add",
             "folder-watch", "history-enabled", "music-recommendations", "playlist-recommendations",
             "automatic-playlists", "background-activity", "custom-artwork", "your-music", "rescan", "tag-editor",
@@ -4041,7 +4041,6 @@ private fun SettingsScreen(
         Triple("Gapless playback", "gapless", "audio seamless track transitions"),
         Triple("Fade on pause", "fade", "audio pause stop fade"),
         Triple("Loudness leveling", "loudness", "audio volume consistent"),
-        Triple("Equalizer", "equalizer", "audio eq bass treble sound"),
         Triple("Crossfade", "crossfade", "audio transition seconds"),
         Triple("Song info autofill", "lyrics-autofill", "lyrics automatic auto-fill autofill metadata title artist album song details pro"),
         Triple("Background mood scan", "mood-scan", "music intelligence background offline CLAP2 analysis progress"),
@@ -4103,7 +4102,7 @@ private fun SettingsScreen(
                                 Text(
                                     when (key) {
                                         "theme", "palette" -> "Appearance"
-                                        "gapless", "fade", "loudness", "equalizer", "crossfade" -> "Audio"
+                                        "gapless", "fade", "loudness", "crossfade" -> "Audio"
                                         "mood-scan" -> "Music intelligence"
                                         "history-enabled", "music-recommendations", "playlist-recommendations", "automatic-playlists", "background-activity", "rediscovery" -> "Listening & personalization"
                                         "routine-learning", "routine-recommendations", "recommendation-notifications", "routine-lead-time" -> "Personal Intelligence"
@@ -4175,7 +4174,7 @@ private fun SettingsScreen(
                     }
                 }
             }
-            if (matches("audio gapless playback fade pause loudness leveling equalizer crossfade")) {
+            if (matches("audio gapless playback fade pause loudness leveling crossfade")) {
                 SettingsSection("AUDIO") {
                     SettingsToggleRow("Gapless playback", "Seamless transitions between queued tracks",
                         SoundprintProGate.isResolved && SoundprintProGate.hasPro && gapless,
@@ -4196,18 +4195,11 @@ private fun SettingsScreen(
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("loudness")),
                         proFeature = true
                     ) {
-                        if (SoundprintProGate.require("Pro Audio Lab")) {
+                        if (SoundprintProGate.require("Loudness leveling")) {
                             loudness = it
                             playbackPrefs.edit().putBoolean("loudness_leveling", it).apply()
                         }
                     }
-                    SettingsActionRow(
-                        "Pro Audio Lab",
-                        "Advanced EQ, bass, treble and loudness controls",
-                        "",
-                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("equalizer")),
-                        proFeature = true
-                    )
                     SettingsValueRow(
                         "Crossfade",
                         "Choose how tracks transition between songs",
