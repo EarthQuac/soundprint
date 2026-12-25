@@ -581,7 +581,7 @@ fun SoundprintNowPlayingScreen(
     }
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro) {
-            gapless = false
+            if (SoundprintProGate.isResolved) gapless = false
             loudness = false
             stopAfterCurrent = false
             crossfade = 0

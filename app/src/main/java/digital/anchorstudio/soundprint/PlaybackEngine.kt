@@ -77,6 +77,19 @@ internal fun shouldEnableAuraVirtualizer(headphonesConnected: Boolean, spatialAu
 internal fun shouldAppendToExistingQueue(replaceQueueOverride: Boolean?, preferenceAppend: Boolean, currentQueueCount: Int): Boolean =
     !(replaceQueueOverride ?: !preferenceAppend) && currentQueueCount > 0
 
+@UnstableApi
+internal fun gaplessPreloadConfiguration(
+    proEntitled: Boolean,
+    gaplessEnabled: Boolean,
+    stopAfterCurrent: Boolean,
+    crossfadeSeconds: Int
+): ExoPlayer.PreloadConfiguration =
+    if (proEntitled && gaplessEnabled && !stopAfterCurrent && crossfadeSeconds <= 0) {
+        ExoPlayer.PreloadConfiguration(5_000_000L) // Five seconds of the next playlist item.
+    } else {
+        ExoPlayer.PreloadConfiguration.DEFAULT
+    }
+
 internal fun shouldPauseAtEndOfMediaItems(proEntitled: Boolean, stopAfterCurrent: Boolean): Boolean =
     proEntitled && stopAfterCurrent
 
@@ -336,6 +349,11 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var standbyAuraAudioProcessor: AuraOrbitAudioProcessor? = null
     private var auraAudioManager: AudioManager? = null
     private var auraDeviceCallback: AudioDeviceCallback? = null
+    private val gaplessOptionsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == KEY_GAPLESS_ENABLED || key == KEY_CROSSFADE_SECONDS || key == KEY_STOP_AFTER_CURRENT) {
+            applyGaplessPreloading()
+        }
+    }
     private val auraOptionsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == KEY_AURA_MODE_ACTIVE || key == KEY_AURA_ORBIT_ENABLED ||
             key == KEY_AURA_ORBIT_SECONDS || key == KEY_AURA_FORCE_SPEAKER_ORBIT ||
@@ -638,6 +656,8 @@ class SoundprintPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setMediaButtonPreferences(buildMediaButtonPreferences())
             .build()
+        playbackOptions.registerOnSharedPreferenceChangeListener(gaplessOptionsListener)
+        applyGaplessPreloading()
         playbackOptions.registerOnSharedPreferenceChangeListener(auraOptionsListener)
         playbackOptions.registerOnSharedPreferenceChangeListener(audioLabOptionsListener)
         registerAuraAudioDeviceCallback()
@@ -645,6 +665,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         applyAudioLabEqualizer()
         serviceScope.launch(Dispatchers.Main.immediate) {
             androidx.compose.runtime.snapshotFlow { SoundprintProGate.state }.collect {
+                applyGaplessPreloading()
                 lockScreenArtworkCache.evictAll()
                 refreshMediaSessionArtwork(player.currentMediaItem)
                 if (playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)) applyAuraProcessorOptions()
@@ -803,6 +824,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         }
         flushListeningTime()
         persistQueue()
+        playbackOptions.unregisterOnSharedPreferenceChangeListener(gaplessOptionsListener)
         playbackOptions.unregisterOnSharedPreferenceChangeListener(auraOptionsListener)
         playbackOptions.unregisterOnSharedPreferenceChangeListener(audioLabOptionsListener)
         auraToneEffects.keys.toList().forEach(::releaseAuraToneEffects)
@@ -1211,6 +1233,20 @@ class SoundprintPlaybackService : MediaSessionService() {
         crossfadeNextIndex = C.INDEX_UNSET
         crossfadeSourceIndex = C.INDEX_UNSET
         crossfadeQueueItems = emptyList()
+    }
+
+    private fun applyGaplessPreloading() {
+        if (destroyed) return
+        // Crossfade prepares its own incoming player. Do not load that item twice.
+        val config = gaplessPreloadConfiguration(
+            proEntitled = SoundprintProGate.isResolved && SoundprintProGate.hasPro,
+            gaplessEnabled = playbackOptions.getBoolean(KEY_GAPLESS_ENABLED, false),
+            stopAfterCurrent = playbackOptions.getBoolean(KEY_STOP_AFTER_CURRENT, false),
+            crossfadeSeconds = playbackOptions.getInt(KEY_CROSSFADE_SECONDS, 0)
+        )
+        // Both players can own the queue after a crossfade handoff.
+        player.setPreloadConfiguration(config)
+        standbyPlayer.setPreloadConfiguration(config)
     }
 
     /**

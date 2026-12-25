@@ -95,7 +95,18 @@ class PlaybackEngineTest {
         assertEquals(0, chooseShuffleStartIndex(listOf("only"), "only", random = java.util.Random(1L)))
     }
 
-    @Test fun gaplessPreferenceNeverPausesAtEndWhenStopAfterCurrentIsOff() {
+    @androidx.media3.common.util.UnstableApi
+    @Test fun gaplessPreloadsOnlyForEntitledContinuousPlayback() {
+        for (pro in listOf(false, true)) for (enabled in listOf(false, true)) {
+            for (stop in listOf(false, true)) for (fade in listOf(0, 4)) {
+                val config = gaplessPreloadConfiguration(pro, enabled, stop, fade)
+                val expected = if (pro && enabled && !stop && fade == 0) 5_000_000L else androidx.media3.common.C.TIME_UNSET
+                assertEquals(expected, config.targetPreloadDurationUs)
+            }
+        }
+    }
+
+    @Test fun continuousPlaybackNeverPausesAtEndWhenStopAfterCurrentIsOff() {
         assertFalse(shouldPauseAtEndOfMediaItems(proEntitled = true, stopAfterCurrent = false))
         assertFalse(shouldPauseAtEndOfMediaItems(proEntitled = false, stopAfterCurrent = false))
     }
