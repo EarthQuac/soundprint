@@ -356,6 +356,7 @@ fun SoundprintNowPlayingScreen(
     var sleepMinutes by remember { mutableStateOf("30") }
     val playbackOptionsPrefs = remember { context.getSharedPreferences("soundprint_playback_options", 0) }
     var sleepRemaining by remember { mutableLongStateOf(0L) }
+    val lyricsSearch = rememberLyricsSearch(trackId, title, artist)
     var lyricsExpanded by remember { mutableStateOf(false) }
     var auraFullscreen by remember(playbackOptionsPrefs) {
         mutableStateOf(playbackOptionsPrefs.getBoolean("aura_mode_active", false))
@@ -1004,6 +1005,7 @@ fun SoundprintNowPlayingScreen(
             item {
                 Box(Modifier.bringIntoViewRequester(lyricsPanelRequester)) {
                     if (metadataReady) SoundprintLyricsPanel(
+                        search = lyricsSearch,
                         trackId = trackId,
                         title = title,
                         artist = artist,

@@ -60,9 +60,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
@@ -415,8 +419,60 @@ private fun SoundprintLyricListLine(
     }
 }
 
+// Owned above the lazy item so scrolling away cannot cancel discovery or drop its results.
 @Composable
-fun SoundprintLyricsPanel(
+internal fun rememberLyricsSearch(trackId: String, title: String, artist: String): LyricsSearchState =
+    key(trackId, title, artist) {
+        val scope = rememberCoroutineScope()
+        remember { LyricsSearchState(soundprintLyricsSearchLabel(title, artist), scope) }
+    }
+
+internal class LyricsSearchState(initialQuery: String, private val scope: CoroutineScope) {
+    var query by mutableStateOf(initialQuery)
+    var matches by mutableStateOf(emptyList<LyricsLookupCandidate>())
+        private set
+    var searching by mutableStateOf(false)
+        private set
+    var error by mutableStateOf("")
+    private var request: Job? = null
+
+    fun clear() {
+        request?.cancel()
+        request = null
+        searching = false
+        matches = emptyList()
+        error = ""
+    }
+
+    fun submit(input: String, lookup: suspend (String) -> List<LyricsLookupCandidate>) {
+        val clean = input.trim()
+        if (clean.isBlank()) {
+            error = "Enter a song, artist, movie or soundtrack name."
+            return
+        }
+        clear()
+        searching = true
+        request = scope.launch {
+            try {
+                val found = lookup(clean)
+                ensureActive()
+                matches = found
+                if (found.isEmpty()) error = "No matches found. Try a song title, artist, or soundtrack name separately."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ensureActive()
+                error = failure.message ?: "Couldn't search for lyrics. Check your connection."
+            } finally {
+                if (isActive) searching = false
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SoundprintLyricsPanel(
+    search: LyricsSearchState,
     trackId: String,
     title: String,
     artist: String,
@@ -443,14 +499,12 @@ fun SoundprintLyricsPanel(
     var matchedTitle by remember(trackId) { mutableStateOf("") }
     var matchedArtist by remember(trackId) { mutableStateOf("") }
     var matchedAlbum by remember(trackId) { mutableStateOf("") }
-    var error by remember(trackId) { mutableStateOf("") }
-    var loading by remember(trackId) { mutableStateOf(false) }
+    var error by search::error
+    var selecting by remember(trackId) { mutableStateOf(false) }
+    val loading by remember(search) { derivedStateOf { selecting || search.searching } }
     var lookupRequestId by remember { mutableIntStateOf(0) }
     var karaokeRequestId by remember { mutableIntStateOf(0) }
-    var matches by remember(trackId) { mutableStateOf(emptyList<LyricsLookupCandidate>()) }
-    var searchQuery by remember(trackId, title, artist) {
-        mutableStateOf(soundprintLyricsSearchLabel(title, artist))
-    }
+    val matches = search.matches
     var editorOpen by remember(trackId) { mutableStateOf(false) }
     var draft by remember(trackId) { mutableStateOf("") }
     var karaokeMode by remember(trackId) { mutableStateOf(false) }
@@ -532,12 +586,11 @@ fun SoundprintLyricsPanel(
     }
 
     LaunchedEffect(trackId, stableLyricsId) {
-        // Invalidate both network workflows before restoring another track's lyrics.
+        // Reset panel-local work only. Discovery stays with Now Playing across item disposal.
         lookupRequestId += 1
         karaokeRequestId += 1
         karaokeLoading = false
-        loading = false
-        matches = emptyList()
+        selecting = false
         // Prefer the durable song identity. Fall back to the original track-ID cache and
         // migrate it so lyrics saved by older app versions remain available after re-import.
         val savedLyrics = prefs.getString(stableLyricsPrefix, null)
@@ -552,7 +605,6 @@ fun SoundprintLyricsPanel(
             ?: prefs.getString("lyrics-match-artist:$trackId", "").orEmpty()
         matchedAlbum = prefs.getString("$stableLyricsPrefix:match-album", null)
             ?: prefs.getString("lyrics-match-album:$trackId", "").orEmpty()
-        error = ""
         draft = lyrics
         val stableOffsetKey = "$stableLyricsPrefix:offset"
         val legacyOffsetKey = "lyrics-offset:$trackId"
@@ -703,7 +755,7 @@ fun SoundprintLyricsPanel(
         // Invalidate both independent network workflows so neither can resurrect cleared lyrics.
         lookupRequestId += 1
         karaokeRequestId += 1
-        loading = false
+        selecting = false
         karaokeLoading = false
         lyrics = ""
         onLyricsChanged("")
@@ -711,8 +763,7 @@ fun SoundprintLyricsPanel(
         matchedTitle = ""
         matchedArtist = ""
         matchedAlbum = ""
-        matches = emptyList()
-        error = ""
+        search.clear()
         draft = ""
         karaokeMode = false
         onExpandedChange(false)
@@ -739,7 +790,7 @@ fun SoundprintLyricsPanel(
     fun findLyrics(candidate: LyricsLookupCandidate?) {
         if (loading) return
         val requestId = ++lookupRequestId
-        loading = true
+        selecting = true
         error = ""
         scope.launch {
             try {
@@ -773,6 +824,7 @@ fun SoundprintLyricsPanel(
                 if (found == null) {
                     error = "Lyrics weren't found in the available catalogs. Check the track's title and artist tags, or import an .lrc file."
                 } else {
+                    search.clear()
                     val lyricType = when {
                         found.instrumental && found.lyrics.isBlank() -> " · Instrumental"
                         found.hasWordSync -> " · Word timed"
@@ -799,7 +851,6 @@ fun SoundprintLyricsPanel(
                             found.releaseYear
                         )
                     }
-                    matches = emptyList()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -808,7 +859,7 @@ fun SoundprintLyricsPanel(
                     error = failure.message ?: "Couldn't fetch lyrics. Check your connection."
                 }
             } finally {
-                if (requestId == lookupRequestId) loading = false
+                if (requestId == lookupRequestId) selecting = false
             }
         }
     }
@@ -852,43 +903,21 @@ fun SoundprintLyricsPanel(
 
     fun discoverCandidates(query: String) {
         if (loading) return
-        val clean = query.trim()
-        if (clean.isBlank()) {
-            error = "Enter a song, artist, movie or soundtrack name."
-            return
-        }
-        val requestId = ++lookupRequestId
-        loading = true
-        error = ""
-        matches = emptyList()
-        scope.launch {
-            try {
-                val found = withContext(Dispatchers.IO) {
-                    // Only rank against the playing track when the listener kept the
-                    // default query. A manually entered song/soundtrack must rank against
-                    // its own query, not inherit unrelated track metadata.
-                    val isCurrentTrackQuery = clean.equals(
-                        soundprintLyricsSearchLabel(title, artist), ignoreCase = true
-                    )
-                    repository.discover(
-                        clean,
-                        title = if (isCurrentTrackQuery) title else "",
-                        artist = if (isCurrentTrackQuery) artist else "",
-                        album = if (isCurrentTrackQuery) album else "",
-                        durationMs = if (isCurrentTrackQuery) duration else 0L
-                    )
-                }
-                if (requestId != lookupRequestId) return@launch
-                matches = found
-                error = if (found.isEmpty()) "No matches found. Try a song title, artist, or soundtrack name separately." else ""
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (requestId == lookupRequestId) {
-                    error = failure.message ?: "Couldn't search for lyrics. Check your connection."
-                }
-            } finally {
-                if (requestId == lookupRequestId) loading = false
+        search.submit(query) { clean ->
+            withContext(Dispatchers.IO) {
+                // Only rank against the playing track when the listener kept the
+                // default query. A manually entered song/soundtrack must rank against
+                // its own query, not inherit unrelated track metadata.
+                val isCurrentTrackQuery = clean.equals(
+                    soundprintLyricsSearchLabel(title, artist), ignoreCase = true
+                )
+                repository.discover(
+                    clean,
+                    title = if (isCurrentTrackQuery) title else "",
+                    artist = if (isCurrentTrackQuery) artist else "",
+                    album = if (isCurrentTrackQuery) album else "",
+                    durationMs = if (isCurrentTrackQuery) duration else 0L
+                )
             }
         }
     }
@@ -907,12 +936,11 @@ fun SoundprintLyricsPanel(
                     // A late lookup or word-sync response must not overwrite an explicit import.
                     lookupRequestId += 1
                     karaokeRequestId += 1
-                    loading = false
+                    selecting = false
                     karaokeLoading = false
-                    matches = emptyList()
+                    search.clear()
                     saveLyrics(imported, "Imported file", "", "", "", 0)
                     editorOpen = false
-                    error = ""
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1022,18 +1050,17 @@ fun SoundprintLyricsPanel(
                                 // Manual edits take precedence over any outstanding provider response.
                                 lookupRequestId += 1
                                 karaokeRequestId += 1
-                                loading = false
+                                selecting = false
                                 karaokeLoading = false
-                                matches = emptyList()
+                                search.clear()
                                 saveLyrics(draft, "Edited locally", "", "", "", 0)
                                 editorOpen = false
-                                error = ""
                             }
                         },
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
                     ) { Text("Save lyrics", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                    TextButton(onClick = { discoverCandidates(searchQuery.ifBlank { title }) }, enabled = !loading, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)) {
+                    TextButton(onClick = { discoverCandidates(search.query.ifBlank { title }) }, enabled = !loading, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)) {
                         Text(if (loading) "Searching…" else "Find online", fontSize = 12.sp)
                     }
                 }
@@ -1060,7 +1087,7 @@ fun SoundprintLyricsPanel(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (matchedTitle.isNotBlank()) {
                             TextButton(
-                                onClick = { clearLyrics(); searchQuery = soundprintLyricsSearchLabel(title, artist) },
+                                onClick = { clearLyrics(); search.query = soundprintLyricsSearchLabel(title, artist) },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                             ) { Text("Change match", fontSize = 11.sp, fontWeight = FontWeight.Medium) }
                         }
@@ -1248,12 +1275,12 @@ Column(
                     color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
                 )
                 SoundprintSearchField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    value = search.query,
+                    onValueChange = { search.query = it },
                     placeholder = "Song title - Artist",
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     compact = false,
-                    onSearch = { if (!loading && searchQuery.isNotBlank()) discoverCandidates(searchQuery) }
+                    onSearch = { if (!loading && search.query.isNotBlank()) discoverCandidates(search.query) }
                 )
                 if (error.isNotBlank()) Text(error, Modifier.padding(top = 12.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                 if (matches.isNotEmpty()) {
@@ -1278,18 +1305,17 @@ Column(
                                 Text(
                                     match.artist + (if (match.album.isNotBlank()) " · ${match.album}" else "") +
                                         (if (match.durationSeconds > 0) " · ${soundprintLyricClock((match.durationSeconds * 1000).toLong())}" else ""),
-                                    Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
-                                if (index == 0) {
-                                    val green = if (MaterialTheme.colorScheme.surface.luminance() < .45f)
-                                        Color(0xFF70E0A8) else Color(0xFF076542)
-                                    for (fact in match.matchEvidence.lyricCardFacts()) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (fact.second) SoundprintIcon(SoundprintIcons.Check, "Match",
-                                                Modifier.size(15.dp), tint = green)
-                                            Text(fact.first, fontSize = 11.sp, lineHeight = 16.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
+                                val green = if (MaterialTheme.colorScheme.surface.luminance() < .45f)
+                                    Color(0xFF70E0A8) else Color(0xFF076542)
+                                for (fact in match.matchEvidence.lyricCardFacts()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (fact.second) SoundprintIcon(SoundprintIcons.Check, "Match",
+                                            Modifier.size(15.dp), tint = green)
+                                        Text(fact.first, fontSize = 11.sp, lineHeight = 16.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -1297,8 +1323,8 @@ Column(
                     }
                 }
                 Button(
-                    onClick = { discoverCandidates(searchQuery) },
-                    enabled = !loading && searchQuery.isNotBlank(),
+                    onClick = { discoverCandidates(search.query) },
+                    enabled = !loading && search.query.isNotBlank(),
                     modifier = Modifier.padding(top = 16.dp),
                     shape = CircleShape,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)

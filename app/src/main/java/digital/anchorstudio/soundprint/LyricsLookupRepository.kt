@@ -652,7 +652,17 @@ class LyricsLookupRepository(
         if (successfulRequests == 0 && found.isEmpty()) {
             throw IllegalStateException(lastFailure?.message ?: "Couldn't search for lyrics. Check your connection.")
         }
-        val ranked = found.values.map { candidate ->
+        return rankCandidates(found.values, queryTitle, queryArtist, album, durationMs)
+    }
+
+    internal fun rankCandidates(
+        candidates: Collection<LyricsLookupCandidate>,
+        queryTitle: String,
+        queryArtist: String,
+        album: String,
+        durationMs: Long
+    ): List<LyricsLookupCandidate> {
+        val ranked = candidates.map { candidate ->
             candidate to assessLyricsCandidate(candidate, queryTitle, queryArtist, album, durationMs)
         }.sortedWith(
             compareByDescending<Pair<LyricsLookupCandidate, LyricsMatchAssessment>> {
@@ -661,7 +671,7 @@ class LyricsLookupRepository(
                 .thenByDescending { it.first.syncedLyrics != null }
                 .thenByDescending { it.first.plainLyrics != null }
         )
-        return ranked.take(10).mapIndexed { index, (candidate, assessment) ->
+        return ranked.take(4).mapIndexed { index, (candidate, assessment) ->
             val nextAssessment = ranked.getOrNull(index + 1)?.second
             val margin = if (nextAssessment != null) {
                 ((normalizedLyricsMatchScore(assessment.score, assessment.maximumScore) -
