@@ -1373,6 +1373,7 @@ private fun SoundprintApp(
     var playbackHasMedia by remember { mutableStateOf(false) }
     // Where the floating player currently sits (fractions of the content area). The full player grows
     // from / shrinks back to this point. A plain array, so updating it never recomposes anything.
+    var miniPlayerInset by remember { mutableStateOf(0.dp) }
     val miniAnchor = remember { floatArrayOf(0.9f, 0.92f) }
     val clapScanner = remember { ClapLibraryScanner(appContext, libraryManager) }
     val playbackConnection = remember {
@@ -1969,6 +1970,7 @@ private fun SoundprintApp(
                             resetToSignInKey = accountReturnToSignInKey
                         )
                         "settings" -> SettingsScreen(
+                            playerInset = if (playbackHasMedia) miniPlayerInset else 0.dp,
                             libraryManager = libraryManager,
                             scanner = clapScanner,
                             appScope = appScope,
@@ -2103,6 +2105,7 @@ private fun SoundprintApp(
                         onClear = { playbackConnection.clearQueue(); miniPlayerExpanded = false },
                         expanded = miniPlayerExpanded,
                         onCollapse = { miniPlayerExpanded = false },
+                        onBottomInset = { miniPlayerInset = it },
                         onAnchorChanged = { x, y -> miniAnchor[0] = x; miniAnchor[1] = y }
                     )
                 }
@@ -3819,6 +3822,7 @@ private fun PageTitle(title: String, subtitle: String, onBack: () -> Unit, showD
 
 @Composable
 private fun SettingsScreen(
+    playerInset: androidx.compose.ui.unit.Dp,
     libraryManager: MusicLibraryManager,
     scanner: ClapLibraryScanner,
     appScope: CoroutineScope,
@@ -4003,7 +4007,8 @@ private fun SettingsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         PageTitle("Settings", "", onBack, showDivider = false)
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 24.dp)) {
+        // Keep bringIntoView's viewport above the floating playback controls.
+        Column(modifier = Modifier.fillMaxSize().padding(bottom = playerInset).verticalScroll(scrollState).padding(bottom = 24.dp)) {
             SettingsSearchBox(query, { query = it }, { searchFocused = it }, { commitSearch(query) })
             if (showSuggestions || needle.isNotBlank()) {
                 Column(

@@ -454,8 +454,13 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             )
             Spacer(Modifier.height(10.dp))
             Card(Modifier.fillMaxWidth().heightIn(max = 240.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
-                if (tracks.isEmpty()) Text("No tracks found. Import music first.", Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                else LazyColumn {
+                if (tracks.isEmpty()) {
+                    val emptyLibrary = remember(refresh, query) { library.trackCount() == 0 }
+                    Text(
+                        if (emptyLibrary) "No tracks found. Import music first." else "No matching tracks. Try another search.",
+                        Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp
+                    )
+                } else LazyColumn {
                     items(tracks, key = { it.id }) { track ->
                         Column(Modifier.fillMaxWidth()
                             .background(if (selectedId == track.id) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else MaterialTheme.colorScheme.surface)

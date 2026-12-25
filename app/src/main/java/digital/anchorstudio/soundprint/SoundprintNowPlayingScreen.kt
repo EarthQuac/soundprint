@@ -1004,19 +1004,8 @@ fun SoundprintNowPlayingScreen(
             }
             item {
                 Box(Modifier.bringIntoViewRequester(lyricsPanelRequester)) {
-                    if (metadataReady) SoundprintLyricsPanel(
-                        search = lyricsSearch,
-                        trackId = trackId,
-                        title = title,
-                        artist = artist,
-                        album = album,
-                        duration = duration,
-                        player = controller,
-                        expanded = lyricsExpanded,
-                        onExpandedChange = { lyricsExpanded = it },
-                        seek = { target -> controller?.seekTo(target) },
-                        onLyricsChanged = { lyricsForGenre = it },
-                        onMetadataMatch = { matchedTitle, matchedArtist, matchedAlbum, matchedYear ->
+                    val applyMetadata: (String, String, String, Int, Boolean) -> Boolean =
+                        { matchedTitle, matchedArtist, matchedAlbum, matchedYear, restoring ->
                             val enabledForThisAccount =
                                 proAccess.entitled &&
                                     SoundprintProGate.isResolved &&
@@ -1028,8 +1017,8 @@ fun SoundprintNowPlayingScreen(
                             } else {
                                 val nextTitle = matchedTitle.ifBlank { previousTrack.title }.trim()
                                 val nextArtist = matchedArtist.ifBlank { previousTrack.artist }.trim()
-                                val nextAlbum = matchedAlbum.ifBlank { previousTrack.album }.trim()
-                                val nextYear = matchedYear.takeIf { it in 1000..2100 } ?: previousTrack.year
+                                val nextAlbum = if (restoring) matchedAlbum else matchedAlbum.ifBlank { previousTrack.album }.trim()
+                                val nextYear = if (restoring) matchedYear else matchedYear.takeIf { it in 1000..2100 } ?: previousTrack.year
                                 val changed = nextTitle != previousTrack.title ||
                                     nextArtist != previousTrack.artist ||
                                     nextAlbum != previousTrack.album ||
@@ -1038,10 +1027,16 @@ fun SoundprintNowPlayingScreen(
                                     false
                                 } else {
                                     runCatching {
-                                        library.updateSongMetadata(
-                                            trackId, nextTitle, nextArtist, nextAlbum,
-                                            previousTrack.genre, nextYear
-                                        )
+                                        if (restoring) {
+                                            library.updateSongMetadata(previousTrack.copy(
+                                                title = nextTitle, artist = nextArtist, album = nextAlbum, year = nextYear
+                                            ))
+                                        } else {
+                                            library.updateSongMetadata(
+                                                trackId, nextTitle, nextArtist, nextAlbum,
+                                                previousTrack.genre, nextYear
+                                            )
+                                        }
                                         title = nextTitle
                                         artist = nextArtist
                                         album = nextAlbum
@@ -1081,6 +1076,21 @@ fun SoundprintNowPlayingScreen(
                                 }
                             }
                         }
+                    if (metadataReady) SoundprintLyricsPanel(
+                        search = lyricsSearch,
+                        trackYear = year,
+                        trackId = trackId,
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        duration = duration,
+                        player = controller,
+                        expanded = lyricsExpanded,
+                        onExpandedChange = { lyricsExpanded = it },
+                        seek = { target -> controller?.seekTo(target) },
+                        onLyricsChanged = { lyricsForGenre = it },
+                        onMetadataMatch = { t, a, record, y -> applyMetadata(t, a, record, y, false) },
+                        onRestoreMetadata = { t, a, record, y -> applyMetadata(t, a, record, y, true) }
                     )
                 }
             }
@@ -1927,6 +1937,7 @@ fun SoundprintMiniPlayer(
     onClear: () -> Unit,
     expanded: Boolean,
     onCollapse: () -> Unit,
+    onBottomInset: (androidx.compose.ui.unit.Dp) -> Unit = {},
     onAnchorChanged: (Float, Float) -> Unit = { _, _ -> }
 ) {
     var track by remember { mutableStateOf<MusicTrack?>(null) }
@@ -1997,6 +2008,11 @@ fun SoundprintMiniPlayer(
         // Tell the host where the player is so the full-screen player can grow from / shrink back to it.
         SideEffect {
             if (maxWidthPx > 0f && maxHeightPx > 0f) {
+                // Reserve the occupied bottom edge only while the player is docked there.
+                val bottomGap = maxHeightPx - safeY - currentHeight
+                onBottomInset(with(density) {
+                    if (bottomGap <= 24.dp.toPx()) (maxHeightPx - safeY).toDp() + 8.dp else 0.dp
+                })
                 onAnchorChanged(
                     ((safeX + currentWidth / 2f) / maxWidthPx).coerceIn(0f, 1f),
                     ((safeY + currentHeight / 2f) / maxHeightPx).coerceIn(0f, 1f)

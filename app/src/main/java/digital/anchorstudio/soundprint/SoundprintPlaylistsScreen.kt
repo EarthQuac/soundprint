@@ -268,7 +268,11 @@ fun SoundprintPlaylistsScreen(
         PlaylistPageHeader(
             title = "Playlists",
             subtitle = "${playlists.size} ${if (playlists.size == 1) "playlist" else "playlists"}",
-            action = { createPlaylistOpen = true }
+            action = {
+                playlistName = ""
+                newPlaylistStyle = "custom"
+                createPlaylistOpen = true
+            }
         )
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = if (LocalSoundprintDarkTheme.current) 26.dp else 54.dp),

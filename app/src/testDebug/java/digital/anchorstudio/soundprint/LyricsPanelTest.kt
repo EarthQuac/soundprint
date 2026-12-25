@@ -20,6 +20,79 @@ import org.robolectric.annotation.Config
 class LyricsPanelTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun weakFirstResultNeedsBothConflictsToLoseBadge() {
+        fun eligible(title: String, seconds: Double) = LyricsLookupRepository().rankCandidates(
+            listOf(LyricsLookupCandidate(title, "Artist", "", seconds, null, "Text")),
+            "Original", "Artist", "", 291_000L
+        ).single().canShowTopMatch()
+        assertFalse(eligible("Unrelated", 212.0))
+        assertTrue(eligible("Original", 212.0))
+        assertTrue(eligible("Unrelated", 291.0))
+        assertTrue(eligible("Unrelated", 0.0))
+    }
+
+    @Test fun replacementCanBeCancelledAndOriginalRestoredAfterRemount() {
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication()
+            .getSharedPreferences("soundprint_now_playing", 0)
+        val text = (1..5).joinToString("\n") { "[00:0$it.00]Line $it" }
+        val anchors = (1..5).joinToString(",", "[", "]") {
+            """{"lyric":${it * 1000},"audio":${it * 1000 + 100}}"""
+        }
+        prefs.edit().clear().putString("lyrics:test", text)
+            .putString("lyrics-source:test", "Original provider")
+            .putString("lyrics-match-title:test", "Original")
+            .putString("lyrics-match-artist:test", "Artist")
+            .putString("lyrics-match-album:test", "Album")
+            .putString("lyrics-anchors:test", anchors)
+            .putFloat("lyrics-offset:test", 0.5f).commit()
+        val visible = mutableStateOf(true)
+        lateinit var search: LyricsSearchState
+        compose.setContent {
+            if (visible.value) {
+                val owner = rememberLyricsSearch("test", "Original", "Artist")
+                search = owner
+                LazyColumn {
+                    item {
+                        SoundprintLyricsPanel(owner, "test", "Original", "Artist", "Album", 100_000L,
+                            null, false, {}, {}, {}, { _, _, _, _ -> false })
+                    }
+                }
+            }
+        }
+        fun choose() {
+            compose.onNodeWithText("Change match").performScrollTo().performClick()
+            compose.runOnIdle {
+                search.submit("Alternative") {
+                    listOf(LyricsLookupCandidate("Alternative", "Artist", "", 100.0, "[00:09.00]New", null))
+                }
+            }
+            compose.onNodeWithText("Alternative").performScrollTo().performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText("Replace saved lyrics?").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("5 sync points and", substring = true).assertExists()
+        }
+        choose()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Original · Artist").assertExists()
+        assertEquals(anchors, prefs.getString("lyrics-anchors:test", null))
+        choose()
+        compose.onNodeWithText("Replace").performClick()
+        compose.onNodeWithText("Alternative · Artist").assertExists()
+        assertEquals("[]", prefs.getString("lyrics-anchors:test", null))
+        assertEquals(0f, prefs.getFloat("lyrics-offset:test", -1f), 0f)
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        compose.runOnIdle { visible.value = true }
+        compose.onNodeWithText("Previous lyrics").performScrollTo().performClick()
+        compose.onNodeWithText("Original provider", substring = true).performClick()
+        compose.onNodeWithText("Original · Artist").assertExists()
+        assertEquals(text, prefs.getString("lyrics:test", null))
+        assertEquals("Album", prefs.getString("lyrics-match-album:test", null))
+        assertEquals(anchors, prefs.getString("lyrics-anchors:test", null))
+        assertEquals(0.5f, prefs.getFloat("lyrics-offset:test", 0f), 0f)
+    }
+
     @Test fun scrollingRetainsSearchUntilSelectionOrTrackChange() {
         val track = mutableStateOf("one")
         val panelVisible = mutableStateOf(true)

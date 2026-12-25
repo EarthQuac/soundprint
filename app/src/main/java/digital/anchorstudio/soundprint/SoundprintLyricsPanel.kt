@@ -70,6 +70,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -82,6 +85,19 @@ internal data class SoundprintLyricLine(
     val text: String,
     val words: List<SoundprintLyricWord> = emptyList()
 )
+@Serializable
+private data class SavedLyricsVersion(
+    val text: String, val source: String,
+    val matchedTitle: String, val matchedArtist: String, val matchedAlbum: String,
+    val title: String, val artist: String, val album: String, val year: Int,
+    val offset: Float, val anchors: List<SoundprintLyricAnchor>
+)
+
+internal fun LyricsLookupCandidate.canShowTopMatch(): Boolean =
+    !(matchEvidence.any { it.label == "Title" && it.result in setOf("Different", "Different version") } &&
+        matchEvidence.any { it.label == "Duration" && it.points == 0 && durationSeconds > 0.0 })
+
+@Serializable
 internal data class SoundprintLyricAnchor(val lyricMs: Long, val audioMs: Long)
 
 internal fun readBoundedSoundprintLyrics(reader: java.io.Reader, maxChars: Int = 1_000_000): String {
@@ -428,6 +444,7 @@ internal fun rememberLyricsSearch(trackId: String, title: String, artist: String
     }
 
 internal class LyricsSearchState(initialQuery: String, private val scope: CoroutineScope) {
+    var changingMatch by mutableStateOf(false)
     var query by mutableStateOf(initialQuery)
     var matches by mutableStateOf(emptyList<LyricsLookupCandidate>())
         private set
@@ -520,7 +537,9 @@ internal fun SoundprintLyricsPanel(
     onExpandedChange: (Boolean) -> Unit,
     seek: (Long) -> Unit,
     onLyricsChanged: (String) -> Unit,
-    onMetadataMatch: (String, String, String, Int) -> Boolean
+    onMetadataMatch: (String, String, String, Int) -> Boolean,
+    trackYear: Int = 0,
+    onRestoreMetadata: (String, String, String, Int) -> Boolean = onMetadataMatch
 ) {
     val proAccess = LocalSoundprintProUiAccess.current
     val context = LocalContext.current
@@ -531,6 +550,14 @@ internal fun SoundprintLyricsPanel(
     val stableLyricsPrefix = "lyrics-v2:$stableLyricsId"
     val scope = rememberCoroutineScope()
     val repository = remember { LyricsLookupRepository() }
+    val historyKey = "lyrics-history:$trackId"
+    var history by remember(trackId) {
+        mutableStateOf(runCatching {
+            Json.decodeFromString<List<SavedLyricsVersion>>(prefs.getString(historyKey, null) ?: "[]")
+        }.getOrDefault(emptyList()))
+    }
+    var showHistory by remember(trackId) { mutableStateOf(false) }
+    var loadedIdentity by remember(trackId) { mutableStateOf<String?>(null) }
     var lyrics by remember(trackId) { mutableStateOf("") }
     var source by remember(trackId) { mutableStateOf("") }
     var matchedTitle by remember(trackId) { mutableStateOf("") }
@@ -623,6 +650,7 @@ internal fun SoundprintLyricsPanel(
     LaunchedEffect(trackId, stableLyricsId) {
         // Re-entering the same recording must not invalidate its pending selection.
         search.cancelSelectionUnless(stableLyricsId)
+        loadedIdentity = stableLyricsId
         karaokeRequestId += 1
         karaokeLoading = false
         // Prefer the durable song identity. Fall back to the original track-ID cache and
@@ -725,12 +753,26 @@ internal fun SoundprintLyricsPanel(
         foundTitle: String,
         foundArtist: String,
         foundAlbum: String,
-        foundYear: Int
+        foundYear: Int,
+        replaceMatch: Boolean = false,
+        restore: SavedLyricsVersion? = null
     ) {
-        lyrics = value
-        // A replacement LRC may have different timestamps. Keep only anchors that
-        // still refer to real lines and remain in chronological audio order.
         val parsedReplacement = parseSoundprintLrc(value)
+        val switching = replaceMatch || restore != null
+        val nextHistory = if (switching && lyrics.isNotBlank()) {
+            val previous = SavedLyricsVersion(
+                lyrics, source, matchedTitle, matchedArtist, matchedAlbum,
+                title, artist, album, trackYear, syncOffset, syncAnchors
+            )
+            (listOf(previous) + history).filterNot { it == restore }.distinct().take(5)
+        } else history
+        // Never transfer corrections between recordings, even if some timestamps coincide.
+        if (switching) {
+            syncOffset = restore?.offset ?: 0f
+            syncAnchors = restore?.anchors.orEmpty()
+        }
+        search.changingMatch = false
+        lyrics = value
         syncAnchors = normalizeSoundprintLyricAnchors(syncAnchors, parsedReplacement, duration)
         selectedSyncLine = 0
         syncLineQuery = ""
@@ -740,18 +782,21 @@ internal fun SoundprintLyricsPanel(
         matchedAlbum = foundAlbum
         draft = value
         onLyricsChanged(value)
+        val metadataTitle = restore?.title ?: foundTitle
+        val metadataArtist = restore?.artist ?: foundArtist
         val metadataAutofilled = if (
             proAccess.entitled &&
-            (foundTitle.isNotBlank() || foundArtist.isNotBlank() || foundAlbum.isNotBlank() || foundYear > 0)
+            (restore != null || foundTitle.isNotBlank() || foundArtist.isNotBlank() || foundAlbum.isNotBlank() || foundYear > 0)
         ) {
-            onMetadataMatch(foundTitle, foundArtist, foundAlbum, foundYear)
+            if (restore != null) onRestoreMetadata(restore.title, restore.artist, restore.album, restore.year)
+            else onMetadataMatch(foundTitle, foundArtist, foundAlbum, foundYear)
         } else {
             false
         }
         // Keep the lyrics cache identity aligned only when metadata was really updated.
         // If the user disabled autofill, the lyrics remain attached to the original track identity.
-        val identityTitle = if (metadataAutofilled && foundTitle.isNotBlank()) foundTitle else title
-        val identityArtist = if (metadataAutofilled && foundArtist.isNotBlank()) foundArtist else artist
+        val identityTitle = if (metadataAutofilled && metadataTitle.isNotBlank()) metadataTitle else title
+        val identityArtist = if (metadataAutofilled && metadataArtist.isNotBlank()) metadataArtist else artist
         val savePrefix = "lyrics-v2:${soundprintLyricsIdentity(identityTitle, identityArtist, duration)}"
         val editor = prefs.edit()
         if (savePrefix != stableLyricsPrefix) {
@@ -765,17 +810,24 @@ internal fun SoundprintLyricsPanel(
                 .remove("$stableLyricsPrefix:offset")
                 .remove("$stableLyricsPrefix:anchors")
         }
+        if (nextHistory != history) {
+            editor.putString(historyKey, Json.encodeToString(nextHistory))
+            history = nextHistory
+        }
+        val anchorsJson = JSONArray().apply {
+            syncAnchors.forEach { anchor ->
+                put(JSONObject().put("lyric", anchor.lyricMs).put("audio", anchor.audioMs))
+            }
+        }.toString()
         editor.putString(savePrefix, value)
             .putString("$savePrefix:source", origin)
             .putString("$savePrefix:match-title", foundTitle)
             .putString("$savePrefix:match-artist", foundArtist)
             .putString("$savePrefix:match-album", foundAlbum)
             .putFloat("$savePrefix:offset", syncOffset)
-            .putString("$savePrefix:anchors", JSONArray().apply {
-                syncAnchors.forEach { anchor ->
-                    put(JSONObject().put("lyric", anchor.lyricMs).put("audio", anchor.audioMs))
-                }
-            }.toString())
+            .putString("$savePrefix:anchors", anchorsJson)
+            .putString("lyrics-anchors:$trackId", anchorsJson)
+            .putFloat("lyrics-offset:$trackId", syncOffset)
             // Keep the old key too for backwards compatibility with existing app code.
             .putString("lyrics:$trackId", value)
             .putString("lyrics-source:$trackId", origin)
@@ -799,7 +851,9 @@ internal fun SoundprintLyricsPanel(
         draft = ""
         karaokeMode = false
         onExpandedChange(false)
+        history = emptyList()
         prefs.edit()
+            .remove(historyKey)
             .remove(stableLyricsPrefix)
             .remove("$stableLyricsPrefix:source")
             .remove("$stableLyricsPrefix:match-title")
@@ -852,8 +906,7 @@ internal fun SoundprintLyricsPanel(
     }
 
     // Apply once, after cache restoration, through the currently mounted panel.
-    LaunchedEffect(search, search.pendingSelection) {
-        val found = search.pendingSelection ?: return@LaunchedEffect
+    fun applySelection(found: LyricsLookupResult) {
         search.clear()
         try {
             val lyricType = when {
@@ -863,13 +916,17 @@ internal fun SoundprintLyricsPanel(
                 parseSoundprintLrc(found.lyrics).isNotEmpty() -> " · Synced"
                 else -> " · Plain text"
             }
-            if (found.instrumental && found.lyrics.isBlank()) {
-                matchedTitle = found.matchedTitle
-                matchedArtist = found.matchedArtist
-                matchedAlbum = found.matchedAlbum
-                source = found.source + lyricType
-                if (proAccess.entitled) {
-                    onMetadataMatch(found.matchedTitle, found.matchedArtist, found.matchedAlbum, found.releaseYear)
+            if (found.lyrics.isBlank() && !found.instrumental) {
+                error = "No lyrics available for this match."
+            } else if (found.instrumental && found.lyrics.isBlank()) {
+                if (lyrics.isBlank()) {
+                    matchedTitle = found.matchedTitle
+                    matchedArtist = found.matchedArtist
+                    matchedAlbum = found.matchedAlbum
+                    source = found.source + lyricType
+                    if (proAccess.entitled) {
+                        onMetadataMatch(found.matchedTitle, found.matchedArtist, found.matchedAlbum, found.releaseYear)
+                    }
                 }
                 error = "LRCLIB identifies this recording as instrumental. It has no lyrics to display."
             } else {
@@ -879,7 +936,7 @@ internal fun SoundprintLyricsPanel(
                     found.matchedTitle,
                     found.matchedArtist,
                     found.matchedAlbum,
-                    found.releaseYear
+                    found.releaseYear, replaceMatch = true
                 )
             }
         } catch (cancelled: CancellationException) {
@@ -889,9 +946,57 @@ internal fun SoundprintLyricsPanel(
         }
     }
 
+    val pending = search.pendingSelection
+    if (pending != null && loadedIdentity == stableLyricsId) {
+        if (lyrics.isNotBlank() && pending.lyrics.isNotBlank()) {
+            SoundprintAlertTab(
+                onDismissRequest = { search.clear(); search.changingMatch = false },
+                title = { Text("Replace saved lyrics?") },
+                text = {
+                    Text("${syncAnchors.size} sync points and the ${syncOffset}s offset will stop applying. " +
+                        "You can restore this version from Previous lyrics. The last five versions are kept.")
+                },
+                confirmButton = { TextButton(onClick = { applySelection(pending) }) { Text("Replace") } },
+                dismissButton = {
+                    TextButton(onClick = { search.clear(); search.changingMatch = false }) { Text("Cancel") }
+                }
+            )
+        } else {
+            LaunchedEffect(search, pending) {
+                if (search.pendingSelection === pending) applySelection(pending)
+            }
+        }
+    }
+
+    if (showHistory) {
+        SoundprintAlertTab(
+            onDismissRequest = { showHistory = false },
+            title = { Text("Restore previous lyrics") },
+            text = {
+                Column {
+                    Text("Restoring also restores song details when lyrics autofill is enabled.")
+                    history.forEach { version ->
+                        TextButton(onClick = {
+                            showHistory = false
+                            search.clear()
+                            karaokeRequestId++
+                            karaokeLoading = false
+                            saveLyrics(version.text, version.source, version.matchedTitle, version.matchedArtist,
+                                version.matchedAlbum, version.year, restore = version)
+                        }) {
+                            Text("${version.matchedTitle.ifBlank { version.title }} · ${version.matchedArtist.ifBlank { version.artist }} · ${version.source} · " +
+                                "${version.anchors.size} sync points · ${version.offset}s")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Cancel") } }
+        )
+    }
+
     fun openKaraoke() {
         if (!SoundprintProGate.isResolved || !SoundprintProGate.hasPro || karaokeLoading) return
-        if (lines.any { it.words.isNotEmpty() }) {
+        if (lines.any { it.words.isNotEmpty() } || syncAnchors.isNotEmpty() || syncOffset != 0f) {
             karaokeMode = true
             return
         }
@@ -1091,7 +1196,7 @@ internal fun SoundprintLyricsPanel(
                 if (error.isNotBlank()) Text(error, Modifier.padding(top = 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 Text("LRC timestamps enable line-by-line sync. Plain text is shown as a readable lyrics sheet.", Modifier.padding(top = 8.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else if (lyrics.isNotBlank()) {
+        } else if (lyrics.isNotBlank() && !search.changingMatch) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 16.dp)) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp))
@@ -1111,7 +1216,12 @@ internal fun SoundprintLyricsPanel(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (matchedTitle.isNotBlank()) {
                             TextButton(
-                                onClick = { clearLyrics(); search.query = soundprintLyricsSearchLabel(title, artist) },
+                                onClick = {
+                                    karaokeRequestId++
+                                    karaokeLoading = false
+                                    search.changingMatch = true
+                                    search.query = soundprintLyricsSearchLabel(title, artist)
+                                },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
                             ) { Text("Change match", fontSize = 11.sp, fontWeight = FontWeight.Medium) }
                         }
@@ -1279,6 +1389,9 @@ Column(
                         }
                     }
                 }
+                if (history.isNotEmpty()) {
+                    TextButton(onClick = { showHistory = true }) { Text("Previous lyrics") }
+                }
                 TextButton(
                     onClick = { clearLyrics() },
                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
@@ -1292,7 +1405,10 @@ Column(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 SoundprintIcon(SoundprintIcons.Music2, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Text("Bring this track to life", Modifier.padding(top = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                if (search.changingMatch && pending == null) {
+                    TextButton(onClick = { search.clear(); search.changingMatch = false }) { Text("Cancel") }
+                }
+                Text(if (search.changingMatch) "Change lyrics match" else "Bring this track to life", Modifier.padding(top = 8.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(
                     "Fetch lyrics, import an .lrc file, or add your own. Lyrics are cached locally once saved.",
                     Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 18.sp,
@@ -1316,7 +1432,7 @@ Column(
                                     .background(MaterialTheme.colorScheme.surface).clickable(enabled = !loading) { findLyrics(match) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
-                                if (index == 0) {
+                                if (index == 0 && match.canShowTopMatch()) {
                                     Text(
                                         "Top match",
                                         Modifier.padding(bottom = 3.dp),
