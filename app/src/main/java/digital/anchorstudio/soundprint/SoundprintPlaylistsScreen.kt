@@ -3,7 +3,6 @@ package digital.anchorstudio.soundprint
 import android.text.format.DateUtils
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.res.painterResource
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -30,20 +29,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -62,8 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -72,8 +64,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -125,9 +115,7 @@ private val smartFields = listOf(
 internal val smartPlaylistMoodOptions: List<Pair<String, String>> =
     SoundprintMood.entries.map { it.id to it.title }
 
-private fun smartFieldLabel(field: SmartField) = smartFields.first { it.first == field }.second.first
 private fun smartFieldType(field: SmartField) = smartFields.first { it.first == field }.second.second
-private fun operatorLabel(operator: SmartOperator) = smartOperators.first { it.first == operator }.second
 private fun freshSmartPlaylist() = NativeSmartPlaylist(
     name = "New smart playlist",
     groups = listOf(SmartConditionGroup(conditions = listOf(SmartCondition(field = SmartField.GENRE, operator = SmartOperator.CONTAINS, value = ""))))

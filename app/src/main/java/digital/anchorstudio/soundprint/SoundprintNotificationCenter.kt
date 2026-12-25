@@ -13,7 +13,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
-import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.ui.graphics.toArgb
 import androidx.work.ForegroundInfo

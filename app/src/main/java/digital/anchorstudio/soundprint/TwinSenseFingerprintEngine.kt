@@ -696,15 +696,6 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
         return normalizeCandidateName(raw.substringAfterLast('/').replace(Regex("""\.[^.]+$"""), ""))
     }
 
-    private fun sameCandidateName(first: MusicTrack, second: MusicTrack): Boolean {
-        val firstTitle = normalizedTitle(first)
-        val secondTitle = normalizedTitle(second)
-        val firstFile = normalizedFileName(first)
-        val secondFile = normalizedFileName(second)
-        return (firstTitle.isNotBlank() && firstTitle == secondTitle) ||
-            (firstFile.isNotBlank() && firstFile == secondFile)
-    }
-
     private fun compareMetadata(first: MusicTrack, second: MusicTrack): TwinSenseMatch? {
         val titleA = normalizedTitle(first)
         val titleB = normalizedTitle(second)

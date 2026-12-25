@@ -10,8 +10,6 @@ import android.graphics.BitmapFactory
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
-import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -36,12 +34,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,16 +64,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
@@ -90,7 +81,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.CancellationException
@@ -1847,33 +1837,6 @@ fun SoundprintNowPlayingScreen(
 }
 
 @Composable
-private fun ApplyCadenceDialogWindow(blurRadiusDp: androidx.compose.ui.unit.Dp = 3.dp) {
-    val darkTheme = LocalSoundprintDarkTheme.current
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val blurRadius = with(density) { blurRadiusDp.roundToPx() }
-    val window = (view.parent as? DialogWindowProvider)?.window
-    SideEffect {
-        window?.let { dialogWindow ->
-            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            val attributes = dialogWindow.attributes
-            attributes.dimAmount = if (darkTheme) .10f else .12f
-            dialogWindow.attributes = attributes
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (darkTheme) {
-                    dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    dialogWindow.setBackgroundBlurRadius(blurRadius)
-                } else {
-                    dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    dialogWindow.setBackgroundBlurRadius(0)
-                }
-            }
-        }
-    }
-
-}
-
-@Composable
 private fun SoundprintFloatingDialog(
     onDismissRequest: () -> Unit,
     title: String,
@@ -2128,26 +2091,6 @@ fun SoundprintMiniPlayer(
 }
 
 
-@Composable
-private fun MiniPlayerControl(
-    label: String,
-    icon: Int,
-    onClick: () -> Unit,
-    muted: Boolean = false
-) {
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .9f else 1f, animationSpec = tween(120), label = "mini-player-control")
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.size(40.dp).graphicsLayer { scaleX = scale; scaleY = scale },
-        interactionSource = interaction
-    ) {
-        SoundprintIcon(icon, label, tint = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(20.dp))
-    }
-}
-
 
 @Composable
 private fun PlayerQuickAction(
@@ -2196,10 +2139,6 @@ private fun PlayerAction(label: String, icon: Int, modifier: Modifier = Modifier
         Spacer(Modifier.height(5.dp))
         Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 12.sp, overflow = TextOverflow.Ellipsis)
     }
-}
-@Composable
-private fun PlayerPanel(title:String,onClose:()->Unit,content:@Composable ColumnScope.()->Unit){
-    Column(Modifier.fillMaxWidth().padding(top=10.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface).padding(14.dp)){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text(title,fontWeight=FontWeight.SemiBold,fontSize=14.sp);if(title!="Up next")IconButton(onClick=onClose,modifier=Modifier.size(28.dp)){SoundprintIcon(SoundprintIcons.X,null,modifier=Modifier.size(16.dp))}};content()}
 }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -2371,42 +2310,6 @@ private fun ArtworkCustomizerDialog(
             SoundprintTabAction("Done", style = SoundprintTabActionStyle.PRIMARY, onClick = onDismiss)
         )
     )
-}
-
-@Composable
-private fun SoundprintGenrePicker(
-    value: String,
-    onValueChange: (String) -> Unit,
-    suggestions: List<SoundprintGenreSuggestion>,
-    modifier: Modifier = Modifier
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        OutlinedTextField(
-            value = value, onValueChange = {}, readOnly = true,
-            label = { Text("Genre") },
-            trailingIcon = { SoundprintDropdownArrow(expanded) },
-            modifier = Modifier.fillMaxWidth().clickable { expanded = true },
-            singleLine = true
-        ,
-            colors = soundprintOutlinedFieldColors()
-        )
-        SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, width = 280.dp, modifier = Modifier.heightIn(max = 360.dp)) {
-            if (suggestions.isNotEmpty()) {
-                DropdownMenuItem(text = { Text("SUGGESTED FROM SOUND + LYRICS", fontSize = 10.sp, fontWeight = FontWeight.Bold) }, onClick = {}, enabled = false)
-                suggestions.forEach { suggestion ->
-                    DropdownMenuItem(
-                        text = { Column { Text(suggestion.genre, fontWeight = FontWeight.SemiBold); Text(suggestion.evidence, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
-                        onClick = { onValueChange(suggestion.genre); expanded = false }
-                    )
-                }
-                DropdownMenuItem(text = { Text("ALL GENRES", fontSize = 10.sp, fontWeight = FontWeight.Bold) }, onClick = {}, enabled = false)
-            }
-            SoundprintGenreInference.genres.forEach { option ->
-                DropdownMenuItem(text = { Text(option) }, onClick = { onValueChange(option); expanded = false })
-            }
-        }
-    }
 }
 
 @Composable

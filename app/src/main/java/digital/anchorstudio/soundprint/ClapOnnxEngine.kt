@@ -13,14 +13,12 @@ import ai.onnxruntime.TensorInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 data class ClapAnalysisResult(val scores: Map<String, Float>, val embedding: FloatArray)
 

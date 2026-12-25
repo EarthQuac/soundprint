@@ -1,7 +1,6 @@
 package digital.anchorstudio.soundprint
 
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.scaleOut
@@ -32,7 +31,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitCancellation
 import androidx.media3.common.Player
-import androidx.media3.session.MediaController
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import androidx.work.WorkManager
@@ -77,17 +75,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -125,7 +116,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -3751,80 +3741,8 @@ private fun PlaylistsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun DiscoverScreen(onBack: () -> Unit) {
-    val moods = SoundprintMood.entries.map { it.title }
-    var selectedMood by remember { mutableStateOf<String?>(null) }
-    Column(modifier = Modifier.fillMaxSize()) {
-        PageTitle("Discover", "Your music, in a different light", onBack)
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            Column {
-                Text("YOUR LIBRARY, IN A DIFFERENT LIGHT", fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                Text("Find your next mood.", modifier = Modifier.padding(top = 5.dp), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp, color = MaterialTheme.colorScheme.onBackground)
-                Text("Pick a feeling or a moment. Soundprint finds the tracks in your own library that fit.", modifier = Modifier.padding(top = 4.dp), fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF4DAA78)))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Your music library", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.weight(1f))
-                    Text("0 tracks", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                Column {
-                    Text("Choose a mood or Moment", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Tap one to jump straight to matching songs.", modifier = Modifier.padding(top = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                moods.chunked(3).forEach { group ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        group.forEach { mood ->
-                            MoodChip(mood, selectedMood == mood, Modifier.weight(1f)) { selectedMood = mood }
-                        }
-                        if (group.size < 3) repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-            if (selectedMood != null) {
-                Column(
-                    Modifier.fillMaxWidth().padding(top = 4.dp)
-                        
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-                        .padding(16.dp)
-                ) {
-                    Text("PICKED VIBE", fontSize = 10.sp, letterSpacing = 1.3.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    Text(selectedMood.orEmpty(), modifier = Modifier.padding(top = 5.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text("0 tracks", modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun SearchBox(value: String, onValueChange: (String) -> Unit, placeholder: String) {
     SoundprintSearchField(value, onValueChange, placeholder, compact = true)
-}
-
-@Composable
-private fun UtilityButton(icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier = modifier.height(40.dp).clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            
-            .clickable(onClick = onClick).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        SoundprintIcon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-    }
 }
 
 @Composable
@@ -3867,20 +3785,6 @@ private fun PlaylistMix(icon: Int, title: String, subtitle: String) {
             Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
-    }
-}
-
-@Composable
-private fun MoodChip(mood: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier = modifier.height(37.dp).clip(RoundedCornerShape(50))
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-            
-            .clickable(onClick = onClick).padding(horizontal = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Text(mood, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -4971,14 +4875,6 @@ private fun SettingsDivider() {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp)
             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f))
     )
-}
-
-@Composable
-private fun MoodCountCard(label: String, value: String) {
-    Column(Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 9.dp).width(88.dp)) {
-        Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        Text(value, modifier = Modifier.padding(top = 3.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-    }
 }
 
 @Composable
