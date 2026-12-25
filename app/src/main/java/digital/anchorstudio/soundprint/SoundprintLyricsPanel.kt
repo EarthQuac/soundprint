@@ -435,10 +435,47 @@ internal class LyricsSearchState(initialQuery: String, private val scope: Corout
         private set
     var error by mutableStateOf("")
     private var request: Job? = null
+    var selecting by mutableStateOf(false)
+        private set
+    var pendingSelection by mutableStateOf<LyricsLookupResult?>(null)
+        private set
+    private var selectionIdentity: String? = null
+
+    fun cancelSelectionUnless(identity: String) {
+        if (selecting && selectionIdentity != identity) clear()
+    }
+
+    fun select(identity: String, lookup: suspend () -> LyricsLookupResult?) {
+        if (searching || selecting) return
+        selecting = true
+        selectionIdentity = identity
+        error = ""
+        request = scope.launch {
+            try {
+                val found = lookup()
+                ensureActive()
+                if (found == null) {
+                    error = "Lyrics weren't found in the available catalogs. Check the track's title and artist tags, or import an .lrc file."
+                } else {
+                    pendingSelection = found
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ensureActive()
+                error = failure.message ?: "Couldn't fetch lyrics. Check your connection."
+            } finally {
+                if (isActive && pendingSelection == null) selecting = false
+            }
+        }
+    }
 
     fun clear() {
         request?.cancel()
         request = null
+        selecting = false
+        selectionIdentity = null
+        pendingSelection = null
         searching = false
         matches = emptyList()
         error = ""
@@ -500,9 +537,7 @@ internal fun SoundprintLyricsPanel(
     var matchedArtist by remember(trackId) { mutableStateOf("") }
     var matchedAlbum by remember(trackId) { mutableStateOf("") }
     var error by search::error
-    var selecting by remember(trackId) { mutableStateOf(false) }
-    val loading by remember(search) { derivedStateOf { selecting || search.searching } }
-    var lookupRequestId by remember { mutableIntStateOf(0) }
+    val loading by remember(search) { derivedStateOf { search.selecting || search.searching } }
     var karaokeRequestId by remember { mutableIntStateOf(0) }
     val matches = search.matches
     var editorOpen by remember(trackId) { mutableStateOf(false) }
@@ -586,11 +621,10 @@ internal fun SoundprintLyricsPanel(
     }
 
     LaunchedEffect(trackId, stableLyricsId) {
-        // Reset panel-local work only. Discovery stays with Now Playing across item disposal.
-        lookupRequestId += 1
+        // Re-entering the same recording must not invalidate its pending selection.
+        search.cancelSelectionUnless(stableLyricsId)
         karaokeRequestId += 1
         karaokeLoading = false
-        selecting = false
         // Prefer the durable song identity. Fall back to the original track-ID cache and
         // migrate it so lyrics saved by older app versions remain available after re-import.
         val savedLyrics = prefs.getString(stableLyricsPrefix, null)
@@ -753,9 +787,7 @@ internal fun SoundprintLyricsPanel(
 
     fun clearLyrics() {
         // Invalidate both independent network workflows so neither can resurrect cleared lyrics.
-        lookupRequestId += 1
         karaokeRequestId += 1
-        selecting = false
         karaokeLoading = false
         lyrics = ""
         onLyricsChanged("")
@@ -789,78 +821,71 @@ internal fun SoundprintLyricsPanel(
 
     fun findLyrics(candidate: LyricsLookupCandidate?) {
         if (loading) return
-        val requestId = ++lookupRequestId
-        selecting = true
-        error = ""
-        scope.launch {
-            try {
-                val found = withContext(Dispatchers.IO) {
-                    if (!candidate?.syncedLyrics.isNullOrBlank() || !candidate?.plainLyrics.isNullOrBlank()) {
-                        LyricsLookupResult(
-                            lyrics = candidate.syncedLyrics?.takeIf { it.isNotBlank() }
-                                ?: candidate.plainLyrics?.takeIf { it.isNotBlank() }.orEmpty(),
-                            source = candidate.provider,
-                            synced = !candidate.syncedLyrics.isNullOrBlank(),
-                            matchedTitle = candidate.title,
-                            matchedArtist = candidate.artist,
-                            matchedAlbum = candidate.album,
-                            releaseYear = candidate.releaseYear,
-                            durationSeconds = candidate.durationSeconds,
-                            instrumental = candidate.instrumental,
-                            hasWordSync = candidate.hasWordSync,
-                            lyricsFile = candidate.lyricsFile
-                        )
-                    } else if (candidate != null) {
-                        // First retrieve from the exact catalogue row the listener chose.
-                        // Only fall back to a fresh, tightly-scoped lookup if that provider
-                        // cannot resolve the selected record directly.
-                        repository.fetchSelectedCandidate(candidate)
-                            ?: repository.searchSelectedCandidateFallback(candidate)
-                    } else {
-                        repository.search(title, artist, album, duration)
-                    }
-                }
-                if (requestId != lookupRequestId) return@launch
-                if (found == null) {
-                    error = "Lyrics weren't found in the available catalogs. Check the track's title and artist tags, or import an .lrc file."
+        search.select(stableLyricsId) {
+            withContext(Dispatchers.IO) {
+                if (!candidate?.syncedLyrics.isNullOrBlank() || !candidate?.plainLyrics.isNullOrBlank()) {
+                    LyricsLookupResult(
+                        lyrics = candidate.syncedLyrics?.takeIf { it.isNotBlank() }
+                            ?: candidate.plainLyrics?.takeIf { it.isNotBlank() }.orEmpty(),
+                        source = candidate.provider,
+                        synced = !candidate.syncedLyrics.isNullOrBlank(),
+                        matchedTitle = candidate.title,
+                        matchedArtist = candidate.artist,
+                        matchedAlbum = candidate.album,
+                        releaseYear = candidate.releaseYear,
+                        durationSeconds = candidate.durationSeconds,
+                        instrumental = candidate.instrumental,
+                        hasWordSync = candidate.hasWordSync,
+                        lyricsFile = candidate.lyricsFile
+                    )
+                } else if (candidate != null) {
+                    // First retrieve from the exact catalogue row the listener chose.
+                    // Only fall back to a fresh, tightly-scoped lookup if that provider
+                    // cannot resolve the selected record directly.
+                    repository.fetchSelectedCandidate(candidate)
+                        ?: repository.searchSelectedCandidateFallback(candidate)
                 } else {
-                    search.clear()
-                    val lyricType = when {
-                        found.instrumental && found.lyrics.isBlank() -> " · Instrumental"
-                        found.hasWordSync -> " · Word timed"
-                        found.synced -> " · Synced"
-                        parseSoundprintLrc(found.lyrics).isNotEmpty() -> " · Synced"
-                        else -> " · Plain text"
-                    }
-                    if (found.instrumental && found.lyrics.isBlank()) {
-                        matchedTitle = found.matchedTitle
-                        matchedArtist = found.matchedArtist
-                        matchedAlbum = found.matchedAlbum
-                        source = found.source + lyricType
-                        if (proAccess.entitled) {
-                            onMetadataMatch(found.matchedTitle, found.matchedArtist, found.matchedAlbum, found.releaseYear)
-                        }
-                        error = "LRCLIB identifies this recording as instrumental. It has no lyrics to display."
-                    } else {
-                        saveLyrics(
-                            found.lyrics,
-                            found.source + lyricType,
-                            found.matchedTitle,
-                            found.matchedArtist,
-                            found.matchedAlbum,
-                            found.releaseYear
-                        )
-                    }
+                    repository.search(title, artist, album, duration)
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (requestId == lookupRequestId) {
-                    error = failure.message ?: "Couldn't fetch lyrics. Check your connection."
-                }
-            } finally {
-                if (requestId == lookupRequestId) selecting = false
             }
+        }
+    }
+
+    // Apply once, after cache restoration, through the currently mounted panel.
+    LaunchedEffect(search, search.pendingSelection) {
+        val found = search.pendingSelection ?: return@LaunchedEffect
+        search.clear()
+        try {
+            val lyricType = when {
+                found.instrumental && found.lyrics.isBlank() -> " · Instrumental"
+                found.hasWordSync -> " · Word timed"
+                found.synced -> " · Synced"
+                parseSoundprintLrc(found.lyrics).isNotEmpty() -> " · Synced"
+                else -> " · Plain text"
+            }
+            if (found.instrumental && found.lyrics.isBlank()) {
+                matchedTitle = found.matchedTitle
+                matchedArtist = found.matchedArtist
+                matchedAlbum = found.matchedAlbum
+                source = found.source + lyricType
+                if (proAccess.entitled) {
+                    onMetadataMatch(found.matchedTitle, found.matchedArtist, found.matchedAlbum, found.releaseYear)
+                }
+                error = "LRCLIB identifies this recording as instrumental. It has no lyrics to display."
+            } else {
+                saveLyrics(
+                    found.lyrics,
+                    found.source + lyricType,
+                    found.matchedTitle,
+                    found.matchedArtist,
+                    found.matchedAlbum,
+                    found.releaseYear
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: "Couldn't save lyrics."
         }
     }
 
@@ -934,9 +959,7 @@ internal fun SoundprintLyricsPanel(
                     error = "That file is empty or unavailable."
                 } else {
                     // A late lookup or word-sync response must not overwrite an explicit import.
-                    lookupRequestId += 1
                     karaokeRequestId += 1
-                    selecting = false
                     karaokeLoading = false
                     search.clear()
                     saveLyrics(imported, "Imported file", "", "", "", 0)
@@ -1033,7 +1056,10 @@ internal fun SoundprintLyricsPanel(
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 OutlinedTextField(
                     value = draft,
-                    onValueChange = { draft = it },
+                    onValueChange = {
+                        if (search.selecting) search.clear()
+                        draft = it
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 8,
                     placeholder = { Text("Paste lyrics here…\n\nFor karaoke sync, use LRC timestamps like [00:12.50]First line", fontSize = 12.sp) },
@@ -1048,9 +1074,7 @@ internal fun SoundprintLyricsPanel(
                             if (draft.isBlank()) error = "Add some lyrics first."
                             else {
                                 // Manual edits take precedence over any outstanding provider response.
-                                lookupRequestId += 1
                                 karaokeRequestId += 1
-                                selecting = false
                                 karaokeLoading = false
                                 search.clear()
                                 saveLyrics(draft, "Edited locally", "", "", "", 0)
