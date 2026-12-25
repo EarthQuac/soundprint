@@ -6,11 +6,22 @@ import com.google.android.play.core.assetpacks.AssetPackState
 import com.google.android.play.core.assetpacks.AssetPackStateUpdateListener
 import com.google.android.play.core.assetpacks.model.AssetPackStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+
+// Play can deliver a terminal state through both the listener and the fetch task.
+internal class ClapTransferCompletion {
+    private val finished = AtomicBoolean(false)
+    fun finish(action: () -> Unit) {
+        if (finished.compareAndSet(false, true)) action()
+    }
+}
 
 const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v3"
 const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-center20-v8"
@@ -100,17 +111,23 @@ class ClapModelManager(context: Context) {
     }
 
     suspend fun install(onProgress: (ClapModelInstallProgress) -> Unit = {}): ClapModelFiles = withContext(Dispatchers.IO) {
+        val context = coroutineContext
+        val report: (ClapModelInstallProgress) -> Unit = { progress ->
+            context.ensureActive()
+            onProgress(progress)
+        }
         val packed = packFiles()
-        if (packed != null && runCatching { verifyInstall(packed, onProgress) }.isSuccess) {
+        if (packed != null && runCatching { verifyInstall(packed, report) }.isSuccess) {
             return@withContext packed
         }
         if (BuildConfig.DEBUG) {
             val cached = debugFiles()
-            if (cached != null && runCatching { verifyInstall(cached, onProgress) }.isSuccess) {
+            if (cached != null && runCatching { verifyInstall(cached, report) }.isSuccess) {
                 return@withContext cached
             }
             // A stale .verified marker or a partially corrupted copy must not strand debug builds.
-            return@withContext installDebugAssets(onProgress)
+            context.ensureActive()
+            return@withContext installDebugAssets(report)
         }
         if (packed != null) {
             error("The installed CLAP2 Play Asset Pack failed its SHA-256 check. Remove and reinstall the model pack.")
@@ -118,7 +135,7 @@ class ClapModelManager(context: Context) {
         val files = kotlinx.coroutines.withTimeoutOrNull(30 * 60_000L) {
             fetchPlayAssetPack(onProgress)
         } ?: error("The offline model download timed out. Retry to resume.")
-        files.also { verifyInstall(it, onProgress) }
+        files.also { verifyInstall(it, report) }
     }
 
     fun removeInstalledModel() {
@@ -182,12 +199,15 @@ class ClapModelManager(context: Context) {
     private suspend fun fetchPlayAssetPack(onProgress: (ClapModelInstallProgress) -> Unit): ClapModelFiles =
         suspendCancellableCoroutine { continuation ->
             val manager = assetPackManager
+            val completion = ClapTransferCompletion()
             lateinit var listener: AssetPackStateUpdateListener
 
-            fun fail(message: String) {
-                manager.unregisterListener(listener)
-                if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException(message)))
+            fun finish(result: Result<ClapModelFiles>) = completion.finish {
+                runCatching { manager.unregisterListener(listener) }
+                continuation.resumeWith(result)
             }
+
+            fun fail(message: String) = finish(Result.failure(IllegalStateException(message)))
 
             fun handle(state: com.google.android.play.core.assetpacks.AssetPackState) {
                 if (state.name() != PACK_NAME || !continuation.isActive) return
@@ -206,8 +226,7 @@ class ClapModelManager(context: Context) {
                                 ?: error("Google Play completed the CLAP2 download but its files are not available.")
                             modelAt(File(location.assetsPath(), MODEL_FILE))
                         }.getOrElse { fail(it.message ?: "The downloaded CLAP2 model could not be opened."); return }
-                        manager.unregisterListener(listener)
-                        if (continuation.isActive) continuation.resumeWith(Result.success(files))
+                        finish(Result.success(files))
                     }
                     AssetPackStatus.FAILED -> fail("Google Play could not download the offline mood model (error ${state.errorCode()}). Check your connection and try again.")
                     AssetPackStatus.CANCELED -> fail("The offline mood model download was cancelled.")
@@ -218,7 +237,13 @@ class ClapModelManager(context: Context) {
 
             listener = AssetPackStateUpdateListener(::handle)
             manager.registerListener(listener)
-            continuation.invokeOnCancellation { manager.unregisterListener(listener) }
+            continuation.invokeOnCancellation {
+                completion.finish {
+                    runCatching { manager.unregisterListener(listener) }
+                    // Detaching the listener alone leaves Play downloading in the background.
+                    runCatching { manager.cancel(listOf(PACK_NAME)) }
+                }
+            }
             // Observe an existing Play transfer after process recreation. Register first so
             // completion between the state query and the response cannot be missed.
             manager.getPackStates(listOf(PACK_NAME))

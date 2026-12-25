@@ -1322,14 +1322,14 @@ private fun finishedImportProgress(output: androidx.work.Data) = SoundprintImpor
     finished = true
 )
 
-private data class TabItem(val label: String, val icon: Int, val proFeature: Boolean = false)
+private data class TabItem(val label: String, val icon: Int)
 
 private val tabs = listOf(
     TabItem("Home", SoundprintIcons.House),
     TabItem("Songs", SoundprintIcons.EighthNotes),
     TabItem("Albums", SoundprintIcons.Disc3),
     TabItem("Playlists", SoundprintIcons.ListMusic),
-    TabItem("Discover", SoundprintIcons.AudioLines, proFeature = true)
+    TabItem("Discover", SoundprintIcons.AudioLines)
 )
 
 @Composable
@@ -2157,13 +2157,10 @@ private fun SoundprintApp(
                                         if (!settingsOpen && !statsOpen && selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                                         else Color.Transparent
                                     )
-                                    .padding(horizontal = if (item.proFeature) 6.dp else 16.dp),
+                                    .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SoundprintIcon(item.icon, contentDescription = item.label, modifier = Modifier.size(20.dp), tint = if (!settingsOpen && !statsOpen && selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (item.proFeature) ProFeatureBadge()
-                                }
+                                SoundprintIcon(item.icon, contentDescription = item.label, modifier = Modifier.size(20.dp), tint = if (!settingsOpen && !statsOpen && selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
@@ -4374,7 +4371,7 @@ private fun SettingsScreen(
                     }
                     SettingsToggleRow(
                         "Background activity",
-                        "Pause background mood scans, folder auto-watch and automatic adding while off. Your saved choices are kept.",
+                        "Controls automatic mood scans, folder watching and auto-add. Turning this off pauses the current mood scan. Playback and sync are separate.",
                         backgroundActivityEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("background-activity"))
                     ) { enabled ->

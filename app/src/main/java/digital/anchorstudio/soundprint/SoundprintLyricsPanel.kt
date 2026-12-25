@@ -315,6 +315,22 @@ internal fun soundprintLastLineAtOrBefore(startTimes: LongArray, positionMs: Lon
     return found
 }
 
+// The child gets first use of drags. Short lists can have scrolling disabled entirely.
+internal fun Modifier.containVerticalScroll(): Modifier =
+    nestedScroll(LyricsScrollBoundary).pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var dragging = false
+            do {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                val delta = change.position - down.position
+                if (abs(delta.y) > viewConfiguration.touchSlop && abs(delta.y) > abs(delta.x)) dragging = true
+                if (dragging) change.consume()
+            } while (change.pressed)
+        }
+    }
+
 // Let the inner list consume first, then keep overscroll and residual velocity here.
 internal object LyricsScrollBoundary : NestedScrollConnection {
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
@@ -931,22 +947,6 @@ fun SoundprintLyricsPanel(
 
     Column(
         Modifier.fillMaxWidth().padding(top = 20.dp)
-            .nestedScroll(LyricsScrollBoundary)
-            .pointerInput(Unit) {
-                // Main pass visits line clicks and scrolling children before the page.
-                // Short lyrics and panel padding may have no scrollable child at all.
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var dragging = false
-                    do {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { change ->
-                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) dragging = true
-                            if (dragging || !change.pressed) change.consume()
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
-            }
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surface)
     ) {
@@ -1075,7 +1075,7 @@ fun SoundprintLyricsPanel(
 
                 if (lines.isNotEmpty() && SoundprintProGate.hasPro) {
                     Box(
-                        Modifier.fillMaxWidth().height(lyricsViewportHeight)
+                        Modifier.fillMaxWidth().height(lyricsViewportHeight).containVerticalScroll()
                             .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.background)
                     ) {
                         LazyColumn(

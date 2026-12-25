@@ -164,6 +164,8 @@ Android may stop ordinary app processes while WorkManager and a foreground media
 
 ## 15. Guided mood scans, result taps and vinyl cueing
 
+- `Modifier.containVerticalScroll()` in `app/src/main/java/digital/anchorstudio/soundprint/SoundprintLyricsPanel.kt` keeps vertical drags and flings inside the lyric lines and Discover analysis list. Apply only to the list viewport, leaving surrounding controls and panel margins scrollable with the page.
+
 - `app/src/main/java/digital/anchorstudio/soundprint/ClapScanProgressUi.kt` owns the shared Discover, player and Settings scan controls. Read the worker state from `ClapScanWorkflow.kt` and use `ClapLibraryScanner` for all operations. Only an explicit device scan may expand the user's selected library.
 - Discover loads the selected library automatically. `app/src/main/java/digital/anchorstudio/soundprint/ClapScanProgressUi.kt` shows the active stage inline. Use measured transfer and verification bytes, then actual initialization steps. Player module-only requests use the same unique worker and stop before song analysis. Only a validated ONNX session or an embedding-only plan can enter audio analysis. Keep saved matches usable while work continues.
 - `app/src/main/java/digital/anchorstudio/soundprint/ClapAnalysisQueue.kt` orders pending IDs from the library title index. `app/src/main/java/digital/anchorstudio/soundprint/ClapScanPriorities.kt` persists assignments across the UI and worker. Re-read priorities between songs. Apply High, explicit Normal, untouched A–Z, then Low, preserving assignment order within each manual group. Search changes only the visible list. Keep the search field inside the bounded Discover queue. VibeBlenderUi.kt uses SoundprintTab for the dedicated Blender surface.

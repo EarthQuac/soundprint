@@ -80,4 +80,15 @@ class ClapScanWorkflowTest {
         check(scanning.showDiscover && !scanning.ready && scanning.percent == 25)
         check(scanning.copy(running = false, pending = 0, completed = 4).ready)
     }
+
+    @Test fun pauseAndLatePlayCallbacksOnlyFinishOnce() {
+        for (first in listOf("pause", "completed", "failed")) {
+            val transfer = ClapTransferCompletion()
+            val events = mutableListOf<String>()
+            for (event in listOf(first, "pause", "completed", "failed")) {
+                transfer.finish { events.add(event) }
+            }
+            check(events == listOf(first))
+        }
+    }
 }

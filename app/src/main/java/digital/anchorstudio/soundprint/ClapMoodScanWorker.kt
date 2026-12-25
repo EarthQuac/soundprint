@@ -205,8 +205,9 @@ class ClapMoodScanWorker(
         val reporterScope = CoroutineScope(coroutineContext)
         val reporter = reporterScope.launch {
             scanner.state.collect { state ->
+                if (isStopped || ClapMoodScanLifecycle.isPaused(applicationContext)) return@collect
                 setProgress(ClapMoodScanWork.progressData(state))
-                if (state.running || state.downloadingModel) {
+                if (!isStopped && (state.running || state.downloadingModel)) {
                     setForeground(notifications.foregroundInfo(state))
                 }
             }
@@ -257,10 +258,12 @@ class ClapMoodScanWorker(
                     .build()
             )
         } finally {
-            reporter.cancelAndJoin()
-            scanner.close()
-            notifications.dismiss()
-            telemetrySpan?.end()
+            withContext(NonCancellable) {
+                reporter.cancelAndJoin()
+                scanner.close()
+                notifications.dismiss()
+                telemetrySpan?.end()
+            }
         }
     }
 }

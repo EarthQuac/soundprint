@@ -57,8 +57,7 @@ private data class PlayerMoodChoice(
     val id: String,
     val label: String,
     val clapMoodId: String,
-    val category: String,
-    val icon: String
+    val category: String
 )
 
 private data class PlayerMoodSnapshot(
@@ -74,24 +73,7 @@ private val playerMoodChoices = SoundprintMood.entries.map { mood ->
         id = mood.id,
         label = mood.title,
         clapMoodId = mood.id,
-        category = mood.category,
-        icon = when (mood.id) {
-            "work_out" -> "zap"
-            "feel_good" -> "heart"
-            "energize" -> "zap"
-            "romantic" -> "rose"
-            "focus" -> "brain"
-            "sleep" -> "moon"
-            "peaceful" -> "cloud"
-            "sad_melancholy" -> "frown"
-            "party" -> "party-popper"
-            "morning_run" -> "zap"
-            "after_work" -> "waves"
-            "rainy_night_drive" -> "cloud-rain"
-            "night_walking" -> "moon"
-            "road_trip" -> "music"
-            else -> "music"
-        }
+        category = mood.category
     )
 }
 
@@ -366,11 +348,7 @@ fun SoundprintNowPlayingMoodSection(
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (mood.icon == "rose") {
-                                        SoundprintIcon(SoundprintIcons.Rose, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
-                                    } else {
-                                        CadenceMoodGlyph(mood.icon, MaterialTheme.colorScheme.primary, Modifier.size(17.dp))
-                                    }
+                                    SoundprintIcon(discoverChoiceIcon(mood.id), null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(9.dp))
                                     Text(
                                         mood.label,

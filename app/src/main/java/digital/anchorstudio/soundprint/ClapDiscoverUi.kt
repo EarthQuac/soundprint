@@ -185,7 +185,8 @@ class ClapLibraryScanner(
             val state = mutableState.value
             val needsModel = state.modelDownloadRequired &&
                 (if (state.retryFailedOnly) summary.failed else summary.requested) > 0
-            if (needsModel && !state.running && !isPausedByUser() && modelManager.isInstalled() &&
+            if (needsModel && SoundprintListeningPreferences.backgroundActivityEnabled(app) &&
+                !state.running && !isPausedByUser() && modelManager.isInstalled() &&
                 SoundprintProGate.hasVerifiedProAccess()) {
                 ensureActive()
                 startScan(retryFailedOnly = state.retryFailedOnly)
@@ -214,7 +215,7 @@ class ClapLibraryScanner(
             WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(ClapMoodScanWork.WORK_NAME).collect { workInfos ->
                 val active = workInfos.lastOrNull { !it.state.isFinished }
                 if (active != null && isPausedByUser()) {
-                    WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME)
+                    WorkManager.getInstance(app).cancelWorkById(active.id)
                     mutableState.value = mutableState.value.copy(
                         running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
                         stage = "Paused",
@@ -368,7 +369,8 @@ class ClapLibraryScanner(
     /** Automatic triggers must never override a user's explicit pause. */
     @Synchronized
     fun startScanAutomatically() {
-        if (isPausedByUser() || state.value.running || state.value.modelDownloadRequired ||
+        if (!SoundprintListeningPreferences.backgroundActivityEnabled(app) ||
+            isPausedByUser() || state.value.running || state.value.modelDownloadRequired ||
             state.value.stage == "Error" || !SoundprintProGate.hasVerifiedProAccess()) return
         enqueueScan(retryFailedOnly = false, allowModelDownload = false, policy = ExistingWorkPolicy.KEEP)
     }
@@ -781,28 +783,7 @@ class ClapLibraryScanner(
  * Individual artwork restored from the original Discover screen and extended
  * for the 17 curated CLAP2 moods and moments. Visual mapping only.
  */
-private fun moodIcon(mood: SoundprintMood): Int = when (mood.id) {
-    "work_out" -> SoundprintIcons.Dumbbell
-    "feel_good" -> SoundprintIcons.Smile
-    "energize" -> SoundprintIcons.Zap
-    "romantic" -> SoundprintIcons.Rose
-    "focus" -> SoundprintIcons.Brain
-    "sleep" -> SoundprintIcons.MoonStar
-    "peaceful" -> SoundprintIcons.Cloud
-    "sad_melancholy" -> SoundprintIcons.Frown
-    "party" -> SoundprintIcons.PartyPopper
-    "hype" -> SoundprintIcons.Flame
-    "morning_run" -> SoundprintIcons.Sunrise
-    "after_work" -> SoundprintIcons.Briefcase
-    "rainy_night_drive" -> SoundprintIcons.CarFront
-    "night_walking" -> SoundprintIcons.Footprints
-    "road_trip" -> SoundprintIcons.MapPin
-    "studying" -> SoundprintIcons.BookOpenText
-    "winding_down" -> SoundprintIcons.Sunset
-    else -> SoundprintIcons.Music2
-}
-
-private fun discoverChoiceIcon(id: String): Int = when (id) {
+internal fun discoverChoiceIcon(id: String): Int = when (id) {
     "work_out" -> SoundprintIcons.Dumbbell
     "feel_good" -> SoundprintIcons.Smile
     "energize" -> SoundprintIcons.Zap
@@ -1621,7 +1602,7 @@ private fun DiscoverScanSongs(
                 if (searchOpen && !searching && songs.isEmpty()) {
                     Text("No matching songs", Modifier.padding(vertical = 10.dp), fontSize = 12.sp)
                 }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 216.dp), state = listState) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 216.dp).containVerticalScroll(), state = listState) {
                     items(songs, key = { it.id }) { track ->
                         val isComplete = status[track.id] == "" || track.id in profiles || track.id in corrections
                         val isCurrent = scan.currentTrackId == track.id
@@ -1682,7 +1663,7 @@ private fun DiscoverScanSongs(
                                 Box {
                                     TextButton(onClick = { open = true }) {
                                         AnimatedContent(assigned, label = "Scan priority") { priority ->
-                                            Text(priority?.label ?: "A–Z", fontSize = 11.sp)
+                                            Text(priority?.label ?: "Priority", fontSize = 11.sp)
                                         }
                                         SoundprintDropdownArrow(open, Modifier.padding(start = 4.dp),
                                             description = "Analysis priority for ${track.title}")
