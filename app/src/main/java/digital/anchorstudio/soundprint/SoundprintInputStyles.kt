@@ -1,5 +1,16 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.onFocusedBoundsChanged
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -39,3 +50,34 @@ internal fun soundprintFilledFieldColors() = TextFieldDefaults.colors(
     focusedTextColor = MaterialTheme.colorScheme.onSurface,
     unfocusedTextColor = MaterialTheme.colorScheme.onSurface
 )
+
+/** Observe taps before child clicks, without consuming down, movement or up. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal fun Modifier.clearOutsideInputFocus(): Modifier = composed {
+    val manager = LocalFocusManager.current
+    val bounds = remember { FocusBounds() }
+    onGloballyPositioned { bounds.root = it }
+        .onFocusedBoundsChanged { bounds.focused = it }
+        .pointerInput(manager) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val root = bounds.root?.takeIf { it.isAttached } ?: return@awaitEachGesture
+                val field = bounds.focused?.takeIf { it.isAttached } ?: return@awaitEachGesture
+                if (root.localBoundingBoxOf(field).contains(down.position)) return@awaitEachGesture
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.singleOrNull() ?: break
+                    if (change.id != down.id || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                    if (!change.pressed) {
+                        if (bounds.focused === field && field.isAttached) manager.clearFocus()
+                        break
+                    }
+                }
+            }
+        }
+}
+
+private class FocusBounds {
+    var root: LayoutCoordinates? = null
+    var focused: LayoutCoordinates? = null
+}

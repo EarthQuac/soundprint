@@ -27,6 +27,8 @@ internal fun cleanLyricsArtist(value: String): String = cleanLyricsTrackText(val
     .replace(Regex("""\s*\((?:feat(?:uring)?\.?|ft\.?|with)\s+[^)]+\)\s*$""", RegexOption.IGNORE_CASE), "")
     .trim()
 
+internal val timedLyricRow = Regex("""\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?]""")
+
 data class LyricsMatchEvidence(val label: String, val result: String, val points: Int)
 internal data class LyricsMatchAssessment(val score: Int, val maximumScore: Int, val evidence: List<LyricsMatchEvidence>)
 private fun normalizeLyricsMatchText(value: String): String = cleanLyricsTrackText(value)
@@ -99,7 +101,7 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
             evidence += LyricsMatchEvidence("Duration", when {
                 delta <= 3.0 -> "Within 3 seconds"
                 delta <= 8.0 -> "Within 8 seconds"
-                else -> "${delta.toInt()} seconds apart"
+                else -> "More than 8 seconds apart"
             }, p)
         } else {
             evidence += LyricsMatchEvidence("Duration", "Not supplied", 0)
@@ -107,7 +109,13 @@ internal fun assessLyricsCandidate(candidate: LyricsLookupCandidate, title: Stri
     }
     val hasLyrics = !candidate.syncedLyrics.isNullOrBlank() || !candidate.plainLyrics.isNullOrBlank() || candidate.instrumental
     val lp = if (hasLyrics) 1 else 0; score += lp
-    evidence += LyricsMatchEvidence("Lyrics", when { candidate.instrumental -> "Instrumental record"; !candidate.syncedLyrics.isNullOrBlank() -> "Synced lyrics attached"; !candidate.plainLyrics.isNullOrBlank() -> "Plain lyrics attached"; else -> "Must retrieve" }, lp)
+    val availability = when {
+        candidate.instrumental -> "Instrumental record"
+        candidate.syncedLyrics?.let { timedLyricRow.containsMatchIn(it) } == true -> "Synced lyrics attached"
+        !candidate.plainLyrics.isNullOrBlank() -> "Plain lyrics attached"
+        else -> "Synced lyrics unconfirmed"
+    }
+    evidence += LyricsMatchEvidence("Lyrics", availability, lp)
     // The denominator only includes comparisons the provider actually supplied.
     // Missing catalogue metadata is neutral: it must not silently lower confidence.
     val maximum = (if (wt.isNotBlank() && ft.isNotBlank()) 5 else 0) +

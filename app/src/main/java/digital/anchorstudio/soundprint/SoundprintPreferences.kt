@@ -53,3 +53,22 @@ internal object SoundprintPreferences {
             .edit().putBoolean("lock_screen_player_enabled", enabled).apply()
     }
 }
+
+/** Device-only Settings queries. App backup includes only the theme DataStore. */
+internal class SettingsSearchHistory(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("settings_search_history", Context.MODE_PRIVATE)
+
+    fun recent(): List<String> = (0..2).mapNotNull { prefs.getString("term_$it", null) }
+
+    fun commit(query: String): List<String> {
+        val term = query.trim()
+        if (term.isEmpty()) return recent()
+        val next = (listOf(term) + recent().filterNot { it.equals(term, ignoreCase = true) }).take(3)
+        val edit = prefs.edit().clear()
+        next.forEachIndexed { index, value -> edit.putString("term_$index", value) }
+        edit.apply()
+        return next
+    }
+
+    fun clear() = prefs.edit().clear().apply()
+}

@@ -4,15 +4,11 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.Player
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -54,7 +50,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -136,7 +131,6 @@ internal fun parseSoundprintLrc(value: String): List<SoundprintLyricLine> {
     val result = mutableListOf<SoundprintLyricLine>()
     // LRC permits long minute fields, centiseconds or milliseconds, repeated
     // timestamps on one lyric row, and a document-wide signed millisecond offset.
-    val lineTimeRegex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
     val wordTimeRegex = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
     val normalized = value.removePrefix("\uFEFF").replace("\r", "")
     val offsetMs = Regex("""(?im)^\s*\[offset\s*:\s*([+-]?\d+)\s*]\s*$""")
@@ -150,9 +144,9 @@ internal fun parseSoundprintLrc(value: String): List<SoundprintLyricLine> {
     }
 
     normalized.lineSequence().forEach { raw ->
-        val lineTimes = lineTimeRegex.findAll(raw).mapNotNull { match -> timestamp(match)?.let { match to it } }.toList()
+        val lineTimes = timedLyricRow.findAll(raw).mapNotNull { match -> timestamp(match)?.let { match to it } }.toList()
         if (lineTimes.isEmpty()) return@forEach
-        val lyricText = lineTimeRegex.replace(raw, "").trim()
+        val lyricText = timedLyricRow.replace(raw, "").trim()
         val wordMatches = wordTimeRegex.findAll(lyricText).toList()
         val words = wordMatches.mapIndexedNotNull { index, match ->
             val start = match.range.last + 1
@@ -356,7 +350,7 @@ private suspend fun LazyListState.centreLyricItem(itemIndex: Int, animate: Boole
     val delta = target.offset + target.size / 2f - viewportCentre
     if (abs(delta) < 1f) return
     if (animate) {
-        animateScrollBy(delta, tween(durationMillis = 520, easing = CubicBezierEasing(.22f, 1f, .36f, 1f)))
+        animateScrollBy(delta, tween(durationMillis = 240, easing = CubicBezierEasing(.22f, 1f, .36f, 1f)))
     } else {
         scrollBy(delta)
     }
@@ -393,20 +387,15 @@ private fun SoundprintLyricListLine(
     onSeek: (Long) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val ease = tween<Float>(420, easing = CubicBezierEasing(.22f, 1f, .36f, 1f))
-    val emphasis by animateFloatAsState(if (relative == 0) 1f else 0f, ease, label = "lyric-line-emphasis")
-    val presence by animateFloatAsState(
-        targetValue = when {
-            relative == 0 -> 1f
-            relative == 1 -> .86f
-            relative == 2 -> .66f
-            relative > 2 -> .52f
-            relative == -1 -> .5f
-            else -> .38f
-        },
-        animationSpec = ease,
-        label = "lyric-line-presence"
-    )
+    val emphasis = if (relative == 0) 1f else 0f
+    val presence = when {
+        relative == 0 -> 1f
+        relative == 1 -> .86f
+        relative == 2 -> .66f
+        relative > 2 -> .52f
+        relative == -1 -> .5f
+        else -> .38f
+    }
     Surface(
         color = scheme.primary.copy(alpha = .10f * emphasis),
         shape = RoundedCornerShape(12.dp),
@@ -425,7 +414,7 @@ private fun SoundprintLyricListLine(
             fontSize = 16.sp,
             lineHeight = 24.sp,
             fontWeight = FontWeight.SemiBold,
-            color = lerp(scheme.onSurface, scheme.primary, emphasis),
+            color = if (relative == 0) scheme.primary else scheme.onSurface,
             textAlign = TextAlign.Center
         )
     }
@@ -438,7 +427,7 @@ fun SoundprintLyricsPanel(
     artist: String,
     album: String,
     duration: Long,
-    position: Long,
+    player: Player?,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     seek: (Long) -> Unit,
@@ -487,19 +476,46 @@ fun SoundprintLyricsPanel(
     val centreSpacerHeight = 224.dp
     val lines = remember(lyrics) { parseSoundprintLrc(lyrics) }
     val safeSyncAnchors = remember(syncAnchors, lines, duration) { normalizeSoundprintLyricAnchors(syncAnchors, lines, duration) }
-    // Playback position is sampled frequently by Now Playing. Keep its latest
-    // value without making the derived lyric state change until a lyric boundary.
-    val latestPosition = rememberUpdatedState(position)
+    // Observe Media3 directly. Only derived boundary changes invalidate the lyric UI.
+    val latestPosition = remember(player, trackId) { mutableLongStateOf(-1L) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val followPlayback = lines.isNotEmpty() && !editorOpen && SoundprintProGate.hasPro
+    LaunchedEffect(player, trackId, lifecycle, followPlayback) {
+        if (player == null || !followPlayback) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var ticking by mutableStateOf(false)
+            fun sample() {
+                val current = player.currentMediaItem?.mediaId == trackId
+                latestPosition.longValue = if (current) player.currentPosition.coerceAtLeast(0L) else -1L
+                ticking = current && player.isPlaying
+            }
+            val listener = object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) = sample()
+            }
+            player.addListener(listener)
+            try {
+                sample()
+                snapshotFlow { ticking }.collectLatest { playing ->
+                    if (playing) while (true) withFrameNanos { sample() }
+                }
+            } finally {
+                player.removeListener(listener)
+            }
+        }
+    }
+    val clockSeconds by remember(latestPosition) {
+        derivedStateOf { latestPosition.longValue.coerceAtLeast(0L) / 1000L }
+    }
     // Resolve every line's start time (anchors + offset) once, not on each playback tick.
     val lineStartTimes = remember(lines, syncOffset, safeSyncAnchors) {
         val offsetMs = (syncOffset * 1000f).toLong()
         LongArray(lines.size) { alignSoundprintLyricTime(lines[it].timeMs, safeSyncAnchors) + offsetMs }
     }
-    val activeIndex by remember(lineStartTimes) {
-        derivedStateOf { soundprintLastLineAtOrBefore(lineStartTimes, latestPosition.value) }
+    val activeIndex by remember(lineStartTimes, latestPosition) {
+        derivedStateOf { if (latestPosition.longValue < 0) -1 else soundprintLastLineAtOrBefore(lineStartTimes, latestPosition.longValue) }
     }
     // The scrolling list focuses a hair early so its eased animation lands on the beat.
-    val focusIndex by remember(lineStartTimes) {
+    val focusIndex by remember(lineStartTimes, latestPosition) {
         derivedStateOf {
             soundprintLastLineAtOrBefore(lineStartTimes, latestPosition.value + SOUNDPRINT_LYRIC_FOCUS_LEAD_MS)
         }
@@ -508,14 +524,12 @@ fun SoundprintLyricsPanel(
     val latestSeek = rememberUpdatedState(seek)
     val seekToLine = remember { { ms: Long -> latestSeek.value(ms) } }
     val activeLine = lines.getOrNull(activeIndex)
-    val activeWordIndex by remember(activeLine, syncOffset, safeSyncAnchors) {
-        derivedStateOf {
-            val playbackMs = latestPosition.value
-            activeLine?.words?.indexOfLast {
-                alignSoundprintLyricTime(it.timeMs, safeSyncAnchors) +
-                    (syncOffset * 1000f).toLong() <= playbackMs
-            } ?: -1
-        }
+    val wordTimes = remember(activeLine, syncOffset, safeSyncAnchors) {
+        val words = activeLine?.words.orEmpty()
+        LongArray(words.size) { alignSoundprintLyricTime(words[it].timeMs, safeSyncAnchors) + (syncOffset * 1000f).toLong() }
+    }
+    val activeWordIndex by remember(wordTimes, latestPosition) {
+        derivedStateOf { soundprintLastLineAtOrBefore(wordTimes, latestPosition.longValue) }
     }
 
     LaunchedEffect(SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
@@ -600,8 +614,8 @@ fun SoundprintLyricsPanel(
         }
     }
 
-    LaunchedEffect(lines, karaokeMode, listState) {
-        if (lines.isEmpty() || karaokeMode) return@LaunchedEffect
+    LaunchedEffect(lineStartTimes, latestPosition, followPlayback, karaokeMode, listState) {
+        if (!followPlayback || karaokeMode) return@LaunchedEffect
         var lastFocus = Int.MIN_VALUE
         var lastEpoch = followEpoch
         snapshotFlow {
@@ -919,6 +933,8 @@ fun SoundprintLyricsPanel(
             error = "Choose a lyric line to align first."
             return
         }
+        if (player == null || player.currentMediaItem?.mediaId != trackId) return
+        val position = player.currentPosition - (syncOffset * 1000f).toLong()
         val candidate = syncAnchors.filter { abs(it.lyricMs - line.timeMs) > 10L } + SoundprintLyricAnchor(line.timeMs, position.coerceIn(0L, duration.takeIf { it > 0L } ?: Long.MAX_VALUE))
         val next = normalizeSoundprintLyricAnchors(candidate, lines, duration)
         if (next.none { it.lyricMs == line.timeMs }) {
@@ -1094,7 +1110,7 @@ fun SoundprintLyricsPanel(
                             ) { index, line ->
                                 SoundprintLyricListLine(
                                     text = line.text,
-                                    relative = (index - focusIndex).coerceIn(-3, 3),
+                                    relative = (index - activeIndex).coerceIn(-3, 3),
                                     startMs = lineStartMs(index),
                                     onSeek = seekToLine
                                 )
@@ -1185,7 +1201,7 @@ Column(
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = .10f), contentColor = MaterialTheme.colorScheme.primary)
-                        ) { Text("Set sync point · ${soundprintLyricClock(position)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                        ) { Text("Set sync point · ${soundprintLyricClock(clockSeconds * 1000L)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("GLOBAL OFFSET · " + when {
                                 syncOffset > 0f -> "Delayed ${"%.1f".format(syncOffset)}s"
@@ -1269,6 +1285,18 @@ Column(
                                         (if (match.durationSeconds > 0) " · ${soundprintLyricClock((match.durationSeconds * 1000).toLong())}" else ""),
                                     Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (index == 0) {
+                                    val green = if (MaterialTheme.colorScheme.surface.luminance() < .45f)
+                                        Color(0xFF70E0A8) else Color(0xFF076542)
+                                    for (fact in match.matchEvidence.lyricCardFacts()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (fact.second) SoundprintIcon(SoundprintIcons.Check, "Match",
+                                                Modifier.size(15.dp), tint = green)
+                                            Text(fact.first, fontSize = 11.sp, lineHeight = 16.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1310,7 +1338,7 @@ Column(
                 properties = DialogProperties(usePlatformDefaultWidth = false)
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(.94f).widthIn(max = 520.dp)
+                    modifier = Modifier.fillMaxWidth(.94f).clearOutsideInputFocus().widthIn(max = 520.dp)
                         .heightIn(max = 620.dp),
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -1449,60 +1477,21 @@ Column(
                         Modifier.align(Alignment.Center).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        AnimatedContent(
-                            targetState = activeIndex - 1,
-                            modifier = Modifier.fillMaxWidth(),
-                            transitionSpec = {
-                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 8 }) togetherWith
-                                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 10 }) using
-                                    SizeTransform(clip = false)
-                            },
-                            label = "karaoke-previous-line"
-                        ) { index ->
-                            Text(
-                                lines.getOrNull(index)?.text ?: "♪",
-                                Modifier.fillMaxWidth().padding(bottom = 40.dp, start = 12.dp, end = 12.dp),
-                                fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
-                                textAlign = TextAlign.Center, softWrap = true
-                            )
-                        }
-                        AnimatedContent(
-                            targetState = activeIndex,
-                            modifier = Modifier.fillMaxWidth(),
-                            transitionSpec = {
-                                val cadenceLyricEase = CubicBezierEasing(.22f, 1f, .36f, 1f)
-                                (fadeIn(tween(320, easing = cadenceLyricEase)) +
-                                    slideInVertically(tween(320, easing = cadenceLyricEase)) { it / 7 }) togetherWith
-                                    (fadeOut(tween(320, easing = cadenceLyricEase)) +
-                                        slideOutVertically(tween(320, easing = cadenceLyricEase)) { -it / 9 }) using
-                                    SizeTransform(clip = false)
-                            },
-                            label = "karaoke-current-line"
-                        ) { index ->
-                            SoundprintKaraokeLine(
-                                line = lines.getOrNull(index),
-                                activeWordIndex = if (index == activeIndex) activeWordIndex else -1
-                            )
-                        }
-                        AnimatedContent(
-                            targetState = activeIndex + 1,
-                            modifier = Modifier.fillMaxWidth(),
-                            transitionSpec = {
-                                (fadeIn(tween(240)) + slideInVertically(tween(240)) { -it / 8 }) togetherWith
-                                    (fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 10 }) using
-                                    SizeTransform(clip = false)
-                            },
-                            label = "karaoke-next-line"
-                        ) { index ->
-                            Text(
-                                lines.getOrNull(index)?.text ?: "♪",
-                                Modifier.fillMaxWidth().padding(top = 40.dp, start = 12.dp, end = 12.dp),
-                                fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
-                                textAlign = TextAlign.Center, softWrap = true
-                            )
-                        }
+                        Text(
+                            lines.getOrNull(activeIndex - 1)?.text ?: "♪",
+                            Modifier.fillMaxWidth().padding(bottom = 40.dp, start = 12.dp, end = 12.dp),
+                            fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                            textAlign = TextAlign.Center
+                        )
+                        SoundprintKaraokeLine(line = activeLine, activeWordIndex = activeWordIndex)
+                        Text(
+                            lines.getOrNull(activeIndex + 1)?.text ?: "♪",
+                            Modifier.fillMaxWidth().padding(top = 40.dp, start = 12.dp, end = 12.dp),
+                            fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+                            textAlign = TextAlign.Center
+                        )
                         Row(
                             Modifier.padding(top = 56.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1558,11 +1547,7 @@ private fun SoundprintKaraokeLine(
             index < activeWordIndex -> MaterialTheme.colorScheme.primary.copy(alpha = .78f)
             else -> MaterialTheme.colorScheme.primary.copy(alpha = .42f)
         }
-        animateColorAsState(
-            targetValue = target,
-            animationSpec = tween(190, easing = FastOutSlowInEasing),
-            label = "karaoke-word-highlight"
-        ).value
+        target
     }
     val text = androidx.compose.ui.text.buildAnnotatedString {
         if (words.isEmpty()) {
@@ -1601,4 +1586,15 @@ private fun SoundprintKaraokeLine(
             softWrap = true
         )
     }
+}
+
+internal fun List<LyricsMatchEvidence>.lyricCardFacts(): List<Pair<String, Boolean>> {
+    val title = firstOrNull { it.label == "Title" }
+    val duration = firstOrNull { it.label == "Duration" }
+    val lyrics = firstOrNull { it.label == "Lyrics" }
+    return listOf(
+        "Title · ${title?.result ?: "Unavailable"}" to (title?.points == 5),
+        "Duration · ${duration?.result ?: "Unavailable"}" to (duration?.points == 2),
+        (lyrics?.result ?: "Lyrics unavailable") to (lyrics?.result == "Synced lyrics attached")
+    )
 }
