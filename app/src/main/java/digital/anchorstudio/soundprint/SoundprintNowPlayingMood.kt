@@ -263,7 +263,6 @@ fun SoundprintNowPlayingMoodSection(
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
-                    ProFeatureBadge()
                     CadenceMoodGlyph("brain", MaterialTheme.colorScheme.primary, Modifier.size(16.dp))
                     Spacer(Modifier.width(7.dp))
                     Text("Find by mood", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
@@ -282,7 +281,7 @@ fun SoundprintNowPlayingMoodSection(
         }
 
         AnimatedVisibility(
-            visible = expanded && musicRecommendationsEnabled,
+            visible = expanded && musicRecommendationsEnabled && entitled,
             enter = fadeIn(tween(160)) + expandVertically(),
             exit = fadeOut(tween(120)) + shrinkVertically()
         ) {

@@ -38,4 +38,4 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - run: ./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest assembleDebug assembleDebugAndroidTest assembleRelease

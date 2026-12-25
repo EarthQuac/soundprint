@@ -26,6 +26,8 @@ Pro entitlement and feature enforcement remain part of Soundprint. **The only pe
 
 **Required:** `SoundprintProUnlockAnimation.kt` owns the shared `SoundprintProUnlockReveal`. Every gated Pro feature uses it for a one-time first-view reveal after entitlement is verified. `ProFeatureBadge` remains the static four-point Soundprint sparkle and is hidden for entitled users. Non-entitled content is dimmed by `ProFeatureGate`; protected operations still verify entitlement at the action/controller/data boundary.
 
+**Find by mood exception.** In `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNowPlayingMood.kt`, keep the shared dimmed Pro gate and entitlement checks without a sparkle on the Find by mood button.
+
 **Playlists exception.** Keep the original sparkle on the Smart playlists heading. Use the plus icon for New smart playlist and omit extra sparkles on smart playlist rows, search results, Playlist Intelligence menus and playback style choices. Keep the existing gates, dimming, upgrade actions and unlock reveals.
 
 ## 3. Menus and contextual actions
@@ -180,3 +182,4 @@ Android may stop ordinary app processes while WorkManager and a foreground media
 - Apply `Modifier.clearOutsideInputFocus()` from `app/src/main/java/digital/anchorstudio/soundprint/SoundprintInputStyles.kt` once per editing window. MainActivity and SoundprintTab already install it. Leave individual field gestures and keyboard actions intact.
 - `TrackArtwork` in `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNowPlayingScreen.kt` renders sampled session bytes and URI covers. Pass the matching URI with session bytes to preserve custom cover gating.
 - `app/src/main/java/digital/anchorstudio/soundprint/SoundprintLyricsPanel.kt` samples the attached player for timed lyrics. Apply scroll anticipation only to the viewport.
+- Settings alone owns suggestions and committed queries. `app/src/main/java/digital/anchorstudio/soundprint/MainActivity.kt` uses the existing Settings index for suggestions and navigation. `SettingsSearchHistory` in `app/src/main/java/digital/anchorstudio/soundprint/SoundprintPreferences.kt` keeps the last three terms locally. Keep the shared search field free of history.

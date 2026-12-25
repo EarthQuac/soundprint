@@ -123,6 +123,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -4019,44 +4021,34 @@ private fun SettingsScreen(
     val needle = query.trim().lowercase()
     fun matches(vararg words: String): Boolean =
         soundprintSearchMatches(needle, *words)
-    val settingRequesters = remember {
-        listOf(
-            "theme", "palette", "lock-screen-player", "telemetry", "gapless", "fade", "loudness", "crossfade", "lyrics-autofill", "mood-scan",
-            "resume", "remember-position", "double-tap", "replace-queue", "auto-add",
-            "folder-watch", "history-enabled", "music-recommendations", "playlist-recommendations",
-            "automatic-playlists", "background-activity", "custom-artwork", "your-music", "rescan", "tag-editor",
-            "history", "backup", "restore", "ignore-clips", "clear-library",
-            "routine-learning", "routine-recommendations", "recommendation-notifications", "routine-lead-time", "rediscovery",
-            "replay-tutorial", "help-info", "pro", "version"
-        ).associateWith { BringIntoViewRequester() }
-    }
-    var pendingSettingNavigation by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pendingSettingNavigation) {
-        val target = pendingSettingNavigation ?: return@LaunchedEffect
-        query = ""
-        delay(120L)
-        settingRequesters[target]?.bringIntoView()
-        pendingSettingNavigation = null
+    val history = remember(settingsContext) { SettingsSearchHistory(settingsContext) }
+    var recentTerms by remember(history) { mutableStateOf(history.recent()) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    fun commitSearch(term: String) {
+        recentTerms = history.commit(term)
+        focusManager.clearFocus()
     }
     val paidSettings = remember {
         setOf("gapless", "loudness", "crossfade", "lyrics-autofill", "mood-scan",
             "routine-recommendations", "recommendation-notifications", "routine-lead-time",
             "auto-add", "folder-watch", "custom-artwork")
     }
-    val settingSearchEntries = listOf(
+    val settingSearchEntries = remember { listOf(
         Triple("Theme", "theme", "appearance light dark system"),
         Triple("Colour palette", "palette", "appearance colors colours amber blue emerald mono lavender purple aurora teal turquoise sakura rose pink cherry blossom vesper aubergine citron lime"),
+        Triple("Lock screen player", "lock-screen-player", "lockscreen display notification preview artwork sleep"),
         Triple("Gapless playback", "gapless", "audio seamless track transitions"),
         Triple("Fade on pause", "fade", "audio pause stop fade"),
         Triple("Loudness leveling", "loudness", "audio volume consistent"),
-        Triple("Crossfade", "crossfade", "audio transition seconds"),
+        Triple("Crossfade", "crossfade", "audio transition seconds cross fade overlap"),
         Triple("Song info autofill", "lyrics-autofill", "lyrics automatic auto-fill autofill metadata title artist album song details pro"),
         Triple("Background mood scan", "mood-scan", "music intelligence background offline CLAP2 analysis progress"),
         Triple("Listening history", "history-enabled", "history recently played play count listening stats tracking privacy"),
         Triple("Music recommendations", "music-recommendations", "discover recommendations personalized music suggestions disable"),
         Triple("Playlist recommendations", "playlist-recommendations", "smart mixes playlist suggestions disable"),
         Triple("Automatic playlists", "automatic-playlists", "smart playlist rules automatic refresh updates pause"),
-        Triple("Background activity", "background-activity", "disable background scans folder watch auto add automation"),
+        Triple("Background activity", "background-activity", "allow disable background scans folder watch auto add automation battery"),
         Triple("Music rediscovery", "rediscovery", "rediscover forgotten songs old music not listened to in a while home banner offline"),
         Triple("Learn my listening routines", "routine-learning", "personal intelligence routine learning listening habits"),
         Triple("Routine recommendations", "routine-recommendations", "personal intelligence personalised recommendations routine patterns pro"),
@@ -4070,6 +4062,8 @@ private fun SettingsScreen(
         Triple("Folder auto-watch", "folder-watch", "queue folder monitor scan"),
         Triple("Custom artwork", "custom-artwork", "library covers artwork"),
         Triple("Your music", "your-music", "library add folder import audio"),
+        Triple("Import audio files", "import-files", "library add individual songs music files"),
+        Triple("Recycle Bin", "recycle-bin", "library trash deleted removed restore songs"),
         Triple("Rescan folders", "rescan", "library scan saved locations"),
         Triple("Audio tag editor", "tag-editor", "library edit title artist album genre metadata"),
         Triple("Playback history", "history", "library recently played listening statistics clear"),
@@ -4080,29 +4074,69 @@ private fun SettingsScreen(
         Triple("Replay tutorial", "replay-tutorial", "tutorial walkthrough"),
         Triple("Help & Info", "help-info", "about help guide answers"),
         Triple("Soundprint Pro", "pro", "about premium features"),
+        Triple("About & Legal", "policies", "privacy policy terms refunds copyright"),
+        Triple("Share anonymous diagnostics", "telemetry", "telemetry performance error reports privacy"),
         Triple("Version", "version", "about app build")
-    )
-    val settingSearchResults = if (needle.isBlank()) emptyList() else settingSearchEntries.filter { (label, _, keywords) ->
-        soundprintSearchMatches(needle, label, keywords)
+    ) }
+    val settingRequesters = remember { settingSearchEntries.associate { it.second to BringIntoViewRequester() } }
+    var pendingSettingNavigation by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingSettingNavigation) {
+        val target = pendingSettingNavigation ?: return@LaunchedEffect
+        query = ""
+        delay(120L)
+        settingRequesters[target]?.bringIntoView()
+        pendingSettingNavigation = null
+    }
+    val suggestions = remember {
+        settingSearchEntries.filter { it.second in setOf("theme", "crossfade", "lock-screen-player", "background-activity", "history-enabled") }
+    }
+    val showSuggestions = searchFocused && needle.isBlank()
+    val settingSearchResults = when {
+        showSuggestions -> suggestions
+        needle.isBlank() -> emptyList()
+        else -> settingSearchEntries.filter { (label, _, keywords) -> soundprintSearchMatches(needle, label, keywords) }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         PageTitle("Settings", "", onBack, showDivider = false)
         Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 24.dp)) {
-            SettingsSearchBox(query, { query = it })
-            if (needle.isNotBlank()) {
+            SettingsSearchBox(query, { query = it }, { searchFocused = it }, { commitSearch(query) })
+            if (showSuggestions || needle.isNotBlank()) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surface)
                         
                 ) {
+                    if (showSuggestions) {
+                        if (recentTerms.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Recent searches", Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                TextButton(onClick = { history.clear(); recentTerms = emptyList() }) {
+                                    Text("Clear history", fontSize = 12.sp)
+                                }
+                            }
+                            recentTerms.forEach { term ->
+                                Text(term, Modifier.fillMaxWidth().clickable {
+                                    query = term
+                                    commitSearch(term)
+                                }.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            SettingsDivider()
+                        }
+                        Text("Suggested settings", Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     if (settingSearchResults.isEmpty()) {
                         Text("No settings found. Try another search.", Modifier.padding(14.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         settingSearchResults.forEach { (label, key, _) ->
                             Row(
-                                Modifier.fillMaxWidth().clickable { pendingSettingNavigation = key }
+                                Modifier.fillMaxWidth().clickable {
+                                    commitSearch(query)
+                                    pendingSettingNavigation = key
+                                }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -4110,7 +4144,8 @@ private fun SettingsScreen(
                                 if (key in paidSettings) ProFeatureBadge(Modifier.padding(end = 4.dp))
                                 Text(
                                     when (key) {
-                                        "theme", "palette" -> "Appearance"
+                                        "theme", "palette", "lock-screen-player" -> "Appearance"
+                                        "telemetry" -> "Diagnostics"
                                         "gapless", "fade", "loudness", "crossfade" -> "Audio"
                                         "lyrics-autofill" -> "Lyrics"
                                         "mood-scan" -> "Music intelligence"
@@ -4118,7 +4153,7 @@ private fun SettingsScreen(
                                         "routine-learning", "routine-recommendations", "recommendation-notifications", "routine-lead-time" -> "Personal Intelligence"
                                         "resume", "remember-position", "double-tap" -> "Playback"
                                         "replace-queue", "auto-add", "folder-watch" -> "Queue"
-                                        "custom-artwork", "your-music", "rescan", "tag-editor", "history", "backup", "restore", "ignore-clips", "clear-library" -> "Library"
+                                        "custom-artwork", "your-music", "import-files", "recycle-bin", "rescan", "tag-editor", "history", "backup", "restore", "ignore-clips", "clear-library" -> "Library"
                                         "replay-tutorial" -> "Tutorial"
                                         else -> "About"
                                     },
@@ -4559,7 +4594,7 @@ private fun SettingsScreen(
                         }
                     }
                     SettingsActionRow("Your music", "$libraryTrackCount songs stored on this device", "Add folder", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("your-music")), onClick = onImportMusic)
-                    SettingsActionRow("Import audio files", "Choose individual audio files from your device", "Import", onClick = onImportFiles)
+                    SettingsActionRow("Import audio files", "Choose individual audio files from your device", "Import", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("import-files")), onClick = onImportFiles)
                     SettingsActionRow("Rescan folders", "Recover saved locations and check for new or changed songs", "Rescan", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("rescan")), onClick = onRescan)
                     if (libraryStatus.isNotBlank()) Text(libraryStatus, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (librarySources.isNotEmpty()) {
@@ -4577,7 +4612,7 @@ private fun SettingsScreen(
                         }
                         SettingsDivider()
                     }
-                    SettingsActionRow("Recycle Bin", "Restore songs removed from your library within 30 days", "Open", onClick = onOpenRecycleBin)
+                    SettingsActionRow("Recycle Bin", "Restore songs removed from your library within 30 days", "Open", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("recycle-bin")), onClick = onOpenRecycleBin)
                     SettingsActionRow("Audio tag editor", "Edit metadata in the original audio file or save a separate copy. The song audio is not re-encoded.", "Open", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("tag-editor")), onClick = onOpenTagEditor)
                     SettingsActionRow("Playback history", "Clear recently played songs, play counts, listening time and streaks", "Clear", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("history"))) { historyDialog = true }
                     SettingsActionRow("Backup library", "Export your library records, playlists, favourites and listening stats", "Backup", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("backup")), onClick = onBackup)
@@ -4598,7 +4633,7 @@ private fun SettingsScreen(
                 SettingsSection("ABOUT") {
                     SettingsActionRow("Help & Info", "Learn how local playback, stats and backups work", "Open", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("help-info"))) { helpDialog = true }
                     SettingsActionRow("Soundprint Pro", "Explore Pro features", "View Pro", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("pro")), onClick = onOpenPro)
-                    SettingsActionRow("About & Legal", "Privacy, Terms, Pro terms, refunds and copyright", "View policies", onClick = { policiesOpen = true })
+                    SettingsActionRow("About & Legal", "Privacy, Terms, Pro terms, refunds and copyright", "View policies", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("policies")), onClick = { policiesOpen = true })
                     SettingsActionRow("Version", "Soundprint 1.0 · offline-first player", "1.0.0", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("version")))
                 }
             }
@@ -4743,12 +4778,19 @@ private fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSearchBox(value: String, onValueChange: (String) -> Unit) {
+internal fun SettingsSearchBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onFocusChange: (Boolean) -> Unit,
+    onSearch: () -> Unit
+) {
     SoundprintSearchField(
         value = value,
         onValueChange = onValueChange,
         placeholder = "Search settings…",
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 2.dp)
+            .onFocusChanged { onFocusChange(it.hasFocus) },
+        onSearch = onSearch
     )
 }
 

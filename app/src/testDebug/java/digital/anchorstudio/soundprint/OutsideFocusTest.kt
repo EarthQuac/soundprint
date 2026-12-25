@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -39,5 +40,25 @@ class OutsideFocusTest {
         compose.onNodeWithTag("save").performTouchInput { click() }
         title.assertIsNotFocused().assertTextEquals("title")
         compose.runOnIdle { assertEquals(1, saves) }
+    }
+
+    @Test fun settingsReportsFocusAndCommitsOnlyOnSearch() {
+        val term = mutableStateOf("")
+        var focused = false
+        val committed = mutableListOf<String>()
+        compose.setContent {
+            Column(Modifier.fillMaxSize().clearOutsideInputFocus()) {
+                SettingsSearchBox(term.value, { term.value = it }, { focused = it }, { committed.add(term.value) })
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performTouchInput { click() }.assertIsFocused()
+        field.performTextInput("no matches")
+        compose.runOnIdle {
+            assertEquals(true, focused)
+            assertEquals(emptyList<String>(), committed)
+        }
+        field.performImeAction()
+        compose.runOnIdle { assertEquals(listOf("no matches"), committed) }
     }
 }
