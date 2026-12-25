@@ -102,10 +102,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private val PlayerSurface = Color(0xFF171513)
-private val PlayerSurface2 = Color(0xFF211E1A)
-private val PlayerTextMuted = Color(0xFF9C9792)
-
 internal enum class PlayerDiscStyle { VINYL, CD, ARTWORK, NONE }
 internal enum class PlayerDiscFinish { CLASSIC, PRISMATIC, MIDNIGHT }
 
@@ -133,12 +129,12 @@ fun SoundprintNowPlayingScreen(
     val queueStore = remember(context) { PlaybackQueueStore(context) }
     var shuffleContextKey by remember { mutableStateOf(queueStore.shuffleContextKey()) }
     var trackId by remember { mutableStateOf(controller?.currentMediaItem?.mediaId.orEmpty()) }
-    var title by remember { mutableStateOf("") }
-    var artist by remember { mutableStateOf("") }
-    var album by remember { mutableStateOf("") }
-    var genre by remember { mutableStateOf("") }
-    var year by remember { mutableIntStateOf(0) }
-    var artwork by remember { mutableStateOf<String?>(null) }
+    var title by remember(trackId) { mutableStateOf("") }
+    var artist by remember(trackId) { mutableStateOf("") }
+    var album by remember(trackId) { mutableStateOf("") }
+    var genre by remember(trackId) { mutableStateOf("") }
+    var year by remember(trackId) { mutableIntStateOf(0) }
+    var artwork by remember(trackId) { mutableStateOf<String?>(null) }
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
     var playing by remember(controller) { mutableStateOf(controller?.isPlaying == true) }
@@ -275,13 +271,20 @@ fun SoundprintNowPlayingScreen(
     }
     val artworkRevision by library.artworkRevision.collectAsState()
     val metadataRevision by library.metadataRevision.collectAsState()
+    var metadataReady by remember(trackId) { mutableStateOf(false) }
     LaunchedEffect(trackId, artworkRevision, metadataRevision) {
         val loaded = withContext(Dispatchers.IO) { library.ensureArtwork(trackId) ?: library.song(trackId) }
         if (loaded != null) {
             title = loaded.title; artist = loaded.artist; album = loaded.album; genre = loaded.genre; year = loaded.year
             artwork = loaded.artworkUri
             duration = max(duration, loaded.durationMs)
+        } else {
+            val metadata = controller?.currentMediaItem?.takeIf { it.mediaId == trackId }?.mediaMetadata
+            title = metadata?.title?.toString().orEmpty()
+            artist = metadata?.artist?.toString().orEmpty()
+            album = metadata?.albumTitle?.toString().orEmpty()
         }
+        metadataReady = true
     }
 
     var discStyle by remember { mutableStateOf(runCatching { PlayerDiscStyle.valueOf(playerPrefs.getString("disc-style", "VINYL") ?: "VINYL") }.getOrDefault(PlayerDiscStyle.VINYL)) }
@@ -1010,7 +1013,7 @@ fun SoundprintNowPlayingScreen(
             }
             item {
                 Box(Modifier.bringIntoViewRequester(lyricsPanelRequester)) {
-                    SoundprintLyricsPanel(
+                    if (metadataReady) SoundprintLyricsPanel(
                         trackId = trackId,
                         title = title,
                         artist = artist,

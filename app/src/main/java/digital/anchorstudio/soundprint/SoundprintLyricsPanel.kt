@@ -131,7 +131,6 @@ internal fun parseSoundprintLrc(value: String): List<SoundprintLyricLine> {
     val result = mutableListOf<SoundprintLyricLine>()
     // LRC permits long minute fields, centiseconds or milliseconds, repeated
     // timestamps on one lyric row, and a document-wide signed millisecond offset.
-    val lineTimeRegex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
     val wordTimeRegex = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
     val normalized = value.removePrefix("\uFEFF").replace("\r", "")
     val offsetMs = Regex("""(?im)^\s*\[offset\s*:\s*([+-]?\d+)\s*]\s*$""")
@@ -145,9 +144,9 @@ internal fun parseSoundprintLrc(value: String): List<SoundprintLyricLine> {
     }
 
     normalized.lineSequence().forEach { raw ->
-        val lineTimes = lineTimeRegex.findAll(raw).mapNotNull { match -> timestamp(match)?.let { match to it } }.toList()
+        val lineTimes = timedLyricRow.findAll(raw).mapNotNull { match -> timestamp(match)?.let { match to it } }.toList()
         if (lineTimes.isEmpty()) return@forEach
-        val lyricText = lineTimeRegex.replace(raw, "").trim()
+        val lyricText = timedLyricRow.replace(raw, "").trim()
         val wordMatches = wordTimeRegex.findAll(lyricText).toList()
         val words = wordMatches.mapIndexedNotNull { index, match ->
             val start = match.range.last + 1
@@ -480,8 +479,9 @@ fun SoundprintLyricsPanel(
     // Observe Media3 directly. Only derived boundary changes invalidate the lyric UI.
     val latestPosition = remember(player, trackId) { mutableLongStateOf(-1L) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(player, trackId, lifecycle, lines.isNotEmpty()) {
-        if (player == null || lines.isEmpty()) return@LaunchedEffect
+    val followPlayback = lines.isNotEmpty() && !editorOpen && SoundprintProGate.hasPro
+    LaunchedEffect(player, trackId, lifecycle, followPlayback) {
+        if (player == null || !followPlayback) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var ticking by mutableStateOf(false)
             fun sample() {
@@ -502,6 +502,9 @@ fun SoundprintLyricsPanel(
                 player.removeListener(listener)
             }
         }
+    }
+    val clockSeconds by remember(latestPosition) {
+        derivedStateOf { latestPosition.longValue.coerceAtLeast(0L) / 1000L }
     }
     // Resolve every line's start time (anchors + offset) once, not on each playback tick.
     val lineStartTimes = remember(lines, syncOffset, safeSyncAnchors) {
@@ -611,8 +614,8 @@ fun SoundprintLyricsPanel(
         }
     }
 
-    LaunchedEffect(lineStartTimes, latestPosition, karaokeMode, listState) {
-        if (lines.isEmpty() || karaokeMode) return@LaunchedEffect
+    LaunchedEffect(lineStartTimes, latestPosition, followPlayback, karaokeMode, listState) {
+        if (!followPlayback || karaokeMode) return@LaunchedEffect
         var lastFocus = Int.MIN_VALUE
         var lastEpoch = followEpoch
         snapshotFlow {
@@ -1198,7 +1201,7 @@ Column(
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = .10f), contentColor = MaterialTheme.colorScheme.primary)
-                        ) { Text("Set sync point · ${soundprintLyricClock(latestPosition.longValue.coerceAtLeast(0L))}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                        ) { Text("Set sync point · ${soundprintLyricClock(clockSeconds * 1000L)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("GLOBAL OFFSET · " + when {
                                 syncOffset > 0f -> "Delayed ${"%.1f".format(syncOffset)}s"

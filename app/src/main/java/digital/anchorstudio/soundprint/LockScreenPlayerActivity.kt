@@ -126,9 +126,12 @@ class LockScreenPlayerActivity : ComponentActivity() {
                 }
             }
         }
-        setContent { androidx.compose.runtime.key(controller) {
-            LockScreenPlayerContent(controller, library = MusicLibraryManager.getInstance(applicationContext), onDismiss = ::finish, revision = revision)
-        } }
+        setContent {
+            LockScreenPlayerContent(
+                controller, library = MusicLibraryManager.getInstance(applicationContext),
+                onDismiss = ::finish, revision = revision
+            )
+        }
     }
 
     override fun onDestroy() {
@@ -198,59 +201,59 @@ private fun LockScreenPlayerThemedContent(
     val accentEnd = androidx.compose.ui.graphics.lerp(colors.primary, highlightTarget, 0.28f)
     val favoriteScope = androidx.compose.runtime.rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).systemBarsPadding()) {
-    val edge = minOf(maxWidth * .68f, maxHeight * .34f, 300.dp)
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        SoundprintToastHost()
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(time.format(Date(now)), fontSize = 28.sp, fontWeight = FontWeight.Medium, color = colors.foreground)
-            Text(date.format(Date(now)), fontSize = 14.sp, color = colors.muted)
-        }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            TrackArtwork(
-                cover, title, Modifier.padding(vertical = 14.dp).size(edge).clip(RoundedCornerShape(24.dp)),
-                seed = trackId, sessionData = metadata.artworkData?.takeIf { cover == sessionUri },
-                entitled = entitled
-            )
-            Text(title, Modifier.basicMarquee(iterations = Int.MAX_VALUE), maxLines = 1, softWrap = false,
-                color = colors.foreground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            if (artist != null) Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.muted, fontSize = 15.sp)
-            Spacer(Modifier.height(14.dp))
-            WaveformSeekBar(
-                seed = trackId, progress = progress, playedStart = colors.primary, playedEnd = accentEnd,
-                unplayed = colors.border, onSeek = { fraction ->
-                    if (duration > 0) controller?.seekTo((duration * fraction).roundToLong().coerceIn(0, duration))
+        val edge = minOf(maxWidth * .68f, maxHeight * .34f, 300.dp)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            SoundprintToastHost()
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(time.format(Date(now)), fontSize = 28.sp, fontWeight = FontWeight.Medium, color = colors.foreground)
+                Text(date.format(Date(now)), fontSize = 14.sp, color = colors.muted)
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                TrackArtwork(
+                    cover, title, Modifier.padding(vertical = 14.dp).size(edge).clip(RoundedCornerShape(24.dp)),
+                    seed = trackId, sessionData = metadata.artworkData?.takeIf { cover == sessionUri },
+                    entitled = entitled
+                )
+                Text(title, Modifier.basicMarquee(iterations = Int.MAX_VALUE), maxLines = 1, softWrap = false,
+                    color = colors.foreground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                if (artist != null) Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.muted, fontSize = 15.sp)
+                Spacer(Modifier.height(14.dp))
+                WaveformSeekBar(
+                    seed = trackId, progress = progress, playedStart = colors.primary, playedEnd = accentEnd,
+                    unplayed = colors.border, onSeek = { fraction ->
+                        if (duration > 0) controller?.seekTo((duration * fraction).roundToLong().coerceIn(0, duration))
+                    }
+                )
+                Spacer(Modifier.height(7.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatDuration(position), color = colors.muted, fontSize = 12.sp)
+                    Text(formatDuration(duration), color = colors.muted, fontSize = 12.sp)
                 }
-            )
-            Spacer(Modifier.height(7.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatDuration(position), color = colors.muted, fontSize = 12.sp)
-                Text(formatDuration(duration), color = colors.muted, fontSize = 12.sp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                SoundprintFavoriteIcon(filled = favorite, modifier = Modifier.size(48.dp).clickable {
+                    if (trackId.isNotBlank()) {
+                        favorite = !favorite
+                        favoriteScope.launch(Dispatchers.IO) { library.toggleFavorite(trackId) }
+                    }
+                }.padding(12.dp), tint = if (favorite) colors.primary else colors.foreground)
+                SoundprintIcon(SoundprintIcons.SkipBack, "Previous", Modifier.size(48.dp).clickable { controller?.seekToPreviousMediaItem() }.padding(10.dp), tint = colors.foreground)
+                Box(Modifier.size(68.dp).clip(CircleShape).background(colors.primary).clickable {
+                    if (playing) controller?.pause() else controller?.play()
+                }, contentAlignment = Alignment.Center) {
+                    SoundprintIcon(if (playing) SoundprintIcons.Pause else SoundprintIcons.Play, if (playing) "Pause" else "Play", Modifier.size(28.dp), tint = colors.onPrimary)
+                }
+                SoundprintIcon(SoundprintIcons.SkipForward, "Next", Modifier.size(48.dp).clickable { controller?.seekToNextMediaItem() }.padding(10.dp), tint = colors.foreground)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                SoundprintIcon(SoundprintIcons.X, "Dismiss lock screen player", Modifier.size(48.dp).clickable(onClick = onDismiss).padding(12.dp), tint = colors.muted)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            SoundprintFavoriteIcon(filled = favorite, modifier = Modifier.size(48.dp).clickable {
-                if (trackId.isNotBlank()) {
-                    favorite = !favorite
-                    favoriteScope.launch(Dispatchers.IO) { library.toggleFavorite(trackId) }
-                }
-            }.padding(12.dp), tint = if (favorite) colors.primary else colors.foreground)
-            SoundprintIcon(SoundprintIcons.SkipBack, "Previous", Modifier.size(48.dp).clickable { controller?.seekToPreviousMediaItem() }.padding(10.dp), tint = colors.foreground)
-            Box(Modifier.size(68.dp).clip(CircleShape).background(colors.primary).clickable {
-                if (playing) controller?.pause() else controller?.play()
-            }, contentAlignment = Alignment.Center) {
-                SoundprintIcon(if (playing) SoundprintIcons.Pause else SoundprintIcons.Play, if (playing) "Pause" else "Play", Modifier.size(28.dp), tint = colors.onPrimary)
-            }
-            SoundprintIcon(SoundprintIcons.SkipForward, "Next", Modifier.size(48.dp).clickable { controller?.seekToNextMediaItem() }.padding(10.dp), tint = colors.foreground)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-            SoundprintIcon(SoundprintIcons.X, "Dismiss lock screen player", Modifier.size(48.dp).clickable(onClick = onDismiss).padding(12.dp), tint = colors.muted)
-        }
-    }
     }
 }
 
