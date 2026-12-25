@@ -379,7 +379,7 @@ class MainActivity : ComponentActivity() {
         val activityWindow = window
         setContent {
             var showSplash by remember { mutableStateOf(true) }
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().clearOutsideInputFocus()) {
             val preferences = remember { getSharedPreferences("soundprint_native_preferences", MODE_PRIVATE) }
             var backgroundActivityEnabled by remember {
                 mutableStateOf(SoundprintListeningPreferences.backgroundActivityEnabled(applicationContext))

@@ -1016,7 +1016,7 @@ fun SoundprintNowPlayingScreen(
                         artist = artist,
                         album = album,
                         duration = duration,
-                        position = position,
+                        player = controller,
                         expanded = lyricsExpanded,
                         onExpandedChange = { lyricsExpanded = it },
                         seek = { target -> controller?.seekTo(target) },
@@ -1891,22 +1891,19 @@ private fun SoundprintFloatingDialog(
 }
 
 /** Decodes artwork no larger than [maxEdge] px so huge embedded covers cannot exhaust memory or exceed the draw limit. */
-private fun decodeArtworkSampled(context: android.content.Context, uri: String?, maxEdge: Int = 1024): Bitmap? {
-    if (uri.isNullOrBlank()) return null
-    fun open(): java.io.InputStream? =
-        if (uri.startsWith("/")) java.io.FileInputStream(uri) else context.contentResolver.openInputStream(Uri.parse(uri))
+private fun decodeArtworkSampled(context: android.content.Context, uri: String?, maxEdge: Int = 1024, data: ByteArray? = null): Bitmap? {
+    fun open(): java.io.InputStream? = when {
+        data != null -> data.inputStream()
+        uri.isNullOrBlank() -> null
+        uri.startsWith("/") -> java.io.FileInputStream(uri)
+        else -> context.contentResolver.openInputStream(Uri.parse(uri))
+    }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     val safeMaxEdge = maxEdge.coerceAtLeast(1)
     var sample = 1
-    // Keep the divisor in Long arithmetic and cap the power-of-two sample before
-    // Int multiplication could overflow on malformed or extreme image dimensions.
-    while (
-        sample < (1 shl 29) &&
-        (bounds.outWidth.toLong() / (sample.toLong() * 2L) >= safeMaxEdge ||
-            bounds.outHeight.toLong() / (sample.toLong() * 2L) >= safeMaxEdge)
-    ) {
+    while (maxOf(bounds.outWidth, bounds.outHeight).toLong() > safeMaxEdge.toLong() * sample && sample < (1 shl 29)) {
         sample *= 2
     }
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -1914,16 +1911,21 @@ private fun decodeArtworkSampled(context: android.content.Context, uri: String?,
 }
 
 @Composable
-internal fun TrackArtwork(uri: String?, title: String, modifier: Modifier = Modifier, seed: String = title) {
+internal fun TrackArtwork(
+    uri: String?, title: String, modifier: Modifier = Modifier, seed: String = title,
+    sessionData: ByteArray? = null, entitled: Boolean = LocalSoundprintProUiAccess.current.entitled
+) {
     val context = LocalContext.current
-    val access = LocalSoundprintProUiAccess.current
-    // Local cached embedded covers remain free. Bundled Soundprint covers and
-    // user-selected artwork are only displayed while the account has verified Pro.
-    val visibleUri = uri?.takeIf { access.entitled || it.startsWith("/") }
-    var bitmap by remember(visibleUri) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(visibleUri) {
+    val visibleUri = uri?.takeIf { entitled || it.startsWith("/") }
+    val bytes = sessionData?.takeIf {
+        (uri == null || visibleUri != null) && it.isNotEmpty() && it.size <= 4 * 1024 * 1024
+    }
+    val account = if (entitled) SoundprintProGate.cachedAccountId else null
+    var bitmap by remember(seed, visibleUri, bytes, account) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(seed, visibleUri, bytes, account) {
         bitmap = withContext(Dispatchers.IO) {
-            runCatching { decodeArtworkSampled(context, visibleUri) }.getOrNull()
+            bytes?.let { runCatching { decodeArtworkSampled(context, null, 768, it) }.getOrNull() }
+                ?: runCatching { decodeArtworkSampled(context, visibleUri) }.getOrNull()
         }
     }
     val loadedBitmap = bitmap

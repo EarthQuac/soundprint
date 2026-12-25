@@ -119,7 +119,7 @@ internal fun SoundprintTab(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
         androidx.compose.foundation.layout.Box(
-            Modifier.fillMaxWidth().then(
+            Modifier.fillMaxWidth().clearOutsideInputFocus().then(
                 if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) Modifier.fillMaxSize() else Modifier
             ),
             contentAlignment = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) Alignment.BottomCenter else Alignment.Center

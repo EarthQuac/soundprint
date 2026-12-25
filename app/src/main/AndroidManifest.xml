@@ -62,7 +62,6 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:theme="@style/Theme.SoundprintStarting" />
         <provider
             android:name="androidx.core.content.FileProvider"

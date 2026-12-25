@@ -275,7 +275,7 @@ class SoundprintPlaybackService : MediaSessionService() {
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != Intent.ACTION_SCREEN_OFF || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return
-            serviceScope.launch {
+            serviceScope.launch(Dispatchers.Main.immediate) {
                 val enabled = runCatching { SoundprintPreferences.themeSettings(applicationContext).first().lockScreenPlayerEnabled }
                     .getOrDefault(false)
                 if (enabled && ::player.isInitialized && player.isPlaying) {
@@ -455,17 +455,19 @@ class SoundprintPlaybackService : MediaSessionService() {
             return
         }
         val originalMetadata = mediaItem.mediaMetadata
-        if (originalMetadata.artworkData != null && originalMetadata.artworkUri != null) return
         val requestGeneration = ++artworkRequestGeneration
         val originalArtworkUri = originalMetadata.artworkUri?.toString()
         serviceScope.launch {
             val latestTrack = runCatching { library.ensureArtwork(trackId) ?: library.song(trackId) }.getOrNull()
             val storedArtworkUri = latestTrack?.artworkUri?.takeIf(String::isNotBlank)
-            // Give tracks without embedded/custom art a deterministic SoundPrint cover instead
-            // of leaving the system media surface with an empty image slot.
-            val resolvedArtworkUri = storedArtworkUri ?: originalArtworkUri
-                ?: SoundprintArtwork.uri(this@SoundprintPlaybackService, trackId)
-            val artworkBytes = loadLockScreenArtwork(resolvedArtworkUri)
+            val candidate = if (latestTrack == null) originalArtworkUri else storedArtworkUri
+            val resolvedArtworkUri = candidate?.takeIf {
+                it.startsWith("/") || it.startsWith("file:") || SoundprintProGate.hasPro
+            }
+            val artworkBytes = resolvedArtworkUri?.let { loadLockScreenArtwork(it) }
+                ?: originalMetadata.artworkData?.takeIf {
+                    originalArtworkUri == null && candidate == null && it.size <= MAX_LOCK_SCREEN_ARTWORK_BYTES
+                }
             withContext(Dispatchers.Main) {
                 if (destroyed || requestGeneration != artworkRequestGeneration || !::player.isInitialized) return@withContext
                 val currentIndex = player.currentMediaItemIndex
@@ -473,15 +475,10 @@ class SoundprintPlaybackService : MediaSessionService() {
                 if (currentIndex !in 0 until player.mediaItemCount || currentItem.mediaId != trackId) return@withContext
                 val currentMetadata = currentItem.mediaMetadata
                 val currentUri = currentMetadata.artworkUri?.toString()
-                if (currentMetadata.artworkData != null && currentUri == resolvedArtworkUri) return@withContext
-                val updatedMetadata = MediaMetadata.Builder()
-                    .populate(currentMetadata)
-                    .setArtworkUri(Uri.parse(resolvedArtworkUri))
-                    .apply {
-                        if (artworkBytes != null && artworkBytes.isNotEmpty()) {
-                            setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                        }
-                    }
+                if (currentUri == resolvedArtworkUri && currentMetadata.artworkData.contentEquals(artworkBytes)) return@withContext
+                val updatedMetadata = currentMetadata.buildUpon()
+                    .setArtworkUri(resolvedArtworkUri?.let { Uri.parse(it) })
+                    .setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                     .build()
                 val updatedItem = currentItem.buildUpon().setMediaMetadata(updatedMetadata).build()
                 // Media3 retains the active MediaSource and playback position when only metadata
@@ -493,7 +490,11 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     /** Decode artwork off the player thread and downsample it before publishing to System UI. */
     private fun loadLockScreenArtwork(rawUri: String): ByteArray? {
-        lockScreenArtworkCache.get(rawUri)?.let { return it }
+        val key = when {
+            rawUri.startsWith("/") -> "$rawUri:${File(rawUri).lastModified()}"
+            else -> "${SoundprintProGate.cachedAccountId}:$rawUri"
+        }
+        lockScreenArtworkCache.get(key)?.let { return it }
         val encoded = try {
             val stream = if (rawUri.startsWith("/")) File(rawUri).inputStream()
                 else contentResolver.openInputStream(Uri.parse(rawUri))
@@ -547,7 +548,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             bitmap.recycle()
         }
         if (compressed.isEmpty() || compressed.size > MAX_LOCK_SCREEN_ARTWORK_BYTES) return null
-        lockScreenArtworkCache.put(rawUri, compressed)
+        lockScreenArtworkCache.put(key, compressed)
         return compressed
     }
 
@@ -644,6 +645,8 @@ class SoundprintPlaybackService : MediaSessionService() {
         applyAudioLabEqualizer()
         serviceScope.launch(Dispatchers.Main.immediate) {
             androidx.compose.runtime.snapshotFlow { SoundprintProGate.state }.collect {
+                lockScreenArtworkCache.evictAll()
+                refreshMediaSessionArtwork(player.currentMediaItem)
                 if (playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false)) applyAuraProcessorOptions()
             }
         }
@@ -1767,6 +1770,7 @@ class SoundprintPlaybackConnection(
     context: Context,
     private val onConnected: (MediaController) -> Unit = {},
     private val onPlayRequested: () -> Unit = {},
+    private val onSessionLost: () -> Unit = {},
     private val onPlayFailed: (String) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
@@ -1793,7 +1797,11 @@ class SoundprintPlaybackConnection(
     private val future = MediaController.Builder(
         context.applicationContext,
         SessionToken(context.applicationContext, ComponentName(context, SoundprintPlaybackService::class.java))
-    ).buildAsync()
+    ).setListener(object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            if (!closed) onSessionLost()
+        }
+    }).buildAsync()
 
     init {
         future.addListener({
@@ -1807,6 +1815,7 @@ class SoundprintPlaybackConnection(
                 val hadPendingPlay = synchronized(this) {
                     (pendingPlay != null).also { pendingPlay = null }
                 }
+                if (!closed) onSessionLost()
                 if (hadPendingPlay && !closed) mainHandler.post { onPlayFailed(message) }
                 return@addListener
             }

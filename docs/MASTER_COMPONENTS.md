@@ -174,3 +174,9 @@ Android may stop ordinary app processes while WorkManager and a foreground media
 - `app/src/main/java/digital/anchorstudio/soundprint/TwinSenseScanProgressUi.kt` exposes `SoundprintScanMark` for animated stage progress and completion in both scanners.
 - `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNotificationCenter.kt` creates and consumes immutable native result intents. Route them through MainActivity on launch and reuse. Read job details from WorkManager.
 - `app/src/main/java/digital/anchorstudio/soundprint/SoundprintTurntable.kt` and `app/src/main/java/digital/anchorstudio/soundprint/TonearmMotion.kt` coordinate vinyl cueing with the Media3 controller. Use the same arm for touch and player controls.
+
+## Input focus and playback timing
+
+- Apply `Modifier.clearOutsideInputFocus()` from `app/src/main/java/digital/anchorstudio/soundprint/SoundprintInputStyles.kt` once per editing window. MainActivity and SoundprintTab already install it. Leave individual field gestures and keyboard actions intact.
+- `TrackArtwork` in `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNowPlayingScreen.kt` renders sampled session bytes and URI covers. Pass the matching URI with session bytes to preserve custom cover gating.
+- `app/src/main/java/digital/anchorstudio/soundprint/SoundprintLyricsPanel.kt` samples the attached player for timed lyrics. Apply scroll anticipation only to the viewport.

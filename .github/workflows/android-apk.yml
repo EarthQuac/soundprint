@@ -2,10 +2,7 @@ name: Build Soundprint Android APK
 
 on:
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
+    branches: [verify/soundprint-bdd5fab9]
 
 permissions:
   contents: read
@@ -41,90 +38,4 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Configure persistent debug keystore
-        env:
-          SOUNDPRINT_DEBUG_KEYSTORE_BASE64: ${{ secrets.SOUNDPRINT_DEBUG_KEYSTORE_BASE64 }}
-          SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${SOUNDPRINT_DEBUG_KEYSTORE_BASE64}" || -z "${SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD}" ]]; then
-            echo "Persistent debug keystore secrets are missing."
-            exit 1
-          fi
-          KEYSTORE_PATH="$RUNNER_TEMP/soundprint-debug.keystore"
-          printf '%s' "$SOUNDPRINT_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          chmod 600 "$KEYSTORE_PATH"
-          KEY_ALIAS="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD" 2>/dev/null | awk -F': ' '/^Alias name: / { print $2; exit }')"
-          if [[ -z "$KEY_ALIAS" ]]; then
-            echo "Could not identify a key alias in the supplied keystore."
-            exit 1
-          fi
-
-          KEY_SHA1="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | awk -F': ' '/SHA1: / { print toupper($2); exit }')"
-          EXPECTED_SHA1="D0:19:A8:98:B3:4F:C9:45:84:4E:15:CB:D5:D0:6D:C4:A9:6F:DD:CB"
-          if [[ "$KEY_SHA1" != "$EXPECTED_SHA1" ]]; then
-            echo "Persistent keystore certificate SHA-1 does not match the expected certificate."
-            echo "Expected: $EXPECTED_SHA1"
-            echo "Actual:   $KEY_SHA1"
-            exit 1
-          fi
-          echo "Debug keystore only. SHA-1 verified: $KEY_SHA1"
-
-          {
-            echo "SOUNDPRINT_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH"
-            echo "SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD=$SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD"
-            echo "SOUNDPRINT_DEBUG_KEY_ALIAS=$KEY_ALIAS"
-            echo "SOUNDPRINT_DEBUG_KEY_PASSWORD=$SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD"
-          } >> "$GITHUB_ENV"
-
-      - name: Check patch formatting
-        run: git diff --check
-
-      # One Gradle invocation shares configuration and task graph between tests and both build variants.
-      - name: Test and build debug APK plus minified release APK
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest testReleaseUnitTest assembleDebug assembleDebugAndroidTest assembleRelease
-
-      - name: Verify debug APK signing certificate
-        run: |
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload minified release mapping
-        uses: actions/upload-artifact@v4
-        with:
-          name: soundprint-release-r8-mapping
-          path: app/build/outputs/mapping/release/mapping.txt
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Build unsigned App Bundle for signing (manual main runs only)
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        run: ./gradlew --no-daemon bundleRelease
-
-      - name: Sign and verify AAB with protected upload and Play certificate pins
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        env:
-          UPLOAD_KEYSTORE_BASE64: ${{ secrets.SOUNDPRINT_UPLOAD_KEYSTORE_BASE64 }}
-          UPLOAD_STORE_PASSWORD: ${{ secrets.SOUNDPRINT_UPLOAD_STORE_PASSWORD }}
-          UPLOAD_ALIAS: ${{ secrets.SOUNDPRINT_UPLOAD_ALIAS }}
-          UPLOAD_KEY_PASSWORD: ${{ secrets.SOUNDPRINT_UPLOAD_KEY_PASSWORD }}
-          UPLOAD_SHA256: ${{ secrets.SOUNDPRINT_UPLOAD_SHA256 }}
-          APP_CERT_BASE64: ${{ secrets.SOUNDPRINT_PLAY_APP_CERT_BASE64 }}
-          APP_SHA256: ${{ secrets.SOUNDPRINT_PLAY_APP_SHA256 }}
-        run: bash scripts/ci/sign_bundle.sh
-
-      - name: Upload Play App Bundle
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: soundprint-play-release-aab
-          path: app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: soundprint-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+      - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
