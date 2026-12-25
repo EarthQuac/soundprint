@@ -363,7 +363,7 @@ fun SoundprintPlaylistsScreen(
                                 ),
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                             ) {
-                                if (hasPro) SoundprintIcon(SoundprintIcons.Plus, null, modifier = Modifier.size(14.dp)) else ProFeatureBadge()
+                                SoundprintIcon(SoundprintIcons.Plus, null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("New smart playlist", fontSize = 12.sp, maxLines = 1, softWrap = false)
                             }
@@ -391,7 +391,6 @@ fun SoundprintPlaylistsScreen(
                                         Text("$count songs", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
-                                ProFeatureBadge()
                                 if (rule.preset) {
                                     Text("PRESET", fontSize = 9.sp, letterSpacing = 0.7.sp, fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
@@ -431,7 +430,7 @@ fun SoundprintPlaylistsScreen(
                                                 confirmSaveSmartPlaylist = true
                                             }
                                         }
-                                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu") {
+                                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu", showProBadge = false) {
                                             ruleMenuExpanded = false
                                             onSelectedSmartIdChange(rule.id)
                                             onSelectedSmartIntelligenceChange(true)
@@ -545,7 +544,6 @@ fun SoundprintPlaylistsScreen(
                                             Text(smart.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text("${current?.smartResults?.get(smart.id)?.size ?: 0} songs · Smart playlist", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                        ProFeatureBadge()
                                         SoundprintIcon(SoundprintIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                                     }
                                 }
@@ -911,7 +909,7 @@ private fun PlaylistDetailNative(
                         onDismissRequest = { playlistMenuExpanded = false },
                         width = 238.dp
                     ) {
-                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu") {
+                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu", showProBadge = false) {
                             playlistMenuExpanded = false
                             intelligenceOpen = true
                         }
@@ -1488,7 +1486,7 @@ private fun SmartPlaylistDetailNative(
                         onDismissRequest = { menuExpanded = false },
                         width = 238.dp
                     ) {
-                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu") {
+                        SoundprintMenuItem("Playlist Intelligence", SoundprintIcons.SlidersHorizontal, proKey = "playlist_intelligence_menu", showProBadge = false) {
                             menuExpanded = false
                             intelligenceOpen = true
                         }
@@ -1932,7 +1930,7 @@ private fun NativeChoice(value: String, options: List<Pair<String, String>>, pai
         SoundprintDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (key, text) ->
                 if (paidPresets) {
-                    SoundprintMenuItem(text, proKey = if (key == "custom") null else "playlist_style:$key") {
+                    SoundprintMenuItem(text, proKey = if (key == "custom") null else "playlist_style:$key", showProBadge = false) {
                         expanded = false
                         onSelect(key)
                     }

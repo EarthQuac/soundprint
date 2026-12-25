@@ -45,6 +45,7 @@ internal fun SoundprintMenuItem(
     destructive: Boolean = false,
     enabled: Boolean = true,
     proKey: String? = null,
+    showProBadge: Boolean = true,
     onClick: () -> Unit
 ) {
     val tint = when {
@@ -77,7 +78,7 @@ internal fun SoundprintMenuItem(
                 lineHeight = 18.sp,
                 maxLines = 2
             )
-            if (proKey != null) ProFeatureBadge()
+            if (proKey != null && showProBadge) ProFeatureBadge()
         }
     }
 }

@@ -26,6 +26,8 @@ Pro entitlement and feature enforcement remain part of Soundprint. **The only pe
 
 **Required:** `SoundprintProUnlockAnimation.kt` owns the shared `SoundprintProUnlockReveal`. Every gated Pro feature uses it for a one-time first-view reveal after entitlement is verified. `ProFeatureBadge` remains the static four-point Soundprint sparkle and is hidden for entitled users. Non-entitled content is dimmed by `ProFeatureGate`; protected operations still verify entitlement at the action/controller/data boundary.
 
+**Playlists exception.** Keep the original sparkle on the Smart playlists heading. Use the plus icon for New smart playlist and omit extra sparkles on smart playlist rows, search results, Playlist Intelligence menus and playback style choices. Keep the existing gates, dimming, upgrade actions and unlock reveals.
+
 ## 3. Menus and contextual actions
 
 | Master | Source file | Governs | Required usage |
