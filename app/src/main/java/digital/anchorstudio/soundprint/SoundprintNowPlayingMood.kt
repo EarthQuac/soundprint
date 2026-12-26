@@ -423,7 +423,7 @@ fun SoundprintNowPlayingMoodSection(
                                 }
                             }
                             if (recommendations.size > 6) {
-                                Text("+" + (recommendations.size - 6) + " more matches", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (recommendations.size == 7) "+1 more match" else "+${recommendations.size - 6} more matches", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

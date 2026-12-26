@@ -105,9 +105,9 @@ internal class TwinSenseScanNotifications(private val app: Context) {
 
     fun complete(result: TwinSenseScanResult) {
         val summary = buildString {
-            append("${result.tracksScanned} scanned · ${result.duplicateCount} possible duplicates")
+            append("${result.tracksScanned} scanned · ${result.duplicateLabel()}")
             val alternatives = result.matchCount - result.duplicateCount
-            if (alternatives > 0) append(" · $alternatives alternatives")
+            if (alternatives > 0) append(" · ${result.alternativeLabel()}")
             if (result.failed > 0) append(" · ${result.failed} skipped")
         }
         deliver("TwinSense scan finished", summary, failed = false)

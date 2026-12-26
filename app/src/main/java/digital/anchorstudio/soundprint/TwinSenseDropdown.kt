@@ -391,9 +391,8 @@ internal fun TwinSenseDropdown(
                             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Column(Modifier.weight(1f)) {
-                                    val duplicates = result.duplicateCount
                                     Text("TwinSense findings", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("$duplicates possible duplicates · ${result.matchCount - duplicates} possible alternatives",
+                                    Text("${result.duplicateLabel()} · ${result.alternativeLabel()}",
                                         fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Button(

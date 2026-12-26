@@ -1548,8 +1548,9 @@ private fun DiscoverScanSongs(
                 )
                 Text(
                     if (searching) "Searching…"
+                    else if (searchOpen && queueSongs.size == 1) "1 song found"
                     else if (searchOpen) "${queueSongs.size} songs found"
-                    else "${tracks.size} songs · ${waitingCount} waiting · ${scan.completed} scanned",
+                    else "${tracks.size} ${if (tracks.size == 1) "song" else "songs"} · $waitingCount waiting · ${scan.completed} scanned",
                     modifier = Modifier.padding(top = 3.dp),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurface

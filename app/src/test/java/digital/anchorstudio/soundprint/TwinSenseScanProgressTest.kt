@@ -6,6 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TwinSenseScanProgressTest {
+    @Test fun findingsUseIndependentCountsForDuplicatesAndAlternatives() {
+        val oneEach = TwinSenseScanResult(emptyList(), 3, 0, 0, matchCount = 2, duplicateCount = 1)
+        assertEquals("1 possible duplicate", oneEach.duplicateLabel())
+        assertEquals("1 possible alternative", oneEach.alternativeLabel())
+        val multiple = oneEach.copy(duplicateCount = 0)
+        assertEquals("0 possible duplicates", multiple.duplicateLabel())
+        assertEquals("2 possible alternatives", multiple.alternativeLabel())
+    }
+
     @Test fun advancedTrackProgressIncludesLiveDecoderWorkWithoutInflatingCompletedSongCount() {
         assertEquals(312.5, twinSenseScanProgressValue(312, 800, listOf(50, 0)), 0.0001)
         assertEquals(313.0, twinSenseScanProgressValue(312, 800, listOf(100, 0)), 0.0001)

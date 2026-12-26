@@ -253,7 +253,7 @@ internal fun SoundprintSongsLibraryScreen(
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(if (selectionMode) "${selectedIds.size} selected" else "Songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                    Text(if (selectionMode) "Select songs to edit or organize" else "${tracks.size} songs", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (selectionMode) "Select songs to edit or organize" else if (tracks.size == 1) "1 song" else "${tracks.size} songs", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (!selectionMode) TextButton(enabled = tracks.isNotEmpty() && !actions.busy, onClick = { selection = selection.clear() }) { Text("Select") }
             }
@@ -350,7 +350,7 @@ internal fun SoundprintSongsLibraryScreen(
                 }
             }
             if (status.isNotBlank()) Text(status, Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-            if (query.isNotBlank()) Text("${visibleTracks.size} matches", Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (query.isNotBlank()) Text(if (visibleTracks.size == 1) "1 match" else "${visibleTracks.size} matches", Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         if (loading) {

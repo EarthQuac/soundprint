@@ -136,6 +136,14 @@ data class TwinSenseScanResult(
     val cleanupCount: Int = 0
 )
 
+internal fun TwinSenseScanResult.duplicateLabel(): String =
+    if (duplicateCount == 1L) "1 possible duplicate" else "$duplicateCount possible duplicates"
+
+internal fun TwinSenseScanResult.alternativeLabel(): String {
+    val alternatives = matchCount - duplicateCount
+    return if (alternatives == 1L) "1 possible alternative" else "$alternatives possible alternatives"
+}
+
 fun formatTwinSenseDuration(seconds: Double): String {
     if (!seconds.isFinite() || seconds <= 0.0) return "Duration unknown"
     val whole = seconds.toInt()
