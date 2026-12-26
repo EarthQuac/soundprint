@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.Data
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
@@ -17,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
 internal object TwinSenseScanWork {
@@ -42,6 +44,24 @@ internal object TwinSenseScanWork {
         comparisonTotal = data.getLong("pairs", 0L), comparisonFinished = data.getBoolean("finished", false),
         fingerprintsReused = data.getInt("reused", 0), failed = data.getInt("failed", 0)
     )
+}
+
+/** Unread results survive process death. Only WorkManager can confirm a successful run. */
+internal class TwinSenseScanCompletion(context: Context) {
+    private val preferences = context.getSharedPreferences(TwinSenseScanWork.NAME, Context.MODE_PRIVATE)
+    private val unreadId get() = preferences.getString("unread_scan", null)
+
+    fun publish(id: UUID) {
+        preferences.edit().putString("unread_scan", id.toString()).apply()
+    }
+
+    fun pending(id: UUID, state: WorkInfo.State): Boolean =
+        state == WorkInfo.State.SUCCEEDED && unreadId == id.toString()
+
+    fun acknowledge(id: UUID? = null) {
+        val unread = unreadId ?: return
+        if (id == null || unread == id.toString()) preferences.edit().remove("unread_scan").apply()
+    }
 }
 
 internal class TwinSenseScanNotifications(private val app: Context) {
@@ -156,6 +176,8 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
                 }
             }
             currentCoroutineContext().ensureActive()
+            // A tap on the notification can open the results before WorkManager emits SUCCEEDED.
+            TwinSenseScanCompletion(app).publish(id)
             notifications.complete(result)
             Result.success(TwinSenseScanWork.encode(latest.get()))
         } catch (cancel: CancellationException) {

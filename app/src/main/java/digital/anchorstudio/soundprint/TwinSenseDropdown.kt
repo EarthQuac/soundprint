@@ -15,13 +15,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -50,6 +57,9 @@ internal class TwinSenseScanController(
         private set
     private val app = context.applicationContext
     private val manager = WorkManager.getInstance(app)
+    private val completion = TwinSenseScanCompletion(app)
+    var completedScanId by mutableStateOf<UUID?>(null)
+        private set
     private var activeId: UUID? = null
     var resultsRequested by mutableStateOf(false)
     var cleaning by mutableStateOf(false)
@@ -63,6 +73,7 @@ internal class TwinSenseScanController(
             manager.getWorkInfosForUniqueWorkFlow(TwinSenseScanWork.NAME).collect { jobs ->
                 val active = jobs.firstOrNull { !it.state.isFinished }
                 if (active != null) {
+                    completedScanId = null
                     scanning = true
                     activeId = active.id
                     advancedScanning = TwinSenseScanWork.ADVANCED in active.tags
@@ -71,6 +82,8 @@ internal class TwinSenseScanController(
                     }
                     return@collect
                 }
+                // Include a scan completed while the app was gone, without replaying its toast.
+                completedScanId = jobs.firstOrNull { completion.pending(it.id, it.state) }?.id
                 val terminal = jobs.firstOrNull { it.id == activeId } ?: return@collect
                 activeId = null
                 scanning = false
@@ -92,6 +105,12 @@ internal class TwinSenseScanController(
                 }
             }
         }
+    }
+
+    fun acknowledgeCompletion(id: UUID? = null) {
+        if (id != null && id != completedScanId) return
+        completion.acknowledge(id)
+        completedScanId = null
     }
 
     fun restore(offset: Long = result?.offset ?: 0L) {
@@ -162,6 +181,7 @@ internal class TwinSenseScanController(
             return
         }
         error = ""
+        completedScanId = null
         scanning = true
         advancedScanning = advanced
         progress = TwinSenseScanProgress(scanTotal = totalTracks, advanced = advanced)
@@ -204,6 +224,20 @@ internal fun TwinSenseDropdown(
     val pro = LocalSoundprintProUiAccess.current
     var manuallyOpened by remember { mutableStateOf(false) }
     val expanded = manuallyOpened || controller.resultsRequested
+    val completedScanId = controller.completedScanId.takeUnless { expanded || controller.scanning }
+    // A tab already showing scan progress must not acknowledge the next result.
+    LaunchedEffect(controller, expanded) {
+        if (expanded) controller.acknowledgeCompletion()
+    }
+    if (completedScanId != null && LocalWindowInfo.current.isWindowFocused) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(controller, lifecycle, completedScanId) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay(7_000L)
+                controller.acknowledgeCompletion(completedScanId)
+            }
+        }
+    }
     fun closeResults() {
         manuallyOpened = false
         controller.resultsRequested = false
@@ -254,14 +288,17 @@ internal fun TwinSenseDropdown(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
-                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable { manuallyOpened = true },
+                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape)
+                    .clickable { manuallyOpened = true }
+                    .semantics { if (completedScanId != null) stateDescription = "Scan complete" },
                 shape = CircleShape,
                 color = if (expanded) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
-                    TwinSenseMark(Modifier.size(19.dp))
+                    if (completedScanId != null) SoundprintScanMark(completed = true)
+                    else TwinSenseMark(Modifier.size(19.dp))
                     Spacer(Modifier.width(7.dp))
                     Text("TwinSense", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                         color = if (expanded) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
@@ -345,7 +382,7 @@ internal fun TwinSenseDropdown(
                         }
                         if (controller.error.isNotBlank()) Text(controller.error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                         if (error.isNotBlank()) Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
-                        if (controller.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (controller.loading) SoundprintLinearProgressIndicator(Modifier.fillMaxWidth())
                         if (result != null && !busy && matches.isEmpty()) {
                             Text("No duplicate tracks found.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

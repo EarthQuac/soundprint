@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -87,12 +86,11 @@ internal fun TwinSenseScanProgressCard(
                         )
                     }
                 }
-                LinearProgressIndicator(
+                SoundprintLinearProgressIndicator(
                     progress = { animatedScan },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                     color = if (progress.scanFinished) success else scheme.primary,
-                    trackColor = scheme.outlineVariant.copy(alpha = 0.45f),
-                    drawStopIndicator = {}
+                    trackColor = scheme.outlineVariant.copy(alpha = 0.45f)
                 )
                 Text(
                     if (progress.advanced) "Songs listed and audio fingerprints processed"
@@ -131,21 +129,12 @@ internal fun TwinSenseScanProgressCard(
                         )
                     }
                 }
-                if (progress.comparisonPreparing) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                        color = scheme.primary,
-                        trackColor = scheme.outlineVariant.copy(alpha = 0.45f)
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        progress = { animatedComparison },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                        color = if (progress.comparisonFinished) success else scheme.primary,
-                        trackColor = scheme.outlineVariant.copy(alpha = 0.45f),
-                        drawStopIndicator = {}
-                    )
-                }
+                SoundprintLinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                    progress = if (progress.comparisonPreparing) null else ({ animatedComparison }),
+                    color = if (progress.comparisonFinished) success else scheme.primary,
+                    trackColor = scheme.outlineVariant.copy(alpha = 0.45f)
+                )
                 Text(
                     when {
                         progress.comparisonFinished -> "Metadata and duplicate-candidate checks completed"

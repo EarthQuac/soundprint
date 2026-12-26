@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -102,9 +101,10 @@ internal fun ClapScanProgress(
                 )
             }
             if (running && (step == ClapScanStep.MODEL || (discover && step == ClapScanStep.ANALYSIS))) {
-                val bar = Modifier.fillMaxWidth().height(6.dp)
-                if (fraction == null) LinearProgressIndicator(modifier = bar)
-                else LinearProgressIndicator(progress = { fraction }, modifier = bar)
+                SoundprintLinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    progress = if (fraction == null) null else ({ fraction })
+                )
             }
         }
         val detail = when {

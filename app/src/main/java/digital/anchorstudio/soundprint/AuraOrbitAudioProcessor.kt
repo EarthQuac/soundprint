@@ -80,12 +80,16 @@ private val SOUNDPRINT_AUTO_EQ_CURVES = mapOf(
 internal fun soundprintAutoEqCurve(moodId: String?): List<Float> =
     moodId?.let(SOUNDPRINT_AUTO_EQ_CURVES::get) ?: List(10) { 0f }
 
-internal fun soundprintAutoEqEffectiveLevels(manualLevels: List<Float>, autoEqCurve: List<Float>): List<Float> =
-    List(10) { index ->
-        val manual = manualLevels.getOrNull(index)?.takeIf(Float::isFinite) ?: 0f
-        val automatic = autoEqCurve.getOrNull(index)?.takeIf(Float::isFinite) ?: 0f
-        (manual + automatic).coerceIn(-1f, 1f)
-    }
+/** Only one source owns the DSP at a time. Never save an automatic curve over a manual profile. */
+internal data class SoundprintEqSettings(
+    val levels: List<Float>,
+    val preamp: Float = 0f,
+    val bass: Float = 0f,
+    val treble: Float = 0f
+) {
+    fun effective(autoEq: Boolean, moodId: String?): SoundprintEqSettings =
+        if (autoEq) SoundprintEqSettings(soundprintAutoEqCurve(moodId)) else this
+}
 
 internal fun soundprintEqBandGainDb(
     enabled: Boolean,

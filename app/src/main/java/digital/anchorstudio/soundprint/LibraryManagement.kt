@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -875,8 +876,13 @@ class MusicLibraryManager(context:Context) {
             }
         }.distinct().take(4).toList()
     }
-    fun saveClapMoodProfile(track:MusicTrack,scores:Map<String,Float>,embedding:FloatArray) =
+    private val clapProfileRevisionState = MutableStateFlow(0)
+    internal val clapProfileRevision = clapProfileRevisionState.asStateFlow()
+
+    fun saveClapMoodProfile(track:MusicTrack,scores:Map<String,Float>,embedding:FloatArray) {
         repository.saveClapMoodProfile(track,CLAP_PROFILE_VERSION,scores,embedding,CLAP_MODEL_VERSION)
+        clapProfileRevisionState.update { it + 1 }
+    }
     fun clapMoodProfile(track:MusicTrack):ClapMoodProfile? =
         repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)
     fun clapAudioEmbedding(track:MusicTrack):FloatArray? =
@@ -893,8 +899,11 @@ class MusicLibraryManager(context:Context) {
         repository.forEachClapAudioEmbedding(CLAP_MODEL_VERSION,action)
     fun forEachClapMoodProfile(action:(MusicTrack,ClapMoodProfile)->Unit):Int =
         repository.forEachClapMoodProfile(CLAP_PROFILE_VERSION,action)
-    fun clearClapMoodProfile(trackId:String) = repository.clearClapMoodProfile(trackId)
-    fun clearClapMoodProfiles(trackIds:List<String>) = repository.clearClapMoodProfiles(trackIds)
+    fun clearClapMoodProfile(trackId:String) = clearClapMoodProfiles(listOf(trackId))
+    fun clearClapMoodProfiles(trackIds:List<String>) {
+        repository.clearClapMoodProfiles(trackIds)
+        clapProfileRevisionState.update { it + 1 }
+    }
     fun clapMoodProfiles(tracks:List<MusicTrack>):Map<String,ClapMoodProfile> =
         repository.clapMoodProfiles(tracks,CLAP_PROFILE_VERSION)
     fun clapMoodProfiles():Map<String,ClapMoodProfile> = buildMap {

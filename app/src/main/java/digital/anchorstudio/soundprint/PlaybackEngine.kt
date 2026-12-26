@@ -44,11 +44,11 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Random
-import java.util.concurrent.atomic.AtomicLong
 import com.google.common.collect.ImmutableList
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -334,7 +334,9 @@ class SoundprintPlaybackService : MediaSessionService() {
     )
     private val auraToneEffects = mutableMapOf<Int, AuraToneEffects>()
     private var activeTrackId: String? = null
-    private val autoEqUpdateGeneration = AtomicLong(0L)
+    private var autoEqJob: Job? = null
+    private var autoEqTrack: String? = null
+    private var autoEqMood: String? = null
     private var activeOccurrenceKey: String? = null
     private var activeMediaIndex = -1
     private var transitionSequence = 0L
@@ -826,6 +828,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         persistQueue()
         playbackOptions.unregisterOnSharedPreferenceChangeListener(gaplessOptionsListener)
         playbackOptions.unregisterOnSharedPreferenceChangeListener(auraOptionsListener)
+        autoEqJob?.cancel()
         playbackOptions.unregisterOnSharedPreferenceChangeListener(audioLabOptionsListener)
         auraToneEffects.keys.toList().forEach(::releaseAuraToneEffects)
         auraDeviceCallback?.let { callback ->
@@ -1313,49 +1316,41 @@ class SoundprintPlaybackService : MediaSessionService() {
             playbackOptions.getBoolean("audio_lab_enabled", true),
             playbackOptions.getBoolean("audio_lab_ab_reference", false)
         )
-        val levels = playbackOptions.getString("audio_lab_effective_eq_levels", null)
-            ?.split(",")
-            ?.let { saved -> List(10) { index ->
-                saved.getOrNull(index)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
-            } } ?: playbackOptions.getString("audio_lab_eq_levels", null)
-            ?.split(",")
-            ?.let { saved -> List(10) { index ->
-                saved.getOrNull(index)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
-            } } ?: List(10) { 0f }
-        val preamp = playbackOptions.getFloat("audio_lab_preamp", 0f).takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
-        val bass = playbackOptions.getFloat("audio_lab_bass", 0f).takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
-        val treble = playbackOptions.getFloat("audio_lab_treble", 0f).takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
-        auraAudioProcessor?.setAudioLabEqualizer(enabled, levels, preamp, bass, treble)
-        standbyAuraAudioProcessor?.setAudioLabEqualizer(enabled, levels, preamp, bass, treble)
+        val settings = SoundprintEqSettings(
+            levels = readAudioLabLevels("audio_lab_eq_levels"),
+            preamp = playbackOptions.getFloat("audio_lab_preamp", 0f),
+            bass = playbackOptions.getFloat("audio_lab_bass", 0f),
+            treble = playbackOptions.getFloat("audio_lab_treble", 0f)
+        ).effective(autoEqTrack != null, autoEqMood)
+        with(settings) {
+            auraAudioProcessor?.setAudioLabEqualizer(enabled, levels, preamp, bass, treble)
+            standbyAuraAudioProcessor?.setAudioLabEqualizer(enabled, levels, preamp, bass, treble)
+        }
     }
 
-    /** Resolve the current song's CLAP2 mood in the service so Auto-EQ follows playback
-     * even after Now Playing is closed. The per-song switch never changes mood/profile data. */
+    /** The service owns the curve, even if analysis finishes while the player UI is closed. */
     private fun applySongAutoEqualizer(trackId: String?) {
         if (!::player.isInitialized) return
-        val update = autoEqUpdateGeneration.incrementAndGet()
-        val requestedTrackId = trackId?.takeIf { it.isNotBlank() }
-        val enabled = requestedTrackId?.let { id ->
-            playbackOptions.getBoolean(soundprintAutoEqPreferenceKey(id), false)
-        } == true
-        if (!enabled) {
-            publishEffectiveEqLevels(readAudioLabLevels("audio_lab_eq_levels"))
-            return
+        val requested = trackId?.takeIf {
+            it.isNotBlank() && playbackOptions.getBoolean(soundprintAutoEqPreferenceKey(it), false)
         }
-
-        val activeTrackId = requestedTrackId ?: return
-        serviceScope.launch {
-            val moodId = runCatching {
-                val library = MusicLibraryManager.getInstance(applicationContext)
-                library.song(activeTrackId)?.let(library::clapMoodProfile)?.primaryMood?.id
-            }.getOrNull()
-            val curve = soundprintAutoEqCurve(moodId)
-            handler.post {
-                if (destroyed || update != autoEqUpdateGeneration.get() ||
-                    player.currentMediaItem?.mediaId != activeTrackId
-                ) return@post
-                val currentManualLevels = readAudioLabLevels("audio_lab_eq_levels")
-                publishEffectiveEqLevels(soundprintAutoEqEffectiveLevels(currentManualLevels, curve))
+        if (requested != null && requested == autoEqTrack && autoEqJob?.isActive == true) return
+        autoEqJob?.cancel()
+        autoEqTrack = requested
+        autoEqMood = null
+        applyAudioLabEqualizer()
+        if (requested == null) return
+        autoEqJob = serviceScope.launch {
+            library.clapProfileRevision.collect {
+                val mood = runCatching {
+                    library.song(requested)?.let(library::clapMoodProfile)?.primaryMood?.id
+                }.getOrNull()
+                withContext(Dispatchers.Main.immediate) {
+                    if (!destroyed && player.currentMediaItem?.mediaId == requested && autoEqMood != mood) {
+                        autoEqMood = mood
+                        applyAudioLabEqualizer()
+                    }
+                }
             }
         }
     }
@@ -1366,13 +1361,6 @@ class SoundprintPlaybackService : MediaSessionService() {
                 saved.getOrNull(index)?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
             }
         } ?: List(10) { 0f }
-
-    private fun publishEffectiveEqLevels(levels: List<Float>) {
-        playbackOptions.edit()
-            .putString("audio_lab_effective_eq_levels", levels.joinToString(","))
-            .apply()
-        applyAudioLabEqualizer()
-    }
 
     private fun applyLoudnessLeveling() {
         if (!::player.isInitialized) return
@@ -1763,7 +1751,7 @@ class SoundprintPlaybackService : MediaSessionService() {
 
     private companion object {
         private val AUDIO_LAB_PREF_KEYS = setOf(
-            "audio_lab_enabled", "audio_lab_eq_levels", "audio_lab_effective_eq_levels",
+            "audio_lab_enabled", "audio_lab_eq_levels",
             "audio_lab_preamp", "audio_lab_bass", "audio_lab_treble", "audio_lab_ab_reference"
         )
         const val AUTO_EQ_SONG_PREF_PREFIX = "audio_lab_auto_song:"

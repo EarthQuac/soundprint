@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -123,10 +122,12 @@ internal fun SoundprintImportProgressBanner(
                 if (showCount) Text("${(fraction * 100).toInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
             }
             if (!progress.finished) {
-                val bar = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape)
-                // drawStopIndicator = {} removes Material 3's end-of-track dot.
-                if (total > 0) LinearProgressIndicator(progress = { animatedFraction }, modifier = bar, color = accent, trackColor = scheme.surfaceVariant, drawStopIndicator = {})
-                else LinearProgressIndicator(modifier = bar, color = accent, trackColor = scheme.surfaceVariant)
+                SoundprintLinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                    progress = if (total > 0) ({ animatedFraction }) else null,
+                    color = accent,
+                    trackColor = scheme.surfaceVariant
+                )
             }
         }
     }

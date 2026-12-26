@@ -61,15 +61,24 @@ class SoundprintEqualizerTest {
     }
 
     @Test
-    fun autoEqMixesWithTheManualCurveAndClampsAtFaderLimits() {
-        assertEquals(
-            listOf(0.2f, -0.1f, 1f) + List(7) { 0f },
-            soundprintAutoEqEffectiveLevels(
-                listOf(0.1f, 0f, 0.95f) + List(7) { 0f },
-                listOf(0.1f, -0.1f, 0.2f) + List(7) { 0f }
-            )
-        )
-        assertEquals(List(10) { 0f }, soundprintAutoEqEffectiveLevels(emptyList(), emptyList()))
+    fun autoEqOwnsAllGainsAndRestoresTheOriginalManualProfile() {
+        val manual = SoundprintEqSettings(List(10) { 0.95f }, preamp = -0.5f, bass = 1f, treble = -1f)
+        val active = manual.effective(autoEq = true, moodId = "focus")
+        assertEquals(soundprintAutoEqCurve("focus"), active.levels)
+        assertEquals(0f, active.preamp, 0f)
+        assertEquals(0f, active.bass, 0f)
+        assertEquals(0f, active.treble, 0f)
+        assertEquals(manual, manual.effective(autoEq = false, moodId = "focus"))
+        assertEquals(0.95f, manual.levels.first(), 0f)
+    }
+
+    @Test
+    fun waitingForAnalysisNeverLeaksManualOrPreviousTrackGains() {
+        val manual = SoundprintEqSettings(List(10) { -1f }, 1f, -1f, 1f)
+        val flat = SoundprintEqSettings(List(10) { 0f })
+        assertEquals(flat, manual.effective(true, null))
+        assertEquals(flat, manual.effective(true, "unknown"))
+        assertEquals(flat, manual.effective(true, "party").effective(true, null))
     }
 
     @Test

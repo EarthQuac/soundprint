@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
@@ -613,19 +614,13 @@ fun SoundprintNowPlayingScreen(
     // Aura bass, reverb and optional virtualizer are owned by PlaybackService so
     // both the active and standby crossfade audio sessions receive the same effects.
 
-    val autoEqCurve = if (autoEqEnabled) {
-        soundprintAutoEqCurve(clapGenreProfile?.primaryMood?.id)
-    } else {
-        List(10) { 0f }
+    // Keep manual profiles intact. Only the service writes to the two audio sinks.
+    val effectiveEq = remember(eqLevels, preamp, bass, treble, autoEqEnabled, clapGenreProfile) {
+        SoundprintEqSettings(eqLevels, preamp, bass, treble)
+            .effective(autoEqEnabled, clapGenreProfile?.primaryMood?.id)
     }
-    val effectiveEqLevels = soundprintAutoEqEffectiveLevels(eqLevels, autoEqCurve)
-    // PlaybackEngine owns the session-bound Equalizer; publish the composed curve once.
-    LaunchedEffect(eqEnabled, effectiveEqLevels, bass, treble, preamp) {
-        playbackOptionsPrefs.edit()
-            .putString("audio_lab_effective_eq_levels", effectiveEqLevels.joinToString(","))
-            .apply()
-    }
-
+    val manualEqEnabled = !autoEqEnabled
+    val manualAlpha = if (manualEqEnabled) 1f else 0.42f
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Keep the artwork-derived ambient light inside the artwork's list item.
@@ -1634,7 +1629,7 @@ fun SoundprintNowPlayingScreen(
         maxWidthOverride = 560.dp,
         onDismissRequest = { eqCompareReference = false; equalizerOpen = false },
         actionsContent = {
-            TextButton(onClick = {
+            TextButton(enabled = manualEqEnabled, onClick = {
                 eqCompareReference = false
                 eqEnabled = true
                 eqLevels = List(10) { 0f }
@@ -1681,16 +1676,15 @@ fun SoundprintNowPlayingScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             AudioLabBandFader(
-                                value = effectiveEqLevels[index],
+                                value = effectiveEq.levels[index],
                                 label = "$label Hz",
-                                enabled = eqEnabled,
+                                enabled = eqEnabled && manualEqEnabled,
                                 onValueChange = { value ->
-                                    val manualValue = if (autoEqEnabled) value - autoEqCurve[index] else value
-                                    eqLevels = eqLevels.toMutableList().also { it[index] = manualValue.coerceIn(-1f, 1f) }
+                                    eqLevels = eqLevels.toMutableList().also { it[index] = value.coerceIn(-1f, 1f) }
                                     selectedEqPreset = "Custom"
                                 }
                             )
-                            Text(label, fontSize = 9.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                            Text(label, modifier = Modifier.alpha(manualAlpha), fontSize = 9.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -1702,7 +1696,8 @@ fun SoundprintNowPlayingScreen(
                         when {
                             !autoEqEnabled -> "Off for this song"
                             clapGenreProfile?.primaryMood != null -> "For this song · ${clapGenreProfile?.primaryMood?.title}"
-                            else -> "Waiting for this song's CLAP2 mood scan"
+                            clapGenreProfile != null -> "Flat · No matching mood"
+                            else -> "Flat until this song is scanned"
                         },
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1710,6 +1705,10 @@ fun SoundprintNowPlayingScreen(
                 }
                 SoundprintSwitch(checked = autoEqEnabled, onCheckedChange = {
                     autoEqEnabled = it
+                    if (it) {
+                        eqEnabled = true
+                        eqCompareReference = false
+                    }
                     playbackOptionsPrefs.edit()
                         .putBoolean(soundprintAutoEqPreferenceKey(trackId), it)
                         .apply()
@@ -1722,11 +1721,11 @@ fun SoundprintNowPlayingScreen(
                 }
                 SoundprintSwitch(checked = eqCompareReference, onCheckedChange = { eqCompareReference = it }, enabled = eqEnabled)
             }
-            Text("Remember EQ for", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            PlayerChoiceRow(listOf("Song", "Album", "Genre", "Queue"), eqMemoryScope) { eqMemoryScope = it }
+            Text("Remember EQ for", modifier = Modifier.alpha(manualAlpha), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            PlayerChoiceRow(listOf("Song", "Album", "Genre", "Queue"), eqMemoryScope, enabled = manualEqEnabled) { eqMemoryScope = it }
             Text("Output: " + outputRoute.substringBefore(':'), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Presets", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            PlayerChoiceRow(eqPresets.keys.toList() + customEqPresets.map { it.name }, selectedEqPreset) { preset ->
+            Text("Presets", modifier = Modifier.alpha(manualAlpha), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PlayerChoiceRow(eqPresets.keys.toList() + customEqPresets.map { it.name }, if (manualEqEnabled) selectedEqPreset else "", enabled = manualEqEnabled) { preset ->
                 selectedEqPreset = preset
                 val customPreset = customEqPresets.firstOrNull { it.name.equals(preset, ignoreCase = true) }
                 if (customPreset != null) {
@@ -1740,6 +1739,7 @@ fun SoundprintNowPlayingScreen(
             }
             OutlinedTextField(
                 value = newEqPresetName,
+                enabled = manualEqEnabled,
                 onValueChange = { newEqPresetName = it.take(MAX_CUSTOM_EQ_PRESET_NAME_LENGTH) },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Save current EQ preset") },
@@ -1749,7 +1749,7 @@ fun SoundprintNowPlayingScreen(
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    enabled = normalizeCustomEqPresetName(newEqPresetName).isNotBlank(),
+                    enabled = manualEqEnabled && normalizeCustomEqPresetName(newEqPresetName).isNotBlank(),
                     onClick = {
                         val name = normalizeCustomEqPresetName(newEqPresetName)
                         val duplicate = customEqPresets.any { it.name.equals(name, ignoreCase = true) }
@@ -1764,7 +1764,7 @@ fun SoundprintNowPlayingScreen(
                 ) { Text("Save preset") }
                 val selectedCustomPreset = customEqPresets.firstOrNull { it.name.equals(selectedEqPreset, ignoreCase = true) }
                 if (selectedCustomPreset != null) {
-                    TextButton(onClick = { pendingDeleteEqPreset = selectedCustomPreset.name }) { Text("Delete selected") }
+                    TextButton(enabled = manualEqEnabled, onClick = { pendingDeleteEqPreset = selectedCustomPreset.name }) { Text("Delete selected") }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1774,17 +1774,17 @@ fun SoundprintNowPlayingScreen(
                             .background(MaterialTheme.colorScheme.surfaceVariant).padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        AudioLabBandFader(value, label, eqEnabled, update)
+                        Text(label, modifier = Modifier.alpha(manualAlpha), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        AudioLabBandFader(value, label, eqEnabled && manualEqEnabled, update)
                         Text(if (value == 0f) "0 dB" else "%+.1f dB".format(value * 12f),
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                            modifier = Modifier.alpha(manualAlpha), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                     }
                 }
-                tone("Preamp", preamp) { preamp = it }
-                tone("Bass", bass) { bass = it; selectedEqPreset = "Custom" }
-                tone("Treble", treble) { treble = it; selectedEqPreset = "Custom" }
+                tone("Preamp", effectiveEq.preamp) { preamp = it }
+                tone("Bass", effectiveEq.bass) { bass = it; selectedEqPreset = "Custom" }
+                tone("Treble", effectiveEq.treble) { treble = it; selectedEqPreset = "Custom" }
             }
-            Text("Reduce preamp if boosting bands causes clipping.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (autoEqEnabled) "Turn off Auto-EQ to restore manual settings." else "Reduce preamp if boosting bands causes clipping.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         }
     )
@@ -2094,11 +2094,11 @@ fun SoundprintMiniPlayer(
                             }
                         }
                         if (duration > 0L) {
-                            LinearProgressIndicator(
+                            SoundprintLinearProgressIndicator(
                                 progress = { (position.toFloat() / duration).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
                                 color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {}
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
                         }
                     }
@@ -2160,14 +2160,15 @@ private fun PlayerAction(label: String, icon: Int, modifier: Modifier = Modifier
 }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlayerChoiceRow(options:List<String>,selected:String,onSelect:(String)->Unit){
+private fun PlayerChoiceRow(options: List<String>, selected: String, enabled: Boolean = true, onSelect: (String) -> Unit) {
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         options.forEach { item ->
             val active = selected.equals(item, true) || selected.equals(item.replace(" ", "_"), true)
             Box(
                 Modifier.clip(RoundedCornerShape(50.dp))
                     .background(if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onSelect(item) }
+                    .alpha(if (enabled) 1f else 0.42f)
+                    .clickable(enabled = enabled) { onSelect(item) }
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {
                 Text(item, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
@@ -2557,10 +2558,12 @@ private fun AudioLabBandFader(
                 Modifier.semantics {
                     contentDescription = "$label equalizer band"
                     progressBarRangeInfo = ProgressBarRangeInfo(value, -1f..1f)
-                    setProgress { requested ->
-                        if (enabled) onValueChange(requested.coerceIn(-1f, 1f))
-                        true
-                    }
+                    if (enabled) {
+                        setProgress { requested ->
+                            onValueChange(requested.coerceIn(-1f, 1f))
+                            true
+                        }
+                    } else disabled()
                 }
             )
             .then(if (enabled) Modifier else Modifier.alpha(0.38f))
