@@ -2,6 +2,8 @@ package digital.anchorstudio.soundprint
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -91,6 +93,106 @@ class LyricsPanelTest {
         assertEquals("Album", prefs.getString("lyrics-match-album:test", null))
         assertEquals(anchors, prefs.getString("lyrics-anchors:test", null))
         assertEquals(0.5f, prefs.getFloat("lyrics-offset:test", 0f), 0f)
+    }
+
+    @Test fun proRestoreMovesLyricsBackToCorrectedTagsAfterRemount() {
+        data class Tags(val title: String, val artist: String, val album: String, val year: Int)
+        val original = Tags("Corrected", "Local artist", "", 0)
+        val replacement = Tags("Alternative", "New artist", "New album", 2024)
+        val tags = mutableStateOf(original)
+        val matches = mutableListOf<Tags>()
+        val restores = mutableListOf<Tags>()
+        val prefs = org.robolectric.RuntimeEnvironment.getApplication()
+            .getSharedPreferences("soundprint_now_playing", 0)
+        // The user's tags differ from the provider's. Both recordings share a timestamp.
+        val text = "[00:01.00]Corrected line"
+        val other = "[00:01.00]Other line"
+        val anchors = """[{"lyric":1000,"audio":1200}]"""
+        prefs.edit().clear().putString("lyrics:test", text)
+            .putString("lyrics-source:test", "Original provider")
+            .putString("lyrics-match-title:test", "Catalog title")
+            .putString("lyrics-match-artist:test", "Catalog artist")
+            .putString("lyrics-match-album:test", "Catalog album")
+            .putString("lyrics-anchors:test", anchors)
+            .putFloat("lyrics-offset:test", 0.5f).commit()
+
+        val mount = mutableStateOf(0)
+        lateinit var search: LyricsSearchState
+        compose.setContent {
+            CompositionLocalProvider(LocalSoundprintProUiAccess provides SoundprintProUiAccess(entitled = true)) {
+                key(mount.value) {
+                    val (title, artist, album, year) = tags.value
+                    val owner = rememberLyricsSearch("test", title, artist)
+                    search = owner
+                    LazyColumn {
+                        item {
+                            SoundprintLyricsPanel(owner, "test", title, artist, album, 100_000L,
+                                null, false, {}, {}, {}, trackYear = year,
+                                onMetadataMatch = { t, a, record, y ->
+                                    tags.value = Tags(t, a, record, y).also { matches += it }
+                                    true
+                                },
+                                onRestoreMetadata = { t, a, record, y ->
+                                    tags.value = Tags(t, a, record, y).also { restores += it }
+                                    true
+                                })
+                        }
+                    }
+                }
+            }
+        }
+        fun assertCache(lyrics: String, points: String, offset: Float): String {
+            val keys = prefs.all.keys.filter { it.startsWith("lyrics-v2:") }
+            val prefix = keys.single { ':' !in it.removePrefix("lyrics-v2:") }
+            assertTrue(keys.all { it == prefix || it.startsWith("$prefix:") })
+            assertEquals(lyrics, prefs.getString(prefix, null))
+            assertEquals(points, prefs.getString("$prefix:anchors", null))
+            assertEquals(offset, prefs.getFloat("$prefix:offset", -1f), 0f)
+            return prefix
+        }
+        compose.onNodeWithText("Change match").performScrollTo().performClick()
+        val originalKey = assertCache(text, anchors, 0.5f)
+        compose.runOnIdle {
+            search.submit("Alternative") {
+                listOf(LyricsLookupCandidate("Alternative", "New artist", "New album", 100.0,
+                    other, null, releaseYear = 2024))
+            }
+        }
+        compose.onNodeWithText("Alternative").performScrollTo().performClick()
+        compose.waitUntil(5000) { search.pendingSelection != null }
+        compose.onNodeWithText("Replace").performClick()
+        compose.onNodeWithText("Alternative · New artist").assertExists()
+        assertEquals(listOf(replacement), matches)
+        assertTrue(restores.isEmpty())
+        val replacementKey = assertCache(other, "[]", 0f)
+        assertNotEquals(originalKey, replacementKey)
+
+        compose.runOnIdle { mount.value++ }
+        compose.onNodeWithText("Previous lyrics").performScrollTo().performClick()
+        compose.onNodeWithText("Original provider", substring = true).performClick()
+        compose.runOnIdle { mount.value++ }
+        compose.onNodeWithText("Catalog title · Catalog artist").assertExists()
+        compose.onNodeWithText("Corrected line").assertExists()
+        assertEquals(listOf(original), restores)
+        assertEquals(originalKey, assertCache(text, anchors, 0.5f))
+        assertEquals("Catalog album", prefs.getString("$originalKey:match-album", null))
+
+        // Saving an edit must retain the reloaded timing without replaying autofill.
+        val edit = "[00:01.00]Manual edit"
+        compose.onNodeWithText("Edit").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement(edit)
+        compose.onNodeWithText("Save lyrics").performScrollTo().performClick()
+        compose.runOnIdle { mount.value++ }
+        compose.onNodeWithText("Manual edit").assertExists()
+        assertEquals(originalKey, assertCache(edit, anchors, 0.5f))
+        assertEquals(listOf(replacement), matches)
+
+        // The reverse restore must also recover a populated album and year.
+        compose.onNodeWithText("Previous lyrics").performScrollTo().performClick()
+        compose.onNodeWithText("Alternative · New artist ·", substring = true).performClick()
+        compose.onNodeWithText("Alternative · New artist").assertExists()
+        assertEquals(listOf(original, replacement), restores)
+        assertEquals(replacementKey, assertCache(other, "[]", 0f))
     }
 
     @Test fun scrollingRetainsSearchUntilSelectionOrTrackChange() {
