@@ -16,6 +16,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -95,6 +97,13 @@ class LyricsPanelTest {
         assertEquals(0.5f, prefs.getFloat("lyrics-offset:test", 0f), 0f)
     }
 
+    // The Pro reveal needs an account key, but this panel test has no Supabase session.
+    @Implements(value = SoundprintProAccess::class, isInAndroidSdk = false)
+    class LyricsTestAccount {
+        @Implementation fun currentUserId(): String = "lyrics-test"
+    }
+
+    @Config(shadows = [LyricsTestAccount::class])
     @Test fun proRestoreMovesLyricsBackToCorrectedTagsAfterRemount() {
         data class Tags(val title: String, val artist: String, val album: String, val year: Int)
         val original = Tags("Corrected", "Local artist", "", 0)
