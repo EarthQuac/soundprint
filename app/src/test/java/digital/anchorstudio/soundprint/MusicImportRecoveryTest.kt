@@ -33,6 +33,20 @@ class MusicImportRecoveryTest {
         context.deleteDatabase("soundprint_music_library.db")
     }
 
+    @Test fun shortTrackChoicePersistsAcrossPreferenceReads() {
+        val prefs = context.getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
+        prefs.edit().remove("skip_short_import_tracks").commit()
+        try {
+            assertFalse(SoundprintImportPreferences.skipShortTracks(context))
+            SoundprintImportPreferences.setSkipShortTracks(context, true)
+            assertTrue(SoundprintImportPreferences.skipShortTracks(context.applicationContext))
+            SoundprintImportPreferences.setSkipShortTracks(context, false)
+            assertFalse(SoundprintImportPreferences.skipShortTracks(context))
+        } finally {
+            prefs.edit().remove("skip_short_import_tracks").commit()
+        }
+    }
+
     @Test fun sourcePagesDoNotDropRowsWithIdenticalDisplayNames() {
         val expected = (0 until 1_003).map { "content://example/$it" }
         expected.forEach { uri ->

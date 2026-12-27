@@ -249,8 +249,6 @@ private fun LockScreenPlayerThemedContent(
                     SoundprintIcon(if (playing) SoundprintIcons.Pause else SoundprintIcons.Play, if (playing) "Pause" else "Play", Modifier.size(28.dp), tint = colors.onPrimary)
                 }
                 SoundprintIcon(SoundprintIcons.SkipForward, "Next", Modifier.size(48.dp).clickable { controller?.seekToNextMediaItem() }.padding(10.dp), tint = colors.foreground)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                 SoundprintIcon(SoundprintIcons.X, "Dismiss lock screen player", Modifier.size(48.dp).clickable(onClick = onDismiss).padding(12.dp), tint = colors.muted)
             }
         }

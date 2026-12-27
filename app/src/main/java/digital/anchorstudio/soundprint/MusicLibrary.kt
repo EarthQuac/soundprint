@@ -1344,6 +1344,7 @@ class MusicLibraryRepository(context:Context) {
     suspend fun importTree(
         treeUri:Uri,
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
+        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         if (!hasPersistedReadPermission(treeUri)) {
@@ -1352,7 +1353,7 @@ class MusicLibraryRepository(context:Context) {
         val root=DocumentFile.fromTreeUri(app,treeUri) ?: throw IllegalArgumentException("Android could not open the selected folder.")
         if(!hasPersistedReadPermission(treeUri)) throw SecurityException("Folder permission is not persisted. Re-select the folder to grant access.")
         if(!root.canRead()) throw SecurityException("Soundprint cannot read this folder. Re-select it to grant access.")
-        scanRoot(root,treeUri.toString(),onProgress,useCustomArtwork)
+        scanRoot(root,treeUri.toString(),onProgress,useCustomArtwork,skipShortTracks)
     }
 
     /**
@@ -1614,13 +1615,15 @@ class MusicLibraryRepository(context:Context) {
     suspend fun importFiles(
         fileUris:List<Uri>,
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
+        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
         onProgress:(LibraryScanProgress)->Unit={}
-    ):LibraryScanResult = importQueuedFiles(fileUris, useCustomArtwork, null, onProgress)
+    ):LibraryScanResult = importQueuedFiles(fileUris, useCustomArtwork, null, skipShortTracks, onProgress)
 
     internal suspend fun importQueuedFiles(
         fileUris: List<Uri>,
         useCustomArtwork: Boolean,
         checkpointDir: java.io.File?,
+        skipShortTracks: Boolean,
         onProgress: (LibraryScanProgress) -> Unit
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val errors = MusicScanErrors()
@@ -1665,6 +1668,10 @@ class MusicLibraryRepository(context:Context) {
                                 currentTitle = track.title
                                 dbLock.withLock {
                                     coroutineContext.ensureActive()
+                                    if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) {
+                                        aSkipped.incrementAndGet()
+                                        return@withLock
+                                    }
                                     val inserted = db.writableDatabase.transaction {
                                         val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
                                         val added=db.upsert(track.copy(duplicateOf=canonical))
@@ -1756,7 +1763,10 @@ class MusicLibraryRepository(context:Context) {
         }
     }
 
-    suspend fun rescanSavedFolders(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult = withContext(Dispatchers.IO) {
+    suspend fun rescanSavedFolders(
+        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        onProgress:(LibraryScanProgress)->Unit={}
+    ):LibraryScanResult = withContext(Dispatchers.IO) {
         val total=MutableScanResult()
         forEachSavedSource(files = false) { source ->
             coroutineContext.ensureActive()
@@ -1767,7 +1777,7 @@ class MusicLibraryRepository(context:Context) {
                     db.markSourceMissing(source.uri);total.unavailable++
                     val message="Folder is unavailable or its permission was revoked."
                     total.errors+=LibraryScanError(source.uri,message);db.recordScanError(source.uri,null,message)
-                } else total.add(scanRoot(root,source.uri,onProgress))
+                } else total.add(scanRoot(root,source.uri,onProgress,skipShortTracks=skipShortTracks))
             } catch(cancel:CancellationException) { throw cancel }
             catch(error:Exception) {
                 val message=error.message ?: "Folder scan failed."
@@ -1777,8 +1787,11 @@ class MusicLibraryRepository(context:Context) {
         total.result()
     }
 
-    suspend fun rescanSavedFiles(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult = withContext(Dispatchers.IO) {
-        val errors=MusicScanErrors();var visited=0;var imported=0;var updated=0;var unavailable=0
+    suspend fun rescanSavedFiles(
+        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        onProgress:(LibraryScanProgress)->Unit={}
+    ):LibraryScanResult = withContext(Dispatchers.IO) {
+        val errors=MusicScanErrors();var visited=0;var imported=0;var updated=0;var unavailable=0;var skipped=0
         forEachSavedSource(files = true) { (rawUri,name) ->
             coroutineContext.ensureActive()
             val uri=Uri.parse(rawUri)
@@ -1791,21 +1804,27 @@ class MusicLibraryRepository(context:Context) {
                 if(file==null || !file.exists() || !file.canRead()) { db.markSourceMissing(rawUri);unavailable++ }
                 else {
                     val track=readMetadata(file,rawUri,isCustomArtworkEnabled())
-                    val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                    if(db.upsert(track.copy(duplicateOf=canonical))) imported++ else updated++
+                    if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) skipped++
+                    else {
+                        val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
+                        if(db.upsert(track.copy(duplicateOf=canonical))) imported++ else updated++
+                    }
                 }
             } catch(cancel:CancellationException) { throw cancel }
             catch(error:Exception) {
                 val message=error.message ?: "Could not rescan this audio file."
                 errors+=LibraryScanError(rawUri,message);db.recordScanError(rawUri,rawUri,message)
             }
-            visited++;onProgress(LibraryScanProgress(name,visited,imported,0,errors.total))
+            visited++;onProgress(LibraryScanProgress(name,visited,imported,skipped,errors.total))
         }
-        LibraryScanResult(visited,imported,updated,0,unavailable,errors.snapshot(),errorCount=errors.total)
+        LibraryScanResult(visited,imported,updated,skipped,unavailable,errors.snapshot(),errorCount=errors.total)
     }
 
     /** Scan the device-wide MediaStore audio collection after Android grants audio access. */
-    suspend fun scanDeviceAudio(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult = withContext(Dispatchers.IO) {
+    suspend fun scanDeviceAudio(
+        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        onProgress:(LibraryScanProgress)->Unit={}
+    ):LibraryScanResult = withContext(Dispatchers.IO) {
         val permission = if (android.os.Build.VERSION.SDK_INT >= 33) {
             android.Manifest.permission.READ_MEDIA_AUDIO
         } else {
@@ -1847,8 +1866,11 @@ class MusicLibraryRepository(context:Context) {
                         skipped++
                     } else {
                         val track = readMetadata(file, collection.toString(), isCustomArtworkEnabled())
-                        val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
-                        if (db.upsert(track.copy(duplicateOf = canonical))) imported++ else updated++
+                        if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) skipped++
+                        else {
+                            val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
+                            if (db.upsert(track.copy(duplicateOf = canonical))) imported++ else updated++
+                        }
                     }
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -1874,8 +1896,11 @@ class MusicLibraryRepository(context:Context) {
         LibraryScanResult(visited, imported, updated, skipped, 0, errors.snapshot(), errorCount = errors.total)
     }
 
-    suspend fun rescanAllSavedSources(onProgress:(LibraryScanProgress)->Unit={}):LibraryScanResult {
-        val folders=rescanSavedFolders(onProgress);val files=rescanSavedFiles(onProgress)
+    suspend fun rescanAllSavedSources(
+        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        onProgress:(LibraryScanProgress)->Unit={}
+    ):LibraryScanResult {
+        val folders=rescanSavedFolders(skipShortTracks,onProgress);val files=rescanSavedFiles(skipShortTracks,onProgress)
         return MutableScanResult().apply { add(folders); add(files) }.result()
     }
 
@@ -1883,7 +1908,7 @@ class MusicLibraryRepository(context:Context) {
         uri.scheme == "content" && (uri.authority == android.provider.MediaStore.AUTHORITY ||
             app.contentResolver.persistedUriPermissions.any { it.uri==uri && it.isReadPermission })
 
-    private suspend fun scanRoot(root:DocumentFile,sourceUri:String,onProgress:(LibraryScanProgress)->Unit,useCustomArtwork:Boolean = isCustomArtworkEnabled()):LibraryScanResult = folderScanLock.withLock {
+    private suspend fun scanRoot(root:DocumentFile,sourceUri:String,onProgress:(LibraryScanProgress)->Unit,useCustomArtwork:Boolean = isCustomArtworkEnabled(),skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app)):LibraryScanResult = folderScanLock.withLock {
         val scanId=UUID.randomUUID().toString()
         val errors = MusicScanErrors()
         var skipped=0
@@ -2001,9 +2026,13 @@ class MusicLibraryRepository(context:Context) {
                                 val track=decodeMetadata(child,sourceUri,useCustomArtwork,existing)
                                 currentTitle=track.title
                                 dbLock.withLock {
-                                    val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                                    if(db.upsert(track.copy(duplicateOf=canonical),scanId)) aImported.incrementAndGet()
-                                    else aUpdated.incrementAndGet()
+                                    if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) {
+                                        aSkipped.incrementAndGet()
+                                    } else {
+                                        val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
+                                        if(db.upsert(track.copy(duplicateOf=canonical),scanId)) aImported.incrementAndGet()
+                                        else aUpdated.incrementAndGet()
+                                    }
                                 }
                             }
                         } catch(cancel:CancellationException) { throw cancel }

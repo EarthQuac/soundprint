@@ -81,6 +81,7 @@ object SoundprintMusicImportQueue {
             SoundprintProGate.hasVerifiedProAccess()
         val artworkAccountId = if (authorizedCustomArtwork) SoundprintProAccess.currentUserId() else null
         val normalizedUris = uris.map { it.toString() }
+        val skipShortTracks = SoundprintImportPreferences.skipShortTracks(app)
         // A rapid double tap (or UI retry) for the same still-pending selection should
         // reuse its durable request instead of downloading/importing it twice.
         directory.listFiles { file -> file.isFile && file.extension == "json" }
@@ -112,6 +113,7 @@ object SoundprintMusicImportQueue {
                         }
                     }
                     pending.optString("type") == type &&
+                        pending.optBoolean("skipShortTracks", false) == skipShortTracks &&
                         pending.optBoolean("useCustomArtwork", false) == (authorizedCustomArtwork && !artworkAccountId.isNullOrBlank()) &&
                         pending.optString("artworkAccountId") == (artworkAccountId ?: "null") &&
                         pending.optString("sourceUrl") == (sourceUrl ?: "null") &&
@@ -121,6 +123,7 @@ object SoundprintMusicImportQueue {
             }
         val payload = JSONObject()
             .put("type", type)
+            .put("skipShortTracks", skipShortTracks)
             .put("useCustomArtwork", authorizedCustomArtwork && !artworkAccountId.isNullOrBlank())
             .put("artworkAccountId", artworkAccountId ?: JSONObject.NULL)
             .put("sourceUrl", sourceUrl ?: JSONObject.NULL)
@@ -395,9 +398,11 @@ class SoundprintMusicImportWorker(
                     SoundprintMusicImportQueue.PROGRESS_ERRORS to progress.errors
                 ))
             }
+            // Snapshot the setting in the durable request; old queued jobs keep their behavior.
+            val skipShortTracks = payload.optBoolean("skipShortTracks", false)
             val result = when (type) {
-                "folder" -> repository.importTree(uris.single(), useCustomArtwork, publishProgress)
-                "files" -> repository.importQueuedFiles(uris, useCustomArtwork, checkpointDir, publishProgress)
+                "folder" -> repository.importTree(uris.single(), useCustomArtwork, skipShortTracks, publishProgress)
+                "files" -> repository.importQueuedFiles(uris, useCustomArtwork, checkpointDir, skipShortTracks, publishProgress)
                 "url" -> {
                     val downloaded = try {
                         SoundprintLimits.withNetwork(timeoutMillis = 600_000L) {
@@ -407,7 +412,7 @@ class SoundprintMusicImportWorker(
                         currentCoroutineContext().ensureActive()
                         throw RetryableDownload()
                     }
-                    repository.importFiles(listOf(downloaded), useCustomArtwork, publishProgress)
+                    repository.importFiles(listOf(downloaded), useCustomArtwork, skipShortTracks, publishProgress)
                 }
                 else -> throw IllegalArgumentException("Unknown music import type.")
             }

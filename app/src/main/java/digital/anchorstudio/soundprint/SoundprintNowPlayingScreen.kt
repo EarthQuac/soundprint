@@ -37,6 +37,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -426,6 +429,14 @@ fun SoundprintNowPlayingScreen(
     var stopAfterCurrent by remember { mutableStateOf(playbackOptionsPrefs.getBoolean("stop_after_current", false)) }
     var crossfade by remember { mutableIntStateOf(playbackOptionsPrefs.getInt("crossfade_seconds", 0).coerceIn(0, 8)) }
     val doubleTapSeekSeconds = remember { playbackOptionsPrefs.getInt("double_tap_seek_seconds", 10).coerceIn(5, 60) }
+    val artworkSeek = remember(trackId, controller, duration, doubleTapSeekSeconds) { ArtworkSeekBurst() }
+    var seekFeedback by remember(artworkSeek) { mutableStateOf<ArtworkSeekResult?>(null) }
+    LaunchedEffect(seekFeedback) {
+        if (seekFeedback != null) {
+            delay(ARTWORK_SEEK_FEEDBACK_MS)
+            seekFeedback = null
+        }
+    }
 
     // The service owns the timer, not this screen. Its absolute deadline survives
     // navigation away from Now Playing and fades the audio before pausing.
@@ -672,22 +683,32 @@ fun SoundprintNowPlayingScreen(
                     )
                     Box(
                         Modifier.widthIn(max = 384.dp).fillMaxWidth().aspectRatio(1f)
-                            .pointerInput(duration, doubleTapSeekSeconds) {
-                                val artworkWidth = size.width.toFloat()
-                                detectTapGestures(onDoubleTap = { offset ->
-                                    if (artworkWidth > 0f && duration > 0L) {
-                                        val direction = when {
-                                            offset.x < artworkWidth * .38f -> -1
-                                            offset.x > artworkWidth * .62f -> 1
-                                            else -> 0
-                                        }
-                                        if (direction != 0) {
-                                            val currentPosition = controller?.currentPosition ?: position
-                                            val target = (currentPosition + direction * doubleTapSeekSeconds * 1000L).coerceIn(0L, duration)
-                                            controller?.seekTo(target)
-                                        }
+                            .pointerInput(artworkSeek) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown()
+                                    val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                                    val player = controller ?: return@awaitEachGesture
+                                    if (player.currentMediaItem?.mediaId != trackId || !player.isCurrentMediaItemSeekable) {
+                                        return@awaitEachGesture
                                     }
-                                })
+                                    val direction = when {
+                                        down.position.x < size.width * .38f -> -1
+                                        down.position.x > size.width * .62f -> 1
+                                        else -> 0
+                                    }
+                                    val result = artworkSeek.tap(
+                                        direction, up.uptimeMillis, player.currentPosition, duration,
+                                        doubleTapSeekSeconds * 1000L, viewConfiguration.doubleTapTimeoutMillis
+                                    )
+                                    if (result != null) {
+                                        up.consume()
+                                        player.seekTo(result.targetMs)
+                                        seekFeedback = result
+                                    } else {
+                                        // A new burst or a center tap clears previous-direction feedback.
+                                        seekFeedback = null
+                                    }
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -715,6 +736,18 @@ fun SoundprintNowPlayingScreen(
                                     Box(Modifier.fillMaxSize())
                                 }
                             }
+                        }
+                        seekFeedback?.let { feedback ->
+                            Text(
+                                feedback.label,
+                                modifier = Modifier.align(if (feedback.direction < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                                    .padding(horizontal = 14.dp)
+                                    .background(Color.Black.copy(alpha = .70f), RoundedCornerShape(18.dp))
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp
+                            )
                         }
                         IconButton(onClick = { customizerOpen = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).background(Color.Black.copy(alpha=.55f), CircleShape)) {
                             SoundprintIcon(SoundprintIcons.SlidersHorizontal, "Customize artwork", tint = Color.White)
@@ -2612,5 +2645,53 @@ private fun AudioLabBandFader(
             drawCircle(activeColor, 7.dp.toPx(), Offset(centerX, thumbY))
             drawCircle(thumbColor, 3.dp.toPx(), Offset(centerX, thumbY))
         }
+    }
+}
+
+
+internal const val ARTWORK_SEEK_FEEDBACK_MS = 800L
+
+internal data class ArtworkSeekResult(val direction: Int, val targetMs: Long, val totalDeltaMs: Long) {
+    val label: String
+        get() {
+            val millis = kotlin.math.abs(totalDeltaMs)
+            val seconds = millis / 1_000L
+            val fractionalMillis = millis % 1_000L
+            val amount = if (fractionalMillis == 0L) seconds.toString()
+            else "$seconds." + fractionalMillis.toString().padStart(3, '0').trimEnd('0')
+            return (if (direction < 0) "−" else "+") + amount + "s"
+        }
+}
+
+/** Double tap activates the artwork seek; every following same-side tap extends the burst. */
+internal class ArtworkSeekBurst {
+    private var side = 0
+    private var lastTap = 0L
+    private var lastResult: ArtworkSeekResult? = null
+
+    fun tap(direction: Int, timeMs: Long, currentMs: Long, durationMs: Long, stepMs: Long, doubleTapTimeoutMs: Long): ArtworkSeekResult? {
+        if (direction == 0 || durationMs <= 0 || stepMs <= 0) {
+            side = 0
+            lastResult = null
+            return null
+        }
+        val previous = lastResult
+        val elapsed = timeMs - lastTap
+        val timeout = if (previous == null) doubleTapTimeoutMs else ARTWORK_SEEK_FEEDBACK_MS
+        if (direction != side || elapsed !in 0L..timeout) {
+            side = direction
+            lastTap = timeMs
+            lastResult = null
+            return null
+        }
+        lastTap = timeMs
+        // MediaController may not yet report the previous seek. Its optimistic target
+        // is the base for the next tap, avoiding lost increments during rapid tapping.
+        val base = (previous?.targetMs ?: currentMs).coerceIn(0L, durationMs)
+        val target = (base + direction * stepMs).coerceIn(0L, durationMs)
+        val delta = target - base
+        if (delta == 0L) return previous
+        return ArtworkSeekResult(direction, target, (previous?.totalDeltaMs ?: 0L) + delta)
+            .also { lastResult = it }
     }
 }

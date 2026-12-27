@@ -498,8 +498,9 @@ class MainActivity : ComponentActivity() {
             suspend fun scanDeviceAndSavedMusic() = SoundprintTelemetry.recordSuspend("library.import") {
                 libraryStatus = "Scanning music on this device…"
                 try {
-                    val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio() }
-                    val savedScan = withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() }
+                    val skipShortTracks = SoundprintImportPreferences.skipShortTracks(applicationContext)
+                    val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio(skipShortTracks) }
+                    val savedScan = withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources(skipShortTracks) }
                     if (deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated > 0) {
                         withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
                     }

@@ -71,3 +71,20 @@ internal class SettingsSearchHistory(context: Context) {
 
     fun clear() = prefs.edit().clear().apply()
 }
+
+
+/** Import choice survives app restarts; an unset choice preserves existing behavior. */
+internal object SoundprintImportPreferences {
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
+
+    fun skipShortTracks(context: Context): Boolean = prefs(context).getBoolean("skip_short_import_tracks", false)
+
+    fun setSkipShortTracks(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("skip_short_import_tracks", enabled).apply()
+    }
+}
+
+/** Unknown duration (0) is not evidence of a short track. Never remove existing tracks. */
+internal fun shouldSkipShortImport(enabled: Boolean, alreadyImported: Boolean, durationMs: Long): Boolean =
+    enabled && !alreadyImported && durationMs in 1L until 5_000L

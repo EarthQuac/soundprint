@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,10 +13,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -110,6 +118,8 @@ internal fun SoundprintAddMusicDialog(
     onRescan: () -> Unit,
     context: SoundprintTabContext = SoundprintTabContext.LIBRARY
 ) {
+    val app = LocalContext.current.applicationContext
+    var skipShortTracks by remember(app) { mutableStateOf(SoundprintImportPreferences.skipShortTracks(app)) }
     SoundprintTab(
         title = "Add music",
         icon = SoundprintIcons.AddMusic,
@@ -122,6 +132,19 @@ internal fun SoundprintAddMusicDialog(
                 SoundprintMenuItem("Scan a music folder", SoundprintIcons.FolderOpen, onClick = onChooseFolder)
                 SoundprintMenuItem("Import from link", SoundprintIcons.Link, onClick = onImportLink)
                 SoundprintMenuItem("Find all music on device", SoundprintIcons.RefreshCw, onClick = onRescan)
+                SoundprintMenuDivider()
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(skipShortTracks, role = Role.Checkbox) { checked ->
+                            skipShortTracks = checked
+                            SoundprintImportPreferences.setSkipShortTracks(app, checked)
+                        }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = skipShortTracks, onCheckedChange = null)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Skip tracks under 5 seconds", fontSize = 14.sp)
+                }
             }
         }
     )
