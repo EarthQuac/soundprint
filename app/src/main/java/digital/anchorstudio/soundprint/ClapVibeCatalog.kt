@@ -2,6 +2,7 @@ package digital.anchorstudio.soundprint
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.sqrt
 
 data class ClapVibeDefinition(
@@ -63,6 +64,30 @@ class ClapVibeCatalog(context: Context) {
             require(control.getString("prompt").isNotBlank() && values.length() == vibes.first().vector.size)
             ClapVibeMath.normalize(FloatArray(values.length()) { values.getDouble(it).toFloat() })
         }
+    }
+
+    private val dimensions by lazy {
+        val json = JSONObject(assets.open("clap_dimensions.json").bufferedReader().use { it.readText() })
+        fun vector(values: JSONArray): FloatArray {
+            require(values.length() == vibes.first().vector.size)
+            return ClapVibeMath.normalize(FloatArray(values.length()) { values.getDouble(it).toFloat() })
+        }
+        listOf("energy", "valence", "vocals").associateWith { name ->
+            val axis = json.getJSONObject(name)
+            val high = vector(axis.getJSONArray("high"))
+            val low = vector(axis.getJSONArray("low"))
+            require(!high.contentEquals(low))
+            high to low
+        }
+    }
+
+    internal fun dimensionsOf(audio: FloatArray): ClapDimensions {
+        fun contrast(name: String): Float {
+            val (high, low) = dimensions.getValue(name)
+            return requireNotNull(ClapVibeMath.cosineSimilarity(audio, high)) -
+                requireNotNull(ClapVibeMath.cosineSimilarity(audio, low))
+        }
+        return ClapDimensions(contrast("energy"), contrast("valence"), contrast("vocals"))
     }
 
     fun vibe(id: String): ClapVibeDefinition =

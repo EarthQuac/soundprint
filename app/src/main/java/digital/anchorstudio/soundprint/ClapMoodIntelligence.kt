@@ -24,7 +24,7 @@ internal class ClapTransferCompletion {
 }
 
 const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v3"
-const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-center20-v9"
+const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-center20-v10"
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
 private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
@@ -59,7 +59,7 @@ data class ClapMoodProfile(
     val primaryMood: SoundprintMood?
         get() = scores.maxByOrNull { it.value }?.key?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }
     fun score(mood: SoundprintMood): Float = scores[mood.id] ?: 0f
-    /** Stored profile values are (cosine + 1) / 2; return the original cosine for thresholding. */
+    /** Restore the adjusted similarity from the persisted [0, 1] score. */
     fun similarity(mood: SoundprintMood): Float? = scores[mood.id]?.let { ((it * 2f) - 1f).takeIf(Float::isFinite) }
 }
 

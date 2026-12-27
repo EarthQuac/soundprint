@@ -132,7 +132,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         val nonMusic = vibeCatalog.nonMusic.maxOf { control ->
             requireNotNull(ClapVibeMath.cosineSimilarity(audioEmbedding, control))
         }
-        val scores = ClapMoodScoring.storeAboveThreshold(similarities, CLAP_MOOD_CONFIDENCE_THRESHOLD, nonMusic)
+        val scores = ClapMoodScoring.classify(similarities, nonMusic, vibeCatalog.dimensionsOf(audioEmbedding))
         return ClapAnalysisResult(scores, audioEmbedding)
     }
 
@@ -159,8 +159,36 @@ internal fun requireClapSignal(waveform: FloatArray) {
     require(waveform.any { it != waveform.first() }) { "The sampled audio has no variation." }
 }
 
-/** Converts raw cosine matches to the persisted [0,1] profile scale without top-K truncation. */
+/** Signed high-minus-low cosine contrasts. A neutral axis leaves its labels unchanged. */
+internal data class ClapDimensions(val energy: Float, val valence: Float, val vocals: Float) {
+    init { require(energy.isFinite() && valence.isFinite() && vocals.isFinite()) }
+
+    fun adjust(id: String, similarity: Float): Float {
+        // Bound the influence of auxiliary evidence. Energy alone is a weak cue for Hype.
+        val delta = when (id) {
+            "feel_good" -> valence
+            "sad_melancholy" -> -valence
+            "focus" -> -vocals.coerceIn(-.06f, .06f) * .5f
+            "hype" -> energy.coerceIn(-.06f, .06f) * .25f
+            else -> 0f
+        }
+        return (similarity + delta.coerceIn(-.06f, .06f)).coerceIn(-1f, 1f)
+    }
+}
+
 internal object ClapMoodScoring {
+    fun classify(
+        raw: List<Pair<String, Float>>,
+        strongestNonMusic: Float,
+        dimensions: ClapDimensions
+    ): Map<String, Float> {
+        // A low vocal score must never promote silence or static into instrumental music.
+        val valid = raw.filter { (id, score) -> id.isNotBlank() && score in -1f..1f }
+        if (valid.none { it.second > strongestNonMusic }) return emptyMap()
+        val adjusted = valid.map { (id, score) -> id to dimensions.adjust(id, score) }
+        return storeAboveThreshold(adjusted, CLAP_MOOD_CONFIDENCE_THRESHOLD, strongestNonMusic)
+    }
+
     fun storeAboveThreshold(
         similarities: Iterable<Pair<String, Float>>,
         threshold: Float,

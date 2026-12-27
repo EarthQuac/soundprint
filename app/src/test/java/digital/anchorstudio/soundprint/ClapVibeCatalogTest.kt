@@ -18,6 +18,8 @@ class ClapVibeCatalogTest {
         assertEquals(17, catalog.vibes.size)
         assertEquals(5, catalog.nonMusic.size)
         catalog.vibes.forEach { vibe ->
+            val axes = catalog.dimensionsOf(vibe.vector)
+            assertTrue(axes.energy.isFinite() && axes.valence.isFinite() && axes.vocals.isFinite())
             val bestControl = catalog.nonMusic.maxOf { ClapVibeMath.cosineSimilarity(it, vibe.vector)!! }
             assertTrue(bestControl < catalog.similarity(vibe.vector, vibe.mood)!!)
         }

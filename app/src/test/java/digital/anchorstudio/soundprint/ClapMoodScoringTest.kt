@@ -6,6 +6,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClapMoodScoringTest {
+    @Test fun strongVocalsAndNegativeValenceKeepAnEnergeticBreakupSongOutOfFocusAndFeelGood() {
+        val raw = listOf("feel_good" to .21f, "sad_melancholy" to .23f, "focus" to .21f, "hype" to .14f)
+        val scores = ClapMoodScoring.classify(raw, .14f, ClapDimensions(.04f, -.025f, .05f))
+        assertEquals(setOf("sad_melancholy"), scores.keys)
+    }
+
+    @Test fun cheerfulInstrumentalGrooveCanBeFocusAndFeelGoodWithoutBecomingHype() {
+        val raw = listOf("focus" to .265f, "feel_good" to .234f, "after_work" to .236f, "hype" to .12f)
+        val scores = ClapMoodScoring.classify(raw, .20f, ClapDimensions(-.06f, .017f, -.026f))
+        assertEquals(setOf("focus", "feel_good"), scores.keys)
+    }
+
+    @Test fun controlsWinBeforeAnyDimensionCanBoostANoiseWindow() {
+        val raw = listOf("focus" to .247f, "feel_good" to .235f)
+        assertTrue(ClapMoodScoring.classify(raw, .25f, ClapDimensions(1f, 1f, -1f)).isEmpty())
+    }
+
+    @Test fun energyOnlyAdjustsHypeAndNeutralEvidenceLeavesEveryLabelAlone() {
+        val energetic = ClapDimensions(1f, 0f, 0f)
+        val neutral = ClapDimensions(0f, 0f, 0f)
+        for (mood in SoundprintMood.entries) {
+            assertEquals(.20f, neutral.adjust(mood.id, .20f), .00001f)
+            val expected = if (mood == SoundprintMood.HYPE) .215f else .20f
+            assertEquals(expected, energetic.adjust(mood.id, .20f), .00001f)
+        }
+    }
+
     @Test fun nonMusicMustLoseBeforeAssigningAnyOfTheSeventeenLabels() {
         SoundprintMood.entries.forEach { mood ->
             val candidates = listOf(mood.id to .25f, "other" to .21f, "broken" to 1.1f)
