@@ -1,0 +1,7 @@
+Aura's directional filters use measurements from Bill Gardner and Keith Martin,
+HRTF Measurements of a KEMAR Dummy-Head Microphone, MIT Media Lab, 1994.
+https://sound.media.mit.edu/resources/KEMAR.html
+
+Copyright 1994 MIT Media Laboratory. The data are free to use with attribution
+to the authors in research and commercial applications. Soundprint uses
+smoothed, level-adjusted horizontal responses from the normal-pinna data.

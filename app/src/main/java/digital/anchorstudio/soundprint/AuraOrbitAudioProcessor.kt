@@ -3,6 +3,7 @@ package digital.anchorstudio.soundprint
 import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.AudioProcessor.StreamMetadata
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -13,7 +14,6 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -21,14 +21,6 @@ import kotlin.math.sin
 import kotlin.math.exp
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * Shared Soundprint PCM processor for Audio Lab's ten-band EQ and Aura Mode's binaural orbit.
- *
- * The processor accepts signed 16-bit PCM mono/stereo and always emits stereo. EQ is applied
- * before optional spatial processing, including when Aura is off. Stereo input is reduced to a
- * coherent mid signal only for the orbit path. Mutable DSP state stays on the audio thread;
- * service updates publish immutable/volatile parameters at buffer boundaries.
- */
 /** Pure frame-ramp policy, kept separate so route-switch behavior is unit-testable. */
 internal fun nextAuraOrbitMix(currentMix: Float, requestedMix: Float, resetPending: Boolean, step: Float): Float {
     val target = if (resetPending) 0f else requestedMix.coerceIn(0f, 1f)
@@ -113,6 +105,11 @@ internal fun soundprintEqBandGainDb(
 }
 
 
+/**
+ * Shared PCM16 output for Audio Lab and Aura. The EQ feeds both the dry path and the
+ * stereo orbit. The analyzer always reads the original samples. Only the audio thread
+ * touches the ear histories, including while fading to a new output route.
+ */
 @UnstableApi
 internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true) : BaseAudioProcessor() {
     @Volatile private var enabled = false
@@ -142,9 +139,9 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
 
     private var sampleRate = 0
     private var orbitAngle = 0.0
-    private var lowPassState = 0f
-    private var delayLine = FloatArray(2)
-    private var delayWriteIndex = 0
+    private var filters = emptyArray<FloatArray>()
+    private var leftEar = Ear(1, 4)
+    private var rightEar = Ear(1, 4)
     @Volatile private var equalizerActive = false
     @Volatile private var equalizerGainsDb = FloatArray(10)
     private val equalizerGeneration = AtomicInteger(0)
@@ -181,7 +178,9 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     }
 
     fun setOrbitDurationSeconds(value: Int) { orbitDurationSeconds = value.coerceIn(10, 20).toFloat() }
-    fun setOrbitDurationSeconds(value: Float) { orbitDurationSeconds = value.coerceIn(10f, 20f) }
+    fun setOrbitDurationSeconds(value: Float) {
+        if (value.isFinite()) orbitDurationSeconds = value.coerceIn(10f, 20f)
+    }
 
     fun setBeatSyncEnabled(value: Boolean) { beatSyncEnabled = value }
 
@@ -192,7 +191,9 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         }
     }
 
-    fun setLowPassSoftening(value: Float) { lowPassSoftening = value.coerceIn(0.65f, 1f) }
+    fun setLowPassSoftening(value: Float) {
+        if (value.isFinite()) lowPassSoftening = value.coerceIn(0.65f, 1f)
+    }
     /** Publishes a ten-band EQ curve; coefficient/state work stays on the audio thread. */
     fun setAudioLabEqualizer(enabled: Boolean, levels: List<Float>, preamp: Float, bass: Float, treble: Float) {
         val safePreamp = preamp.takeIf { it.isFinite() }?.coerceIn(-1f, 1f) ?: 0f
@@ -228,13 +229,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
             inputAudioFormat.channelCount !in 1..2 ||
             inputAudioFormat.sampleRate <= 0
         ) {
-            sampleRate = 0
             return AudioFormat.NOT_SET
         }
-        sampleRate = inputAudioFormat.sampleRate
-        analyzer = if (analyzeAudio) AuraAudioAnalyzer(sampleRate) else null
-        rebuildEqualizerCoefficients()
-        currentOrbitDurationSeconds = orbitDurationSeconds.toFloat()
         return AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
     }
 
@@ -260,7 +256,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
             publishedAngle = 0f
         }
         val channels = inputAudioFormat.channelCount
-        if (channels !in 1..2 || inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+        if (sampleRate <= 0 || channels !in 1..2 || inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             inputBuffer.position(inputBuffer.limit())
             return
         }
@@ -281,8 +277,11 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
 
         val angleStep = (2.0 * PI) / (duration * sampleRate.toDouble())
         val maxDelayFrames = sampleRate * MAX_ITD_SECONDS
-        val frontCutoff = min(18_000f, sampleRate * 0.45f)
-        val rearCutoff = min(8_500f, sampleRate * 0.40f)
+        val softening = lowPassSoftening
+        val alpha = if (softening >= 1f) 1f else {
+            val cutoff = min(18_000f, sampleRate * .45f) * softening
+            (1.0 - exp(-2 * PI * cutoff / sampleRate)).toFloat()
+        }
 
         repeat(frameCount) {
             val leftSample = inputBuffer.short
@@ -321,43 +320,31 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
                 return@repeat
             }
 
-            val mono = (dryLeft + dryRight) * 0.5f
-            val backness = ((1.0 - cos(orbitAngle)) * 0.5).toFloat()
-            val pan = sin(orbitAngle).toFloat().coerceIn(-1f, 1f)
+            val pan = sin(orbitAngle).toFloat()
+            val mid = (dryLeft + dryRight) * .5f
+            // Narrow the stereo image at the sides to keep hard-panned instruments with
+            // the moving centre. Never null out ambience that is absent from the mid.
+            val side = (dryLeft - dryRight) * .5f * (.68f - .34f * pan * pan)
+            val direction = orbitAngle * (filters.size / (2 * PI))
+            val index = direction.toInt().coerceAtMost(filters.lastIndex)
+            val next = if (index == filters.lastIndex) 0 else index + 1
+            val fraction = (direction - index).toFloat()
+            val delay = maxDelayFrames * pan * (.79f + .21f * pan * pan)
+            val left = leftEar.render(
+                mid + side, filters[mirror(index)], filters[mirror(next)], fraction, max(0f, delay), alpha
+            )
+            val right = rightEar.render(
+                mid - side, filters[index], filters[next], fraction, max(0f, -delay), alpha
+            )
 
-            // A gentle one-pole low-pass darkens the source as it passes behind the listener.
-            val cutoff = (frontCutoff + (rearCutoff - frontCutoff) * backness) * lowPassSoftening
-            val alpha = (1.0 - kotlin.math.exp((-2.0 * PI * cutoff / sampleRate).toDouble())).toFloat()
-            lowPassState += alpha * (mono - lowPassState)
-
-            // Equal-power panning: left/right gains follow a quarter-circle constant-power law.
-            val panAngle = (pan + 1f) * (PI.toFloat() / 4f)
-            val leftGain = cos(panAngle.toDouble()).toFloat()
-            val rightGain = sin(panAngle.toDouble()).toFloat()
-            val rearGain = 1f - 0.14f * backness
-
-            // Delay only the far ear, with a maximum interaural time difference of 0.6 ms.
-            delayLine[delayWriteIndex] = lowPassState
-            val delayFrames = abs(pan) * maxDelayFrames
-            val leftSignal: Float
-            val rightSignal: Float
-            if (pan > 0f) {
-                leftSignal = readDelayed(delayFrames)
-                rightSignal = lowPassState
-            } else if (pan < 0f) {
-                leftSignal = lowPassState
-                rightSignal = readDelayed(delayFrames)
-            } else {
-                leftSignal = lowPassState
-                rightSignal = lowPassState
+            // A linked soft knee catches boosted transients without shifting their direction.
+            val peak = max(abs(left), abs(right))
+            val gain = if (peak <= .94f) 1f else {
+                val excess = peak - .94f
+                (.94f + .06f * excess / (.06f + excess)) / peak
             }
-            delayWriteIndex = (delayWriteIndex + 1) % delayLine.size
-
-            val orbitLeft = leftSignal * leftGain * rearGain
-            val orbitRight = rightSignal * rightGain * rearGain
-            // A short equal-power-style linear crossfade avoids abrupt route/toggle changes.
-            output.putShort(toPcm16(dryLeft + (orbitLeft - dryLeft) * mix))
-            output.putShort(toPcm16(dryRight + (orbitRight - dryRight) * mix))
+            output.putShort(toPcm16(dryLeft + (left * gain - dryLeft) * mix))
+            output.putShort(toPcm16(dryRight + (right * gain - dryRight) * mix))
 
             orbitAngle += angleStep
             if (orbitAngle >= 2.0 * PI) orbitAngle -= 2.0 * PI
@@ -386,15 +373,56 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         output.flip()
     }
 
-    private fun readDelayed(delayFrames: Float): Float {
-        if (delayFrames <= 0.0001f) return delayLine[delayWriteIndex]
-        var readPosition = delayWriteIndex - delayFrames
-        while (readPosition < 0f) readPosition += delayLine.size
-        val lowerPosition = floor(readPosition)
-        val lowerIndex = lowerPosition.toInt() % delayLine.size
-        val upperIndex = (lowerIndex + 1) % delayLine.size
-        val fraction = readPosition - lowerPosition
-        return delayLine[lowerIndex] * (1f - fraction) + delayLine[upperIndex] * fraction
+    private fun mirror(index: Int): Int = if (index == 0) 0 else filters.size - index
+
+    private class Ear(private val taps: Int, private val capacity: Int) {
+        // Duplicate each ring so both the FIR and the four delay taps have contiguous reads.
+        private val history = FloatArray(taps * 2)
+        private val delay = FloatArray(capacity * 2)
+        private var head = 0
+        private var write = 0
+        private var softened = 0f
+
+        fun render(
+            input: Float, from: FloatArray, to: FloatArray, blend: Float, frames: Float, alpha: Float
+        ): Float {
+            softened += alpha * (input - softened)
+            history[head] = softened
+            history[head + taps] = softened
+            var a = 0f
+            var b = 0f
+            for (i in 0 until taps) {
+                val sample = history[head + i]
+                a += from[i] * sample
+                b += to[i] * sample
+            }
+            head = if (head == 0) taps - 1 else head - 1
+            delay[write] = a + (b - a) * blend
+            delay[write + capacity] = delay[write]
+
+            // One common frame allows cubic interpolation even as the far ear changes
+            // sides. Fractional timing avoids clicks from stepping between integer taps.
+            val whole = frames.toInt()
+            val t = frames - whole
+            val i = write + whole
+            write = if (write == 0) capacity - 1 else write - 1
+            val y1 = delay[i + 1]
+            if (t == 0f) return y1
+            val y0 = delay[i]
+            val y2 = delay[i + 2]
+            val y3 = delay[i + 3]
+            return y1 + .5f * t * (y2 - y0 + t * (
+                2 * y0 - 5 * y1 + 4 * y2 - y3 + t * (3 * (y1 - y2) + y3 - y0)
+            ))
+        }
+
+        fun clear() {
+            history.fill(0f)
+            delay.fill(0f)
+            head = 0
+            write = 0
+            softened = 0f
+        }
     }
 
     private fun toPcm16(value: Float): Short =
@@ -460,16 +488,26 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
 
     private fun resetDspState() {
         orbitAngle = 0.0
-        lowPassState = 0f
-        delayLine.fill(0f)
-        delayWriteIndex = 0
+        leftEar.clear()
+        rightEar.clear()
         equalizerZ1.forEach { it.fill(0f) }
         equalizerZ2.forEach { it.fill(0f) }
     }
 
-    override fun onFlush() {
-        val delayCapacity = max(2, (sampleRate * MAX_ITD_SECONDS).roundToInt() + 2)
-        delayLine = FloatArray(delayCapacity)
+    override fun onFlush(streamMetadata: StreamMetadata) {
+        // Media3 can configure the next stream while the current format is still draining.
+        // Only switch rate, kernels and delay capacity together when the new format is live.
+        val rate = if (outputAudioFormat == AudioFormat.NOT_SET) 0 else inputAudioFormat.sampleRate
+        if (rate != sampleRate) {
+            sampleRate = rate
+            analyzer = if (analyzeAudio && rate > 0) AuraAudioAnalyzer(rate) else null
+            filters = if (rate > 0) AuraHrtf.filters(rate) else emptyArray()
+            val taps = filters.firstOrNull()?.size ?: 1
+            val capacity = (rate * MAX_ITD_SECONDS).toInt() + 4
+            leftEar = Ear(taps, capacity)
+            rightEar = Ear(taps, capacity)
+        }
+        currentOrbitDurationSeconds = orbitDurationSeconds
         resetDspState()
         handledEqualizerGeneration = equalizerGeneration.get()
         rebuildEqualizerCoefficients()
@@ -485,7 +523,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
 
     override fun onReset() {
         sampleRate = 0
-        delayLine = FloatArray(2)
+        filters = emptyArray()
         resetDspState()
         equalizerCoefficients = Array(10) { PeakingCoefficients.IDENTITY }
         handledEqualizerGeneration = equalizerGeneration.get()
@@ -501,7 +539,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     private companion object {
         val EQ_FREQUENCIES_HZ = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1_000f, 2_000f, 4_000f, 8_000f, 16_000f)
         const val EQ_Q = 1.0
-        const val MAX_ITD_SECONDS = 0.0006f
+        const val MAX_ITD_SECONDS = 0.00065f
         const val MODE_CROSSFADE_SECONDS = 0.035f
     }
 }
