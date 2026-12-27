@@ -16,6 +16,11 @@ class ClapVibeCatalogTest {
     @Test fun catalogContainsExactlySeventeenCuratedMoodAndMomentVectors() {
         val catalog = ClapVibeCatalog(RuntimeEnvironment.getApplication())
         assertEquals(17, catalog.vibes.size)
+        assertEquals(5, catalog.nonMusic.size)
+        catalog.vibes.forEach { vibe ->
+            val bestControl = catalog.nonMusic.maxOf { ClapVibeMath.cosineSimilarity(it, vibe.vector)!! }
+            assertTrue(bestControl < catalog.similarity(vibe.vector, vibe.mood)!!)
+        }
         assertEquals(SoundprintMood.entries.toSet(), catalog.byMood.keys)
         catalog.vibes.forEach { vibe ->
             assertTrue(vibe.prompt.isNotBlank())

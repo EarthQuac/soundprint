@@ -21,12 +21,12 @@ MOODS=[
  ("work_out","Working out","Moment","Functional training music for lifting, strength sessions and demanding exercise sets: hard rock, metal, gym-focused hip-hop and trap with a strong repeatable pulse, weighty kick-and-snare impacts, thick bass, clear rhythmic accents and a steady groove that can carry repeated sets. The sound should feel physical, muscular and forceful, with consistent beat impact and momentum. Prioritize a dependable training drive over lyrical storytelling, cinematic tension, rebellious swagger or dramatic anthem-style builds. Avoid bright dance-pop, celebratory party grooves and the lighter continuous four-on-the-floor pulse of cardio music."),
  ("feel_good","Feel good","Main Mood","Warm, optimistic songs that feel immediately happy and easy to sing along with: bright major-key pop, soul, funk, disco, sunny Afrobeats and melodic indie with clear tuneful vocals, memorable choruses, buoyant bass, handclaps or light live drums and rich warm chords. Prioritize friendly melody, emotional lift and positive warmth. Avoid aggressive distorted training music, dark minor-key tension, beatless ambience and hard festival drops."),
  ("energize","Energize","Main Mood","High-motion electronic dance music that creates an immediate surge of energy: house, techno, EDM and dance-pop with a steady four-on-the-floor kick, crisp electronic claps, fast hi-hats, pulsing synth bass, bright arpeggiators, rising risers, sidechain movement and dramatic drops. The defining sound is continuous dance-floor propulsion and electronic excitement, not heavy half-time rap or metal for strength training, and not a light melodic singalong."),
- ("romantic","Romantic","Main Mood","Romantic songs with an affectionate, intimate love-song mood: tender expressive vocals, warm major or gently bittersweet chords, memorable melodic phrasing, soft piano or acoustic guitar, smooth R&B and soul textures, rounded bass, restrained drums and subtle strings or warm sustained pads. Use a relaxed slow-to-midtempo pulse and close, warm production that feels devoted, caring and emotionally close. Include romantic pop, soul, R&B, acoustic ballads, soft rock, mellow Latin and other song-based styles; focus on musical tenderness and chemistry rather than the word 'love' alone. Keep this distinct from sorrowful breakup ballads, general peaceful music without an affectionate theme, sleepy ambient sound and energetic party or dance music."),
+ ("romantic","Romantic","Main Mood","An affectionate love song. Warm, intimate singing carries a tender melody over soft chords and a relaxed slow or midtempo rhythm. Smooth romantic R&B, soul, pop ballads, mellow Latin or acoustic duets with a gentle swaying groove."),
  ("focus","Focus","Main Mood","Functional background music for concentration: mostly instrumental lo-fi beat tapes, minimal hip-hop loops, restrained electronic pulses and repetitive piano or guitar patterns with low dynamic range, simple harmony, soft muted percussion and very few melodic changes. The track should be steady and unobtrusive, with no prominent lead singer, no dramatic chorus, no big drop and no sudden transition. Prefer a quiet repeating work rhythm over emotional storytelling or spacious sleep ambience."),
  ("sleep","Sleep","Main Mood","Sleep-oriented sound with minimal stimulation: very slow lullaby, sparse solo piano, soft music-box notes, gentle sustained strings and smooth ambient pads with no drums, no bass groove, no prominent vocals, no sharp transients and almost no rhythmic pulse. Notes should be widely spaced and dynamics should remain quiet and even, creating a drifting bedtime atmosphere. Avoid the awake vocal groove of Wind down, the repetitive beat of Focus and all energetic percussion."),
  ("peaceful","Peaceful","Main Mood","Serene, emotionally settled music for feeling calm and at ease while fully awake: gentle acoustic guitar or piano, soft ambient textures, delicate strings, warm sustained chords and unhurried natural melodies. Keep the dynamics smooth and the rhythm light or absent, with a sense of openness, safety and quiet contentment. This is not sorrowful or heartbreak-focused, not beat-driven concentration music and not near-silent bedtime lullaby music."),
- ("sad_melancholy","Sad","Main Mood","Emotionally sad, wistful and melancholic songs for sitting with difficult feelings: minor-key piano ballads, plaintive acoustic guitar, expressive strings, slow or restrained drums, intimate vulnerable vocals and lyrics about loss, loneliness, longing or heartbreak. Favor bittersweet harmony, aching melodic phrases and a reflective emotional weight. Unlike peaceful music, the feeling should be clearly sorrowful; avoid upbeat party grooves, triumphant energy and neutral background ambience."),
- ("party","Party","Main Mood","Social celebration music made for a lively party with people dancing and singing together: infectious dance-pop, disco, Afrobeats, Latin dance, house and upbeat pop with strong danceable grooves, punchy drums, buoyant bass, bright hooks, call-and-response vocals, memorable choruses and energetic transitions. The sound should feel communal, festive and joyful, with a crowd-ready singalong quality. Distinguish it from solitary workout intensity and from instrumental electronic focus or running-cadence music."),
+ ("sad_melancholy","Sad","Main Mood","Sad, emotionally heavy music. A vulnerable singer expresses grief, loneliness, regret, heartbreak or longing with a plaintive melody and bittersweet minor-key harmony. Intimate acoustic ballads, soulful breakup songs or dramatic piano pop with aching strings. The voice may build from fragile, subdued phrases into a powerful, sorrowful chorus."),
+ ("party","Party","Main Mood","Music for a lively dance party. An infectious, syncopated dance rhythm and a strong bass groove with claps, punchy percussion, festive call-and-response vocals and catchy dance hooks. Celebratory Afrobeats, Latin dance, club pop, funky house, disco and upbeat dance-pop with a communal party atmosphere."),
  ("hype","Hype","Main Mood","High-adrenaline, defiant rap and rap-rock with commanding urgent vocals, gritty bass, hard punchy drums, distorted guitars, dark cinematic piano or synths, tense builds and explosive hooks. The mood is swaggering, fearless, determined and emotionally charged, like gearing up for a showdown. Prefer dramatic lyrical intensity over dance-pop bounce, repetitive gym beats or party singalongs; relaxed or playful rap is not Hype."),
  ("morning_run","Running in the morning","Moment","Motivating, rhythmically engaging music suited to an outdoor morning run, with a clear, steady pulse that helps maintain a comfortable running cadence and enough forward momentum to keep moving. Include a broad range of suitable styles such as pop, hip-hop and rap, Afrobeats, rock, electronic, dance, and other upbeat song-based music. Vocals may be present or absent; genre, instrumentation, tempo, and production can vary. Favor an encouraging, purposeful, energized feel and a consistent groove, but do not require a specific BPM, a four-on-the-floor beat, electronic instruments, or one fixed intensity. Distinguish this from strength-training music selected mainly for heavy, forceful impacts, and from relaxed road-trip anthems or calm walking music."),
  ("after_work","Unwinding after work","Moment","A warm evening decompression soundtrack after leaving work: mid-tempo neo-soul, smooth R&B, mellow funk and laid-back hip-hop with rounded electric bass, Rhodes or jazzy electric piano, relaxed pocket drums, subtle syncopation and intimate soulful vocals. It should feel like unwinding in a comfortable lounge or at home, with an easy groove and human warmth. Avoid sleepy beatless ambience, bright morning-running rhythms, peak-time club drops and the soft acoustic-folk character of general Wind down."),
@@ -34,7 +34,7 @@ MOODS=[
  ("night_walking","Walking at night","Moment","A rhythmic urban soundtrack for walking through city streets at night: mid-tempo trip-hop, boom-bap, dark alternative hip-hop and understated post-punk with dry close kick-and-snare patterns, a clear steady walking groove, crisp percussion, restrained bass riffs, muted guitar or short synth stabs and understated intimate vocals. Keep the beat grounded and street-level, with little wash or cinematic reverb. This is a paced walking rhythm, not the spacious sustained synth atmosphere of a rainy car ride."),
  ("road_trip","On the road","Moment","A wide-open long-drive soundtrack led by live-band guitars: classic rock, rootsy indie rock, country-rock and melodic pop-rock with strummed acoustic or ringing electric guitars, live kit drums, open snare, warm bass guitar, vocal harmonies and huge memorable singalong choruses. Favor a relaxed-to-driving 95–125 BPM road-anthem feel with changing sections and a sense of distance, freedom and shared adventure. Avoid electronic running-cadence loops, heavy gym half-time beats and nocturnal rain-soaked synth ambience."),
  ("studying","Studying","Moment","Steady, unobtrusive music for reading, learning and sustained concentration: instrumental lo-fi hip-hop, gentle jazz-hop, minimal electronic textures, soft piano or guitar loops and restrained percussion. Keep the arrangement predictable, the dynamics even and the harmony calm but awake, with very few sudden changes and no dominant vocals. It should support focus over a long study session without becoming sleepy ambient music or energetic workout music."),
- ("winding_down","Winding down","Moment","Gentle, end-of-day music for gradually slowing down and letting the day go: mellow acoustic soul, soft indie, warm downtempo R&B and relaxed singer-songwriter tracks with tender vocals, rounded bass, brushed drums, soft piano or guitar and smooth sustained chords. Keep a relaxed human song structure and a calm, comforting mood. Avoid strong dance grooves, intense training beats, dramatic heartbreak ballads and near-silent sleep ambience."),
+ ("winding_down","Winding down","Moment","Gentle, end-of-day music for gradually slowing down and letting the day go: mellow acoustic soul, soft indie, warm downtempo R&B and relaxed singer-songwriter tracks with tender vocals, rounded bass, brushed drums, soft piano or guitar and smooth sustained chords. Quiet, intimate singing and soft acoustic accompaniment settle into a slow, comforting evening song with subdued dynamics."),
 ]
 class AudioOnly(torch.nn.Module):
  def __init__(self,model:torch.nn.Module,cfg:AudioNaFlexCfg,pad_to_max:bool=True):
@@ -100,25 +100,30 @@ def encode_text_rows(model,tokenizer,prompts):
  elif isinstance(text_features,(tuple,list)): text_features=text_features[0]
  return normalize_rows(text_features)
 
+# These compete with the best music description but never become selectable moods.
+NON_MUSIC=[
+ "Steady white noise, a continuous static hiss.",
+ "Pink noise, steady broadband noise with a low hiss.",
+ "A sustained single pure sine wave test tone.",
+ "A recording of low level background noise.",
+ "A completely silent audio recording.",
+]
+
+def write_text_assets(model,tokenizer,vectors):
+ payload=[{"id":item[0],"label":item[1],"category":item[2],"prompt":item[3],"vector":vector} for item,vector in zip(MOODS,vectors,strict=True)]
+ controls=encode_text_rows(model,tokenizer,NON_MUSIC)
+ noise=[{"prompt":prompt,"vector":vector} for prompt,vector in zip(NON_MUSIC,controls,strict=True)]
+ MOOD_PATH.write_text(json.dumps(payload,indent=2)+"\n",encoding="utf-8")
+ MOOD_PATH.with_name("clap_non_music.json").write_text(json.dumps(noise,indent=2)+"\n",encoding="utf-8")
+
 def export_mood_embeddings_only():
  print(f"Loading {MODEL_ID} text encoder through official OpenCLIP API",flush=True)
  model,_=open_clip.create_model_from_pretrained(f"hf-hub:{MODEL_ID}"); model=model.cpu().eval()
  tokenizer=open_clip.get_tokenizer(f"hf-hub:{MODEL_ID}")
- old=json.loads(MOOD_PATH.read_text(encoding="utf-8"))
- old_by_id={item["id"]:item for item in old}
- romantic=next(item for item in MOODS if item[0]=="romantic")
- romantic_vector=encode_text_rows(model,tokenizer,[romantic[3]])[0]
- legacy_ids={"romantic":"wind_down"}
- payload=[]
- for mood in MOODS:
-  previous=old_by_id.get(mood[0]) or old_by_id.get(legacy_ids.get(mood[0],""))
-  if mood[0]!="romantic" and previous is None:
-   raise RuntimeError(f"Existing CLAP2 embedding is missing for {mood[0]}")
-  vector=romantic_vector if mood[0]=="romantic" else previous["vector"]
-  payload.append({"id":mood[0],"label":mood[1],"category":mood[2],"prompt":mood[3],"vector":vector})
- if len(payload)!=len(MOODS): raise RuntimeError("Mood embedding count does not match the curated catalog")
- MOOD_PATH.write_text(json.dumps(payload,indent=2)+"\n",encoding="utf-8")
- print(f"Regenerated the Romantic CLAP2 embedding; preserved {len(payload)-1} unchanged vectors",flush=True)
+ vectors=encode_text_rows(model,tokenizer,[item[3] for item in MOODS])
+ write_text_assets(model,tokenizer,vectors)
+ print(f"Regenerated {len(vectors)} mood and moment vectors and {len(NON_MUSIC)} non-music controls",flush=True)
+
 def make_export_friendly(model):
  def rms_norm(module,values):
   dims=tuple(range(values.ndim-len(module.normalized_shape),values.ndim))
@@ -258,8 +263,7 @@ def main():
  onnx.checker.check_model(str(INT8_PATH))
  print("Validating quantized ONNX in ONNX Runtime",flush=True)
  validate_dynamic(audio_model,INT8_PATH,dim); FP32_PATH.unlink()
- payload=[{"id":item[0],"label":item[1],"category":item[2],"prompt":item[3],"vector":vector} for item,vector in zip(MOODS,vectors,strict=True)]
- MOOD_PATH.write_text(json.dumps(payload,indent=2)+"\n",encoding="utf-8")
+ write_text_assets(model,tokenizer,vectors)
  digest=hashlib.sha256(INT8_PATH.read_bytes()).hexdigest(); SHA_PATH.write_text(digest+"\n",encoding="ascii")
  print(f"CLAP2 ONNX SHA-256: {digest}; size={INT8_PATH.stat().st_size:,} bytes",flush=True)
 if __name__=="__main__": main()

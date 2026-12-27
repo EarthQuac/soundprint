@@ -128,9 +128,11 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
             ClapVibeMath.cosineSimilarity(audioEmbedding, moodEmbeddings.getValue(mood))
                 ?.let { mood.id to it }
         }
-        // Mood labels overlap: retain every independently credible vibe instead of
-        // truncating a track to three labels (e.g. hard-training rap can be Workout and Intense).
-        val scores = ClapMoodScoring.storeAboveThreshold(similarities, CLAP_MOOD_CONFIDENCE_THRESHOLD)
+        // Both fresh and cached embeddings must beat the non-music alternatives.
+        val nonMusic = vibeCatalog.nonMusic.maxOf { control ->
+            requireNotNull(ClapVibeMath.cosineSimilarity(audioEmbedding, control))
+        }
+        val scores = ClapMoodScoring.storeAboveThreshold(similarities, CLAP_MOOD_CONFIDENCE_THRESHOLD, nonMusic)
         return ClapAnalysisResult(scores, audioEmbedding)
     }
 
@@ -153,22 +155,31 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
 
 // Do not persist a model-generated mood or embedding for digital silence.
 internal fun requireClapSignal(waveform: FloatArray) {
-    require(waveform.any { it.isFinite() && it != 0f }) { "The sampled audio is silent." }
+    require(waveform.all(Float::isFinite)) { "The sampled audio contains invalid PCM." }
+    require(waveform.any { it != waveform.first() }) { "The sampled audio has no variation." }
 }
 
 /** Converts raw cosine matches to the persisted [0,1] profile scale without top-K truncation. */
 internal object ClapMoodScoring {
     fun storeAboveThreshold(
         similarities: Iterable<Pair<String, Float>>,
-        threshold: Float
+        threshold: Float,
+        strongestNonMusic: Float = -1f
     ): Map<String, Float> {
         require(threshold.isFinite() && threshold in -1f..1f) {
             "Mood similarity threshold must be between -1 and 1."
         }
-        return similarities.asSequence()
-            .filter { (id, similarity) -> id.isNotBlank() && similarity.isFinite() && similarity >= threshold }
+        require(strongestNonMusic.isFinite() && strongestNonMusic in -1f..1f)
+        val matches = similarities.asSequence()
+            .filter { (id, similarity) -> id.isNotBlank() && similarity in threshold..1f }
             .sortedByDescending { it.second }
-            .associate { (id, similarity) -> id to ((similarity.coerceIn(-1f, 1f) + 1f) / 2f) }
+            .toList()
+        // A secondary label must be at least as close in score to the best music
+        // description as to the strongest noise control. No fixed number of labels.
+        if (matches.isEmpty() || matches.first().second <= strongestNonMusic) return emptyMap()
+        val midpoint = (matches.first().second + strongestNonMusic) / 2f
+        return matches.takeWhile { it.second >= midpoint }
+            .associate { (id, similarity) -> id to ((similarity + 1f) / 2f) }
     }
 }
 

@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClapMoodScoringTest {
+    @Test fun nonMusicMustLoseBeforeAssigningAnyOfTheSeventeenLabels() {
+        SoundprintMood.entries.forEach { mood ->
+            val candidates = listOf(mood.id to .25f, "other" to .21f, "broken" to 1.1f)
+            assertTrue(ClapMoodScoring.storeAboveThreshold(candidates, .20f, .26f).isEmpty())
+            assertTrue(ClapMoodScoring.storeAboveThreshold(candidates, .20f, .25f).isEmpty())
+            assertEquals(setOf(mood.id), ClapMoodScoring.storeAboveThreshold(candidates, .20f, .22f).keys)
+            assertEquals(setOf(mood.id, "other"), ClapMoodScoring.storeAboveThreshold(candidates, .20f, .15f).keys)
+        }
+    }
+
     @Test fun storesEveryCredibleMatchAcrossExactlySeventeenCuratedChoices() {
         val matches = SoundprintMood.entries.mapIndexed { index, mood ->
             mood.id to (0.42f - index * 0.001f)

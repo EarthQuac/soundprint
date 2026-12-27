@@ -11,6 +11,11 @@ class ClapWindowSamplesTest {
         requireClapSignal(samples)
     }
 
+    @Test fun rejectsConstantOffsetsAndInvalidPcm() {
+        assertThrows(IllegalArgumentException::class.java) { requireClapSignal(FloatArray(32000) { .03f }) }
+        assertThrows(IllegalArgumentException::class.java) { requireClapSignal(floatArrayOf(0f, Float.NaN, 1f)) }
+    }
+
     @Test fun streamingInterpolationMatchesLinearReference() {
         for (rate in listOf(8_000, 32_000, 44_100, 96_000, 192_000)) {
             val source = FloatArray(rate) { (it % 71) / 71f }

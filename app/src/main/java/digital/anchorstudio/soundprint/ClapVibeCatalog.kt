@@ -12,12 +12,13 @@ data class ClapVibeDefinition(
 
 /** Validated, shared source of truth for the 17 curated CLAP2 mood and moment vectors. */
 class ClapVibeCatalog(context: Context) {
+    private val assets = context.applicationContext.assets
     val vibes: List<ClapVibeDefinition>
     val byMood: Map<SoundprintMood, FloatArray>
     private val byId: Map<String, ClapVibeDefinition>
 
     init {
-        val json = JSONArray(context.applicationContext.assets.open("mood_embeddings.json")
+        val json = JSONArray(assets.open("mood_embeddings.json")
             .bufferedReader().use { it.readText() })
         require(json.length() == SoundprintMood.entries.size) {
             "The CLAP2 catalog must contain exactly one vector for each of the 17 curated choices."
@@ -50,6 +51,18 @@ class ClapVibeCatalog(context: Context) {
         vibes = parsed
         byId = parsed.associateBy { it.mood.id }
         byMood = parsed.associate { it.mood to it.vector }
+    }
+
+    // Kept separate from the user-facing catalogue and Vibe Blender.
+    internal val nonMusic by lazy {
+        val controls = JSONArray(assets.open("clap_non_music.json").bufferedReader().use { it.readText() })
+        require(controls.length() > 0)
+        List(controls.length()) { index ->
+            val control = controls.getJSONObject(index)
+            val values = control.getJSONArray("vector")
+            require(control.getString("prompt").isNotBlank() && values.length() == vibes.first().vector.size)
+            ClapVibeMath.normalize(FloatArray(values.length()) { values.getDouble(it).toFloat() })
+        }
     }
 
     fun vibe(id: String): ClapVibeDefinition =
