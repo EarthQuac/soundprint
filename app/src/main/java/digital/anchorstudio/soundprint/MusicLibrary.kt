@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.graphics.BitmapFactory
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -86,7 +87,7 @@ enum class TrackSort { TITLE, ARTIST, ALBUM, DATE_ADDED, DURATION, YEAR, PLAY_CO
 
 /** SQLite is the source of truth. Schema upgrades are additive and preserve existing user data. */
 class MusicLibraryDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 11) {
+    SQLiteOpenHelper(context.applicationContext, "soundprint_music_library.db", null, 12) {
 
     init { setWriteAheadLoggingEnabled(true) }
 
@@ -98,6 +99,14 @@ class MusicLibraryDatabase(context: Context) :
     override fun onCreate(db: SQLiteDatabase) {
         createSchema(db)
         migrateToV11(db)
+        migrateToV12(db)
+    }
+
+    private fun migrateToV12(db: SQLiteDatabase) {
+        // Legacy covers do not have provenance. Leave them untouched; only new automatic
+        // assignments are recorded, so a manually picked catalogue cover is never inferred.
+        db.execSQL("CREATE TABLE IF NOT EXISTS generated_artwork_assignments(track_id TEXT PRIMARY KEY, artwork_uri TEXT NOT NULL, previous_uri TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS generated_artwork_cycle(id INTEGER PRIMARY KEY CHECK(id=1), remaining_names TEXT NOT NULL, last_name TEXT NOT NULL)")
     }
 
     private fun migrateToV11(db: SQLiteDatabase) {
@@ -123,6 +132,7 @@ class MusicLibraryDatabase(context: Context) :
         // otherwise every library query that filters out trashed songs would fail.
         ensureCoreTables(db)
         if (oldVersion < 11) migrateToV11(db)
+        if (oldVersion < 12) migrateToV12(db)
     }
 
     private fun ensureCoreTables(db: SQLiteDatabase) {
@@ -444,12 +454,94 @@ class MusicLibraryDatabase(context: Context) :
             "id=? AND uri=? AND size_bytes=? AND modified_at=? AND $expected", args.toTypedArray()) == 1
     }
 
-    fun updateTrack(track:MusicTrack) {
+    /**
+     * Allocate only after a track exists, within the same transaction as its cover update.
+     * No failed/stale write consumes a cover. A previous known auto-assignment is reusable
+     * after toggling the setting off/on, without advancing the shuffled cycle.
+     */
+    internal fun assignGeneratedArtworkIfUnchanged(
+        track: MusicTrack,
+        catalogue: List<String>,
+        allowed: () -> Boolean
+    ): String? = writableDatabase.transaction {
+        if (!allowed() || catalogue.isEmpty()) return@transaction null
+        val saved = findById(track.id) ?: return@transaction null
+        if (!saved.isAvailable || isInTrash(saved.id) || saved.artworkUri != track.artworkUri ||
+            saved.uri != track.uri || saved.sizeBytes != track.sizeBytes || saved.modifiedAt != track.modifiedAt) {
+            return@transaction null
+        }
+        val byName = catalogue.associateBy { it.substringAfterLast('/') }
+        val db = writableDatabase
+        val prior = db.rawQuery("SELECT artwork_uri FROM generated_artwork_assignments WHERE track_id=?", arrayOf(track.id))
+            .use { if (it.moveToFirst()) it.getString(0) else null }
+            ?.takeIf { it in catalogue }
+        if (prior != null) {
+            return@transaction if (allowed() && updateArtworkIfUnchanged(track, prior)) prior else null
+        }
+        val state = db.rawQuery("SELECT remaining_names,last_name FROM generated_artwork_cycle WHERE id=1", null).use {
+            if (it.moveToFirst()) it.getString(0).split(',').filter(String::isNotBlank) to it.getString(1)
+            else emptyList<String>() to null
+        }
+        val pick = pickNextArtwork(byName.keys.toList(), state.first, state.second)
+        val uri = requireNotNull(byName[pick.name])
+        if (!allowed() || !updateArtworkIfUnchanged(track, uri)) return@transaction null
+        db.insertWithOnConflict("generated_artwork_assignments", null, ContentValues().apply {
+            put("track_id", track.id); put("artwork_uri", uri)
+            // Preserve even an unavailable original reference. It can be restored later.
+            put("previous_uri", track.artworkUri?.takeIf(String::isNotBlank))
+        }, SQLiteDatabase.CONFLICT_REPLACE).also { check(it != -1L) }
+        db.insertWithOnConflict("generated_artwork_cycle", null, ContentValues().apply {
+            put("id", 1); put("remaining_names", pick.remaining.joinToString(",")); put("last_name", pick.name)
+        }, SQLiteDatabase.CONFLICT_REPLACE).also { check(it != -1L) }
+        uri
+    }
+
+    /** All import routes use the same atomic allocator; manual/embedded art wins. */
+    internal fun upsertImportedTrack(
+        track: MusicTrack,
+        scanId: String? = null,
+        catalogue: List<String>,
+        allowed: () -> Boolean
+    ): Boolean = writableDatabase.transaction {
+        val current = findByUri(track.uri)
+        val incomingArtwork = track.artworkUri?.takeUnless { current != null && it in catalogue }
+        val incoming = track.copy(artworkUri = current?.artworkUri?.takeIf(String::isNotBlank) ?: incomingArtwork)
+        val inserted = upsert(incoming, scanId)
+        if (incoming.artworkUri.isNullOrBlank() && allowed()) {
+            findByUri(track.uri)?.takeIf { it.artworkUri.isNullOrBlank() }?.let {
+                assignGeneratedArtworkIfUnchanged(it, catalogue, allowed)
+            }
+        }
+        inserted
+    }
+
+    /** The gate's off transition removes only artwork we know was generated automatically. */
+    internal fun hideGeneratedArtwork(track: MusicTrack): Boolean = writableDatabase.transaction {
+        val known = writableDatabase.rawQuery(
+            "SELECT artwork_uri,previous_uri FROM generated_artwork_assignments WHERE track_id=?", arrayOf(track.id)
+        ).use { if (it.moveToFirst()) it.getString(0) to it.getString(1) else null }
+        known != null && known.first == track.artworkUri && updateArtworkIfUnchanged(track, known.second)
+    }
+
+    /** A formerly unavailable original can win back its place without losing its reference. */
+    internal fun previousArtworkForGenerated(track: MusicTrack): String? =
+        readableDatabase.rawQuery(
+            "SELECT previous_uri FROM generated_artwork_assignments WHERE track_id=? AND artwork_uri=?",
+            arrayOf(track.id, track.artworkUri.orEmpty())
+        ).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    fun updateTrack(track:MusicTrack) = writableDatabase.transaction {
+        val before = findById(track.id)
         val values=trackValues(track).apply {
             remove("id"); remove("uri"); remove("added_at"); remove("is_favorite")
             remove("play_count"); remove("last_played_at")
         }
-        writableDatabase.update("tracks",values,"id=?",arrayOf(track.id))
+        val changed = writableDatabase.update("tracks",values,"id=?",arrayOf(track.id))
+        // An explicit edit supersedes old auto-provenance, even for another catalogue cover.
+        if (changed > 0 && before?.artworkUri != track.artworkUri) {
+            writableDatabase.delete("generated_artwork_assignments", "track_id=?", arrayOf(track.id))
+        }
+        Unit
     }
     fun updateTracksMetadata(
         ids:List<String>,
@@ -735,6 +827,8 @@ class MusicLibraryDatabase(context: Context) :
         try {
             TwinSenseStore.clear(db)
             db.delete("clap_scan_failures",null,null)
+            db.delete("generated_artwork_assignments",null,null)
+            db.delete("generated_artwork_cycle",null,null)
             db.delete("tracks",null,null);db.delete("playlist_tracks",null,null);db.delete("playlists",null,null)
             db.delete("soundprint_trash",null,null);db.delete("soundprint_fingerprints",null,null)
             // Keep library_sources and library_file_sources as recovery bookmarks.
@@ -765,6 +859,7 @@ class MusicLibraryDatabase(context: Context) :
             db.delete("soundprint_fingerprints","track_id IN ($ph)",args)
             db.delete("clap_audio_embeddings","track_id IN ($ph)",args)
             db.delete("clap_scan_failures","track_id IN ($ph)",args)
+            db.delete("generated_artwork_assignments","track_id IN ($ph)",args)
             deleteAnalysisBatch(db, batch, "clap")
             deleteAnalysisBatch(db, batch, "twinsense")
             db.delete("tracks","id IN ($ph)",args)
@@ -1303,6 +1398,7 @@ class MusicLibraryRepository(context:Context) {
     fun trackPage(afterId: String?, limit: Int) = db.trackPage(afterId, limit)
     fun trackByUri(uri:String) = db.findByUri(uri)
     fun isInTrash(id:String) = db.isInTrash(id)
+    private val artworkCatalogue by lazy { SoundprintArtwork.catalogueUris(app) }
     private val artworkDir=java.io.File(app.filesDir,"music-artwork")
     private val twinSenseTrashDir=java.io.File(app.filesDir,"twinsense-trash")
 
@@ -1486,7 +1582,7 @@ class MusicLibraryRepository(context:Context) {
                 if (file == null || !file.isFile || !isSupported(file)) {
                     skipped++
                 } else {
-                    val track = readMetadata(file, treeUri.toString(), isCustomArtworkEnabled())
+                    val track = readMetadata(file, treeUri.toString())
                     currentTitle = track.title
                     val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
                     if (canonical != null) {
@@ -1495,7 +1591,7 @@ class MusicLibraryRepository(context:Context) {
                         // existing track instead of creating a second library entry.
                         db.recordTrackSource(canonical, treeUri.toString(), track.uri, null, true)
                         skipped++
-                    } else if (db.upsert(track)) imported++ else updated++
+                    } else if (upsertImportedTrack(track)) imported++ else updated++
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -1664,7 +1760,7 @@ class MusicLibraryRepository(context:Context) {
                             if (file == null || !file.canRead()) throw SecurityException("This audio file is no longer readable.")
                             if(!file.isFile || !isSupported(file)) aSkipped.incrementAndGet()
                             else {
-                                val track=decodeMetadata(file,uri.toString(),useCustomArtwork,known[uri.toString()])
+                                val track=decodeMetadata(file,uri.toString(),known[uri.toString()])
                                 currentTitle = track.title
                                 dbLock.withLock {
                                     coroutineContext.ensureActive()
@@ -1674,7 +1770,7 @@ class MusicLibraryRepository(context:Context) {
                                     }
                                     val inserted = db.writableDatabase.transaction {
                                         val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                                        val added=db.upsert(track.copy(duplicateOf=canonical))
+                                        val added=upsertImportedTrack(track.copy(duplicateOf=canonical), useCustomArtwork=useCustomArtwork)
                                         db.saveFileSource(uri.toString(),track.fileName.ifBlank { "Audio file" })
                                         added
                                     }
@@ -1803,11 +1899,11 @@ class MusicLibraryRepository(context:Context) {
                 val file=DocumentFile.fromSingleUri(app,uri)
                 if(file==null || !file.exists() || !file.canRead()) { db.markSourceMissing(rawUri);unavailable++ }
                 else {
-                    val track=readMetadata(file,rawUri,isCustomArtworkEnabled())
+                    val track=readMetadata(file,rawUri)
                     if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) skipped++
                     else {
                         val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                        if(db.upsert(track.copy(duplicateOf=canonical))) imported++ else updated++
+                        if(upsertImportedTrack(track.copy(duplicateOf=canonical))) imported++ else updated++
                     }
                 }
             } catch(cancel:CancellationException) { throw cancel }
@@ -1865,11 +1961,11 @@ class MusicLibraryRepository(context:Context) {
                     if (file == null || !file.isFile || !isSupported(file)) {
                         skipped++
                     } else {
-                        val track = readMetadata(file, collection.toString(), isCustomArtworkEnabled())
+                        val track = readMetadata(file, collection.toString())
                         if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) skipped++
                         else {
                             val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
-                            if (db.upsert(track.copy(duplicateOf = canonical))) imported++ else updated++
+                            if (upsertImportedTrack(track.copy(duplicateOf = canonical))) imported++ else updated++
                         }
                     }
                 } catch (cancel: CancellationException) {
@@ -2023,14 +2119,14 @@ class MusicLibraryRepository(context:Context) {
                                 dbLock.withLock { db.recordTrackSource(existing.id,sourceUri,existing.uri,scanId,true) }
                                 aSkipped.incrementAndGet()
                             } else {
-                                val track=decodeMetadata(child,sourceUri,useCustomArtwork,existing)
+                                val track=decodeMetadata(child,sourceUri,existing)
                                 currentTitle=track.title
                                 dbLock.withLock {
                                     if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) {
                                         aSkipped.incrementAndGet()
                                     } else {
                                         val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                                        if(db.upsert(track.copy(duplicateOf=canonical),scanId)) aImported.incrementAndGet()
+                                        if(upsertImportedTrack(track.copy(duplicateOf=canonical),scanId,useCustomArtwork)) aImported.incrementAndGet()
                                         else aUpdated.incrementAndGet()
                                     }
                                 }
@@ -2071,13 +2167,16 @@ class MusicLibraryRepository(context:Context) {
         return mime.startsWith("audio/") || ext in AUDIO_EXTENSIONS
     }
 
-    private suspend fun readMetadata(file:DocumentFile,sourceUri:String?,useCustomArtwork:Boolean): MusicTrack =
+    private fun upsertImportedTrack(track: MusicTrack, scanId: String? = null, useCustomArtwork: Boolean = isCustomArtworkEnabled()): Boolean =
+        db.upsertImportedTrack(track, scanId, artworkCatalogue) { useCustomArtwork && isCustomArtworkEnabled() }
+
+    private suspend fun readMetadata(file:DocumentFile,sourceUri:String?): MusicTrack =
         SoundprintLimits.withScanWorker {
-            decodeMetadata(file, sourceUri, useCustomArtwork, db.findByUri(file.uri.toString()))
+            decodeMetadata(file, sourceUri, db.findByUri(file.uri.toString()))
         }
 
     private suspend fun decodeMetadata(
-        file: DocumentFile, sourceUri: String?, useCustomArtwork: Boolean, old: MusicTrack?
+        file: DocumentFile, sourceUri: String?, old: MusicTrack?
     ): MusicTrack = SoundprintLimits.withDecoder {
         val uri=file.uri
         val fileSize=file.length().coerceAtLeast(0)
@@ -2139,7 +2238,6 @@ class MusicLibraryRepository(context:Context) {
         // Re-importing the source must never replace a user's explicit artwork choice.
         val artwork=old?.artworkUri?.takeIf { it.isNotBlank() }
             ?: embeddedArt?.let { cacheArtwork(it,uri.toString()) }
-            ?: if(useCustomArtwork && isProArtworkEntitled()) SoundprintArtwork.uri(app,trackId) else null
         MusicTrack(
             id=trackId,
             uri=uri.toString(),title=title.trim().ifBlank { "Unknown title" },artist=artist.trim().ifBlank { "Unknown artist" },
@@ -2175,16 +2273,12 @@ class MusicLibraryRepository(context:Context) {
 
     private suspend fun ensureArtwork(current: MusicTrack): MusicTrack? {
         val existing = current.artworkUri
-        if (!existing.isNullOrBlank()) {
-            val usable = if (existing.startsWith("/")) {
-                java.io.File(existing).let { it.isFile && it.canRead() && it.length() > 0L }
-            } else {
-                runCatching {
-                    app.contentResolver.openInputStream(Uri.parse(existing))?.use { it.read() >= 0 } ?: false
-                }.getOrDefault(false)
-            }
-            if (usable) return current
+        val previous = if (existing in artworkCatalogue) db.previousArtworkForGenerated(current) else null
+        if (previous != null && hasUsableArtwork(previous)) {
+            return if (db.updateArtworkIfUnchanged(current, previous)) current.copy(artworkUri = previous)
+            else db.findById(current.id)
         }
+        if (hasUsableArtwork(existing)) return current
 
         // A stale URI must not block recovery. Try the original audio's embedded cover first.
         val recovered = SoundprintLimits.withDecoder {
@@ -2204,16 +2298,31 @@ class MusicLibraryRepository(context:Context) {
             }
         }
 
-        // If embedded art is absent (or unreadable), use the deterministic in-app fallback
-        // only when the Pro display setting is enabled. Never write to the audio file.
-        val replacement = recovered
-            ?: if (isCustomArtworkEnabled()) SoundprintArtwork.uri(app, current.id) else null
         coroutineContext.ensureActive()
-        return when {
-            replacement == existing -> current
-            db.updateArtworkIfUnchanged(current, replacement) -> current.copy(artworkUri = replacement)
-            else -> db.findById(current.id)
+        if (recovered != null) {
+            return if (db.updateArtworkIfUnchanged(current, recovered)) current.copy(artworkUri = recovered)
+            else db.findById(current.id)
         }
+        // A stale/absent cover can be replaced only after the Pro setting and verified
+        // entitlement are checked again inside the transactional allocation.
+        if (isCustomArtworkEnabled()) {
+            val assigned = db.assignGeneratedArtworkIfUnchanged(current, artworkCatalogue, ::isCustomArtworkEnabled)
+            return if (assigned != null) current.copy(artworkUri = assigned) else db.findById(current.id)
+        }
+        // Do not erase a user's unavailable artwork just because its storage is offline.
+        return current
+    }
+
+    private fun hasUsableArtwork(uri: String?): Boolean {
+        if (uri.isNullOrBlank()) return false
+        if (uri in artworkCatalogue) return true // packaged, stable drawable names
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            val input = if (uri.startsWith("/")) java.io.FileInputStream(uri)
+                else app.contentResolver.openInputStream(Uri.parse(uri))
+            input?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            bounds.outWidth > 0 && bounds.outHeight > 0
+        }.getOrDefault(false)
     }
 
     private suspend fun forEachArtworkTrack(availableOnly:Boolean = true, action:suspend (MusicTrack)->Unit) {
@@ -2247,10 +2356,8 @@ class MusicLibraryRepository(context:Context) {
         var changed = 0
         forEachArtworkTrack { track ->
             if (!enabled) {
-                // Remove only Soundprint-generated covers. Embedded/cached covers stay intact.
-                if (SoundprintArtwork.isBundledUri(app, track.artworkUri) &&
-                    db.updateArtworkIfUnchanged(track, null)
-                ) changed++
+                // Proven auto-covers alone may be hidden. Legacy bundled covers may be manual.
+                if (db.hideGeneratedArtwork(track)) changed++
             } else if (applyArtworkFor(track)) changed++
         }
         changed
@@ -2273,24 +2380,24 @@ class MusicLibraryRepository(context:Context) {
         if (!isCustomArtworkEnabled()) return@withContext 0
         var changed = 0
         forEachArtworkTrack { track ->
-            if (track.artworkUri.isNullOrBlank() && applyArtworkFor(track)) changed++
+            if (!hasUsableArtwork(track.artworkUri) && applyArtworkFor(track)) changed++
         }
         changed
     }
 
     private suspend fun applyArtworkFor(track:MusicTrack):Boolean {
         val recovered = ensureArtwork(track) ?: return false
-        if (recovered.artworkUri.isNullOrBlank() && isProArtworkEntitled()) {
-            return db.updateArtworkIfUnchanged(recovered, SoundprintArtwork.uri(app, track.id))
-        }
         return recovered.artworkUri != track.artworkUri
     }
 
     private fun cacheArtwork(bytes:ByteArray,uri:String):String? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Embedded artwork is not a readable image." }
         if(!artworkDir.exists()) artworkDir.mkdirs()
         val key=MessageDigest.getInstance("SHA-256").digest(uri.toByteArray()).joinToString("") { "%02x".format(it) }
         val target=java.io.File(artworkDir,"${key}.jpg")
-        if (!target.isFile || target.length() == 0L) {
+        if (!hasUsableArtwork(target.absolutePath)) {
             val staging = java.io.File.createTempFile("cover-", ".tmp", artworkDir)
             try {
                 staging.writeBytes(bytes)

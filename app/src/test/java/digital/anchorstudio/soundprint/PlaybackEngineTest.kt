@@ -217,6 +217,14 @@ class PlaybackEngineTest {
         assertEquals(song.album, item.mediaMetadata.albumTitle.toString())
     }
 
+    @Test fun catalogueArtworkStaysHiddenFromFreeMediaSession() {
+        val catalogueUri = "android.resource://com.anchorstudios.soundprint/drawable/art_01"
+        assertFalse(canPublishCatalogueArtwork(catalogueUri, false))
+        assertTrue(canPublishCatalogueArtwork(catalogueUri, true))
+        assertTrue(canPublishCatalogueArtwork("/data/embedded-cover.jpg", false))
+        assertTrue(canPublishCatalogueArtwork(null, false))
+    }
+
     @Test fun mediaItemPublishesCompressedFrontCoverBytesForSystemMediaControls() {
         val artworkUri = "content://soundprint/artwork/cover"
         val artworkBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02, 0x03)

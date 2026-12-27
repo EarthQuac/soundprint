@@ -336,7 +336,7 @@ class MusicLibraryDatabaseTest {
 
         val migrated = MusicLibraryDatabase(context)
         assertEquals("Version one track", migrated.findById("v1")!!.title)
-        assertEquals(11, migrated.readableDatabase.version)
+        assertEquals(12, migrated.readableDatabase.version)
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         val sourceColumns = mutableSetOf<String>()
         migrated.readableDatabase.rawQuery("PRAGMA table_info(library_sources)", null).use { cursor ->
@@ -375,7 +375,7 @@ class MusicLibraryDatabaseTest {
         val migrated = MusicLibraryDatabase(context)
         val item = migrated.findById("legacy")!!
         assertEquals("Legacy track", item.title)
-        assertEquals(11, migrated.readableDatabase.version)
+        assertEquals(12, migrated.readableDatabase.version)
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name='clap_audio_embeddings'", null).use { it.moveToFirst() })
         assertTrue(migrated.readableDatabase.rawQuery("SELECT 1 FROM track_sources WHERE track_id='legacy' AND source_uri='legacy-folder'", null).use { it.moveToFirst() })
         migrated.close()
@@ -582,7 +582,7 @@ class MusicLibraryDatabaseTest {
         old.close()
 
         val upgraded = MusicLibraryDatabase(context)
-        assertEquals(11, upgraded.readableDatabase.version)
+        assertEquals(12, upgraded.readableDatabase.version)
         assertTrue(upgraded.trackPage().single().isFavorite)
         assertArrayEquals(floatArrayOf(1f,0f), upgraded.clapEmbedding(existing,CLAP_MODEL_VERSION)!!, 0f)
         for (table in listOf("ts_state","ts_nodes","ts_matches","clap_scan_failures")) {

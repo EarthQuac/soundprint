@@ -248,15 +248,21 @@ class PlaybackQueueStore(context: Context) {
     }
 }
 
+internal fun canPublishCatalogueArtwork(uri: String?, verifiedPro: Boolean): Boolean =
+    uri?.startsWith("android.resource://") != true || verifiedPro
+
 fun MusicTrack.toSoundprintMediaItem(artworkData: ByteArray? = null): MediaItem {
-    val artwork = artworkUri?.let { raw -> if (raw.startsWith("/")) Uri.fromFile(File(raw)) else Uri.parse(raw) }
+    // Restored/legacy catalogue selections can remain in the local database without
+    // leaking Pro artwork into the system player during initial session construction.
+    val artworkAllowed = canPublishCatalogueArtwork(artworkUri, SoundprintProGate.hasVerifiedProAccess())
+    val artwork = artworkUri?.takeIf { artworkAllowed }?.let { raw -> if (raw.startsWith("/")) Uri.fromFile(File(raw)) else Uri.parse(raw) }
     val metadata = MediaMetadata.Builder()
         .setTitle(title.ifBlank { "Unknown title" })
         .setArtist(artist.ifBlank { "Unknown artist" })
         .setAlbumTitle(album.ifBlank { "Soundprint" })
         .apply {
             if (artwork != null) setArtworkUri(artwork)
-            if (artworkData != null && artworkData.isNotEmpty()) {
+            if (artworkAllowed && artworkData != null && artworkData.isNotEmpty()) {
                 setArtworkData(artworkData, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
             }
         }
@@ -482,7 +488,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             val storedArtworkUri = latestTrack?.artworkUri?.takeIf(String::isNotBlank)
             val candidate = if (latestTrack == null) originalArtworkUri else storedArtworkUri
             val resolvedArtworkUri = candidate?.takeIf {
-                it.startsWith("/") || it.startsWith("file:") || SoundprintProGate.hasPro
+                it.startsWith("/") || it.startsWith("file:") || SoundprintProGate.hasVerifiedProAccess()
             }
             val artworkBytes = resolvedArtworkUri?.let { loadLockScreenArtwork(it) }
                 ?: originalMetadata.artworkData?.takeIf {

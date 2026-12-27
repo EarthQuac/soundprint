@@ -353,3 +353,27 @@ internal object SoundprintArtwork {
         return if (entry != null && entry.startsWith("art_")) "${prefix}drawable/$entry" else uri(context, seed)
     }
 }
+
+
+/** The database persists remaining names and the last assignment in the same write as the cover. */
+internal data class ArtworkCyclePick(val name: String, val remaining: List<String>)
+
+internal fun pickNextArtwork(
+    catalogue: List<String>,
+    remaining: List<String>,
+    last: String?,
+    random: kotlin.random.Random = kotlin.random.Random.Default
+): ArtworkCyclePick {
+    require(catalogue.isNotEmpty() && catalogue.distinct().size == catalogue.size)
+    val valid = remaining.filter { it in catalogue }.distinct()
+    val cycle = if (valid.isNotEmpty()) valid else catalogue.shuffled(random).toMutableList().apply {
+        // A fresh shuffle must not repeat the previous cycle's final cover.
+        if (size > 1 && first() == last) {
+            val index = random.nextInt(1, size)
+            val first = this[0]
+            this[0] = this[index]
+            this[index] = first
+        }
+    }
+    return ArtworkCyclePick(cycle.first(), cycle.drop(1))
+}
