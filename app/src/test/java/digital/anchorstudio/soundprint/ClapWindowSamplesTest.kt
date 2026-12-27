@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClapWindowSamplesTest {
+    @Test fun silenceIsRejectedBeforeInferenceWithoutFilteringQuietMusic() {
+        val samples = FloatArray(640_000)
+        assertThrows(IllegalArgumentException::class.java) { requireClapSignal(samples) }
+        samples[samples.lastIndex] = 1f / 32768f
+        requireClapSignal(samples)
+    }
+
     @Test fun streamingInterpolationMatchesLinearReference() {
         for (rate in listOf(8_000, 32_000, 44_100, 96_000, 192_000)) {
             val source = FloatArray(rate) { (it % 71) / 71f }

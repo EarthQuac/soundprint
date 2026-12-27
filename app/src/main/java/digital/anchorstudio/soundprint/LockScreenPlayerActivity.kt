@@ -161,7 +161,8 @@ private fun LockScreenPlayerThemedContent(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val item = remember(controller, revision) { controller?.currentMediaItem }
     val metadata = item?.mediaMetadata ?: MediaMetadata.Builder().build()
-    val title = metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: "Nothing playing"
+    var libraryTitle by remember(item?.mediaId) { mutableStateOf<String?>(null) }
+    val title = playbackTitle(item != null, libraryTitle, metadata.title, controller?.mediaMetadata?.title)
     val artist = metadata.artist?.toString()?.takeIf { it.isNotBlank() && !it.equals("unknown", true) }
     val trackId = item?.mediaId.orEmpty()
     val duration = controller?.duration?.coerceAtLeast(0L) ?: 0L
@@ -172,7 +173,8 @@ private fun LockScreenPlayerThemedContent(
     var storedUri by remember(trackId, entitled, SoundprintProGate.cachedAccountId) { mutableStateOf<String?>(null) }
     LaunchedEffect(trackId, entitled, SoundprintProGate.cachedAccountId, metadata.artworkUri) {
         if (trackId.isNotBlank()) {
-            val track = withContext(Dispatchers.IO) { library.ensureArtwork(trackId) ?: library.song(trackId) }
+            libraryTitle = withContext(Dispatchers.IO) { library.song(trackId)?.title }
+            val track = library.ensureArtwork(trackId)
             storedUri = track?.artworkUri
             favorite = withContext(Dispatchers.IO) { library.isFavorite(trackId) }
         }

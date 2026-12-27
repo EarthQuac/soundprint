@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -127,12 +128,6 @@ internal fun SoundprintAddMusicDialog(
         onDismissRequest = onDismiss,
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                SoundprintMenuItem("Browse device & Google Drive", SoundprintIcons.FileMusic, onClick = onChooseFiles)
-                SoundprintMenuItem("Choose one audio file", SoundprintIcons.Music2, onClick = onChooseSingle)
-                SoundprintMenuItem("Scan a music folder", SoundprintIcons.FolderOpen, onClick = onChooseFolder)
-                SoundprintMenuItem("Import from link", SoundprintIcons.Link, onClick = onImportLink)
-                SoundprintMenuItem("Find all music on device", SoundprintIcons.RefreshCw, onClick = onRescan)
-                SoundprintMenuDivider()
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .toggleable(skipShortTracks, role = Role.Checkbox) { checked ->
@@ -141,10 +136,24 @@ internal fun SoundprintAddMusicDialog(
                         }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(checked = skipShortTracks, onCheckedChange = null)
+                    Checkbox(
+                        checked = skipShortTracks,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(
+                            uncheckedColor = MaterialTheme.colorScheme.onSurface,
+                            checkedColor = MaterialTheme.colorScheme.onSurface,
+                            checkmarkColor = MaterialTheme.colorScheme.surface
+                        )
+                    )
                     Spacer(Modifier.width(12.dp))
-                    Text("Skip tracks under 5 seconds", fontSize = 14.sp)
+                    Text("Skip tracks under 5 seconds", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
                 }
+                SoundprintMenuDivider()
+                SoundprintMenuItem("Browse device & Google Drive", SoundprintIcons.FileMusic, onClick = onChooseFiles)
+                SoundprintMenuItem("Choose one audio file", SoundprintIcons.Music2, onClick = onChooseSingle)
+                SoundprintMenuItem("Scan a music folder", SoundprintIcons.FolderOpen, onClick = onChooseFolder)
+                SoundprintMenuItem("Import from link", SoundprintIcons.Link, onClick = onImportLink)
+                SoundprintMenuItem("Find all music on device", SoundprintIcons.RefreshCw, onClick = onRescan)
             }
         }
     )

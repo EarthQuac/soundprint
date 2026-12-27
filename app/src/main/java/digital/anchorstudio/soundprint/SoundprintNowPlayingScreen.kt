@@ -123,6 +123,7 @@ fun SoundprintNowPlayingScreen(
     val queueStore = remember(context) { PlaybackQueueStore(context) }
     var shuffleContextKey by remember { mutableStateOf(queueStore.shuffleContextKey()) }
     var trackId by remember { mutableStateOf(controller?.currentMediaItem?.mediaId.orEmpty()) }
+    var sessionTitle by remember(controller) { mutableStateOf(controller?.mediaMetadata?.title?.toString()) }
     var title by remember(trackId) { mutableStateOf("") }
     var artist by remember(trackId) { mutableStateOf("") }
     var album by remember(trackId) { mutableStateOf("") }
@@ -266,11 +267,16 @@ fun SoundprintNowPlayingScreen(
     val artworkRevision by library.artworkRevision.collectAsState()
     val metadataRevision by library.metadataRevision.collectAsState()
     var metadataReady by remember(trackId) { mutableStateOf(false) }
-    LaunchedEffect(trackId, artworkRevision, metadataRevision) {
-        val loaded = withContext(Dispatchers.IO) { library.ensureArtwork(trackId) ?: library.song(trackId) }
+    var libraryTrack by remember(trackId) { mutableStateOf<MusicTrack?>(null) }
+    LaunchedEffect(trackId, metadataRevision, controller) {
+        val id = trackId
+        if (id.isBlank()) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) { library.song(id) }
+        if (id != trackId) return@LaunchedEffect
+        libraryTrack = loaded
         if (loaded != null) {
             title = loaded.title; artist = loaded.artist; album = loaded.album; genre = loaded.genre; year = loaded.year
-            artwork = loaded.artworkUri
+            if (artwork == null) artwork = loaded.artworkUri
             duration = max(duration, loaded.durationMs)
         } else {
             val metadata = controller?.currentMediaItem?.takeIf { it.mediaId == trackId }?.mediaMetadata
@@ -279,6 +285,14 @@ fun SoundprintNowPlayingScreen(
             album = metadata?.albumTitle?.toString().orEmpty()
         }
         metadataReady = true
+    }
+    // Cover recovery may wait for the decoder or publish another artwork revision.
+    // It must never cancel the title load or reset edited metadata.
+    LaunchedEffect(trackId, artworkRevision, metadataRevision) {
+        val id = trackId
+        if (id.isBlank()) return@LaunchedEffect
+        val cover = library.ensureArtwork(id)
+        if (trackId == id && cover != null) artwork = cover.artworkUri
     }
 
     var discStyle by remember { mutableStateOf(runCatching { PlayerDiscStyle.valueOf(playerPrefs.getString("disc-style", "VINYL") ?: "VINYL") }.getOrDefault(PlayerDiscStyle.VINYL)) }
@@ -310,6 +324,7 @@ fun SoundprintNowPlayingScreen(
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 playing = player.isPlaying
+                sessionTitle = player.mediaMetadata.title?.toString()
                 val mediaId = player.currentMediaItem?.mediaId.orEmpty()
                 if (mediaId != trackId || events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
                     trackId = mediaId
@@ -604,10 +619,10 @@ fun SoundprintNowPlayingScreen(
     val animatedProgress by animateFloatAsState(progress, tween(90, easing = LinearEasing), label = "player-progress")
     var favorite by remember { mutableStateOf(false) }
     LaunchedEffect(trackId) { favorite = withContext(Dispatchers.IO) { library.isFavorite(trackId) } }
-    val track = produceState<MusicTrack?>(null, trackId, title, artist, album, genre, artwork, duration, artworkRevision, metadataRevision) {
-        val loaded = withContext(Dispatchers.IO) { library.ensureArtwork(trackId) ?: library.song(trackId) }
-        value = loaded?.copy(title = title, artist = artist, album = album, genre = genre, year = year, artworkUri = artwork ?: loaded.artworkUri, durationMs = duration)
-    }.value
+    val track = libraryTrack?.copy(
+        title = title, artist = artist, album = album, genre = genre, year = year,
+        artworkUri = artwork, durationMs = duration
+    )
     val upcomingQueueCount = (queueIds.size - currentIndex - 1).coerceAtLeast(0)
     // The inline preview only renders five rows. Keep its database/artwork work bounded;
     // the full queue dialog loads rows lazily as they enter the viewport.
@@ -759,7 +774,14 @@ fun SoundprintNowPlayingScreen(
                 Spacer(Modifier.height(22.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(title.ifBlank { "Nothing playing" }, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val item = controller?.currentMediaItem
+                        val displayTitle = playbackTitle(
+                            item != null || trackId.isNotBlank(),
+                            title.takeIf { item == null || item.mediaId == trackId },
+                            item?.mediaMetadata?.title,
+                            sessionTitle
+                        )
+                        Text(displayTitle, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("$artist · $album", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { track?.let { editTrack = it } }) { SoundprintIcon(SoundprintIcons.Pencil, "Edit song info", tint = MaterialTheme.colorScheme.onSurfaceVariant) }

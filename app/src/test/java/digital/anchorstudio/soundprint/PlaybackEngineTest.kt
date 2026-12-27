@@ -19,6 +19,14 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PlaybackEngineTest {
+    @Test fun activeItemNeverDisplaysIdleTitleWhileArtworkOrTagsLoad() {
+        assertEquals("Song", playbackTitle(true, null, "Song", null))
+        assertEquals("Edited", playbackTitle(true, "Edited", "Song", "Session"))
+        assertEquals("Session", playbackTitle(true, " ", null, "Session"))
+        assertEquals("Unknown title", playbackTitle(true, null, "", null))
+        assertEquals("Nothing playing", playbackTitle(false, "Old", "Old", "Old"))
+    }
+
     private lateinit var context: Context
 
     @Before fun setUp() {

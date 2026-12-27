@@ -62,6 +62,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
             "The CLAP2 model has not been prepared."
         }
         val waveform = ClapPcmDecoder(app).decodeCenterWindow(track)
+        requireClapSignal(waveform)
         onInferenceStart()
         return withContext(Dispatchers.Default) {
             val session = audioSession ?: error("The CLAP2 audio model is not loaded.")
@@ -148,6 +149,11 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
     private companion object {
         const val MAX_WINDOW_SAMPLES = 640_000
     }
+}
+
+// Do not persist a model-generated mood or embedding for digital silence.
+internal fun requireClapSignal(waveform: FloatArray) {
+    require(waveform.any { it.isFinite() && it != 0f }) { "The sampled audio is silent." }
 }
 
 /** Converts raw cosine matches to the persisted [0,1] profile scale without top-K truncation. */

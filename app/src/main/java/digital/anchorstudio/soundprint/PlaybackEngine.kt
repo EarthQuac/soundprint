@@ -248,6 +248,14 @@ class PlaybackQueueStore(context: Context) {
     }
 }
 
+internal fun playbackTitle(hasItem: Boolean, libraryTitle: String?, itemTitle: CharSequence?, sessionTitle: CharSequence?): String {
+    if (!hasItem) return "Nothing playing"
+    return libraryTitle?.takeIf(String::isNotBlank)
+        ?: itemTitle?.toString()?.takeIf(String::isNotBlank)
+        ?: sessionTitle?.toString()?.takeIf(String::isNotBlank)
+        ?: "Unknown title"
+}
+
 internal fun canPublishCatalogueArtwork(uri: String?, verifiedPro: Boolean): Boolean =
     uri?.startsWith("android.resource://") != true || verifiedPro
 
