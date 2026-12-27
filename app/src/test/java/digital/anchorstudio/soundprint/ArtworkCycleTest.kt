@@ -6,6 +6,14 @@ import org.junit.Test
 import kotlin.random.Random
 
 class ArtworkCycleTest {
+    @Test fun offerWaitsForImportedSongsAndRespectsTheUsersChoice() {
+        assertEquals(false, shouldOfferCustomArtwork(0, false, false, false))
+        assertEquals(false, shouldOfferCustomArtwork(3, true, false, false))
+        assertEquals(true, shouldOfferCustomArtwork(3, false, false, false))
+        assertEquals(false, shouldOfferCustomArtwork(3, false, true, false))
+        assertEquals(false, shouldOfferCustomArtwork(3, false, false, true))
+    }
+
     @Test fun cyclesThroughAll300BeforeReusingAndNeverRepeatsAtBoundary() {
         val catalogue = (1..300).map { "art_$it" }
         var remaining = emptyList<String>()

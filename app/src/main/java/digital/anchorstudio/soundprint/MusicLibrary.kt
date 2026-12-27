@@ -2347,18 +2347,17 @@ class MusicLibraryRepository(context:Context) {
             app.getSharedPreferences("soundprint_native_preferences",Context.MODE_PRIVATE)
                 .getBoolean("custom_artwork_enabled",false)
 
-    suspend fun setCustomArtworkEnabled(enabled:Boolean):Int = withContext(Dispatchers.IO) {
-        if (enabled && !isProArtworkEntitled()) {
-            app.getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
-                .edit().putBoolean("custom_artwork_enabled", false).apply()
-            return@withContext 0
-        }
+    suspend fun setCustomArtworkEnabled(enabled:Boolean, onBatchChanged: () -> Unit = {}):Int = withContext(Dispatchers.IO) {
+        // A delayed job must never clear the user's choice during account verification.
+        if (enabled && !isProArtworkEntitled()) return@withContext 0
         var changed = 0
         forEachArtworkTrack { track ->
-            if (!enabled) {
-                // Proven auto-covers alone may be hidden. Legacy bundled covers may be manual.
-                if (db.hideGeneratedArtwork(track)) changed++
-            } else if (applyArtworkFor(track)) changed++
+            // Refresh visible songs while a large library is still being processed.
+            val updated = if (enabled) applyArtworkFor(track) else db.hideGeneratedArtwork(track)
+            if (updated) {
+                changed++
+                if (changed == 1 || changed % SoundprintLimits.BATCH_SIZE == 0) onBatchChanged()
+            }
         }
         changed
     }

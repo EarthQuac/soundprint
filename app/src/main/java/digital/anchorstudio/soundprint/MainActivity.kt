@@ -288,7 +288,9 @@ internal enum class HomeLibraryState {
     }
 }
 
-private data class PendingArtworkImport(val enqueue: (Boolean) -> Unit)
+internal fun shouldOfferCustomArtwork(
+    trackCount: Int, importing: Boolean, enabled: Boolean, answered: Boolean
+): Boolean = trackCount > 0 && !importing && !enabled && !answered
 
 class MainActivity : ComponentActivity() {
     private fun cleanupRetiredAudioSeparationData() {
@@ -453,19 +455,30 @@ class MainActivity : ComponentActivity() {
                     importUiProgress = null
                 }
             }
-            var pendingArtworkImport by remember { mutableStateOf<PendingArtworkImport?>(null) }
             var homeProAccount by remember { mutableStateOf<String?>(null) }
             var customArtworkOfferOpen by remember(homeProAccount) { mutableStateOf(false) }
             var linkImportDialogOpen by remember { mutableStateOf(false) }
-            LaunchedEffect(homeProAccount, libraryTrackCount, pendingArtworkImport) {
+            var artworkImportRevision by remember { mutableIntStateOf(0) }
+            fun artworkImportCompleted(added: Int) {
+                if (added <= 0 || preferences.getBoolean("custom_artwork_enabled", false)) return
+                val userId = SoundprintProAccess.currentUserId() ?: return
+                if (!SoundprintProGate.hasVerifiedProAccess()) return
+                preferences.edit().remove("custom_artwork_offer_seen_$userId").apply()
+                artworkImportRevision++
+            }
+            fun dismissArtworkOffer() {
+                homeProAccount?.let { preferences.edit().putBoolean("custom_artwork_offer_seen_$it", true).apply() }
+                customArtworkOfferOpen = false
+            }
+            val importingMusic = importUiProgress?.finished == false
+            LaunchedEffect(homeProAccount, libraryTrackCount, importingMusic, artworkImportRevision) {
                 val userId = homeProAccount ?: return@LaunchedEffect
-                if (pendingArtworkImport == null && libraryTrackCount > 0 &&
-                    userId == SoundprintProAccess.currentUserId() && SoundprintProGate.hasVerifiedProAccess() &&
-                    !preferences.getBoolean("custom_artwork_enabled", false) &&
-                    !preferences.getBoolean("custom_artwork_offer_seen_$userId", false)
-                ) {
-                    customArtworkOfferOpen = true
-                }
+                customArtworkOfferOpen = userId == SoundprintProAccess.currentUserId() &&
+                    SoundprintProGate.hasVerifiedProAccess() && shouldOfferCustomArtwork(
+                        libraryTrackCount, importingMusic,
+                        preferences.getBoolean("custom_artwork_enabled", false),
+                        preferences.getBoolean("custom_artwork_offer_seen_$userId", false)
+                    )
             }
             // Heal songs left without a cover by an interrupted Custom artwork change.
             LaunchedEffect(proEntitlementLoaded, proEntitled, libraryTrackCount) {
@@ -501,6 +514,7 @@ class MainActivity : ComponentActivity() {
                     val skipShortTracks = SoundprintImportPreferences.skipShortTracks(applicationContext)
                     val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio(skipShortTracks) }
                     val savedScan = withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources(skipShortTracks) }
+                    artworkImportCompleted(deviceScan.imported + savedScan.imported)
                     if (deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated > 0) {
                         withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
                     }
@@ -552,6 +566,7 @@ class MainActivity : ComponentActivity() {
                     watchedFolderPendingUris = remaining
                     preferences.edit().putStringSet("watched_folder_pending_uris", remaining.toSet()).apply()
                 }
+                artworkImportCompleted(imported)
                 if (imported > 0 || updated > 0) {
                     withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
                 }
@@ -574,26 +589,6 @@ class MainActivity : ComponentActivity() {
                     SoundprintMusicImportQueue.enqueueUrl(applicationContext, url, allowed)
                 }
             }
-            fun finishArtworkImportChoice(pending: PendingArtworkImport, useArtwork: Boolean) {
-                val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
-                if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                pendingArtworkImport = null
-                scope.launch {
-                    val artworkReady = if (allowed) {
-                        runCatching {
-                            withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
-                        }.onFailure {
-                            SoundprintNotificationCenter.error(
-                                "Artwork couldn't be enabled",
-                                it.message ?: "Your music will still be imported without generated artwork."
-                            )
-                        }.isSuccess
-                    } else false
-                    // Enable and persist artwork generation before the worker starts. Enqueueing
-                    // first races the worker against the preference write and can miss artwork.
-                    pending.enqueue(artworkReady)
-                }
-            }
             fun requestArtworkImport(enqueue: (Boolean) -> Unit) {
                 // Logged-out imports never show an artwork upsell or enable generated covers.
                 if (!SoundprintProAccess.hasSession()) {
@@ -612,12 +607,8 @@ class MainActivity : ComponentActivity() {
                             return@launch
                         }
                         SoundprintProGate.updateEntitlement(status)
-                        if (status.hasPro && homeProAccount != null && homeProAccount == status.accountId) {
-                            pendingArtworkImport = PendingArtworkImport(enqueue)
-                        } else {
-                            // An import from another screen must not wait for a Home dialog.
-                            enqueue(status.hasPro && preferences.getBoolean("custom_artwork_enabled", false))
-                        }
+                        // Import immediately. Home offers missing covers after songs are indexed.
+                        enqueue(status.hasPro && preferences.getBoolean("custom_artwork_enabled", false))
                     } else {
                         // Offline or the server is unreachable: keep the last verified state and the
                         // user's saved Custom artwork choice instead of revoking anything.
@@ -715,6 +706,9 @@ class MainActivity : ComponentActivity() {
                                 val latest = workInfos.last()
                                 val seenBefore = preferences.getString("last_handled_import_work", null) == latest.id.toString()
                                 if (!seenBefore) preferences.edit().putString("last_handled_import_work", latest.id.toString()).apply()
+                                if (!seenBefore && latest.state == WorkInfo.State.SUCCEEDED) {
+                                    artworkImportCompleted(latest.outputData.getInt("imported", 0))
+                                }
                                 // A tapped import has a persistent results card on Songs.
                                 if (latest.id == openedResultWorkId) {
                                     refreshLibraryState()
@@ -1182,21 +1176,12 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                val showArtworkOffer = customArtworkOfferOpen && pendingArtworkImport == null
-                LaunchedEffect(homeProAccount, showArtworkOffer, pendingArtworkImport) {
-                    val account = homeProAccount
-                    if (account != null && (showArtworkOffer || pendingArtworkImport != null)) {
-                        preferences.edit().putBoolean("custom_artwork_offer_seen_$account", true).apply()
-                    } else if (account == null) {
-                        pendingArtworkImport?.let { finishArtworkImportChoice(it, false) }
-                    }
-                }
-                if (showArtworkOffer) SoundprintTab(
+                if (customArtworkOfferOpen && homeProAccount != null && !importingMusic) SoundprintTab(
                     title = "Custom artwork is now available",
                     subtitle = "Your Pro artwork tools are ready",
                     icon = SoundprintIcons.Image,
                     context = SoundprintTabContext.SETTINGS,
-                    onDismissRequest = { customArtworkOfferOpen = false },
+                    onDismissRequest = { dismissArtworkOffer() },
                     content = {
                         Text(
                             "Your Pro account includes Soundprint artwork for songs without embedded covers. Enable it for your existing library? Original audio files and embedded covers stay untouched.",
@@ -1208,15 +1193,15 @@ class MainActivity : ComponentActivity() {
                     actions = listOf(
                         SoundprintTabAction(
                             "Maybe later",
-                            onClick = { customArtworkOfferOpen = false }
+                            onClick = { dismissArtworkOffer() }
                         ),
                         SoundprintTabAction(
                             "Enable artwork",
                             style = SoundprintTabActionStyle.PRIMARY,
                             icon = SoundprintIcons.Image,
                             onClick = {
-                                customArtworkOfferOpen = false
                                 if (homeProAccount == SoundprintProAccess.currentUserId() && SoundprintProGate.hasVerifiedProAccess()) {
+                                    dismissArtworkOffer()
                                     preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
                                     scope.launch {
                                         val changed = withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
@@ -1229,30 +1214,6 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                 )
-                if (homeProAccount != null) pendingArtworkImport?.let { pending ->
-                    SoundprintTab(
-                        title = "A little more cover.",
-                        subtitle = "Add Soundprint artwork to songs missing a cover?",
-                        icon = SoundprintIcons.Image,
-                        context = SoundprintTabContext.LIBRARY,
-                        onDismissRequest = { finishArtworkImportChoice(pending, false) },
-                        content = {
-                            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-                                SoundprintIcon(SoundprintIcons.Image, null, Modifier.size(42.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
-                            Text(
-                                "Your library can have a little more personality. Soundprint can add artwork to tracks that don't have a cover yet.",
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        actions = listOf(
-                            SoundprintTabAction("Not now", { finishArtworkImportChoice(pending, false) }, SoundprintTabActionStyle.SECONDARY),
-                            SoundprintTabAction("Add artwork", { finishArtworkImportChoice(pending, true) }, SoundprintTabActionStyle.PRIMARY)
-                        )
-                    )
-                }
                 }
                 }
             }
@@ -1824,9 +1785,9 @@ private fun SoundprintApp(
                     accountOpen -> "account"
                     else -> "tab-$selectedTab"
                 }
-                val homeAccount = proStatus.accountId.takeIf {
+                val homeAccount = SoundprintProGate.cachedAccountId?.takeIf {
                     activeScreen == "tab-0" && resultRequest == null && !addMusicDialogOpen &&
-                        !SoundprintRediscoveryHomeState.mixOpen.value && proStatus.hasPro && proEntitled &&
+                        !SoundprintRediscoveryHomeState.mixOpen.value && proEntitled &&
                         it == SoundprintProAccess.currentUserId() && SoundprintProAccess.hasSession()
                 }
                 DisposableEffect(homeAccount) {

@@ -831,7 +831,7 @@ class MusicLibraryManager(context:Context) {
     // and serialize mutations so switching Custom artwork off and on cannot interleave.
     suspend fun setCustomArtworkEnabled(enabled:Boolean):Int =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val changed = artworkChangeMutex.withLock { repository.setCustomArtworkEnabled(enabled) }
+            val changed = artworkChangeMutex.withLock { repository.setCustomArtworkEnabled(enabled, ::notifyArtworkChanged) }
             artworkRevisionState.value=artworkRevisionState.value+1
             changed
         }
