@@ -26,7 +26,7 @@ android {
         applicationId = "com.anchorstudios.soundprint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
+        versionCode = 8
         versionName = "0.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "CLAP_MODEL_SHA256", "\"$clapModelSha256\"")
@@ -77,8 +77,8 @@ android {
     assetPacks += listOf(":clapmodels")
 
     sourceSets {
-        // Standalone debug APKs (Appetize/device testing) include a local fallback.
-        // Play releases receive these same files only through the on-demand asset pack.
+        // Standalone debug APKs (Appetize/device testing) carry the same model in the base APK.
+        // Play releases receive these same files only through the install-time asset pack.
         getByName("debug").assets.srcDir(rootProject.file("clapmodels/src/main/assets"))
     }
 
@@ -122,7 +122,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
-    implementation("com.google.android.play:asset-delivery:2.3.0")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")

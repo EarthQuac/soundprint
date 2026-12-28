@@ -114,18 +114,7 @@ fun SoundprintNowPlayingMoodSection(
     var showSongStatuses by remember { mutableStateOf(false) }
 
     val entitled = SoundprintProGate.hasPro
-    var moduleReady by remember(scanner) { mutableStateOf<Boolean?>(null) }
-    val checkingModule = scan.running && scan.step == ClapScanStep.MODEL
-    LaunchedEffect(scanner, expanded, checkingModule, scan.running, scan.stage == "Error", scan.modelDownloadRequired, entitled) {
-        if ((!expanded && selectedMood == null) || !entitled) return@LaunchedEffect
-        moduleReady = when {
-            checkingModule -> moduleReady?.takeIf { it && !scan.downloadingModel }
-            scan.modelDownloadRequired || (scan.stage == "Error" && scan.step == ClapScanStep.MODEL) -> false
-            else -> scanner.validatedModelInstalled()
-        }
-    }
-    val usable = entitled && moduleReady == true && !scan.downloadingModel && !scan.modelDownloadRequired
-
+    // Saved matches need no ONNX session. The shared worker prepares it only for new audio.
     LaunchedEffect(scanner) {
         scanner.refreshSummary()
         corrections = scanner.moodCorrections()
@@ -135,8 +124,8 @@ fun SoundprintNowPlayingMoodSection(
     // library-sized map of every profile. These are the same current CLAP2 profiles used by Discover.
     val revision by library.metadataRevision.collectAsState()
     LaunchedEffect(library, scanner, selectedMood?.id, musicRecommendationsEnabled, revision,
-        scan.running, scan.lastScanAt, scan.moodRevision, expanded, usable) {
-        if (!usable || !musicRecommendationsEnabled || (!expanded && selectedMood == null)) return@LaunchedEffect
+        scan.running, scan.lastScanAt, scan.moodRevision, expanded, entitled) {
+        if (!entitled || !musicRecommendationsEnabled || (!expanded && selectedMood == null)) return@LaunchedEffect
         val selectedMoodId = selectedMood?.clapMoodId
         do {
             val snapshot = withContext(Dispatchers.IO) {
@@ -197,24 +186,23 @@ fun SoundprintNowPlayingMoodSection(
             expanded = false
             selectedMood = null
             requestScan = false
-            moduleReady = null
         }
     }
 
     // The library summary can finish after a tap. Consume the request only once,
     // so later progress, failures and explicit pauses cannot restart the worker.
-    LaunchedEffect(requestScan, usable, scan.pending, scan.total, scan.running, scan.ready) {
-        if (!requestScan || !usable) return@LaunchedEffect
+    LaunchedEffect(requestScan, entitled, scan.pending, scan.total, scan.running, scan.ready) {
+        if (!requestScan || !entitled) return@LaunchedEffect
         if (scan.running || scan.ready || scan.total > 0) {
             requestScan = false
-            if (!scan.running && scan.pending > 0) scanner.startScan()
+            if (!scan.running && scan.pending > 0 && !scanner.isPausedByUser()) scanner.startScan()
         }
     }
 
     // Selecting a mood replaces the upcoming queue instead of silently leaving
     // tracks from the previously selected mood mixed in. The current song stays put.
-    LaunchedEffect(musicRecommendationsEnabled, selectedMood?.id, recommendationIds, usable, loadedMoodId) {
-        if (usable && musicRecommendationsEnabled && selectedMood != null && loadedMoodId == selectedMood?.id) {
+    LaunchedEffect(musicRecommendationsEnabled, selectedMood?.id, recommendationIds, entitled, loadedMoodId) {
+        if (entitled && musicRecommendationsEnabled && selectedMood != null && loadedMoodId == selectedMood?.id) {
             // The player service can still be connecting when a mood is tapped.
             // Wait for its MediaController instead of dropping the first queue update.
             var attempts = 0
@@ -228,12 +216,11 @@ fun SoundprintNowPlayingMoodSection(
         }
     }
 
-    LaunchedEffect(selectedMood?.id, loadedMoodId, recommendationIds, scan.pending, scan.running, scan.step, scan.modelDownloadRequired, scan.failed) {
+    LaunchedEffect(selectedMood?.id, loadedMoodId, recommendationIds, scan.pending, scan.running, scan.step, scan.failed) {
         val mood = selectedMood ?: return@LaunchedEffect
         val unanalysed = scan.pending
         moodStatus = when {
             loadedMoodId != mood.id -> "Checking saved matches…"
-            scan.modelDownloadRequired -> null
             recommendations.isNotEmpty() && scan.analysing && unanalysed > 0 ->
                 "Found " + recommendations.size + " matching songs. Added " + queueRecommendations.size + " upcoming songs; checking " + unanalysed + " unscanned songs for more matches."
             recommendations.isNotEmpty() ->
@@ -289,20 +276,11 @@ fun SoundprintNowPlayingMoodSection(
                     .background(MaterialTheme.colorScheme.surface)
                     
                     .padding(16.dp)
-            ) moodPanel@{
+            ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Find by mood", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.weight(1f))
                     CadenceMoodGlyph("brain", MaterialTheme.colorScheme.primary, Modifier.size(20.dp))
-                }
-
-                if (!usable) {
-                    if (scan.running || moduleReady == false) {
-                        ClapScanProgress(scanner, scan, discover = true, moduleRequired = true)
-                    } else {
-                        Text("Checking mood module…", fontSize = 12.sp)
-                    }
-                    return@moodPanel
                 }
 
                 Row(

@@ -29,26 +29,18 @@ internal fun ClapScanProgress(
     scanner: ClapLibraryScanner,
     state: ClapLibraryScanState,
     discover: Boolean = false,
-    autoStarting: Boolean = false,
-    moduleRequired: Boolean = false
+    autoStarting: Boolean = false
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    if (moduleRequired && !state.running) {
-        if (state.stage == "Error") Text(state.message, color = colors.error, fontSize = 12.sp)
-        TextButton(onClick = { scanner.startScan(allowModelDownload = true, moduleOnly = true) }) {
-            Text(if (state.stage == "Error") "Retry mood module download" else "Download mood module")
-        }
-        return
-    }
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
         else Manifest.permission.READ_EXTERNAL_STORAGE
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scanner.startScan(scanDevice = true)
         else SoundprintNotificationCenter.warning("Music access needed", "Allow music access or add files from your library.")
     }
-    val needsDevice = !state.modelDownloadRequired && (state.total == 0 && state.stage != "Error" ||
-        state.scanDevice && (state.canResume || state.stage == "Error"))
+    val needsDevice = (state.total == 0 && state.stage != "Error") ||
+        (state.scanDevice && (state.canResume || state.stage == "Error"))
     val current = state.visibleStep
     val error = state.stage == "Error" || state.stage == "Retry needed"
     Column(
@@ -109,10 +101,6 @@ internal fun ClapScanProgress(
         }
         val detail = when {
             autoStarting -> "Checking saved profiles…"
-            state.modelDownloadRequired -> {
-                val size = state.modelDownloadBytes?.let { " (${(it + 999_999) / 1_000_000} MB)" }.orEmpty()
-                "Download CLAP2 once$size. Analysis runs offline."
-            }
             state.running && state.currentTitle.isNotBlank() -> state.currentTitle
             state.ready && state.lastScanAt > 0L -> "Last scanned " +
                 android.text.format.DateUtils.getRelativeTimeSpanString(state.lastScanAt)
@@ -132,7 +120,7 @@ internal fun ClapScanProgress(
                     needsDevice && ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED ->
                         launcher.launch(permission)
                     needsDevice -> scanner.startScan(scanDevice = true)
-                    state.ready || (state.stage == "Paused" && !state.canResume && !state.modelDownloadRequired) ->
+                    state.ready || (state.stage == "Paused" && !state.canResume) ->
                         scanner.startScan()
                     else -> scanner.continueScan()
                 }
@@ -140,7 +128,6 @@ internal fun ClapScanProgress(
         ) {
             Text(when {
                 state.running -> "Pause"
-                state.modelDownloadRequired -> "Download and continue"
                 state.canResume -> "Resume"
                 needsDevice -> "Scan device"
                 state.ready -> "Rescan"

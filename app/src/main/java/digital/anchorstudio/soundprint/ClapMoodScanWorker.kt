@@ -21,13 +21,10 @@ import kotlin.coroutines.coroutineContext
 
 internal object ClapMoodScanWork {
     const val WORK_NAME = "soundprint_clap_mood_scan"
-    const val INPUT_MODULE_ONLY = "module_only"
     const val INPUT_SCAN_DEVICE = "scan_device"
     const val PROGRESS_STEP = "scan_step"
     const val PROGRESS_LIBRARY_PERCENT = "library_percent"
     const val INPUT_RETRY_FAILED_ONLY = "retry_failed_only"
-    const val INPUT_ALLOW_MODEL_DOWNLOAD = "allow_model_download"
-    const val OUTPUT_MODEL_REQUIRED = "model_download_required"
 
     const val PROGRESS_STAGE = "stage"
     const val PROGRESS_MESSAGE = "message"
@@ -39,11 +36,12 @@ internal object ClapMoodScanWork {
     const val PROGRESS_PENDING = "pending"
     const val PROGRESS_MODEL_PERCENT = "model_percent"
     const val PROGRESS_RUNNING = "running"
-    const val PROGRESS_DOWNLOADING_MODEL = "downloading_model"
-    const val PROGRESS_MODEL_REQUIRED = "model_download_required"
-    const val PROGRESS_MODEL_DOWNLOAD_BYTES = "model_download_bytes"
     const val PROGRESS_LAST_COMPLETED_TRACK_ID = "last_completed_track_id"
     const val PROGRESS_SCAN_STARTED_AT = "scan_started_at"
+
+    // Pre-install-time workers persisted this key on every report, including failed transfers.
+    fun isLegacyModelStep(data: Data): Boolean =
+        data.getString(PROGRESS_STEP) == ClapScanStep.MODEL.name && "model_download_required" in data.keyValueMap
 
     fun progressData(state: ClapLibraryScanState): Data = workDataOf(
         PROGRESS_STEP to state.step.name,
@@ -60,9 +58,6 @@ internal object ClapMoodScanWork {
         PROGRESS_PENDING to state.pending,
         PROGRESS_MODEL_PERCENT to state.modelPercent,
         PROGRESS_RUNNING to state.running,
-        PROGRESS_DOWNLOADING_MODEL to state.downloadingModel,
-        PROGRESS_MODEL_REQUIRED to state.modelDownloadRequired,
-        PROGRESS_MODEL_DOWNLOAD_BYTES to (state.modelDownloadBytes ?: -1L),
         PROGRESS_LAST_COMPLETED_TRACK_ID to state.lastCompletedTrackId,
         PROGRESS_SCAN_STARTED_AT to state.scanStartedAt
     )
@@ -138,7 +133,7 @@ internal class ClapMoodScanNotifications(context: Context) {
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle(when (state.step) {
-                ClapScanStep.MODEL -> "Preparing mood module"
+                ClapScanStep.MODEL -> "Preparing offline model"
                 ClapScanStep.ANALYSIS -> "Scanning your music"
                 else -> "Preparing your library"
             })
@@ -183,6 +178,10 @@ class ClapMoodScanWorker(
     parameters: WorkerParameters
 ) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
+        // A queued pre-upgrade player download must never become a library scan.
+        if (inputData.getBoolean("module_only", false)) {
+            return Result.success(ClapMoodScanWork.progressData(ClapLibraryScanState()))
+        }
         if (ClapMoodScanLifecycle.isPaused(applicationContext)) {
             return Result.success(
                 ClapMoodScanWork.progressData(
@@ -206,7 +205,7 @@ class ClapMoodScanWorker(
             scanner.state.collect { state ->
                 if (isStopped || ClapMoodScanLifecycle.isPaused(applicationContext)) return@collect
                 setProgress(ClapMoodScanWork.progressData(state))
-                if (!isStopped && (state.running || state.downloadingModel)) {
+                if (!isStopped && state.running) {
                     setForeground(notifications.foregroundInfo(state))
                 }
             }
@@ -215,17 +214,12 @@ class ClapMoodScanWorker(
         val telemetrySpan = SoundprintTelemetry.startSpan("clap.analyze")
         return try {
             scanner.startScanInProcess(
-                moduleOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_MODULE_ONLY, false),
                 scanDevice = inputData.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, false),
-                retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
-                allowModelDownload = inputData.getBoolean(ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD, false)
+                retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false)
             )
             scanner.awaitScanCompletion()
             val state = scanner.state.value
-            val output = Data.Builder()
-                .putAll(ClapMoodScanWork.progressData(state))
-                .putBoolean(ClapMoodScanWork.OUTPUT_MODEL_REQUIRED, state.modelDownloadRequired)
-                .build()
+            val output = ClapMoodScanWork.progressData(state)
             if (state.scanStartedAt > 0L && state.stage !in setOf("Paused", "New music")) {
                 if (state.stage == "Error") notifications.failed(state.message, id.toString())
                 else notifications.complete(state, id.toString())

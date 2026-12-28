@@ -5,7 +5,7 @@ plugins {
 assetPack {
     packName.set("clapmodels")
     dynamicDelivery {
-        deliveryType.set("on-demand")
+        deliveryType.set("install-time")
     }
 }
 

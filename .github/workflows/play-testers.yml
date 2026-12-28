@@ -2,7 +2,7 @@ name: SoundPrint Play tester AAB
 
 on:
   workflow_dispatch:
-  # Bootstrap the first build only. Subsequent builds use Run workflow on main.
+  # Build the install-time migration once. Subsequent builds use Run workflow on main.
   push:
     branches: [main]
     paths: [.github/workflows/play-testers.yml]
@@ -15,7 +15,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.before == '2db1fe1dcd0a7e2b1f20bdf139337524aa90ee1b')
+       github.event.before == 'd6adca76910165418583b29a0458e840b4dac579')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -32,7 +32,7 @@ jobs:
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Test and build minified release with on-demand assets
+      - name: Test and build minified release with install-time assets
         run: ./gradlew --no-daemon --stacktrace testReleaseUnitTest bundleRelease
 
       - name: Sign with the persistent SoundPrint upload key
@@ -65,16 +65,48 @@ jobs:
           echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar' | sha256sum -c -
           java -jar bundletool.jar validate --bundle=SoundPrint.aab
           java -jar bundletool.jar dump manifest --bundle=SoundPrint.aab > "$RUNNER_TEMP/manifest.xml"
-          python3 - "$RUNNER_TEMP/manifest.xml" <<'PY'
+          java -jar bundletool.jar dump manifest --bundle=SoundPrint.aab --module=clapmodels > "$RUNNER_TEMP/pack.xml"
+          python3 - "$RUNNER_TEMP/manifest.xml" "$RUNNER_TEMP/pack.xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
           android = '{http://schemas.android.com/apk/res/android}'
           if root.get('package') != 'com.anchorstudios.soundprint' or root.find('application').get(android+'debuggable', 'false') != 'false':
               sys.exit('Unexpected application ID or debuggable app')
+          dist = '{http://schemas.android.com/apk/distribution}'
+          pack = ET.parse(sys.argv[2]).getroot()
+          delivery = pack.find(f'{dist}module/{dist}delivery')
+          if pack.get('split') != 'clapmodels' or delivery is None or [item.tag for item in delivery] != [dist+'install-time']:
+              sys.exit('CLAP2 must be installed with the app')
           print('Play package', root.get('package'), 'version', root.attrib[android+'versionName'], 'code', root.attrib[android+'versionCode'])
           PY
           unzip -p SoundPrint.aab clapmodels/assets/clap2_audio_int8.onnx | sha256sum -c <(echo "$(cat clapmodels/model.sha256)  -")
           sha256sum SoundPrint.aab
+
+      - name: Check the ARM64 first install and estimate its download size
+        shell: bash
+        run: |
+          set -euo pipefail
+          spec="$RUNNER_TEMP/arm64.json"
+          apks="$RUNNER_TEMP/arm64.apks"
+          echo '{"supportedAbis":["arm64-v8a"],"supportedLocales":["en"],"screenDensity":420,"sdkVersion":35}' > "$spec"
+          java -jar bundletool.jar build-apks --bundle=SoundPrint.aab --output="$apks" --device-spec="$spec"
+          java -jar bundletool.jar get-size total --apks="$apks" --device-spec="$spec"
+          python3 - "$apks" <<'PY'
+          import hashlib, io, pathlib, sys, zipfile
+          expected = pathlib.Path('clapmodels/model.sha256').read_text().strip()
+          models = []
+          with zipfile.ZipFile(sys.argv[1]) as apks:
+              for path in apks.namelist():
+                  if not path.endswith('.apk'):
+                      continue
+                  with zipfile.ZipFile(io.BytesIO(apks.read(path))) as apk:
+                      for entry in apk.infolist():
+                          if entry.filename == 'assets/clap2_audio_int8.onnx':
+                              models.append(hashlib.sha256(apk.read(entry)).hexdigest())
+                              print(path, 'CLAP2 bytes', entry.file_size, 'mappable', entry.compress_type == zipfile.ZIP_STORED)
+          if models != [expected]:
+              sys.exit('Expected exactly one verified CLAP2 asset in the installed APKs')
+          PY
 
       - uses: actions/upload-artifact@v4
         with:
@@ -82,3 +114,47 @@ jobs:
           path: SoundPrint.aab
           if-no-files-found: error
           retention-days: 14
+
+  offline-scan:
+    name: Scan new audio in airplane mode
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.before == 'd6adca76910165418583b29a0458e840b4dac579')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the standalone test app and instrumentation
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
+      - name: Verify offline Android asset loading, native inference and cached scoring
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chown "$(id -u)" /dev/kvm
+          echo no | avdmanager create avd -n offline -k "system-images;android-34;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd offline -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" || true' EXIT
+          timeout 300 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done' || { tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell settings get global airplane_mode_on | grep -q 1
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w -e class digital.anchorstudio.soundprint.ClapOfflineModelTest \
+            com.anchorstudios.soundprint.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/offline-test.log"
+          grep -Fq 'OK (1 test)' "$RUNNER_TEMP/offline-test.log"

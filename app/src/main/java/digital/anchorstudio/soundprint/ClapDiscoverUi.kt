@@ -91,7 +91,6 @@ class ClapLibraryScanner(
 ) : AutoCloseable {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val modelManager = ClapModelManager(app)
     private val preferences = app.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
     // Cancelled WorkInfo loses its progress after process death. Only a real run writes this.
     private val mutableState = MutableStateFlow(ClapLibraryScanState(
@@ -179,20 +178,10 @@ class ClapLibraryScanner(
             }
             ensureActive()
             val state = mutableState.value
-            val needsModel = state.modelDownloadRequired &&
-                (if (state.retryFailedOnly) summary.failed else summary.requested) > 0
-            if (needsModel && SoundprintListeningPreferences.backgroundActivityEnabled(app) &&
-                !state.running && !isPausedByUser() && modelManager.isInstalled() &&
-                SoundprintProGate.hasVerifiedProAccess()) {
-                ensureActive()
-                startScan(retryFailedOnly = state.retryFailedOnly)
-                return@launch
-            }
             if (!state.running) mutableState.compareAndSet(state, state.copy(
                 stage = if (summary.requested > 0 && isPausedByUser() && state.stage != "Error") "Paused" else state.stage,
                 completed = summary.done, total = summary.total, failed = summary.failed,
-                pending = if (state.retryFailedOnly && state.modelDownloadRequired) summary.failed else summary.requested,
-                modelDownloadRequired = needsModel,
+                pending = summary.requested,
                 lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                 failureMessages = page,
                 lastScanAt = preferences.getLong("last_scan_at", 0L)
@@ -213,12 +202,13 @@ class ClapLibraryScanner(
                 if (active != null && isPausedByUser()) {
                     WorkManager.getInstance(app).cancelWorkById(active.id)
                     mutableState.value = mutableState.value.copy(
-                        running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
+                        running = false, currentTitle = "", currentTrackId = null,
                         stage = "Paused",
                         message = "Scan paused. Completed profiles are saved and will be reused when you resume."
                     )
                 } else if (active != null) {
-                    val data = active.progress
+                    val data = active.progress.takeUnless(ClapMoodScanWork::isLegacyModelStep)
+                        ?: androidx.work.Data.EMPTY
                     val stage = data.getString(ClapMoodScanWork.PROGRESS_STAGE)
                         ?: if (active.state == WorkInfo.State.ENQUEUED) "Queued" else "Preparing"
                     mutableState.value = mutableState.value.copy(
@@ -226,15 +216,7 @@ class ClapLibraryScanner(
                         step = restoreStep(data),
                         scanDevice = data.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, ClapMoodScanWork.INPUT_SCAN_DEVICE in active.tags),
                         retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in active.tags,
-                        downloadApproved = ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD in active.tags,
                         libraryPercent = data.getInt(ClapMoodScanWork.PROGRESS_LIBRARY_PERCENT, -1).takeIf { it >= 0 },
-                        downloadingModel = data.getBoolean(
-                            ClapMoodScanWork.PROGRESS_DOWNLOADING_MODEL,
-                            stage == "Downloading offline model"
-                        ),
-                        modelDownloadRequired = data.getBoolean(ClapMoodScanWork.PROGRESS_MODEL_REQUIRED, false),
-                        modelDownloadBytes = data.getLong(ClapMoodScanWork.PROGRESS_MODEL_DOWNLOAD_BYTES, -1L)
-                            .takeIf { it > 0L },
                         modelPercent = data.getInt(ClapMoodScanWork.PROGRESS_MODEL_PERCENT, -1),
                         scanStartedAt = data.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, 0L),
                         completed = data.getInt(ClapMoodScanWork.PROGRESS_COMPLETED, mutableState.value.completed),
@@ -251,13 +233,21 @@ class ClapLibraryScanner(
                 } else if (workInfos.isNotEmpty()) {
                     val latest = workInfos.last()
                     val output = latest.outputData
+                    // Ignore old consent prompts and Play transfer errors without emitting a result.
+                    if (ClapMoodScanWork.isLegacyModelStep(output)) {
+                        mutableState.value = mutableState.value.copy(
+                            running = false, step = ClapScanStep.LIBRARY, stage = "", message = "",
+                            currentTrackId = null, currentTitle = "", modelPercent = -1,
+                            scanStartedAt = 0L, retryFailedOnly = false, scanDevice = false
+                        )
+                        refreshSummary()
+                        return@collect
+                    }
                     val terminal = mutableState.value.copy(
                         step = restoreStep(output),
-                        downloadApproved = ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD in latest.tags,
                         retryFailedOnly = output.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
                         scanDevice = output.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, false),
-                        modelDownloadBytes = output.getLong(ClapMoodScanWork.PROGRESS_MODEL_DOWNLOAD_BYTES, -1L).takeIf { it > 0 },
-                        modelDownloadRequired = false, libraryPercent = null,
+                        libraryPercent = null,
                         total = output.getInt(ClapMoodScanWork.PROGRESS_TOTAL, mutableState.value.total),
                         completed = output.getInt(ClapMoodScanWork.PROGRESS_COMPLETED, mutableState.value.completed),
                         failed = output.getInt(ClapMoodScanWork.PROGRESS_FAILED, mutableState.value.failed),
@@ -267,8 +257,6 @@ class ClapLibraryScanner(
                         WorkInfo.State.SUCCEEDED -> {
                             mutableState.value = terminal.copy(
                                 running = false,
-                                downloadingModel = false,
-                                modelDownloadRequired = output.getBoolean(ClapMoodScanWork.OUTPUT_MODEL_REQUIRED, false),
                                 scanStartedAt = output.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, 0L)),
                                 currentTitle = "",
                                 currentTrackId = null,
@@ -282,7 +270,7 @@ class ClapLibraryScanner(
                         }
                         WorkInfo.State.FAILED -> {
                             mutableState.value = terminal.copy(
-                                running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
+                                running = false, currentTitle = "", currentTrackId = null,
                                 scanStartedAt = output.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, mutableState.value.scanStartedAt)),
                                 stage = "Error",
                                 message = output.getString("error") ?: "The background mood scan could not finish."
@@ -291,9 +279,8 @@ class ClapLibraryScanner(
                         }
                         WorkInfo.State.CANCELLED -> mutableState.value = mutableState.value.copy(
                             retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in latest.tags,
-                            downloadApproved = ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD in latest.tags,
                             scanDevice = ClapMoodScanWork.INPUT_SCAN_DEVICE in latest.tags && mutableState.value.step == ClapScanStep.LIBRARY,
-                            running = false, downloadingModel = false, currentTitle = "", currentTrackId = null,
+                            running = false, currentTitle = "", currentTrackId = null,
                             scanStartedAt = latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, mutableState.value.scanStartedAt),
                             stage = "Paused",
                             message = "Scan paused. Completed profiles are saved and will be reused next time."
@@ -353,30 +340,28 @@ class ClapLibraryScanner(
 
     @Synchronized
     fun startScan(
-        retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false,
-        scanDevice: Boolean = false, moduleOnly: Boolean = false
+        retryFailedOnly: Boolean = false,
+        scanDevice: Boolean = false
     ) {
         if (state.value.running || !SoundprintProGate.require("Discover music for your mood")) return
         val wasPaused = isPausedByUser()
         ClapMoodScanLifecycle.resume(app)
-        enqueueScan(retryFailedOnly, allowModelDownload, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice, moduleOnly)
+        enqueueScan(retryFailedOnly, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice)
     }
 
     /** Automatic triggers must never override a user's explicit pause. */
     @Synchronized
     fun startScanAutomatically() {
         if (!SoundprintListeningPreferences.backgroundActivityEnabled(app) ||
-            isPausedByUser() || state.value.running || state.value.modelDownloadRequired ||
+            isPausedByUser() || state.value.running ||
             state.value.stage == "Error" || !SoundprintProGate.hasVerifiedProAccess()) return
-        enqueueScan(retryFailedOnly = false, allowModelDownload = false, policy = ExistingWorkPolicy.KEEP)
+        enqueueScan(retryFailedOnly = false, policy = ExistingWorkPolicy.KEEP)
     }
 
     private fun enqueueScan(
         retryFailedOnly: Boolean,
-        allowModelDownload: Boolean,
         policy: ExistingWorkPolicy,
-        scanDevice: Boolean = false,
-        moduleOnly: Boolean = false
+        scanDevice: Boolean = false
     ) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
             mutableState.value = mutableState.value.copy(stage = "Error", message = "Music recommendations are disabled in Settings.")
@@ -385,22 +370,19 @@ class ClapLibraryScanner(
         summaryJob?.cancel()
         val request = OneTimeWorkRequestBuilder<ClapMoodScanWorker>()
             .setInputData(workDataOf(
-                ClapMoodScanWork.INPUT_MODULE_ONLY to moduleOnly,
                 ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY to retryFailedOnly,
-                ClapMoodScanWork.INPUT_SCAN_DEVICE to scanDevice,
-                ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD to allowModelDownload
+                ClapMoodScanWork.INPUT_SCAN_DEVICE to scanDevice
             ))
             .apply {
                 if (retryFailedOnly) addTag(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY)
                 if (scanDevice) addTag(ClapMoodScanWork.INPUT_SCAN_DEVICE)
-                if (allowModelDownload) addTag(ClapMoodScanWork.INPUT_ALLOW_MODEL_DOWNLOAD)
             }
             .addTag(ClapMoodScanWork.WORK_NAME)
             .build()
         mutableState.value = mutableState.value.copy(
             running = true, step = ClapScanStep.LIBRARY, retryFailedOnly = retryFailedOnly,
-            scanDevice = scanDevice, modelDownloadRequired = false, scanStartedAt = 0L,
-            downloadApproved = allowModelDownload, modelPercent = -1, libraryPercent = null,
+            scanDevice = scanDevice, scanStartedAt = 0L,
+            modelPercent = -1, libraryPercent = null,
             stage = "Queued", message = "Checking local music…"
         )
         val queued = mutableState.value
@@ -418,8 +400,8 @@ class ClapLibraryScanner(
 
     @Synchronized
     internal fun startScanInProcess(
-        retryFailedOnly: Boolean = false, allowModelDownload: Boolean = false,
-        scanDevice: Boolean = false, moduleOnly: Boolean = false
+        retryFailedOnly: Boolean = false,
+        scanDevice: Boolean = false
     ) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
             mutableState.value = mutableState.value.copy(stage = "Error", message = "Music recommendations are disabled in Settings.")
@@ -462,23 +444,11 @@ class ClapLibraryScanner(
                 var failed = plan.failed
                 val total = plan.total
                 var errors = failures.page(0)
-                val localModel = plan.needsAudio && (BuildConfig.DEBUG || modelManager.isInstalled())
-                val transfer = if (plan.needsAudio && !localModel && !allowModelDownload) {
-                    mutableState.value = state.value.copy(
-                        step = ClapScanStep.MODEL, stage = "Preparing", message = "Checking Google Play…",
-                        completed = done, total = total, failed = failed, pending = pending
-                    )
-                    modelManager.downloadState()
-                } else null
-                val action = clapScanAction(
-                    total, pending, plan.needsAudio,
-                    localModel || modelManager.inProgress(transfer) || (transfer != null && modelManager.isInstalled()),
-                    allowModelDownload, moduleOnly
-                )
+                val action = clapScanAction(total, pending, plan.needsAudio)
                 if (action == ClapScanAction.EMPTY || action == ClapScanAction.FINISHED) {
                     preferences.edit().remove("unfinished_scan_started_at").apply()
                     mutableState.value = mutableState.value.copy(
-                        running = false, downloadingModel = false, modelDownloadRequired = false,
+                        running = false,
                         completed = done, total = total, failed = failed, pending = 0,
                         failureMessages = errors, currentTitle = "", currentTrackId = null,
                         scanStartedAt = 0L,
@@ -494,59 +464,35 @@ class ClapLibraryScanner(
                     return@launch
                 }
 
-                // Cached audio vectors can be reclassified against updated vibe descriptions
-                // without downloading the ONNX model or decoding the source audio again.
-                mutableState.value = state.value.copy(
-                    step = ClapScanStep.MODEL, stage = "Preparing", message = "Checking the offline model…",
-                    completed = done, total = total, failed = failed, pending = pending
-                )
-                if (action == ClapScanAction.CONSENT) {
-                    val downloadBytes = transfer?.totalBytesToDownload()?.takeIf { it > 0 }
-                    mutableState.value = mutableState.value.copy(
-                        running = false, downloadingModel = false, modelDownloadRequired = true,
-                        modelDownloadBytes = downloadBytes,
-                        completed = done, total = total, failed = failed, pending = pending,
-                        failureMessages = errors, currentTitle = "", currentTrackId = null,
-                        stage = "Model download required",
-                        message = "Download the one-time CLAP2 model pack to analyse new audio. Cached songs can be reclassified offline."
-                    )
-                    return@launch
-                }
-
+                // Reclassification uses only the bundled text vectors and saved audio embeddings.
+                val preparing = action == ClapScanAction.PREPARE
                 mutableState.value = ClapLibraryScanState(
-                    step = ClapScanStep.MODEL, retryFailedOnly = retryFailedOnly,
+                    step = if (preparing) ClapScanStep.MODEL else ClapScanStep.ANALYSIS,
+                    retryFailedOnly = retryFailedOnly,
                     running = true, completed = done, total = total, failed = failed,
                     lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                     lastScanAt = preferences.getLong("last_scan_at", 0L),
                     pending = pending, failureMessages = errors,
-                    scanStartedAt = if (moduleOnly) 0L else System.currentTimeMillis(),
-                    stage = "Preparing", message = "Preparing offline music intelligence…"
+                    scanStartedAt = System.currentTimeMillis(),
+                    stage = if (preparing) "Preparing offline model" else "Refreshing vibe matches",
+                    message = if (preparing) "Checking the included CLAP2 model…" else "Using saved audio embeddings."
                 )
-                if (!moduleOnly) preferences.edit().putLong("unfinished_scan_started_at", state.value.scanStartedAt).apply()
+                preferences.edit().putLong("unfinished_scan_started_at", state.value.scanStartedAt).apply()
                 val activeEngine = ClapOnnxEngine(app)
                 engine = activeEngine
-                if (action == ClapScanAction.PREPARE) {
+                if (preparing) {
                     activeEngine.prepare { progress ->
                         mutableState.value = mutableState.value.copy(
-                            downloadingModel = progress.phase == "Downloading offline model",
                             modelPercent = progress.percent, stage = progress.phase,
                             message = when (progress.phase) {
-                                "Downloading offline model" -> "Downloading CLAP2 from Google Play"
-                                "Initializing offline model" -> "Setting up CLAP2 · ${progress.downloadedBytes} of ${progress.totalBytes}"
+                                "Initializing offline model" -> "Setting up CLAP2 · ${progress.completed} of ${progress.total}"
                                 else -> "Preparing CLAP2 for offline analysis"
                             }
                         )
                     }
                 }
-                if (moduleOnly) {
-                    mutableState.value = state.value.copy(
-                        running = false, downloadingModel = false, stage = "Module ready",
-                        message = "Choose a mood to find matches."
-                    )
-                    return@launch
-                }
                 mutableState.value = mutableState.value.copy(
-                    step = ClapScanStep.ANALYSIS, downloadingModel = false, stage = "Scanning your library",
+                    step = ClapScanStep.ANALYSIS, stage = "Scanning your library",
                     modelPercent = 100,
                     message = if (!plan.needsAudio) "Refreshing vibe matches from cached audio embeddings."
                     else "CLAP is analysing new audio on this device."
@@ -629,7 +575,7 @@ class ClapLibraryScanner(
                 failed = finalPlan.failed
                 errors = failures.page(0)
                 mutableState.value = mutableState.value.copy(
-                    running = false, downloadingModel = false, completed = done,
+                    running = false, completed = done,
                     total = finalPlan.total, failed = failed, pending = finalPlan.requested,
                     failureMessages = errors, currentTitle = "", currentTrackId = null,
                     lastScanAt = markScanned(),
@@ -642,15 +588,15 @@ class ClapLibraryScanner(
                 )
             } catch (cancel: CancellationException) {
                 mutableState.value = mutableState.value.copy(
-                    running = false, downloadingModel = false, modelDownloadRequired = false, currentTitle = "", currentTrackId = null,
+                    running = false, currentTitle = "", currentTrackId = null,
                     stage = "Paused",
                     message = "Scan paused. Completed profiles are saved and will be reused next time."
                 )
                 throw cancel
             } catch (error: Exception) {
-                if (!moduleOnly) preferences.edit().remove("unfinished_scan_started_at").apply()
+                preferences.edit().remove("unfinished_scan_started_at").apply()
                 mutableState.value = mutableState.value.copy(
-                    running = false, downloadingModel = false, modelDownloadRequired = false, currentTitle = "", currentTrackId = null,
+                    running = false, currentTitle = "", currentTrackId = null,
                     stage = "Error",
                     message = error.message ?: "CLAP could not be prepared on this device."
                 )
@@ -692,7 +638,6 @@ class ClapLibraryScanner(
         WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME)
         mutableState.value = mutableState.value.copy(
             running = false,
-            downloadingModel = false,
             currentTitle = "",
             currentTrackId = null,
             stage = "Paused",
@@ -716,21 +661,8 @@ class ClapLibraryScanner(
         val current = state.value
         startScan(
             retryFailedOnly = current.retryOnContinue,
-            allowModelDownload = current.modelDownloadRequired || current.downloadApproved,
             scanDevice = current.scanDevice
         )
-    }
-
-    fun modelInstalled(): Boolean = modelManager.isInstalled()
-
-    internal suspend fun validatedModelInstalled(): Boolean = withContext(Dispatchers.IO) {
-        try {
-            modelManager.installedFiles() != null
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            false
-        }
     }
 
     fun moodCorrections(): Map<String,String> = runCatching {

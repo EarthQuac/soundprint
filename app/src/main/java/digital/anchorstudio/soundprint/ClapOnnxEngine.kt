@@ -25,36 +25,44 @@ data class ClapAnalysisResult(val scores: Map<String, Float>, val embedding: Flo
 /** Runs the CLAP2 audio-only encoder and ranks its embedding against bundled mood vectors. */
 class ClapOnnxEngine(context: Context) : AutoCloseable {
     private val app = context.applicationContext
-    private val environment = OrtEnvironment.getEnvironment()
+    private val environment by lazy { OrtEnvironment.getEnvironment() }
     private var audioSession: OrtSession? = null
     private val vibeCatalog by lazy { ClapVibeCatalog(app) }
     private val moodEmbeddings: Map<SoundprintMood, FloatArray> get() = vibeCatalog.byMood
     private val modelManager = ClapModelManager(app)
 
-    suspend fun prepare(onProgress: (ClapModelInstallProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
-        val file = modelManager.install(onProgress).audioModel
-        // ONNX has no fractional progress callback. Count actual completed setup steps.
-        fun initializing(completed: Long) = onProgress(
-            ClapModelInstallProgress(file.name, completed, 3L, phase = "Initializing offline model")
-        )
-        initializing(0)
-        val embeddings = moodEmbeddings
-        initializing(1)
+    suspend fun prepare(onProgress: (ClapModelProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
+        val jobContext = coroutineContext
+        fun report(progress: ClapModelProgress) {
+            jobContext.ensureActive()
+            onProgress(progress)
+        }
+        fun initializing(completed: Long) = report(ClapModelProgress("Initializing offline model", completed, 3L))
         val session = OrtSession.SessionOptions().use { options ->
             options.setIntraOpNumThreads(2)
-            environment.createSession(file.absolutePath, options)
-        }
-        try {
-            initializing(2)
-            validateModelContract(session, embeddings)
-            coroutineContext.ensureActive()
-        } catch (error: Exception) {
-            session.close()
-            throw error
+            fun initialize(create: () -> OrtSession): OrtSession {
+                initializing(0)
+                val embeddings = moodEmbeddings
+                initializing(1)
+                val candidate = create()
+                try {
+                    initializing(2)
+                    validateModelContract(candidate, embeddings)
+                    initializing(3)
+                    return candidate
+                } catch (error: Exception) {
+                    candidate.close()
+                    throw error
+                }
+            }
+            modelManager.withVerifiedModel(
+                progress = ::report,
+                fromBuffer = { buffer -> initialize { environment.createSession(buffer, options) } },
+                fromFile = { file -> initialize { environment.createSession(file.absolutePath, options) } }
+            )
         }
         audioSession?.close()
         audioSession = session
-        initializing(3)
     }
 
     suspend fun analyse(track: MusicTrack, onInferenceStart: () -> Unit = {}): ClapAnalysisResult {
