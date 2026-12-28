@@ -15,7 +15,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.before == 'd6adca76910165418583b29a0458e840b4dac579')
+       github.event.before == 'c887d984203cd35480da50d45fb8507207951be3')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -120,7 +120,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.before == 'd6adca76910165418583b29a0458e840b4dac579')
+       github.event.before == 'c887d984203cd35480da50d45fb8507207951be3')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -137,24 +137,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the standalone test app and instrumentation
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-34;google_apis;x86_64"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
           ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
+      - name: Enable KVM for the emulator
+        run: sudo chown "$(id -u)" /dev/kvm
       - name: Verify offline Android asset loading, native inference and cached scoring
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo chown "$(id -u)" /dev/kvm
-          echo no | avdmanager create avd -n offline -k "system-images;android-34;google_apis;x86_64"
-          "$ANDROID_HOME/emulator/emulator" -avd offline -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          emulator_pid=$!
-          trap 'kill "$emulator_pid" || true' EXIT
-          timeout 300 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done' || { tail -80 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          adb shell cmd connectivity airplane-mode enable
-          adb shell svc wifi disable
-          adb shell svc data disable
-          adb shell settings get global airplane_mode_on | grep -q 1
-          adb install app/build/outputs/apk/debug/app-debug.apk
-          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell am instrument -w -e class digital.anchorstudio.soundprint.ClapOfflineModelTest \
-            com.anchorstudios.soundprint.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/offline-test.log"
-          grep -Fq 'OK (1 test)' "$RUNNER_TEMP/offline-test.log"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: bash scripts/ci/check_clap_offline.sh
