@@ -329,6 +329,10 @@ class MusicLibraryDatabase(context: Context) :
         put("source_uri",t.sourceUri); put("is_available",if(t.isAvailable) 1 else 0)
     }
 
+    // Re-scanning a saved source must never hide an existing library entry.
+    internal fun shouldSkipImport(track: MusicTrack, cutoffSeconds: Int): Boolean =
+        isShortTrack(track.durationMs, cutoffSeconds) && findByUri(track.uri) == null
+
     fun findByUri(uri:String):MusicTrack? =
         readableDatabase.rawQuery("SELECT * FROM tracks WHERE uri=?",arrayOf(uri)).use { if(it.moveToFirst()) it.toMusicTrack() else null }
     fun findById(id:String):MusicTrack? =
@@ -1440,7 +1444,7 @@ class MusicLibraryRepository(context:Context) {
     suspend fun importTree(
         treeUri:Uri,
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
-        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         if (!hasPersistedReadPermission(treeUri)) {
@@ -1449,7 +1453,7 @@ class MusicLibraryRepository(context:Context) {
         val root=DocumentFile.fromTreeUri(app,treeUri) ?: throw IllegalArgumentException("Android could not open the selected folder.")
         if(!hasPersistedReadPermission(treeUri)) throw SecurityException("Folder permission is not persisted. Re-select the folder to grant access.")
         if(!root.canRead()) throw SecurityException("Soundprint cannot read this folder. Re-select it to grant access.")
-        scanRoot(root,treeUri.toString(),onProgress,useCustomArtwork,skipShortTracks)
+        scanRoot(root,treeUri.toString(),onProgress,useCustomArtwork,cutoffSeconds)
     }
 
     /**
@@ -1469,6 +1473,7 @@ class MusicLibraryRepository(context:Context) {
         val audioFiles = mutableListOf<DocumentFile>()
         val errors = MusicScanErrors()
         var scannedDirectories = 0
+        val cutoffSeconds = SoundprintImportPreferences.importCutoffSeconds(app)
         val discoveredUris = mutableListOf<String>()
         var traversalLimitReached = false
         while (directories.isNotEmpty() && !traversalLimitReached) {
@@ -1518,6 +1523,9 @@ class MusicLibraryRepository(context:Context) {
             if (existing != null) {
                 db.recordTrackSource(existing.id, treeUri.toString(), fileUri, null, true)
                 skipped++
+            } else if (cutoffSeconds > 0 && isShortTrack(watchedDurationMs(file.uri), cutoffSeconds)) {
+                // Avoid repeatedly hashing and re-queuing ignored clips on every watch pass.
+                skipped++
             } else {
                 // Folder access can expose a different SAF URI for audio already imported
                 // through MediaStore or another picker. Compare the actual file hash so
@@ -1555,6 +1563,7 @@ class MusicLibraryRepository(context:Context) {
     suspend fun importDiscoveredWatchedFolderFiles(
         treeUri: Uri,
         fileUris: List<Uri>,
+        cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
         onProgress: (LibraryScanProgress) -> Unit = {}
     ): LibraryScanResult = withContext(Dispatchers.IO) {
         val root = DocumentFile.fromTreeUri(app, treeUri)
@@ -1590,6 +1599,8 @@ class MusicLibraryRepository(context:Context) {
                         // different provider URI. Associate this folder source with the
                         // existing track instead of creating a second library entry.
                         db.recordTrackSource(canonical, treeUri.toString(), track.uri, null, true)
+                        skipped++
+                    } else if (db.shouldSkipImport(track, cutoffSeconds)) {
                         skipped++
                     } else if (upsertImportedTrack(track)) imported++ else updated++
                 }
@@ -1711,15 +1722,15 @@ class MusicLibraryRepository(context:Context) {
     suspend fun importFiles(
         fileUris:List<Uri>,
         useCustomArtwork:Boolean = isCustomArtworkEnabled(),
-        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
         onProgress:(LibraryScanProgress)->Unit={}
-    ):LibraryScanResult = importQueuedFiles(fileUris, useCustomArtwork, null, skipShortTracks, onProgress)
+    ):LibraryScanResult = importQueuedFiles(fileUris, useCustomArtwork, null, cutoffSeconds, onProgress)
 
     internal suspend fun importQueuedFiles(
         fileUris: List<Uri>,
         useCustomArtwork: Boolean,
         checkpointDir: java.io.File?,
-        skipShortTracks: Boolean,
+        cutoffSeconds: Int,
         onProgress: (LibraryScanProgress) -> Unit
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val errors = MusicScanErrors()
@@ -1764,7 +1775,7 @@ class MusicLibraryRepository(context:Context) {
                                 currentTitle = track.title
                                 dbLock.withLock {
                                     coroutineContext.ensureActive()
-                                    if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) {
+                                    if (db.shouldSkipImport(track, cutoffSeconds)) {
                                         aSkipped.incrementAndGet()
                                         return@withLock
                                     }
@@ -1860,7 +1871,7 @@ class MusicLibraryRepository(context:Context) {
     }
 
     suspend fun rescanSavedFolders(
-        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val total=MutableScanResult()
@@ -1873,7 +1884,7 @@ class MusicLibraryRepository(context:Context) {
                     db.markSourceMissing(source.uri);total.unavailable++
                     val message="Folder is unavailable or its permission was revoked."
                     total.errors+=LibraryScanError(source.uri,message);db.recordScanError(source.uri,null,message)
-                } else total.add(scanRoot(root,source.uri,onProgress,skipShortTracks=skipShortTracks))
+                } else total.add(scanRoot(root,source.uri,onProgress,cutoffSeconds=cutoffSeconds))
             } catch(cancel:CancellationException) { throw cancel }
             catch(error:Exception) {
                 val message=error.message ?: "Folder scan failed."
@@ -1884,7 +1895,7 @@ class MusicLibraryRepository(context:Context) {
     }
 
     suspend fun rescanSavedFiles(
-        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val errors=MusicScanErrors();var visited=0;var imported=0;var updated=0;var unavailable=0;var skipped=0
@@ -1900,7 +1911,7 @@ class MusicLibraryRepository(context:Context) {
                 if(file==null || !file.exists() || !file.canRead()) { db.markSourceMissing(rawUri);unavailable++ }
                 else {
                     val track=readMetadata(file,rawUri)
-                    if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) skipped++
+                    if (db.shouldSkipImport(track, cutoffSeconds)) skipped++
                     else {
                         val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
                         if(upsertImportedTrack(track.copy(duplicateOf=canonical))) imported++ else updated++
@@ -1918,7 +1929,7 @@ class MusicLibraryRepository(context:Context) {
 
     /** Scan the device-wide MediaStore audio collection after Android grants audio access. */
     suspend fun scanDeviceAudio(
-        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val permission = if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -1962,7 +1973,7 @@ class MusicLibraryRepository(context:Context) {
                         skipped++
                     } else {
                         val track = readMetadata(file, collection.toString())
-                        if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) skipped++
+                        if (db.shouldSkipImport(track, cutoffSeconds)) skipped++
                         else {
                             val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
                             if (upsertImportedTrack(track.copy(duplicateOf = canonical))) imported++ else updated++
@@ -1993,10 +2004,10 @@ class MusicLibraryRepository(context:Context) {
     }
 
     suspend fun rescanAllSavedSources(
-        skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app),
+        cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult {
-        val folders=rescanSavedFolders(skipShortTracks,onProgress);val files=rescanSavedFiles(skipShortTracks,onProgress)
+        val folders=rescanSavedFolders(cutoffSeconds,onProgress);val files=rescanSavedFiles(cutoffSeconds,onProgress)
         return MutableScanResult().apply { add(folders); add(files) }.result()
     }
 
@@ -2004,7 +2015,7 @@ class MusicLibraryRepository(context:Context) {
         uri.scheme == "content" && (uri.authority == android.provider.MediaStore.AUTHORITY ||
             app.contentResolver.persistedUriPermissions.any { it.uri==uri && it.isReadPermission })
 
-    private suspend fun scanRoot(root:DocumentFile,sourceUri:String,onProgress:(LibraryScanProgress)->Unit,useCustomArtwork:Boolean = isCustomArtworkEnabled(),skipShortTracks:Boolean = SoundprintImportPreferences.skipShortTracks(app)):LibraryScanResult = folderScanLock.withLock {
+    private suspend fun scanRoot(root:DocumentFile,sourceUri:String,onProgress:(LibraryScanProgress)->Unit,useCustomArtwork:Boolean = isCustomArtworkEnabled(),cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app)):LibraryScanResult = folderScanLock.withLock {
         val scanId=UUID.randomUUID().toString()
         val errors = MusicScanErrors()
         var skipped=0
@@ -2122,7 +2133,7 @@ class MusicLibraryRepository(context:Context) {
                                 val track=decodeMetadata(child,sourceUri,existing)
                                 currentTitle=track.title
                                 dbLock.withLock {
-                                    if (skipShortTracks && shouldSkipShortImport(true, db.findByUri(track.uri) != null, track.durationMs)) {
+                                    if (db.shouldSkipImport(track, cutoffSeconds)) {
                                         aSkipped.incrementAndGet()
                                     } else {
                                         val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
@@ -2216,6 +2227,9 @@ class MusicLibraryRepository(context:Context) {
             for(index in 0 until extractor.trackCount) {
                 val format=extractor.getTrackFormat(index)
                 if(format.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")) {
+                    if (duration <= 0L && format.containsKey(MediaFormat.KEY_DURATION)) {
+                        duration = format.getLong(MediaFormat.KEY_DURATION) / 1_000L
+                    }
                     encoding=format.getString(MediaFormat.KEY_MIME).orEmpty()
                     if(format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) sampleRate=format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     if(format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) channels=format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
@@ -2250,6 +2264,21 @@ class MusicLibraryRepository(context:Context) {
             encoding=encoding,discNumber=discNumber.coerceAtLeast(0),contentHash=hash,sourceUri=sourceUri ?: old?.sourceUri,isAvailable=true,
             fileName=file.name.orEmpty()
         )
+    }
+
+    private suspend fun watchedDurationMs(uri: Uri): Long = SoundprintLimits.withDecoder {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(app, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // Full metadata decoding checks the duration again before insertion.
+            0L
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     private suspend fun hashContent(uri:Uri):String? {

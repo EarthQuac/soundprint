@@ -511,9 +511,9 @@ class MainActivity : ComponentActivity() {
             suspend fun scanDeviceAndSavedMusic() = SoundprintTelemetry.recordSuspend("library.import") {
                 libraryStatus = "Scanning music on this device…"
                 try {
-                    val skipShortTracks = SoundprintImportPreferences.skipShortTracks(applicationContext)
-                    val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio(skipShortTracks) }
-                    val savedScan = withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources(skipShortTracks) }
+                    val cutoffSeconds = SoundprintImportPreferences.importCutoffSeconds(applicationContext)
+                    val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio(cutoffSeconds) }
+                    val savedScan = withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources(cutoffSeconds) }
                     artworkImportCompleted(deviceScan.imported + savedScan.imported)
                     if (deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated > 0) {
                         withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
@@ -548,10 +548,11 @@ class MainActivity : ComponentActivity() {
                 var imported = 0
                 var updated = 0
                 val succeeded = mutableSetOf<String>()
+                val cutoffSeconds = SoundprintImportPreferences.importCutoffSeconds(applicationContext)
                 for (batch in pending.asSequence().chunked(SoundprintLimits.BATCH_SIZE)) {
                     if (watchedFolderUri != watchedTreeUri.toString()) break
                     val scan = withContext(Dispatchers.IO) {
-                        libraryRepository.importDiscoveredWatchedFolderFiles(watchedTreeUri, batch.map { Uri.parse(it) })
+                        libraryRepository.importDiscoveredWatchedFolderFiles(watchedTreeUri, batch.map { Uri.parse(it) }, cutoffSeconds)
                     }
                     val failedUris = scan.errors.mapNotNull { it.uri }.toSet()
                     // An unattributed failure must not silently discard pending selections.
@@ -3882,7 +3883,6 @@ private fun SettingsScreen(
         artworkPreferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { artworkPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    var ignoreShortTracks by remember { mutableStateOf(playbackPrefs.getBoolean("ignore_short_tracks", false)) }
     var clearDialog by remember { mutableStateOf(false) }
     var historyDialog by remember { mutableStateOf(false) }
     var pendingRemoveSource by remember { mutableStateOf<MusicLibrarySource?>(null) }
@@ -3939,7 +3939,7 @@ private fun SettingsScreen(
         Triple("Playback history", "history", "library recently played listening statistics clear"),
         Triple("Backup library", "backup", "library export save json"),
         Triple("Restore backup", "restore", "library import json recover"),
-        Triple("Ignore clips under 30s", "ignore-clips", "library short tracks ringtones notifications"),
+        Triple("Skip short tracks", "ignore-clips", "library ignore clips import playback ringtones notifications seconds 5 10 15 20 25 30"),
         Triple("Clear library", "clear-library", "library remove delete music"),
         Triple("Replay tutorial", "replay-tutorial", "tutorial walkthrough"),
         Triple("Help & Info", "help-info", "about help guide answers"),
@@ -4123,30 +4123,13 @@ private fun SettingsScreen(
                         proFeature = true,
                         controlBelow = true
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(0, 2, 4, 6, 8).forEach { seconds ->
-                                val selected = crossfade == seconds && (seconds == 0 || (SoundprintProGate.isResolved && SoundprintProGate.hasPro))
-                                Box(
-                                    Modifier.width(31.dp).height(30.dp).clip(RoundedCornerShape(9.dp))
-                                        .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                        .clickable {
-                                            if (seconds == 0) {
-                                                crossfade = 0
-                                                playbackPrefs.edit().putInt("crossfade_seconds", 0).apply()
-                                            } else if (SoundprintProGate.require("Gapless playback & crossfade")) {
-                                                crossfade = seconds
-                                                playbackPrefs.edit().putInt("crossfade_seconds", seconds).apply()
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        if (seconds == 0) "Off" else "$seconds s",
-                                        fontSize = 9.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                        SoundprintTimeChoices(
+                            options = listOf(0, 2, 4, 6, 8),
+                            selectedSeconds = if (crossfade == 0 || (SoundprintProGate.isResolved && SoundprintProGate.hasPro)) crossfade else null
+                        ) { seconds ->
+                            if (seconds == 0 || SoundprintProGate.require("Gapless playback & crossfade")) {
+                                crossfade = seconds
+                                playbackPrefs.edit().putInt("crossfade_seconds", seconds).apply()
                             }
                         }
                     }
@@ -4445,7 +4428,7 @@ private fun SettingsScreen(
                     }
                 }
             }
-            if (matches("library custom artwork add music your music rescan folders audio tag editor playback history backup restore ignore clips clear library recycle bin")) {
+            if (matches("library custom artwork add music your music rescan folders audio tag editor playback history backup restore ignore clips skip short tracks seconds import ringtones notifications clear library recycle bin")) {
                 SettingsSection("LIBRARY") {
                     SettingsToggleRow(
                         "Custom artwork",
@@ -4488,9 +4471,13 @@ private fun SettingsScreen(
                     SettingsActionRow("Playback history", "Clear recently played songs, play counts, listening time and streaks", "Clear", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("history"))) { historyDialog = true }
                     SettingsActionRow("Backup library", "Export your library records, playlists, favourites and listening stats", "Backup", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("backup")), onClick = onBackup)
                     SettingsActionRow("Restore backup", "Restore a Soundprint library backup from your device", "Restore", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("restore")), onClick = onRestore)
-                    SettingsToggleRow("Ignore clips under 30s", "Skips ringtones and notification sounds", ignoreShortTracks, modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("ignore-clips"))) {
-                        ignoreShortTracks = it
-                        playbackPrefs.edit().putBoolean("ignore_short_tracks", it).apply()
+                    SettingsValueRow(
+                        "Skip short tracks",
+                        "Skip tracks shorter than this when importing music or building a playback queue.",
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("ignore-clips")),
+                        controlBelow = true
+                    ) {
+                        ShortTrackChoices()
                     }
                     SettingsActionRow("Clear library", "Removes imported tracks, playlists, favourites and listening history; original audio files stay untouched", "Clear", destructive = true, modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("clear-library"))) { clearDialog = true }
                 }

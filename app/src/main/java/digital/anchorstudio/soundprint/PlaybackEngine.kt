@@ -1578,9 +1578,10 @@ class SoundprintPlaybackService : MediaSessionService() {
             return
         }
         if (saved.queueIds.isEmpty()) return
+        val cutoffSeconds = SoundprintImportPreferences.playbackCutoffSeconds(this)
         val availableTracks = availableLibraryTracks.associateBy { it.id }
         val resolved = saved.queueIds.mapIndexedNotNull { oldIndex, id ->
-            availableTracks[id]?.let { oldIndex to it }
+            availableTracks[id]?.takeUnless { isShortTrack(it.durationMs, cutoffSeconds) }?.let { oldIndex to it }
         }
         if (resolved.isEmpty()) {
             queueStore.clear()
@@ -1889,8 +1890,8 @@ class SoundprintPlaybackConnection(
         }
         val presetEntitled = SoundprintProGate.hasPro
         val requestedIndex = startIndex.coerceIn(tracks.indices)
-        val ignoreClips = pausePreferences.getBoolean("ignore_short_tracks", false)
-        val eligible = tracks.withIndex().filter { !ignoreClips || it.value.durationMs >= 30_000L }
+        val cutoffSeconds = SoundprintImportPreferences.playbackCutoffSeconds(appContext)
+        val eligible = tracks.withIndex().filterNot { isShortTrack(it.value.durationMs, cutoffSeconds) }
         if (eligible.isEmpty()) {
             mainHandler.post {
                 if (!closed) onPlayFailed("Every song in this mix is shorter than your current playback limit.")
@@ -2113,8 +2114,8 @@ class SoundprintPlaybackConnection(
     }
 
     private fun enqueueOn(player: MediaController, request: PendingEnqueue) {
-        val ignoreClips = pausePreferences.getBoolean("ignore_short_tracks", false)
-        val eligibleTracks = request.tracks.filter { !ignoreClips || it.durationMs >= 30_000L }
+        val cutoffSeconds = SoundprintImportPreferences.playbackCutoffSeconds(appContext)
+        val eligibleTracks = request.tracks.filterNot { isShortTrack(it.durationMs, cutoffSeconds) }
         if (eligibleTracks.isEmpty()) return
         if (player.mediaItemCount == 0) {
             playTracks(eligibleTracks)
@@ -2139,7 +2140,9 @@ class SoundprintPlaybackConnection(
         }
         for (index in player.mediaItemCount - 1 downTo currentIndex + 1) player.removeMediaItem(index)
         val currentId = player.currentMediaItem?.mediaId
-        val replacementTracks = if (player.shuffleModeEnabled) tracks.distinctBy { it.id }.filterNot { it.id == currentId } else tracks
+        val cutoffSeconds = SoundprintImportPreferences.playbackCutoffSeconds(appContext)
+        val eligible = tracks.filterNot { isShortTrack(it.durationMs, cutoffSeconds) }
+        val replacementTracks = if (player.shuffleModeEnabled) eligible.distinctBy { it.id }.filterNot { it.id == currentId } else eligible
         if (replacementTracks.isNotEmpty()) player.addMediaItems(currentIndex + 1, replacementTracks.map(MusicTrack::toSoundprintMediaItem))
     }
 

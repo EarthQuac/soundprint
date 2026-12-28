@@ -2,6 +2,7 @@ package digital.anchorstudio.soundprint
 
 import android.content.Context
 import android.net.Uri
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,17 +35,43 @@ class MusicImportRecoveryTest {
     }
 
     @Test fun shortTrackChoicePersistsAcrossPreferenceReads() {
-        val prefs = context.getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
-        prefs.edit().remove("skip_short_import_tracks").commit()
+        val settings = SoundprintImportPreferences
+        val prefs = settings.prefs(context)
+        val playback = context.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
+        prefs.edit().remove(settings.CUTOFF_KEY).putBoolean("skip_short_import_tracks", true).commit()
+        playback.edit().putBoolean("ignore_short_tracks", true).commit()
         try {
-            assertFalse(SoundprintImportPreferences.skipShortTracks(context))
-            SoundprintImportPreferences.setSkipShortTracks(context, true)
-            assertTrue(SoundprintImportPreferences.skipShortTracks(context.applicationContext))
-            SoundprintImportPreferences.setSkipShortTracks(context, false)
-            assertFalse(SoundprintImportPreferences.skipShortTracks(context))
+            assertEquals(5, settings.importCutoffSeconds(context))
+            assertEquals(30, settings.playbackCutoffSeconds(context))
+            for (seconds in listOf(15, 25, 0, 5, 10, 20, 30)) {
+                settings.setCutoffSeconds(context, seconds)
+                assertEquals(seconds, settings.importCutoffSeconds(context.applicationContext))
+                assertEquals(seconds, settings.playbackCutoffSeconds(context.applicationContext))
+            }
         } finally {
-            prefs.edit().remove("skip_short_import_tracks").commit()
+            prefs.edit().remove(settings.CUTOFF_KEY).remove("skip_short_import_tracks").commit()
+            playback.edit().remove("ignore_short_tracks").commit()
         }
+    }
+
+    @Test fun pendingRequestsKeepTheirOriginalLimitIncludingLegacyBooleans() {
+        assertEquals(0, JSONObject().importCutoffSeconds())
+        assertEquals(5, JSONObject().put("skipShortTracks", true).importCutoffSeconds())
+        assertEquals(25, JSONObject().put("shortTrackCutoffSeconds", 25).importCutoffSeconds())
+        assertEquals(0, JSONObject().put("shortTrackCutoffSeconds", 60).importCutoffSeconds())
+    }
+
+    @Test fun shortTrackFilterAppliesToNewImportsButPreservesExistingRows() {
+        val clip = MusicTrack(
+            "clip", "content://music/clip", "Clip", "Artist", "Album", "", "",
+            15_000L, 1, 2026, "audio/mpeg", 4096, 10, "Music", null, 20, true, 3, null
+        )
+        assertTrue(db.shouldSkipImport(clip, 25))
+        assertFalse(db.shouldSkipImport(clip, 15))
+        assertFalse(db.shouldSkipImport(clip, 0))
+        assertFalse(db.shouldSkipImport(clip.copy(durationMs = 0L), 25))
+        db.upsert(clip, "old")
+        assertFalse(db.shouldSkipImport(clip, 25))
     }
 
     @Test fun sourcePagesDoNotDropRowsWithIdenticalDisplayNames() {

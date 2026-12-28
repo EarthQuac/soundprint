@@ -73,18 +73,31 @@ internal class SettingsSearchHistory(context: Context) {
 }
 
 
-/** Import choice survives app restarts; an unset choice preserves existing behavior. */
+internal val SHORT_TRACK_SECONDS = listOf(0, 5, 10, 15, 20, 25, 30)
+
+/** Zero disables the filter. Unknown durations are never evidence of a short track. */
+internal fun isShortTrack(durationMs: Long, cutoffSeconds: Int): Boolean =
+    durationMs > 0L && durationMs < cutoffSeconds * 1_000L
+
 internal object SoundprintImportPreferences {
-    private fun prefs(context: Context) =
+    const val CUTOFF_KEY = "short_track_cutoff_seconds"
+
+    fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
 
-    fun skipShortTracks(context: Context): Boolean = prefs(context).getBoolean("skip_short_import_tracks", false)
+    // Preserve each old switch until the user makes a choice in either control.
+    private fun savedCutoff(context: Context): Int? =
+        prefs(context).getInt(CUTOFF_KEY, -1).takeIf { it in SHORT_TRACK_SECONDS }
 
-    fun setSkipShortTracks(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("skip_short_import_tracks", enabled).apply()
+    fun importCutoffSeconds(context: Context): Int = savedCutoff(context)
+        ?: if (prefs(context).getBoolean("skip_short_import_tracks", false)) 5 else 0
+
+    fun playbackCutoffSeconds(context: Context): Int = savedCutoff(context)
+        ?: if (context.applicationContext.getSharedPreferences("soundprint_playback_options", Context.MODE_PRIVATE)
+                .getBoolean("ignore_short_tracks", false)) 30 else 0
+
+    fun setCutoffSeconds(context: Context, seconds: Int) {
+        require(seconds in SHORT_TRACK_SECONDS)
+        prefs(context).edit().putInt(CUTOFF_KEY, seconds).apply()
     }
 }
-
-/** Unknown duration (0) is not evidence of a short track. Never remove existing tracks. */
-internal fun shouldSkipShortImport(enabled: Boolean, alreadyImported: Boolean, durationMs: Long): Boolean =
-    enabled && !alreadyImported && durationMs in 1L until 5_000L

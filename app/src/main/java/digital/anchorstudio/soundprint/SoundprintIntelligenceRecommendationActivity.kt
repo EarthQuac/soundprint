@@ -97,8 +97,8 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
     private fun MixContent(current: Mix) {
         val item = current.item
         val songs = current.songs
-        val ignoreShort = getSharedPreferences("soundprint_playback_options", MODE_PRIVATE).getBoolean("ignore_short_tracks", false)
-        val canPlay = songs.any { !ignoreShort || it.durationMs >= 30_000L }
+        val cutoffSeconds = SoundprintImportPreferences.playbackCutoffSeconds(applicationContext)
+        val canPlay = songs.any { !isShortTrack(it.durationMs, cutoffSeconds) }
         Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
             Text(item.title, Modifier.padding(top = 20.dp, end = 44.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(if (songs.size == 1) "1 matching song" else "${songs.size} matching songs",
