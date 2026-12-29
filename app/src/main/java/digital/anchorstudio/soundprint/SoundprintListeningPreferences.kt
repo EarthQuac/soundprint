@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 
 /**
  * Free, device-local controls for listening history and automatic personalization.
- * Defaults preserve the existing Soundprint experience for current users.
+ * Only a saved opt-in enables recording, learning or cloud transfer.
  */
 internal object SoundprintListeningPreferences {
     private const val PREFS_NAME = "soundprint_listening_preferences"
@@ -25,8 +25,18 @@ internal object SoundprintListeningPreferences {
     fun preferences(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private const val LISTENING_NOTICE_SEEN = "listening_options_notice_v1"
+
+    fun shouldOfferListeningOptions(context: Context): Boolean =
+        !preferences(context).getBoolean(LISTENING_NOTICE_SEEN, false) &&
+            (!historyEnabled(context) || !routineLearningEnabled(context) || !cloudSyncEnabled(context))
+
+    fun dismissListeningOptions(context: Context) {
+        preferences(context).edit().putBoolean(LISTENING_NOTICE_SEEN, true).apply()
+    }
+
     fun historyEnabled(context: Context): Boolean =
-        preferences(context).getBoolean(KEY_HISTORY_ENABLED, true)
+        preferences(context).getBoolean(KEY_HISTORY_ENABLED, false)
 
     fun musicRecommendationsEnabled(context: Context): Boolean =
         preferences(context).getBoolean(KEY_MUSIC_RECOMMENDATIONS_ENABLED, true)
@@ -41,7 +51,7 @@ internal object SoundprintListeningPreferences {
         preferences(context).getBoolean(KEY_BACKGROUND_ACTIVITY_ENABLED, true)
 
     fun routineLearningEnabled(context: Context): Boolean =
-        preferences(context).getBoolean(KEY_ROUTINE_LEARNING_ENABLED, true)
+        preferences(context).getBoolean(KEY_ROUTINE_LEARNING_ENABLED, false)
 
     fun canLearnRoutines(context: Context): Boolean = historyEnabled(context) && routineLearningEnabled(context)
 
@@ -58,5 +68,5 @@ internal object SoundprintListeningPreferences {
         preferences(context).getBoolean(KEY_REDISCOVERY_ENABLED, true)
 
     fun cloudSyncEnabled(context: Context): Boolean =
-        preferences(context).getBoolean(KEY_CLOUD_SYNC_ENABLED, true)
+        preferences(context).getBoolean(KEY_CLOUD_SYNC_ENABLED, false)
 }

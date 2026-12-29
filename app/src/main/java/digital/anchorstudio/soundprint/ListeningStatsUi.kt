@@ -38,7 +38,7 @@ private data class StatsSnapshot(
 )
 
 @Composable
-fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOpenRecaps:()->Unit={}) {
+fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOpenRecaps:()->Unit={},onReviewListening:()->Unit={}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var historyEnabled by remember { mutableStateOf(SoundprintListeningPreferences.historyEnabled(context)) }
     var cloudSyncEnabled by remember { mutableStateOf(SoundprintListeningPreferences.cloudSyncEnabled(context)) }
@@ -63,39 +63,14 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
         ) {
             Text("Listening history is off", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
             Text(
-                "Soundprint is not recording new plays or listening time. Turn Listening history on in Settings → Listening & personalization to view your stats again.",
+                "Stats need listening history. Turn it on in Settings → Listening & personalization. Routine learning and cloud sync are optional.",
                 Modifier.padding(top = 10.dp),
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Column(
-                Modifier.fillMaxWidth().padding(top = 24.dp).clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surface).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Cloud sync", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            if (cloudSyncEnabled) "Automatic cloud transfer is on."
-                            else "Cloud uploads and downloads are paused.",
-                            fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    SoundprintSwitch(checked = cloudSyncEnabled, onCheckedChange = { enabled ->
-                        val saved = SoundprintListeningPreferences.preferences(context).edit()
-                            .putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()
-                        if (saved) {
-                            cloudSyncEnabled = enabled
-                            ListeningStatsSync.onCloudSyncPreferenceChanged(context, enabled)
-                        }
-                    })
-                }
-                Text(
-                    "Cloud sync also requires Listening history to be on, a signed-in account and an internet connection.",
-                    fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            TextButton(onClick = onReviewListening, modifier = Modifier.padding(top = 12.dp)) {
+                Text("Review settings")
             }
             TextButton(onClick = onBack, modifier = Modifier.padding(top = 12.dp)) { Text("Back") }
         }
@@ -199,7 +174,7 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Cloud sync",fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
-                        Text(if (cloudSyncEnabled) "Automatically sync listening stats and learned routines with your signed-in account when online." else "Your stats and learned routines stay on this device. Automatic cloud uploads and downloads are paused.",modifier=Modifier.padding(top=5.dp),fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (cloudSyncEnabled) "Automatically sync listening stats and learned routines with your signed-in account when online." else "Optional. Sync plays and learned routines in the background via Supabase in London, UK.",modifier=Modifier.padding(top=5.dp),fontSize=12.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SoundprintSwitch(checked = cloudSyncEnabled,onCheckedChange = { enabled ->
                         val saved = SoundprintListeningPreferences.preferences(context).edit().putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()

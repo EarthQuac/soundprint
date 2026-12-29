@@ -155,6 +155,8 @@ class SoundprintRediscoveryEngineTest {
         saveTracks(tracks)
         val session = manager.getOrCreateRediscoverySession(tracks.map { it.id },emptyList(),true,10_000L)!!
         manager.startRediscovery(session.id,11_000L)
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, true).commit()
         manager.recordSkip(tracks.first().id,0L,tracks.first().durationMs)
         assertNull(manager.rediscoverySession(session.id)?.completedAt)
         tracks.take(3).forEach { manager.recordListeningTime(it.id,40_000L,it.durationMs) }

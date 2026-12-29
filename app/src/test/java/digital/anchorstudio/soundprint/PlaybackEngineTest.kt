@@ -250,6 +250,8 @@ class PlaybackEngineTest {
         MusicLibraryDatabase.getInstance(context).upsert(song)
         val manager = MusicLibraryManager(context)
 
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, true).commit()
         manager.recordPlay(song.id, 0L, song.durationMs)
         manager.recordSkip(song.id, 22_000L, song.durationMs)
         manager.recordListeningTime(song.id, 12_500L, song.durationMs)

@@ -38,14 +38,48 @@ class ListeningStatsSyncTest {
         context.deleteDatabase("soundprint_library_management.db")
         context.deleteDatabase("soundprint_music_library.db")
     }
-    @Test fun cloudSyncPreferenceDefaultsOnAndCanBeDisabled() {
-        assertTrue(SoundprintListeningPreferences.cloudSyncEnabled(context))
-        assertTrue(SoundprintListeningPreferences.preferences(context).edit()
-            .putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, false).commit())
-        assertFalse(SoundprintListeningPreferences.cloudSyncEnabled(context))
+    @Test fun signingInAndDismissingThePromptCannotStartRecordingOrSync() {
+        ListeningStatsSync.persistActiveAccount(context, "account-a")
+        val options = SoundprintListeningPreferences
+        assertTrue(options.shouldOfferListeningOptions(context))
+        options.dismissListeningOptions(context)
+        assertFalse(options.shouldOfferListeningOptions(context))
+        assertFalse(options.historyEnabled(context))
+        assertFalse(options.cloudSyncEnabled(context))
+        assertFalse(options.routineLearningEnabled(context))
+        manager.recordPlay(track.id, 0L, track.durationMs)
+        manager.recordSkip(track.id, 100L, track.durationMs)
+        manager.recordListeningTime(track.id, 15_000L, track.durationMs)
+        assertTrue(manager.listeningEvents().isEmpty())
+        assertTrue(manager.pendingListeningEvents("account-a").isEmpty())
+    }
+
+    @Test fun optInsAreIndependentAndSavedChoicesSurviveDismissal() {
+        val options = SoundprintListeningPreferences
+        val prefs = options.preferences(context)
+        assertTrue(prefs.edit().putBoolean(options.KEY_HISTORY_ENABLED, true).commit())
+        assertFalse(options.cloudSyncEnabled(context))
+        assertFalse(options.canLearnRoutines(context))
+        assertTrue(prefs.edit().putBoolean(options.KEY_ROUTINE_LEARNING_ENABLED, true).commit())
+        assertTrue(options.canLearnRoutines(context))
+        assertFalse(options.cloudSyncEnabled(context))
+        assertTrue(prefs.edit().putBoolean(options.KEY_CLOUD_SYNC_ENABLED, true).commit())
+        assertFalse(options.shouldOfferListeningOptions(context))
+        options.dismissListeningOptions(context)
+        assertTrue(options.historyEnabled(context))
+        assertTrue(options.cloudSyncEnabled(context))
+        assertTrue(options.routineLearningEnabled(context))
+        assertTrue(prefs.edit().putBoolean(options.KEY_CLOUD_SYNC_ENABLED, false).commit())
+        assertFalse(options.cloudSyncEnabled(context))
+    }
+
+    private fun enableHistory() {
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, true).commit()
     }
 
     @Test fun offlineEventsStayLocalWithoutAnAccountOwner() {
+        enableHistory()
         manager.recordPlay(track.id,0L,track.durationMs)
         manager.recordListeningTime(track.id,15_000L,track.durationMs)
         val events=manager.listeningEvents()
@@ -54,6 +88,7 @@ class ListeningStatsSyncTest {
         assertTrue(manager.pendingListeningEvents("account-a").isEmpty())
     }
     @Test fun signedInEventsAreDurablyQueuedForUpload() {
+        enableHistory()
         ListeningStatsSync.persistActiveAccount(context, "account-a")
         manager.recordPlay(track.id,0L,track.durationMs)
         manager.recordListeningTime(track.id,15_000L,track.durationMs)
@@ -63,6 +98,7 @@ class ListeningStatsSyncTest {
         assertEquals(2,pending.map { it.syncId }.distinct().size)
     }
     @Test fun accountSwitchNeverReassignsQueuedEventsToTheNextUser() {
+        enableHistory()
         ListeningStatsSync.persistActiveAccount(context, "account-a")
         manager.recordPlay(track.id, 0L, track.durationMs)
         ListeningStatsSync.persistActiveAccount(context, "account-b")
@@ -77,6 +113,7 @@ class ListeningStatsSyncTest {
     }
 
     @Test fun signingOutStopsNewEventsFromBeingAssignedToThePreviousAccount() {
+        enableHistory()
         ListeningStatsSync.persistActiveAccount(context, "account-a")
         manager.recordPlay(track.id, 0L, track.durationMs)
         ListeningStatsSync.persistActiveAccount(context, null)
@@ -97,6 +134,7 @@ class ListeningStatsSyncTest {
         assertTrue(manager.pendingListeningEvents("account-a").isEmpty())
     }
     @Test fun resetQueuesRemoteDeletionForTheCurrentAccount() {
+        enableHistory()
         ListeningStatsSync.persistActiveAccount(context, "account-a")
         manager.recordPlay(track.id,0L,track.durationMs)
         manager.clearListeningHistory()

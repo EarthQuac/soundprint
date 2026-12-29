@@ -1382,6 +1382,7 @@ private fun SoundprintApp(
             accountReturnToSignInKey += 1
         }
     }
+    var reviewListening by rememberSaveable { mutableStateOf(false) }
     var statsOpen by remember { mutableStateOf(false) }
     var recapOpen by remember { mutableStateOf(false) }
     var proOpen by remember { mutableStateOf(false) }
@@ -1800,6 +1801,30 @@ private fun SoundprintApp(
                     accountOpen -> "account"
                     else -> "tab-$selectedTab"
                 }
+                fun openListeningOptions() {
+                    statsOpen = false
+                    accountOpen = false
+                    accountReturnToPro = false
+                    reviewListening = true
+                    settingsOpen = true
+                }
+                val signedInId = (authSessionState as? SessionStatus.Authenticated)?.session?.user?.id
+                var offerListening by remember(signedInId) {
+                    mutableStateOf(!signedInId.isNullOrBlank() &&
+                        SoundprintListeningPreferences.shouldOfferListeningOptions(appContext))
+                }
+                if (offerListening && SoundprintListeningPreferences.shouldOfferListeningOptions(appContext) &&
+                    appReady && resumePrompt == null && !addMusicDialogOpen &&
+                    (activeScreen == "account" || activeScreen == "tab-0") && resultRequest == null &&
+                    openedImportId == null && scanResultRequest == 0 && !twinSenseController.resultsRequested) {
+                    ListeningOptionsPrompt(
+                        onDismiss = {
+                            SoundprintListeningPreferences.dismissListeningOptions(appContext)
+                            offerListening = false
+                        },
+                        onReview = { openListeningOptions() }
+                    )
+                }
                 val homeAccount = SoundprintProGate.cachedAccountId?.takeIf {
                     activeScreen == "tab-0" && resultRequest == null && !addMusicDialogOpen &&
                         !SoundprintRediscoveryHomeState.mixOpen.value && proEntitled &&
@@ -1941,7 +1966,7 @@ private fun SoundprintApp(
                             }
                         )
                         "recap" -> SoundprintRecapScreen(libraryManager = libraryManager, onBack = { recapOpen = false })
-                        "stats" -> ListeningStatsScreen(libraryManager = libraryManager, onBack = { statsOpen = false }, onOpenRecaps = { recapOpen = true })
+                        "stats" -> ListeningStatsScreen(libraryManager = libraryManager, onReviewListening = { openListeningOptions() }, onBack = { statsOpen = false }, onOpenRecaps = { recapOpen = true })
                         "manage-data" -> SoundprintManageDataScreen(
                             scanner = clapScanner, appScope = appScope,
                             playerInset = if (playbackHasMedia) miniPlayerInset else 0.dp,
@@ -1954,6 +1979,8 @@ private fun SoundprintApp(
                             resetToSignInKey = accountReturnToSignInKey
                         )
                         "settings" -> SettingsScreen(
+                            reviewListening = reviewListening,
+                            onListeningReviewOpened = { reviewListening = false },
                             onManageData = { manageDataOpen = true },
                             onAccount = { settingsOpen = false; accountReturnToPro = false; accountOpen = true },
                             playerInset = if (playbackHasMedia) miniPlayerInset else 0.dp,
@@ -3807,7 +3834,37 @@ internal fun PageTitle(title: String, subtitle: String, onBack: () -> Unit, show
 }
 
 @Composable
+private fun ListeningOptionsPrompt(onDismiss: () -> Unit, onReview: () -> Unit) {
+    val context = LocalContext.current
+    val off = listOfNotNull(
+        "Listening history".takeUnless { SoundprintListeningPreferences.historyEnabled(context) },
+        "Routine learning".takeUnless { SoundprintListeningPreferences.routineLearningEnabled(context) },
+        "Cloud sync".takeUnless { SoundprintListeningPreferences.cloudSyncEnabled(context) }
+    )
+    SoundprintTab(
+        title = "Optional listening features",
+        subtitle = "Settings → Listening & personalization",
+        context = SoundprintTabContext.SETTINGS,
+        icon = SoundprintIcons.ShieldCheck,
+        onDismissRequest = onDismiss,
+        content = {
+            Text(off.joinToString(" · "), color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text("Currently off. Choose what to enable, or keep listening as you are.",
+                Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp, lineHeight = 19.sp)
+        },
+        actions = listOf(
+            SoundprintTabAction("Not now", onDismiss, SoundprintTabActionStyle.SECONDARY),
+            SoundprintTabAction("Review", { onDismiss(); onReview() }, SoundprintTabActionStyle.PRIMARY)
+        )
+    )
+}
+
+@Composable
 private fun SettingsScreen(
+    reviewListening: Boolean,
+    onListeningReviewOpened: () -> Unit,
     onManageData: () -> Unit,
     onAccount: () -> Unit,
     playerInset: androidx.compose.ui.unit.Dp,
@@ -3881,6 +3938,8 @@ private fun SettingsScreen(
     }
     var policiesOpen by remember { mutableStateOf(false) }
     val listeningPreferences = remember(settingsContext) { SoundprintListeningPreferences.preferences(settingsContext) }
+    var cloudSyncEnabled by remember { mutableStateOf(SoundprintListeningPreferences.cloudSyncEnabled(settingsContext)) }
+    var showListeningOptions by remember { mutableStateOf(false) }
     var historyEnabled by remember { mutableStateOf(SoundprintListeningPreferences.historyEnabled(settingsContext)) }
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(settingsContext)) }
     var playlistRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.playlistRecommendationsEnabled(settingsContext)) }
@@ -3939,6 +3998,7 @@ private fun SettingsScreen(
         Triple("Crossfade", "crossfade", "audio transition seconds cross fade overlap"),
         Triple("Song info autofill", "lyrics-autofill", "lyrics automatic auto-fill autofill metadata title artist album song details pro"),
         Triple("Background mood scan", "mood-scan", "music intelligence background offline CLAP2 analysis progress"),
+        Triple("Cloud sync", "cloud-sync", "sync listening history routines upload account"),
         Triple("Listening history", "history-enabled", "history recently played play count listening stats tracking privacy"),
         Triple("Music recommendations", "music-recommendations", "discover recommendations personalized music suggestions disable"),
         Triple("Playlist recommendations", "playlist-recommendations", "smart mixes playlist suggestions disable"),
@@ -3977,6 +4037,16 @@ private fun SettingsScreen(
     ) }
     val settingRequesters = remember { settingSearchEntries.associate { it.second to BringIntoViewRequester() } }
     var pendingSettingNavigation by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(reviewListening) {
+        if (reviewListening) {
+            pendingSettingNavigation = "history-enabled"
+            onListeningReviewOpened()
+        }
+    }
+    if (showListeningOptions) ListeningOptionsPrompt(
+        onDismiss = { showListeningOptions = false },
+        onReview = { pendingSettingNavigation = "history-enabled" }
+    )
     LaunchedEffect(pendingSettingNavigation) {
         val target = pendingSettingNavigation ?: return@LaunchedEffect
         query = ""
@@ -4048,8 +4118,8 @@ private fun SettingsScreen(
                                         "gapless", "fade", "loudness", "crossfade" -> "Audio"
                                         "lyrics-autofill" -> "Lyrics"
                                         "mood-scan" -> "Music intelligence"
-                                        "history-enabled", "music-recommendations", "playlist-recommendations", "automatic-playlists", "background-activity", "rediscovery" -> "Listening & personalization"
-                                        "routine-learning", "routine-recommendations", "recommendation-notifications", "routine-lead-time" -> "Personal Intelligence"
+                                        "history-enabled", "cloud-sync", "routine-learning", "music-recommendations", "playlist-recommendations", "automatic-playlists", "background-activity", "rediscovery" -> "Listening & personalization"
+                                        "routine-recommendations", "recommendation-notifications", "routine-lead-time" -> "Personal Intelligence"
                                         "resume", "remember-position", "double-tap" -> "Playback"
                                         "replace-queue", "auto-add", "folder-watch" -> "Queue"
                                         "custom-artwork", "your-music", "import-files", "recycle-bin", "rescan", "tag-editor", "history", "backup", "restore", "ignore-clips", "clear-library" -> "Library"
@@ -4223,7 +4293,7 @@ private fun SettingsScreen(
                     }
                 }
             }
-            if (matches("listening history recommendations music playlist automatic background activity personalize privacy smart mixes rediscovery forgotten music free")) {
+            if (matches("cloud sync routines learn habits personal intelligence listening history recommendations music playlist automatic background activity personalize privacy smart mixes rediscovery forgotten music free")) {
                 SettingsSection("LISTENING & PERSONALIZATION") {
                     SettingsToggleRow(
                         "Listening history",
@@ -4240,11 +4310,45 @@ private fun SettingsScreen(
                         SoundprintTimeAwareIntelligence.schedule(settingsContext)
                     }
                     SettingsToggleRow(
+                        "Learn my listening routines",
+                        if (historyEnabled) "Learn when you listen for routine suggestions. Turning this off forgets learned routines." else "Requires Listening history above. Turning this off forgets learned routines.",
+                        routineLearningEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-learning"))
+                    ) { enabled ->
+                        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+                            if (enabled && !historyEnabled) showListeningOptions = true
+                            routineLearningEnabled = enabled
+                            listeningPreferences.edit()
+                                .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, enabled)
+                                .apply()
+                            if (!enabled) {
+                                SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
+                                RoutineIntelligenceSync.forgetEverything(settingsContext)
+                            } else if (SoundprintProGate.hasVerifiedProAccess()) {
+                                RoutineIntelligenceSync.enqueueSync(settingsContext)
+                            }
+                            SoundprintTimeAwareIntelligence.schedule(settingsContext)
+                        }
+                    }
+                    SettingsToggleRow(
+                        "Cloud sync",
+                        "With history on, sync plays and learned routines in the background with your account via Supabase in London, UK.",
+                        cloudSyncEnabled,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("cloud-sync"))
+                    ) { enabled ->
+                        if (listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()) {
+                            if (enabled && !historyEnabled) showListeningOptions = true
+                            cloudSyncEnabled = enabled
+                            ListeningStatsSync.onCloudSyncPreferenceChanged(settingsContext, enabled)
+                        }
+                    }
+                    SettingsToggleRow(
                         "Music recommendations",
                         "Turn off personalized music suggestions and mood-based Discover results.",
                         musicRecommendationsEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("music-recommendations"))
                     ) { enabled ->
+                        if (enabled && !historyEnabled) showListeningOptions = true
                         musicRecommendationsEnabled = enabled
                         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
                             listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, enabled).commit()
@@ -4263,6 +4367,7 @@ private fun SettingsScreen(
                         playlistRecommendationsEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("playlist-recommendations"))
                     ) { enabled ->
+                        if (enabled && !historyEnabled) showListeningOptions = true
                         playlistRecommendationsEnabled = enabled
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_PLAYLIST_RECOMMENDATIONS_ENABLED, enabled).apply()
                     }
@@ -4272,6 +4377,7 @@ private fun SettingsScreen(
                         rediscoveryEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("rediscovery"))
                     ) { enabled ->
+                        if (enabled && !historyEnabled) showListeningOptions = true
                         rediscoveryEnabled = enabled
                         listeningPreferences.edit()
                             .putBoolean(SoundprintListeningPreferences.KEY_REDISCOVERY_ENABLED, enabled)
@@ -4283,6 +4389,7 @@ private fun SettingsScreen(
                         automaticPlaylistsEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("automatic-playlists"))
                     ) { enabled ->
+                        if (enabled && !historyEnabled) showListeningOptions = true
                         automaticPlaylistsEnabled = enabled
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_AUTOMATIC_PLAYLISTS_ENABLED, enabled).apply()
                     }
@@ -4302,26 +4409,6 @@ private fun SettingsScreen(
             if (matches("personal intelligence routine routines learn listening habits time aware personalised personalized recommendations notifications alerts lead time minutes before pro")) {
                 SettingsSection("PERSONAL INTELLIGENCE") {
                     SettingsToggleRow(
-                        "Learn my listening routines",
-                        "Learn listening times on this device while listening history is on. Pro can use these patterns for recommendations. Turning learning off forgets learned routines.",
-                        routineLearningEnabled,
-                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-learning"))
-                    ) { enabled ->
-                        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
-                            routineLearningEnabled = enabled
-                            listeningPreferences.edit()
-                                .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, enabled)
-                                .apply()
-                            if (!enabled) {
-                                SoundprintTimeAwareIntelligence.clearPersonalRoutineRecommendations(settingsContext)
-                                RoutineIntelligenceSync.forgetEverything(settingsContext)
-                            } else if (SoundprintProGate.hasVerifiedProAccess()) {
-                                RoutineIntelligenceSync.enqueueSync(settingsContext)
-                            }
-                            SoundprintTimeAwareIntelligence.schedule(settingsContext)
-                        }
-                    }
-                    SettingsToggleRow(
                         "Routine recommendations",
                         "Use the routines SoundPrint has learned to recommend music that fits your usual moments, such as a morning run or evening wind-down.",
                         SoundprintProGate.hasPro && routineRecommendationsEnabled,
@@ -4330,6 +4417,7 @@ private fun SettingsScreen(
                     ) { enabled ->
                         if (SoundprintProGate.require("Personal Intelligence")) {
                             synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+                                if (enabled && (!historyEnabled || !routineLearningEnabled)) showListeningOptions = true
                                 routineRecommendationsEnabled = enabled
                                 listeningPreferences.edit()
                                     .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_RECOMMENDATIONS_ENABLED, enabled)

@@ -55,6 +55,8 @@ class LibraryManagementBackupTest {
             artworkUri = null, addedAt = 100L, isFavorite = false, playCount = 0, lastPlayedAt = null
         )
         database.upsert(track)
+        SoundprintListeningPreferences.preferences(context).edit()
+            .putBoolean(SoundprintListeningPreferences.KEY_HISTORY_ENABLED, true).commit()
         manager.recordPlay(track.id, 0L, track.durationMs)
         manager.recordListeningTime(track.id, 12_000L, track.durationMs)
         manager.createPlaylist("Road trip", listOf(track.id))
