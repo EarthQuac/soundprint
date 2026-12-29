@@ -200,12 +200,13 @@ test("cancellation interrupts an unfinished upload and releases all eight isolat
   assert.equal((await send(remove, verify)).status, 200);
 });
 
-test("web deletion uses a pinned dependency and checks server proof before confirmation", async () => {
+test("web deletion uses direct Auth requests and checks server proof before confirmation", async () => {
   const response = await worker.fetch(new Request("https://unit.invalid/account-deletion"),
     { SUPABASE_URL: "https://auth.invalid", SUPABASE_PUBLISHABLE_KEY: "test-only" });
   const html = await response.text();
   assert.equal(response.status, 200);
-  assert.match(html, /supabase-js@2\.120\.1"/);
+  assert.ok(!html.includes('src="https://esm.sh') && !html.includes('from "https://esm.sh'));
+  assert.ok(html.includes('/auth/v1/verify') && html.includes('href="/data-deletion"'));
   assert.match(html, /proof\?\.verified !== true/);
   assert.match(html, /proof\?\.expires_in_seconds !== 600/);
   assert.equal(response.headers.get("cache-control"), "no-store");
@@ -240,3 +241,82 @@ test("data proof uses verified identity and original session and never calls del
   sdk.auth.verifyOtp=async()=>({data:{user:{...user,id:session},session:{}}});
   assert.equal((await send(manage,{...verify,categories})).status,400);
 });
+
+// Exercise the script the Worker actually returns, with a synthetic clock and no external connections.
+async function deletionBrowser(dataOnly, firstStatus = 200, validProof = true) {
+  const path = dataOnly ? "/data-deletion" : "/account-deletion";
+  const page = await worker.fetch(new Request("https://unit.invalid" + path),
+    { SUPABASE_URL: "https://auth.invalid", SUPABASE_PUBLISHABLE_KEY: "test" });
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  assert.ok(!html.includes(dataOnly ? "/functions/v1/delete-account" : "/functions/v1/manage-data"));
+  const elements = Object.fromEntries([...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) =>
+    [id, { value: "", focus() {}, replaceChildren() {}, append() {} }]));
+  const choices = [...html.matchAll(/value="([^"]+)" data-choice="([^"]+)"/g)].map(([, value, choice]) =>
+    ({ value, dataset: { choice }, checked: false }));
+  const dom = {
+    getElementById: id => elements[id], querySelectorAll: () => choices, createElement: () => ({})
+  };
+  const requests = [];
+  const request = async (url, init) => {
+    const body = JSON.parse(init.body || "{}");
+    requests.push({ url, body, headers: init.headers });
+    if (url.includes("/otp")) return { status: firstStatus, ok: firstStatus === 200 };
+    const response = url.endsWith("/verify") ? { user, access_token: "temporary" }
+      : body.action === "verify" ? (validProof ? { success: true, verified: true, proof: session,
+          expires_in_seconds: dataOnly ? 300 : 600 } : { success: true })
+      : { success: true, owner: user.id, categories: body.categories };
+    return { status: 200, ok: true, json: async () => response };
+  };
+  let now = 10000, tick;
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  new Function("window", "document", "fetch", "setInterval", "Date", script)(
+    { addEventListener() {} }, dom, request, fn => { tick = fn; }, { now: () => now });
+  const submit = async () => {
+    elements.flow.onsubmit({ preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  if (dataOnly) {
+    assert.equal(elements.next.disabled, true);
+    elements.all.checked = true;
+    elements.all.onchange();
+  }
+  elements.email.value = user.email;
+  await submit();
+  assert.equal(requests[0].body.create_user, false);
+  assert.equal(elements.heading.textContent, "Check your email");
+  if (firstStatus !== 200) return;
+  elements.code.value = "123456";
+  await submit();
+  assert.equal(elements.next.disabled, true);
+  now += 60000;
+  tick();
+  await submit();
+  if (!dataOnly) assert.ok(decodeURIComponent(requests.at(-1).url).endsWith("/account-deletion?step=confirm"));
+  elements.code.value = "234567";
+  await submit();
+  assert.equal(requests.at(-1).body.action, "verify");
+  assert.equal(requests.at(-1).headers.Authorization, "Bearer temporary");
+  assert.equal(elements.review.hidden, !validProof);
+  if (!validProof) return;
+  elements.phrase.value = dataOnly ? "SOUNDPRINT/DELETE" : "DELETE DATA";
+  elements.phrase.oninput();
+  assert.equal(elements.next.disabled, true);
+  elements.phrase.value = dataOnly ? "DELETE DATA" : "SOUNDPRINT/DELETE";
+  elements.phrase.oninput();
+  await submit();
+  assert.equal(elements.done.hidden, false);
+  const final = requests.at(-2).body;
+  assert.equal(final.action, dataOnly ? "erase" : "delete");
+  if (dataOnly) {
+    assert.deepEqual(final.categories, ["history", "profile", "routines"]);
+    assert.equal(final.proof, session);
+  }
+  assert.ok(requests.at(-1).url.endsWith("/logout?scope=local"));
+}
+
+test("web select all requires two codes then a separate phrase and keeps the account", () => deletionBrowser(true));
+test("web account confirmation uses its own route and phrase", () => deletionBrowser(false));
+test("web refuses incomplete verification responses", () => deletionBrowser(true, 200, false));
+test("web shows the same first step for an unregistered address", () => deletionBrowser(false, 422));

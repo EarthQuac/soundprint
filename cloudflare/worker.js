@@ -71,95 +71,286 @@ const legalDocuments = {
   }
 };
 
-const deleteAccountHtmlTemplate = `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Delete your Soundprint account</title>
+function deletionPage(config, dataOnly) {
+  const logo = htmlTemplate.match(/data:image\/png;base64,[a-zA-Z0-9+/=]+/)?.[0];
+  const title = dataOnly ? "Delete selected data" : "Delete your account";
+  const phrase = dataOnly ? "DELETE DATA" : "SOUNDPRINT/DELETE";
+  const choices = [
+    ["history", "Listening history", "Synced plays, skips and listening time"],
+    ["routines", "Learned routines", "Saved listening patterns and suggestions"],
+    ["profile", "SoundPrint profile", "Reset username, display name and photo"]
+  ];
+  return `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>${title} · SoundPrint</title>
 <style>
-  :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#090a0d;color:#f5f5f6}*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;background:#090a0d}.shell{max-width:560px;margin:6vh auto;padding:26px;border:1px solid #34323d;border-radius:22px;background:#14141b}h1{font-size:25px;margin:0 0 10px}p{color:#b8b6c1;line-height:1.6}label{display:block;margin:18px 0 7px;font-size:14px}input{width:100%;padding:13px;border:1px solid #4a4657;border-radius:10px;background:#0d0d12;color:#fff;font-size:16px}button{width:100%;margin-top:14px;padding:13px;border:0;border-radius:10px;background:#c4b5fd;color:#171321;font-size:15px;font-weight:650;cursor:pointer}button:disabled{opacity:.5;cursor:default}.error{color:#ffb4ab}.status{min-height:24px;font-size:14px}a{color:#c4b5fd}
-</style></head>
-<body><main class="shell"><a href="/policies">Soundprint policies</a><h1>Delete your Soundprint account</h1>
-<p>This page is for Soundprint account deletion. It works without reinstalling the app. You will verify your email, request a second deletion code, and confirm the permanent deletion. Your music files and local library are not deleted.</p>
-<p><strong>Draft notice:</strong> this page is not ready for public use until the child-consent process, publisher details, and privacy retention information are finalized.</p>
-<div id="step-email"><label for="email">Account email</label><input id="email" type="email" autocomplete="email" maxlength="254"><button id="send-login">Send sign-in code</button></div>
-<div id="step-login" hidden><label for="login-code">Sign-in code</label><input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"><button id="verify-login">Verify email</button><button id="resend-login">Resend sign-in code</button></div>
-<div id="step-delete-code" hidden><p>Your account is signed in. Send a separate code to confirm the deletion request.</p><button id="send-delete-code">Send deletion code</button><label for="delete-code">Deletion code</label><input id="delete-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"><button id="verify-delete-code">Verify deletion code</button></div>
-<div id="step-confirm" hidden><p>To permanently delete this Soundprint account and associated cloud records, enter <strong>SOUNDPRINT/DELETE</strong>. This cannot be undone.</p><label for="confirmation">Confirmation phrase</label><input id="confirmation" maxlength="32" autocomplete="off"><button id="delete-account">Permanently delete account</button></div>
-<p id="status" class="status" role="status" aria-live="polite"></p><p id="error" class="error" role="alert" hidden></p><p><a href="mailto:soundprint.support@gmail.com">Contact Soundprint support</a></p></main>
-<script>window.SOUNDPRINT_SUPABASE=__SUPABASE_CONFIG__;</script>
-<script type="module">
-  import { createClient } from "https://esm.sh/@supabase/supabase-js@2.120.1";
-  const config = window.SOUNDPRINT_SUPABASE;
-  const supabase = createClient(config.url, config.key, { auth: { autoRefreshToken: true, persistSession: false, detectSessionInUrl: false } });
-  const byId = (id) => document.getElementById(id);
-  const email = byId("email"), status = byId("status"), errorBox = byId("error");
-  let accountEmail = "";
-  let accountUserId = "";
-  let busy = false;
-  function showError(message) { errorBox.textContent = message; errorBox.hidden = false; }
-  function clearError() { errorBox.textContent = ""; errorBox.hidden = true; }
-  function showStep(id) { for (const name of ["step-email", "step-login", "step-delete-code", "step-confirm"]) byId(name).hidden = name !== id; }
-  function setBusy(value) { busy = value; document.querySelectorAll("button").forEach((button) => button.disabled = value); }
-  async function run(action, successMessage) {
-    if (busy) return;
-    clearError(); setBusy(true);
-    try { await action(); if (successMessage) status.textContent = successMessage; }
-    catch (err) { showError(err instanceof Error ? err.message : "We couldn't complete this request. Please try again."); }
-    finally { setBusy(false); }
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#09090f;color:#f9f8ff;--accent:#cdb7ff;--line:#3b3846;--muted:#bdbacb}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:clamp(22px,6vh,64px) 16px;background:radial-gradient(ellipse 380px 320px at 50% 0,#292339,transparent)}
+main{margin:auto;max-width:490px}
+header,footer,.progress{display:flex;align-items:center;justify-content:center;gap:12px}
+header{font-size:22px;letter-spacing:-.8px;font-weight:750;margin:0 0 24px}
+header img{border-radius:11px}
+section{padding:clamp(20px,5vw,30px);border:1px solid var(--line);border-radius:26px;background:#15141e}
+.progress{justify-content:space-between;font-size:12px;letter-spacing:1.6px;font-weight:700;color:var(--accent)}
+progress{accent-color:var(--accent);height:8px;width:100px}
+h1{font-size:clamp(24px,6vw,30px);line-height:1.2;letter-spacing:-1px;margin:15px 0 12px}
+p,small{color:var(--muted);overflow-wrap:anywhere}
+p{margin:10px 0 18px}
+strong,b{color:#f9f8ff}small{display:block;font-weight:400;font-size:14px}
+fieldset,.effects{border:0;padding:0;margin:18px 0;border-block:1px solid var(--line)}
+.effects p{font-size:14px;margin:14px 0}
+label,legend{display:block;font-size:15px;font-weight:650;margin:14px 0 8px}
+label.pick{display:flex;align-items:center;gap:13px;margin:0;padding:13px 0;cursor:pointer}
+.pick+.pick{border-top:1px solid #2c2a37}
+input,button{font:inherit;border-radius:13px}
+input:not([type=checkbox]),button{width:100%;padding:14px}
+input:not([type=checkbox]){background:#0c0b12;color:inherit;border:1px solid #514d61}
+input[type=checkbox]{accent-color:var(--accent);width:21px;height:21px;flex:none;margin:0}
+button{cursor:pointer;border:1px solid transparent;background:var(--accent);font-weight:700;color:#221931;margin-top:14px}
+button:disabled{cursor:default;opacity:.55}
+button.secondary{background:transparent;border-color:var(--line);color:var(--accent);font-size:15px}
+.danger{background:#ffb4b0;color:#411316}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+[hidden],#feedback:empty{display:none}
+#feedback{color:#ffc5c2;font-size:14px;margin:14px 0 0}
+#summary{padding-left:20px}
+a{color:var(--accent);text-underline-offset:3px}
+aside,footer{margin:20px 0 0;font-size:14px;text-align:center;color:var(--muted)}
+aside a{display:block;font-weight:650;margin-top:4px}
+footer{gap:20px;flex-wrap:wrap}
+</style></head><body><main>
+<header>${logo ? `<img alt="" width="38" height="38" src="${logo}">` : ""}SoundPrint</header>
+<section>
+<div class="progress"><span id="step">STEP 1 OF 3</span><progress id="bar" max="3" value="1" aria-label="Progress"></progress></div>
+<h1 id="heading" tabindex="-1">${title}</h1>
+<form id="flow" method="post">
+<div id="start">
+${dataOnly ? `<p>Choose what to remove from SoundPrint. Your account and membership stay.</p>
+<fieldset aria-label="Cloud data">
+<label class="pick"><input type="checkbox" id="all">Select all cloud data below</label>
+${choices.map(([key,name,detail]) => `<label class="pick"><input type="checkbox" value="${key}" data-choice="${name}"><span>${name}<small>${detail}</small></span></label>`).join("")}
+</fieldset>
+<p><small>Synced copies clear when updated devices reconnect. For local data, use Settings → Sensitive in the app.</small></p>` :
+`<p>Verify your email, then confirm deletion with a second code.</p>
+<div class="effects"><p><strong>Deleted from SoundPrint</strong><br>Your account, profile, synced history and learned routines.</p>
+<p><strong>Kept on your device</strong><br>Music files, local library and playlists.</p></div>
+<aside>Want to keep your account?<a href="/data-deletion">Delete selected data instead</a></aside>`}
+<label for="email">Account email</label><input id="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com">
+</div>
+<div id="codes" hidden>
+<p id="explain"></p>
+<div id="entry" hidden><label for="code" id="codeLabel">Verification code</label>
+<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6 digits"></div>
+</div>
+<div id="review" hidden>
+<p id="owner"></p>
+<ul id="summary"></ul>
+<p>${dataOnly ? "Your account, membership and music files stay. Future listening can create new data." : "Your account and its cloud data will be deleted."}</p>
+<p><strong>This cannot be undone.</strong></p>
+<label for="phrase">Type ${phrase} to confirm</label><input id="phrase" autocomplete="off" spellcheck="false" autocapitalize="characters">
+</div>
+<p id="feedback" role="alert"></p>
+<button type="submit" id="next">Send verification code</button>
+<button type="button" class="secondary" id="resend" hidden>Resend code</button>
+<button type="button" class="secondary" id="cancel" hidden>Cancel and start over</button>
+</form>
+<div id="done" hidden><p>${dataOnly ? "Your SoundPrint account is still active." : "Your music files and local library are unchanged."}</p></div>
+</section>
+${dataOnly ? `<aside>Leaving SoundPrint?<a href="/account-deletion">Review account deletion</a></aside>` : ""}
+<footer><a href="/privacy">Privacy policy</a><a href="mailto:soundprint.support@gmail.com">Contact support</a></footer>
+</main>
+<script>
+(() => {
+  const cfg = ${config};
+  const requiredPhrase = "${phrase}";
+  const dataOnly = ${dataOnly};
+  const $ = id => document.getElementById(id);
+  const picks = [...document.querySelectorAll("[data-choice]")];
+  let stage = "start", email = "", owner = "", session = "", ticket = "", expires = 0;
+  let categories = [], labels = [], busy = false, cooldown = 0;
+  function draw(moveFocus = false) {
+    const code = stage === "first" || stage === "second";
+    const wait = Math.max(0, Math.ceil((cooldown - Date.now()) / 1000));
+    const step = stage === "start" || stage === "first" ? 1 : stage === "review" || stage === "done" ? 3 : 2;
+    $("step").textContent = stage === "done" ? "COMPLETE" : "STEP " + step + " OF 3";
+    $("bar").value = step;
+    $("start").hidden = stage !== "start";
+    $("email").disabled = stage !== "start" || busy;
+    for (const pick of picks) pick.disabled = stage !== "start" || busy;
+    if (dataOnly) {
+      const count = picks.filter(p => p.checked).length;
+      $("all").disabled = stage !== "start" || busy;
+      $("all").checked = count === picks.length;
+      $("all").indeterminate = count > 0 && count < picks.length;
+    }
+    $("flow").hidden = stage === "done";
+    $("done").hidden = stage !== "done";
+    $("codes").hidden = !code && stage !== "send";
+    $("entry").hidden = !code;
+    $("code").disabled = !code || busy;
+    $("code").required = code;
+    $("review").hidden = stage !== "review";
+    $("phrase").disabled = stage !== "review" || busy;
+    $("resend").hidden = !code;
+    $("resend").disabled = busy || wait > 0;
+    $("resend").textContent = wait ? "Resend in " + wait + "s" : "Resend code";
+    $("cancel").hidden = stage === "start";
+    $("cancel").disabled = busy;
+    $("next").disabled = busy || (stage === "send" && wait > 0) ||
+      (stage === "start" && dataOnly && !picks.some(p => p.checked)) ||
+      (stage === "review" && $("phrase").value !== requiredPhrase);
+    $("next").className = stage === "review" ? "danger" : "";
+    $("next").textContent = busy ? "Please wait…" : ({
+      start: "Send verification code", first: "Verify email",
+      send: wait ? "Send second code in " + wait + "s" : "Send second code",
+      second: "Review deletion", review: dataOnly ? "Delete selected data" : "Permanently delete account"
+    })[stage] || "Done";
+    if (moveFocus) {
+      if (stage !== "start") $("heading").textContent = ({
+        first: "Check your email", send: "Request a second code", second: "Enter the second code",
+        review: "Review permanent deletion", done: dataOnly ? "Selected data deleted" : "Account deleted"
+      })[stage];
+      $("explain").textContent = stage === "first" ? "Check " + email + " for a code if registered."
+        : stage === "send" ? "Your email is verified. Request a fresh code to continue."
+        : "Use the latest code sent to " + email + ".";
+      $("codeLabel").textContent = stage === "first" ? "Verification code" : "Second code";
+      $("heading").focus();
+    }
   }
-  byId("send-login").addEventListener("click", () => void run(async () => {
-    accountEmail = email.value.trim().toLowerCase();
-    if (!accountEmail || !accountEmail.includes("@")) throw new Error("Enter the email address for your Soundprint account.");
-    const { error } = await supabase.auth.signInWithOtp({ email: accountEmail, options: { shouldCreateUser: false } });
-    if (error) throw new Error("If this address has a Soundprint account, a sign-in code will be sent. Check the address and try again if nothing arrives.");
-    showStep("step-login");
-  }, "If this address has a Soundprint account, a sign-in code has been sent."));
-  byId("verify-login").addEventListener("click", () => void run(async () => {
-    const token = byId("login-code").value.trim();
-    if (!/^\\d{6}$/.test(token)) throw new Error("Enter the six-digit sign-in code.");
-    const { data, error } = await supabase.auth.verifyOtp({ email: accountEmail, token, type: "email" });
-    if (error || !data.user || !data.session) throw new Error("That sign-in code is invalid or expired. Request a new one.");
-    byId("login-code").value = "";
-    accountUserId = data.user.id;
-    showStep("step-delete-code");
-  }, "Email verified."));
-  byId("resend-login").addEventListener("click", () => void run(async () => {
-    const { error } = await supabase.auth.signInWithOtp({ email: accountEmail, options: { shouldCreateUser: false } });
-    if (error) throw new Error("We couldn't send a new code. Please wait a little and try again.");
-  }, "If the account exists, a new sign-in code has been sent."));
-  byId("send-delete-code").addEventListener("click", () => void run(async () => {
-    const { data } = await supabase.auth.getSession();
-    if (!data.session || data.session.user.id !== accountUserId) throw new Error("Your session changed. Restart account deletion.");
-    const { error } = await supabase.auth.signInWithOtp({ email: accountEmail, options: { shouldCreateUser: false } });
-    if (error) throw new Error("We couldn't send a deletion code. Please wait and try again.");
-  }, "A separate six-digit deletion code has been sent."));
-  byId("verify-delete-code").addEventListener("click", () => void run(async () => {
-    const token = byId("delete-code").value.trim();
-    if (!/^\\d{6}$/.test(token)) throw new Error("Enter the six-digit deletion code.");
-    const { data } = await supabase.auth.getSession();
-    if (!data.session || data.session.user.id !== accountUserId) throw new Error("Your session changed. Restart account deletion.");
-    const { data: proof, error } = await supabase.functions.invoke("delete-account", { body: { action: "verify", email: accountEmail, token } });
-    byId("delete-code").value = "";
-    if (error || proof?.success !== true || proof?.verified !== true || proof?.expires_in_seconds !== 600) {
-      throw new Error("Could not verify the deletion code. Request a new one and try again.");
+  async function post(path, payload, auth = false) {
+    if (auth && !session) throw Error("Session expired. Start again.");
+    const headers = { apikey: cfg.key, "Content-Type": "application/json" };
+    if (auth) headers.Authorization = "Bearer " + session;
+    let response;
+    try {
+      response = await fetch(cfg.url + path, {
+        method: "POST", headers, body: JSON.stringify(payload), redirect: "error",
+        credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(25000)
+      });
+    } catch {
+      throw Error("Couldn’t confirm the request. Check your connection.");
     }
-    showStep("step-confirm");
-  }, "Email verified. Confirm permanent deletion below."));
-  byId("delete-account").addEventListener("click", () => void run(async () => {
-    if (byId("confirmation").value !== "SOUNDPRINT/DELETE") throw new Error("Type SOUNDPRINT/DELETE exactly to confirm.");
-    const { data } = await supabase.auth.getSession();
-    if (!data.session || data.session.user.id !== accountUserId) throw new Error("Your session changed. Restart account deletion.");
-    const { data: result, error } = await supabase.functions.invoke("delete-account", { body: { action: "delete", confirmation: "SOUNDPRINT/DELETE" } });
-    byId("confirmation").value = "";
-    if (error || result?.success !== true) {
-      showStep("step-delete-code");
-      throw new Error("We couldn't confirm account deletion. If the account still exists, request a new deletion code.");
+    // Keep the visible response identical for known and unknown addresses.
+    if (path.startsWith("/auth/v1/otp") && response.status < 500) return;
+    if (!response.ok) {
+      if (response.status === 429) throw Error("Please wait and try again.");
+      if (response.status === 400 || response.status === 401 || response.status === 403) {
+        throw Error("Code or session expired. Request a new code.");
+      }
+      throw Error("Service unavailable. Try again later.");
     }
-    await supabase.auth.signOut({ scope: "local" });
-    showStep("");
-    status.textContent = "Your Soundprint account has been permanently deleted. Local music files and the library on this device were not changed.";
-    document.querySelectorAll("button, input").forEach((element) => element.disabled = true);
-  }, null));
+    if (response.status !== 204) return response.json();
+  }
+  function signOut() {
+    if (session) {
+      void fetch(cfg.url + "/auth/v1/logout?scope=local", {
+        method: "POST", redirect: "error", credentials: "omit", keepalive: true,
+        headers: { apikey: cfg.key, Authorization: "Bearer " + session }
+      }).catch(() => {});
+    }
+    session = ticket = "";
+  }
+  async function send(second) {
+    if (Date.now() < cooldown) return;
+    const redirect = dataOnly ? "" : "?redirect_to=" + encodeURIComponent(
+      "https://soundprint.anchorstuds.com/account-deletion" + (second ? "?step=confirm" : ""));
+    await post("/auth/v1/otp" + redirect, { email, create_user: false });
+    cooldown = Date.now() + 60000;
+    $("code").value = "";
+    stage = second ? "second" : "first";
+  }
+  async function advance(resending) {
+    if (busy || stage === "done") return;
+    busy = true;
+    $("feedback").textContent = "";
+    draw();
+    try {
+      if (stage === "start") {
+        const selected = picks.filter(p => p.checked);
+        categories = selected.map(p => p.value).sort();
+        labels = selected.map(p => p.dataset.choice);
+        if (dataOnly && !categories.length) throw Error("Choose data to delete.");
+        email = $("email").value.trim().toLowerCase();
+        await send(false);
+      } else if (stage === "send" || resending) {
+        await send(stage !== "first");
+      } else if (stage === "first" || stage === "second") {
+        const token = $("code").value.trim();
+        if (!/^[0-9]{6}$/.test(token)) throw Error("Enter six digits.");
+        $("code").value = "";
+        if (stage === "first") {
+          const login = await post("/auth/v1/verify", { email, token, type: "email" });
+          if (!login?.user?.id || login.user.email?.toLowerCase() !== email || !login.access_token) {
+            throw Error("Invalid or expired code.");
+          }
+          owner = login.user.id;
+          session = login.access_token;
+          stage = "send";
+        } else {
+          ${dataOnly ? `const proof = await post("/functions/v1/manage-data", { action: "verify", categories, token }, true);
+          if (proof?.success !== true || proof?.expires_in_seconds !== 300 || !proof.proof) {
+            throw Error("Invalid or expired code.");
+          }
+          ticket = proof.proof;
+          expires = Date.now() + 300000;` : `const proof = await post("/functions/v1/delete-account", { action: "verify", email, token }, true);
+          if (proof?.success !== true || proof?.verified !== true || proof?.expires_in_seconds !== 600) {
+            throw Error("Invalid or expired code.");
+          }
+          expires = Date.now() + 600000;`}
+          $("owner").textContent = email;
+          $("summary").replaceChildren();
+          for (const label of labels) {
+            const item = document.createElement("li");
+            item.textContent = label;
+            $("summary").append(item);
+          }
+          stage = "review";
+        }
+      } else if (stage === "review") {
+        if ($("phrase").value !== requiredPhrase) throw Error("Check the confirmation phrase.");
+        $("phrase").value = "";
+        stage = "send";
+        if (Date.now() >= expires) throw Error("Verification expired. Request a new code.");
+        try {
+          ${dataOnly ? `const result = await post("/functions/v1/manage-data",
+            { action: "erase", categories, proof: ticket, confirmation: requiredPhrase }, true);
+          if (result?.success !== true || result.owner !== owner ||
+              JSON.stringify(result.categories) !== JSON.stringify(categories)) throw Error();` : `const result = await post("/functions/v1/delete-account",
+            { action: "delete", confirmation: requiredPhrase }, true);
+          if (result?.success !== true) throw Error();`}
+        } catch {
+          throw Error("Deletion not confirmed. Check your account before retrying.");
+        }
+        signOut();
+        stage = "done";
+      }
+    } catch (err) {
+      $("feedback").textContent = err instanceof SyntaxError ? "Unexpected response. Try again." : err.message;
+    } finally {
+      busy = false;
+      draw(true);
+    }
+  }
+  if (dataOnly) {
+    $("all").onchange = () => {
+      for (const pick of picks) pick.checked = $("all").checked;
+      draw();
+    };
+    for (const pick of picks) pick.onchange = () => draw();
+  }
+  $("phrase").oninput = () => draw();
+  $("flow").onsubmit = event => { event.preventDefault(); if (!$("next").disabled) void advance(false); };
+  $("resend").onclick = () => { if (!$("resend").disabled) void advance(true); };
+  $("cancel").onclick = () => { if (!busy) { signOut(); location.replace(location.pathname); } };
+  window.addEventListener("pagehide", signOut);
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+  setInterval(() => { if (stage === "first" || stage === "send" || stage === "second") draw(); }, 1000);
+  draw();
+})();
 </script></body></html>`;
+}
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -239,6 +430,9 @@ export default {
     if (url.pathname === "/policies/") {
       return redirect(new URL("/policies" + url.search, url).toString());
     }
+    if (url.pathname === "/data-deletion/") {
+      return redirect(new URL("/data-deletion" + url.search, url).toString());
+    }
     if (url.pathname === "/account-deletion/") {
       return redirect(new URL("/account-deletion" + url.search, url).toString());
     }
@@ -257,18 +451,18 @@ export default {
       const headers = responseHeaders();
       return new Response(request.method === "HEAD" ? null : html, { status: 200, headers });
     }
-    if (url.pathname === "/account-deletion") {
+    if (url.pathname === "/account-deletion" || url.pathname === "/data-deletion") {
       if (request.method !== "GET" && request.method !== "HEAD") {
         return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD", "Cache-Control": "no-store" } });
       }
       if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) {
-        return new Response("Account deletion is temporarily unavailable.", {
+        return new Response("Deletion is temporarily unavailable.", {
           status: 503,
           headers: responseHeaders("text/plain; charset=utf-8")
         });
       }
       const config = JSON.stringify({ url: env.SUPABASE_URL, key: env.SUPABASE_PUBLISHABLE_KEY }).replace(/</g, "\\u003c");
-      const body = deleteAccountHtmlTemplate.replace("__SUPABASE_CONFIG__", config);
+      const body = deletionPage(config, url.pathname === "/data-deletion");
       const headers = responseHeaders("text/html; charset=utf-8", env.SUPABASE_URL);
       return new Response(request.method === "HEAD" ? null : body, { status: 200, headers });
     }
