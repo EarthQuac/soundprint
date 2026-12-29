@@ -370,34 +370,106 @@ function escapeHtml(value) {
   })[character]);
 }
 
+const privacyChapters = [
+  ["overview", "About SoundPrint", 1],
+  ["library", "Your music and device", 3],
+  ["sync", "Accounts and listening", 3],
+  ["online", "Lyrics and online tools", 4],
+  ["billing", "Pro and payments", 3],
+  ["protection", "Data use and security", 4],
+  ["deletion", "Deleting your data", 2],
+  ["rights", "Your rights and choices", 3]
+];
+
+function legalLayout(title, description, content, meta = "") {
+  const logo = htmlTemplate.match(/data:image\/png;base64,[a-zA-Z0-9+/=]+/)?.[0];
+  const wave = Array.from({length: 73}, (_, i) => {
+    const height = Math.round(5 + (0.55 + 0.45 * Math.sin(i * 2.3) ** 2) *
+      (135 * Math.exp(-(((i - 38) / 8) ** 2)) + 75 * Math.exp(-(((i - 19) / 7) ** 2)) +
+        88 * Math.exp(-(((i - 55) / 6) ** 2))));
+    return `<rect x="${i*6}" y="${75-height/2}" width="3.5" height="${height}" rx="1.5"/>`;
+  }).join("");
+  return `<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · SoundPrint</title>
+<style>
+:root{color-scheme:dark;--ink:#f7f5ff;--text:#c9c6d5;--accent:#c9b4ff;--muted:#ada8be;--line:#302e3b;font:16px/1.65 system-ui,sans-serif;background:#0c0c12;color:var(--ink)}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse 52% 360px at 75% 0,#241e38,transparent)}
+.shell{width:min(1080px,90%);margin:auto}a{color:var(--accent);text-underline-offset:.22em;overflow-wrap:anywhere}
+i{display:inline-block;flex:none;width:8px;height:8px;border-top:1.5px solid;border-right:1.5px solid;transform:rotate(45deg);margin:0 4px 1px 2px}a:hover{color:white}a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
+header,footer,.brand{display:flex;align-items:center;gap:10px}header,footer{justify-content:space-between;border-bottom:1px solid var(--line);padding:20px 0;font-size:.89rem}
+.brand{font-weight:700;font-size:1.12rem;letter-spacing:-.04em}.brand img{border-radius:10px}header a,.toc a,.entry,footer a{text-decoration:none}
+.hero{position:relative;isolation:isolate;padding:50px 0 42px;border-bottom:1px solid var(--line)}
+svg{position:absolute;right:0;top:50%;width:41%;transform:translateY(-50%);z-index:-1}
+h1,h2,h3,p{margin:0}h1,h2,h3{line-height:1.2;text-wrap:balance}
+h1{font-size:clamp(2.25rem,5.8vw,4.25rem);letter-spacing:-.055em;font-weight:700}
+.hero p{max-width:min(53%,51ch);margin-top:16px;font-size:1.07rem}
+.meta,.label{font-weight:650;color:var(--accent);font-size:.8rem;letter-spacing:.025em}
+.meta{display:block;margin-bottom:12px}.label{text-transform:uppercase;letter-spacing:.13em;font-size:.72rem}
+.reader{display:grid;grid-template-columns:244px minmax(0,68ch);gap:7%;padding:42px 0 60px}
+aside{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto}
+.toc{display:grid;margin:14px 0 22px}.toc a{display:flex;gap:12px;align-items:baseline;color:var(--text);font-size:.9rem;padding:9px 0}
+.toc span{color:var(--muted);font-size:.72rem;font-variant-numeric:tabular-nums}
+.toc a:hover,.toc a:hover span,.entry:hover h2{color:var(--accent)}
+.tools{display:flex;flex-wrap:wrap;gap:10px 22px;border-top:1px solid var(--line);padding-top:18px;font-size:.89rem}
+details{display:none}section{scroll-margin-top:26px}section+section{border-top:1px solid var(--line);margin-top:42px;padding-top:38px}
+h2{font-size:1.84rem;letter-spacing:-.035em}section h2{display:flex;gap:13px;align-items:baseline}
+h2 small{font-size:.9rem;font-weight:600;color:var(--accent);letter-spacing:0}
+h3{margin:28px 0 9px;font-size:1.13rem;letter-spacing:-.018em;font-weight:620}
+p{color:var(--text);line-height:1.76;overflow-wrap:anywhere}article{max-width:68ch}
+.single{margin:40px auto 64px}.single h2{font-size:1.38rem;margin-bottom:12px}
+.entry{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px 0;border-bottom:1px solid var(--line)}
+.entry h2{font-size:1.23rem;color:var(--ink);margin-bottom:6px}.entry p{font-size:.94rem}.entry span{font-size:1.35rem}
+footer{border-top:1px solid var(--line);border-bottom:none;color:var(--muted);flex-wrap:wrap;padding:24px 0 40px}
+@media(max-width:820px){
+.shell{width:min(90%,68ch)}header{padding:16px 0}.hero{padding:34px 0 26px}.hero p{max-width:none;font-size:1rem;margin-top:12px}
+svg{top:40px;width:29%;opacity:.66}.reader{display:block;padding:18px 0 42px}aside{display:none}
+details{display:block;border:1px solid #3b364e;border-radius:14px;padding:0 16px;background:#1a1825;margin-bottom:30px}
+summary{cursor:pointer;color:var(--accent);font-weight:600;padding:12px 0}details .toc{margin:0 0 14px}details .toc a{padding:11px 0}
+h2{font-size:1.52rem}h3{margin-top:22px;font-size:1.08rem}section+section{margin-top:30px;padding-top:28px}
+footer{align-items:start;flex-direction:column}.brand{font-size:1rem}}
+@media(max-width:480px){svg{top:41px;width:32%;opacity:.94}.meta{font-size:.75rem}}
+@media print{body,:root{background:white;color:black;--text:#222;--muted:#444;--accent:#493080}.shell{width:100%}aside,details,svg,header a,footer a{display:none}.reader{display:block}h2,h3{break-after:avoid}.hero p{max-width:none}}
+</style></head><body id="top"><div class="shell">
+<header><div class="brand">${logo ? `<img src="${logo}" width="34" height="34" alt="">` : ""}SoundPrint</div>
+${title === "Policies" ? '<a href="/privacy">Privacy Policy</a>' : '<a href="/policies">All policies <i aria-hidden="true"></i></a>'}</header>
+<main><div class="hero"><svg aria-hidden="true" viewBox="0 0 435 150"><defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x2="435"><stop stop-color="#63528c" stop-opacity=".1"/><stop offset=".53" stop-color="#c5aaff"/><stop offset="1" stop-color="#886cda" stop-opacity=".12"/></linearGradient></defs><g fill="url(#ink)">${wave}</g></svg>
+${meta ? `<span class="meta">${escapeHtml(meta)}</span>` : ""}<h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p></div>
+${content}</main>
+<footer><span>Alpha Francis Tichiwangani · Zimbabwe</span><a href="mailto:soundprint.support@gmail.com">soundprint.support@gmail.com</a><a href="#top">Back to top</a></footer></div></body></html>`;
+}
+
 function legalPage(documentId) {
   const document = legalDocuments[documentId];
   if (!document) return null;
-  const nav = Object.entries(legalDocuments).map(([id, item]) =>
-    `<a href="/${escapeHtml(id === "privacy" ? "privacy" : id === "terms" ? "terms" : id === "pro-terms" ? "pro-terms" : id === "refunds" ? "refunds" : id === "copyright" ? "copyright" : "account-deletion")}">${escapeHtml(item.title)}</a>`
-  ).join("");
   const formatBody = body => escapeHtml(body)
     .replaceAll("soundprint.support@gmail.com", '<a href="mailto:soundprint.support@gmail.com">soundprint.support@gmail.com</a>')
     .replace(/https:\/\/(?:soundprint\.anchorstuds\.com\/(?:privacy|account-deletion|data-deletion)|www\.potraz\.gov\.zw\/)/g, url => `<a href="${url}">${url}</a>`);
-  const sections = document.sections.map(([heading, body]) =>
-    `<section><h2>${escapeHtml(heading)}</h2><p>${formatBody(body)}</p></section>`
-  ).join("");
-  const action = documentId === "deletion"
-    ? `<form id="delete-form" action="/account-deletion" method="get"><button>Start account deletion</button></form>`
-    : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(document.title)} · Soundprint</title><style>
-    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#090a0d;color:#f5f5f6}*{box-sizing:border-box}body{margin:0;padding:24px}.shell{max-width:760px;margin:4vh auto;padding:26px;border:1px solid #34323d;border-radius:22px;background:#14141b}h1{font-size:28px;margin:0 0 8px}h2{font-size:17px;margin:24px 0 6px}p{color:#c1bfca;line-height:1.65;margin:0}header p{margin:0 0 18px}.notice{padding:12px 14px;border:1px solid #815c39;border-radius:10px;color:#ffdca8;margin:16px 0}.nav{display:flex;flex-wrap:wrap;gap:9px 16px;margin:20px 0 28px}.nav a,a{color:#c4b5fd;overflow-wrap:anywhere}@media(max-width:520px){body{padding:10px}.shell{padding:16px;margin:0}}button{border:0;border-radius:10px;background:#c4b5fd;color:#171321;font-weight:650;padding:12px 16px;cursor:pointer}footer{margin-top:30px;color:#aaa7b4;font-size:13px}
-  </style></head><body><main class="shell"><header><a href="/policies">Soundprint policies</a><h1>${escapeHtml(document.title)}</h1><p>${escapeHtml(document.description)}</p></header><div class="notice">${documentId === "privacy" ? "Effective 29 December 2026" : "This document is under review."}</div><nav class="nav" aria-label="Soundprint policies">${nav}</nav>${sections}${action}<footer>Publisher: Alpha Francis Tichiwangani · Zimbabwe · <a href="mailto:soundprint.support@gmail.com">soundprint.support@gmail.com</a></footer></main></body></html>`;
+  if (documentId !== "privacy") {
+    const body = document.sections.map(([heading, text]) =>
+      `<section><h2>${escapeHtml(heading)}</h2><p>${formatBody(text)}</p></section>`).join("");
+    return legalLayout(document.title, document.description, `<article class="single">${body}</article>`, "Under review");
+  }
+  const number = index => String(index+1).padStart(2, "0");
+  const nav = `<nav class="toc" aria-label="Policy sections">${privacyChapters.map(([id,title],i) =>
+    `<a href="#${id}"><span>${number(i)}</span>${title}</a>`).join("")}</nav>`;
+  let offset = 0;
+  const chapters = privacyChapters.map(([id,title,count],i) => {
+    const items = document.sections.slice(offset,offset+count);
+    offset += count;
+    return `<section id="${id}"><h2><small>${number(i)}</small>${title}</h2>${items.map(([heading,text]) =>
+      `<h3>${escapeHtml(heading)}</h3><p>${formatBody(text)}</p>`).join("")}</section>`;
+  }).join("");
+  return legalLayout(document.title, document.description, `<div class="reader">
+    <aside><div class="label">On this page</div>${nav}<div class="tools"><a href="/data-deletion">Manage data <i aria-hidden="true"></i></a><a href="/account-deletion">Delete account <i aria-hidden="true"></i></a></div></aside>
+    <article><details><summary>Jump to a section</summary>${nav}</details>${chapters}</article>
+  </div>`, "Effective 29 December 2026");
 }
 
 function legalIndexPage() {
-  const links = Object.entries(legalDocuments).map(([id, document]) => {
-    const path = id === "pro-terms" ? "pro-terms" : id === "deletion" ? "account-deletion" : id;
-    return `<li><a href="/${escapeHtml(path)}">${escapeHtml(document.title)}</a><p>${escapeHtml(document.description)}</p></li>`;
-  }).join("");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Policies · Soundprint</title><style>
-    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#090a0d;color:#f5f5f6}*{box-sizing:border-box}body{margin:0;padding:24px}.shell{max-width:760px;margin:4vh auto;padding:26px;border:1px solid #34323d;border-radius:22px;background:#14141b}h1{font-size:28px;margin:0 0 8px}p{color:#c1bfca;line-height:1.65;margin:0}.notice{padding:12px 14px;border:1px solid #815c39;border-radius:10px;color:#ffdca8;margin:16px 0}ul{list-style:none;padding:0;margin:22px 0}li{padding:14px 0;border-bottom:1px solid #34323d}li a{color:#c4b5fd;font-weight:650}li p{margin-top:5px}footer{margin-top:25px;color:#aaa7b4;font-size:13px}
-  </style></head><body><main class="shell"><h1>Soundprint policies</h1><p>Read the policies for Soundprint's Android music player and account services.</p><div class="notice">Review pending for the other legal documents. Privacy Policy effective 29 December 2026.</div><ul>${links}</ul><footer>Publisher: Alpha Francis Tichiwangani · Zimbabwe · <a href="mailto:soundprint.support@gmail.com">soundprint.support@gmail.com</a></footer></main></body></html>`;
+  const links = Object.entries(legalDocuments).map(([id, document]) =>
+    `<a class="entry" href="/${id === "deletion" ? "account-deletion" : escapeHtml(id)}"><div><h2>${escapeHtml(document.title)}</h2><p>${escapeHtml(document.description)}</p></div><i aria-hidden="true"></i></a>`).join("");
+  return legalLayout("Policies", "Privacy, account controls and terms for using SoundPrint.", `<nav aria-label="Policies">${links}</nav>`);
 }
 
 function responseHeaders(contentType = "text/html; charset=utf-8", supabaseUrl = null) {

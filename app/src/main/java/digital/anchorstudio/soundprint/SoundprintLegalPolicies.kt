@@ -12,7 +12,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
@@ -120,116 +132,126 @@ internal val soundprintLegalDocuments = listOf(
     ),
 )
 
+internal val privacyChapters = listOf(
+    "About SoundPrint" to 0..0,
+    "Your music and device" to 1..3,
+    "Accounts and listening" to 4..6,
+    "Lyrics and online tools" to 7..10,
+    "Pro and payments" to 11..13,
+    "Data use and security" to 14..17,
+    "Deleting your data" to 18..19,
+    "Your rights and choices" to 20..22
+)
+
+@Composable
+private fun PolicyRow(title: String, detail: String? = null, number: Int? = null, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(colors.onSurface.copy(alpha = 0.045f))
+            .clickable(role = Role.Button, onClick = open)
+            .padding(horizontal = 14.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (number != null) {
+            Text(number.toString().padStart(2, '0'), color = colors.primary,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface)
+            if (detail != null) Text(detail, fontSize = 13.sp, lineHeight = 19.sp, color = colors.onSurfaceVariant)
+        }
+        SoundprintIcon(SoundprintIcons.ChevronRight, null, Modifier.size(17.dp), tint = colors.primary)
+    }
+}
+
 @Composable
 internal fun SoundprintPolicyCenter(onDismissRequest: () -> Unit) {
-    var selectedId by remember { mutableStateOf<String?>(null) }
-    val selectedDocument = soundprintLegalDocuments.firstOrNull { it.id == selectedId }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var chapterIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    val document = soundprintLegalDocuments.firstOrNull { it.id == selectedId }
+    val chapter = chapterIndex?.let { privacyChapters.getOrNull(it) }
     val context = LocalContext.current
-
-    SoundprintTab(
-        title = selectedDocument?.title ?: "About & Legal",
-        subtitle = if (selectedDocument == null) "Soundprint policies" else selectedDocument.summary,
-        context = SoundprintTabContext.SETTINGS,
-        onDismissRequest = onDismissRequest,
-        content = {
-            Text(
-                when (selectedId) {
-                    "privacy" -> "Effective 29 December 2026"
-                    null -> "Privacy Policy · Effective 29 December 2026"
-                    else -> "Other legal documents · Review pending"
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 16.sp
-            )
-            if (selectedDocument == null) {
-                Text(
-                    "Choose a document to read it here or open the web version.",
-                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-                soundprintLegalDocuments.forEach { document ->
-                    TextButton(
-                        onClick = { selectedId = document.id },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(
-                                document.title,
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                document.summary,
-                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp
-                            )
-                        }
-                    }
-                }
-            } else {
-                Text(
-                    "Alpha Francis Tichiwangani · Zimbabwe · soundprint.support@gmail.com",
-                    modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp,
-                    lineHeight = 15.sp
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    selectedDocument.sections.forEach { section ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                section.heading,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                section.body,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp
-                            )
-                        }
-                    }
-                }
-                val publicPath = when (selectedDocument.id) {
-                    "privacy" -> "privacy"
-                    "terms" -> "terms"
-                    "pro" -> "pro-terms"
-                    "refunds" -> "refunds"
-                    "copyright" -> "copyright"
-                    "deletion" -> "account-deletion"
-                    else -> null
-                }
-                if (publicPath != null) {
-                    TextButton(
-                        onClick = {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://soundprint.anchorstuds.com/$publicPath"))
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                    ) {
-                        Text(if (selectedDocument.id == "deletion") "Open web deletion page" else "Open public web copy")
-                    }
-                }
-            }
-        },
-        actions = if (selectedDocument == null) {
-            listOf(SoundprintTabAction("Close", onDismissRequest, SoundprintTabActionStyle.PRIMARY))
-        } else {
-            listOf(
-                SoundprintTabAction("All policies", { selectedId = null }, SoundprintTabActionStyle.SECONDARY),
-                SoundprintTabAction("Close", onDismissRequest, SoundprintTabActionStyle.PRIMARY)
-            )
+    val colors = MaterialTheme.colorScheme
+    val privacy = document?.id == "privacy"
+    val back: () -> Unit = {
+        when {
+            chapter != null -> chapterIndex = null
+            document != null -> selectedId = null
+            else -> onDismissRequest()
         }
-    )
+    }
+    // A separate scroll position keeps a newly opened chapter at its first line.
+    key(selectedId, chapterIndex) {
+        SoundprintTab(
+            title = chapter?.first ?: document?.title ?: "About & Legal",
+            subtitle = when {
+                chapter != null -> "Privacy Policy · Section ${(chapterIndex ?: 0) + 1} of ${privacyChapters.size}"
+                privacy -> "Effective 29 December 2026"
+                document != null -> "Under review"
+                else -> "SoundPrint policies"
+            },
+            icon = if (privacy) SoundprintIcons.ShieldCheck else null,
+            context = SoundprintTabContext.SETTINGS,
+            onDismissRequest = onDismissRequest,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (document == null) {
+                        soundprintLegalDocuments.forEach { item ->
+                            PolicyRow(item.title, item.summary) { selectedId = item.id }
+                        }
+                    } else {
+                        if (privacy && chapter == null) {
+                            Text(document.summary, Modifier.padding(bottom = 8.dp),
+                                color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp)
+                            privacyChapters.forEachIndexed { index, (title, _) ->
+                                PolicyRow(title, number = index + 1) { chapterIndex = index }
+                            }
+                        } else {
+                            val sections = chapter?.let { document.sections.slice(it.second) } ?: document.sections
+                            SelectionContainer {
+                                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                    sections.forEach { section ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(section.heading, Modifier.semantics { heading() },
+                                                color = colors.primary, fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+                                            Text(section.body, color = colors.onSurface,
+                                                fontSize = 15.sp, lineHeight = 24.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            val next = (chapterIndex ?: -1) + 1
+                            if (chapter != null && next in privacyChapters.indices) {
+                                PolicyRow("Next · ${privacyChapters[next].first}") { chapterIndex = next }
+                            }
+                        }
+                        val path = when (document.id) {
+                            "pro" -> "pro-terms"
+                            "deletion" -> "account-deletion"
+                            else -> document.id
+                        }
+                        TextButton(
+                            onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://soundprint.anchorstuds.com/$path")))
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (document.id == "deletion") "Open web deletion page" else "Read on the web")
+                        }
+                    }
+                }
+            },
+            actions = buildList {
+                if (document != null) add(SoundprintTabAction(
+                    if (chapter == null) "All policies" else "Sections", back, SoundprintTabActionStyle.SECONDARY
+                ))
+                add(SoundprintTabAction("Close", onDismissRequest, SoundprintTabActionStyle.PRIMARY))
+            }
+        )
+    }
 }

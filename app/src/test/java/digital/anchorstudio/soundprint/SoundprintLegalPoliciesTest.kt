@@ -44,6 +44,13 @@ class SoundprintLegalPoliciesTest {
         assertTrue(deletionText.contains("account-deletion"))
     }
 
+    @Test
+    fun everyPrivacySectionAppearsOnceInReadingOrder() {
+        val sections = soundprintLegalDocuments.single { it.id == "privacy" }.sections
+        assertEquals(sections.indices.toList(), privacyChapters.flatMap { it.second })
+        assertEquals(privacyChapters.size, privacyChapters.map { it.first }.distinct().size)
+    }
+
     private fun documentsText(id: String): String =
         soundprintLegalDocuments.single { it.id == id }.sections.joinToString(" ") { it.body }
 }

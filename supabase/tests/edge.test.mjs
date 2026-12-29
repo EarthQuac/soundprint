@@ -321,3 +321,18 @@ test("web select all requires two codes then a separate phrase and keeps the acc
 test("web account confirmation uses its own route and phrase", () => deletionBrowser(false));
 test("web refuses incomplete verification responses", () => deletionBrowser(true, 200, false));
 test("web shows the same first step for an unregistered address", () => deletionBrowser(false, 422));
+
+test("public privacy policy exposes every topic with working section links", async () => {
+  const response = await worker.fetch(new Request("https://soundprint.anchorstuds.com/privacy"), {});
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Effective 29 December 2026/);
+  assert.doesNotMatch(html, /draft|under review/i);
+  assert.equal((html.match(/<h3>/g) || []).length, 23);
+  const sections = [...html.matchAll(/<section id="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(new Set(sections).size, 8);
+  for (const id of sections) assert.ok(html.includes('href="#' + id + '"'));
+  for (const route of ["account-deletion", "data-deletion"]) {
+    assert.ok(html.includes('href="/' + route + '"'));
+  }
+});
