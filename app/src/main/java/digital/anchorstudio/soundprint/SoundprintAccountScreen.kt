@@ -842,9 +842,14 @@ internal fun SoundprintAccountScreen(
                             },
                             fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface
                         )
-                        TextButton(onClick = { clearDeletionState(); onManageData() }, enabled = !busy) {
-                            Text("Delete selected data instead")
-                        }
+                        SoundprintButton(
+                            action = SoundprintTabAction(
+                                label = "Delete selected data instead",
+                                onClick = { clearDeletionState(); onManageData() },
+                                enabled = !busy
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         if (deletionStep == "confirm") {
                             Text(
                                 buildAnnotatedString {

@@ -5,7 +5,7 @@ uniform sampler2D bloom;
 uniform sampler2D atmosphere;
 out vec4 frag;
 void main() {
-    vec2 p=(uv*2.-1.)*aspect()/mix(.42,1.,INTRO);
+    vec2 p=(uv*2.-1.)*aspect();
     float r=length(p);
     vec3 core=texture(field,uv).rgb;
     vec3 nearGlow=texture(halo,uv).rgb;

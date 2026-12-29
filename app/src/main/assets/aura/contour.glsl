@@ -23,20 +23,19 @@ Strand shape(int world,float x,float j) {
         return Strand(p,vec2(0.,1.),.5+.48*cos(5.*q+.71*time),power,1.15+accent*.72);
     }
     if (world==INFINITY_WORLD) {
-        // film.cpp portal: rotating depth-dependent centre, 3/7/15 harmonics,
-        // perspective falloff and a soft entry/exit for every recycled contour.
-        float z=fract(j-TRAVEL);
-        float spin=.45*T+TRAVEL*.57;
-        float angle=z*4.+spin;
-        float r=(.118+.06*BASS+.082*HIT-.032*BUILD)/(.084+z*z*1.4);
-        float osc=sin(3.*a+angle*2.)+.45*cos(7.*a-angle*3.);
-        r*=1.+(.115+.055*BASS)*osc+(.036+.02*MID)*sin(15.*a+T+z*10.);
-        vec2 centre=vec2(.23*sin(angle)+PAN*.09,.17*cos(angle))*z;
-        float flare=1.+2.5*sq(sin(a*2.+z*4.+T));
-        float h=.5+.5*sin(a*2.+z*7.-T*.5);
-        float lum=sat(18.*z)*sat((1.-z)*10.)*flare;
+        // Travel through a continuous tube, with a changing helical cross-section.
+        // Only the playback clock and the artwork palette drive this world.
+        float z=tunnelDepth(j);
+        float s=FLIGHT*.119+z;
+        float theta=a-tunnelTwist(z);
+        float ribs=sin(3.*theta+.51*sin(s*2.31))+.44*cos(7.*theta+s*3.71);
+        float r=.155/(.048+1.64*z*z);
+        r*=1.+(.128+.027*sin(s*1.77))*ribs+.039*sin(15.*theta-5.13*s);
+        float flare=1.+2.5*sq(sin(2.*theta+3.12*s));
+        float h=.5+.5*sin(2.*theta+1.72*s);
+        float lum=smoothstep(0.,.09,z)*smoothstep(0.,.12,1.-z)*flare;
         lum*=mix(.154,.039,key)*80./COUNT;
-        return Strand(centre+r*n,n,.39+.34*cos(12.*z+T)+.28*h*h,lum,1.15+.8*(1.-key));
+        return Strand(tunnelCentre(z)+r*n,n,.39+.34*cos(12.*z+FLIGHT*.59)+.28*h*h,lum,1.15+.8*(1.-key));
     }
     if (world==PULSE) {
         float b=j*3.14159265;
@@ -66,8 +65,8 @@ void main() {
     float x=float(gl_VertexID/2)/SEGMENTS;
     across=float(gl_VertexID%2)*2.-1.;
     float j=(float(gl_InstanceID)+.5)/COUNT;
-    int src=OVERLAY>.5 ? SILK : SOURCE;
-    int dst=OVERLAY>.5 ? SILK : DEST;
+    int src=SOURCE;
+    int dst=DEST;
     Strand s=shape(src,x,j);
     if (src!=dst) {
         Strand d=shape(dst,x,j);
@@ -79,8 +78,7 @@ void main() {
         s.light=mix(s.light,d.light,m);
         s.hue=mix(s.hue,d.hue,m);
     }
-    float energy=.8+.44*LEVEL+.6*HIT;
-    if (OVERLAY>.5) energy*=weight(INFINITY_WORLD)*(.05+.85*WAVE*exp(-AGE*2.8)+.16*BUILD);
+    float energy=mix(.8+.44*LEVEL+.6*HIT,1.16,weight(INFINITY_WORLD));
     emission=palette(s.hue)*s.light*energy;
     gl_Position=project(s.p+s.normal*across*s.width*max(2.,edge()*.0046)/edge());
 }

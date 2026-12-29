@@ -11,19 +11,15 @@ import android.os.PowerManager
 import android.util.Log
 import android.view.Choreographer
 import android.view.TextureView
-import kotlin.math.min
 
-/** TextureView composites below the existing Compose controls, including during
- * artwork reveals. Each available SurfaceTexture has a single EGL owner. */
+/** Each available SurfaceTexture has a single EGL owner. */
 internal class AuraSurface(
     context: Context,
-    private val ready: () -> Unit,
     private val failed: () -> Unit
 ) : TextureView(context), TextureView.SurfaceTextureListener {
     private var session: Session? = null
     @Volatile private var scene: AuraScene? = null
     @Volatile private var foreground = false
-    private var presented = false
 
     init { surfaceTextureListener = this }
 
@@ -35,7 +31,6 @@ internal class AuraSurface(
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-        presented = false
         session = Session(texture, display?.refreshRate ?: 60f).also { it.resize(width, height) }
     }
 
@@ -43,12 +38,7 @@ internal class AuraSurface(
         session?.resize(width, height)
     }
 
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-        if (!presented) {
-            presented = true
-            ready()
-        }
-    }
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
         val current = session ?: return true
@@ -73,7 +63,6 @@ internal class AuraSurface(
         private var queued = false
         private var last = 0L
         private var next = 0L
-        private var intro = 0f
         private var thermalAt = 0L
         private var hot = false
         private var retried = false
@@ -137,8 +126,7 @@ internal class AuraSurface(
                 val delta = if (last == 0L) 0f else (frameTimeNanos - last) * 1e-9f
                 if (current.playing || last == 0L) budget.sample(delta * 1000f, period * 1e-6f, hot, current.quality)
                 val dt = if (last == 0L) .016f else delta.coerceAtMost(.08f)
-                intro = if (current.reduced || !current.playing) 1f else min(1f, intro + dt * 1.12f)
-                renderer!!.draw(current, w, h, budget.tier, dt, intro * intro * (3f - 2f * intro))
+                renderer!!.draw(current, w, h, budget.tier, dt)
                 if (closed) return
                 egl!!.present()
                 retried = false

@@ -3,6 +3,7 @@ package digital.anchorstudio.soundprint
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // Stable storage keys. Shader indices follow the swipe order.
@@ -39,6 +40,12 @@ internal data class AuraScene(
     val trackId: String
 )
 
+internal fun auraTransitionMillis(progress: Float, commit: Boolean, reduced: Boolean): Int = when {
+    reduced -> 180
+    !commit -> 580
+    else -> (2700 - 1700 * progress).roundToInt().coerceIn(2000, 2700)
+}
+
 // Render-thread state. An item change resets the envelope, never camera position.
 internal class AuraMotion {
     private var item: String? = null
@@ -50,6 +57,7 @@ internal class AuraMotion {
     private var phase = 0.0
     private var distance = 0.0
     private var elapsed = 0.0
+    private var flight = 0.0
     private var age = 2f
     private var level = 0f
     private var bass = 0f
@@ -57,8 +65,8 @@ internal class AuraMotion {
     private var treble = 0f
     private var hit = 0f
     private var pan = 0f
-    // u[0..7] is the shared shader interface. Filled in place for all draws.
-    val uniforms = FloatArray(32)
+    // u[0..6] is the shared shader interface. Filled in place for all draws.
+    val uniforms = FloatArray(28)
 
     fun advance(scene: AuraScene, audio: AuraAnalysisSnapshot, seconds: Float) {
         if (item != scene.trackId) {
@@ -99,6 +107,9 @@ internal class AuraMotion {
         val gainMotion = scene.strength.gain * if (scene.reduced) .32f else 1f
         val speed = dt * if (scene.reduced) .18f else 1f
         elapsed += speed
+        // Infinity keeps its own time, including when it is one end of a morph.
+        // Never integrate tempo, energy, DSP orbit or the current track position.
+        flight += speed * (.5f + .5f * scene.strength.gain)
         phase += speed * (.23f + gainMotion * (level * .73f + bass * .46f + hit * 1.65f))
         distance += speed * (.032f + gainMotion * (.039f * level + .04f * bass + .19f * hit))
         val u = uniforms
@@ -119,6 +130,7 @@ internal class AuraMotion {
         colour(16, scene.secondary)
         u[19] = waveStrength * gainMotion
         u[23] = elapsed.toFloat()
+        u[25] = flight.toFloat()
     }
 
     private fun colour(index: Int, value: Int) {

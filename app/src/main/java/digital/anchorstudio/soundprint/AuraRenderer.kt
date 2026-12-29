@@ -48,7 +48,7 @@ internal class AuraRenderer(assets: AssetManager) {
         check(glGetError() == GL_NO_ERROR) { "Failed to initialize Aura pipeline" }
     }
 
-    fun draw(scene: AuraScene, width: Int, height: Int, tier: Int, dt: Float, intro: Float) {
+    fun draw(scene: AuraScene, width: Int, height: Int, tier: Int, dt: Float) {
         val scale = when (tier) { 0 -> .62f; 1 -> .78f; else -> 1f }
         val cap = when (tier) { 0 -> 960; 1 -> 1440; else -> 2160 }
         val ratio = min(scale, cap.toFloat() / max(width, height))
@@ -64,22 +64,12 @@ internal class AuraRenderer(assets: AssetManager) {
         u[21] = h.toFloat()
         u[22] = rings.toFloat()
         u[24] = segments.toFloat()
-        u[25] = motes.toFloat()
-        u[26] = ratio
-        u[27] = 0f
-        u[28] = intro
         layers[0].target(w, h)
         glClear(GL_COLOR_BUFFER_BIT)
         glEnable(GL_BLEND)
         if (scene.from != AuraWorld.DREAMSPACE || scene.to != AuraWorld.DREAMSPACE) {
             contours.use(u)
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, (segments + 1) * 2, rings)
-            if (scene.from == AuraWorld.INFINITY || scene.to == AuraWorld.INFINITY) {
-                u[27] = 1f
-                u[22] = 17f
-                contours.use(u)
-                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, (segments + 1) * 2, 17)
-            }
         }
         dust.use(u)
         glDrawArrays(GL_POINTS, 0, motes)
@@ -173,7 +163,7 @@ internal class AuraRenderer(assets: AssetManager) {
 
         fun use(values: FloatArray) {
             glUseProgram(program)
-            if (uniforms >= 0) glUniform4fv(uniforms, 8, values, 0)
+            if (uniforms >= 0) glUniform4fv(uniforms, values.size / 4, values, 0)
         }
     }
 }

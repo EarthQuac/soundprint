@@ -2,15 +2,12 @@ package digital.anchorstudio.soundprint
 
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.viewinterop.AndroidView
@@ -49,7 +46,6 @@ import kotlin.math.sin
 @Composable
 internal fun AuraModeScreen(
     trackId: String,
-    artwork: String?,
     preferences: SharedPreferences,
     initialWorld: AuraWorld,
     title: String,
@@ -90,7 +86,6 @@ internal fun AuraModeScreen(
     }
     var reduced by remember { mutableStateOf(preferences.getBoolean("aura_reduce_motion", false)) }
     var failed by remember { mutableStateOf(false) }
-    var ready by remember { mutableStateOf(false) }
     var resumed by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<AuraSheet?>(null) }
@@ -130,9 +125,9 @@ internal fun AuraModeScreen(
         val end = if (commit) 1f else 0f
         if (commit) preferences.edit().putString("aura_world", switch.target.name).apply()
         scope.launch {
-            val length = if (reduced) 180 else if (commit) 1250 else 480
-            val duration = (length * abs(end - switch.progress)).roundToInt().coerceAtLeast(90)
-            animate(switch.progress, end, animationSpec = tween(duration)) { value, _ ->
+            val duration = auraTransitionMillis(switch.progress, commit, reduced)
+            val easing = CubicBezierEasing(.37f, 0f, .63f, 1f)
+            animate(switch.progress, end, animationSpec = tween(duration, easing = easing)) { value, _ ->
                 switch.progress = value
             }
             if (commit) {
@@ -152,9 +147,8 @@ internal fun AuraModeScreen(
             AndroidView(
                 modifier = Modifier.matchParentSize(),
                 factory = { context ->
-                    AuraSurface(context, ready = { ready = true }, failed = {
+                    AuraSurface(context, failed = {
                         failed = true
-                        ready = true
                         SoundprintNotificationCenter.warning("Aura graphics unavailable", "Using Silk on this device.")
                     })
                 },
@@ -168,12 +162,11 @@ internal fun AuraModeScreen(
                 }
             )
         }
-        AuraEntrance(ready, reduced, artwork, title, trackId, accentA, accentB)
         Box(
             Modifier.matchParentSize()
                 .pointerInput(switch, failed, reduced) {
                     if (!failed) detectHorizontalDragGestures(
-                        onDragEnd = { finish(switch.progress >= .22f) },
+                        onDragEnd = { finish(switch.committed) },
                         onDragCancel = { finish(false) }
                     ) { change, delta ->
                         change.consume()
@@ -301,39 +294,16 @@ private class AuraSwitch(initial: AuraWorld) {
     var target by mutableStateOf(initial)
     var progress by mutableFloatStateOf(0f)
     var settling by mutableStateOf(false)
+    val committed get() = progress >= .22f * dragShare
+
+    // Leave most of the morph for the timed glide, even on a full-width flick.
+    private val dragShare = .36f
 
     fun drag(change: Float) {
         val direction = if (target == current.neighbour(-1)) -1 else 1
-        val displacement = (progress * direction + change).coerceIn(-1f, 1f)
+        val displacement = (progress * direction + change * dragShare).coerceIn(-dragShare, dragShare)
         target = current.neighbour(if (displacement < 0f) -1 else 1)
         progress = abs(displacement)
-    }
-}
-
-@Composable
-private fun AuraEntrance(ready: Boolean, reduced: Boolean, artwork: String?, title: String, track: String, a: Color, b: Color) {
-    val reveal = remember { Animatable(0f) }
-    var finished by remember { mutableStateOf(false) }
-    LaunchedEffect(ready) {
-        if (ready) {
-            reveal.animateTo(1f, tween(if (reduced) 180 else 970))
-            finished = true
-        }
-    }
-    if (!finished) Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal.value }
-            .background(Brush.radialGradient(listOf(a, b.copy(alpha = .48f), Color.Black))),
-        contentAlignment = Alignment.Center
-    ) {
-        if (artwork != null) TrackArtwork(
-            artwork, title, Modifier.fillMaxWidth(.67f).widthIn(max = 340.dp).aspectRatio(1f)
-                .graphicsLayer {
-                    val zoom = if (reduced) 1f else 1f + reveal.value * 1.55f
-                    scaleX = zoom
-                    scaleY = zoom
-                    alpha = 1f - reveal.value
-                }.clip(RoundedCornerShape(26.dp)), seed = track
-        )
     }
 }
 

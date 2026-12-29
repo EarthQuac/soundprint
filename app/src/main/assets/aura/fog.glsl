@@ -14,11 +14,12 @@ float cloud(vec2 p) {
 void main() {
     vec2 p=(uv*2.-1.)*aspect();
     float r=length(p);
+    float tunnel=weight(INFINITY_WORLD);
     float phase=T*.28;
-    vec2 h=.37*polar(phase);
-    float power=.42+.29*LEVEL+.38*HIT;
+    vec2 h=.37*mix(polar(phase),polar(FLIGHT*.23),tunnel);
+    float power=mix(.42+.29*LEVEL+.38*HIT,.68,tunnel);
     vec3 fog=palette(.12)*exp(-2.4*dot(p-h,p-h))+palette(.9)*exp(-3.*dot(p+h,p+h));
-    fog*=power*(.085+.072*weight(INFINITY_WORLD));
+    fog*=power*(.085+.072*tunnel);
     float dream=weight(DREAM);
     if (dream>0.) {
         vec2 q=rot(.32+.17*sin(phase*.31))*p;

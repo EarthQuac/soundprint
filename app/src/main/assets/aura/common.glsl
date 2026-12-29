@@ -1,7 +1,7 @@
 #version 300 es
 precision highp float;
 precision highp int;
-uniform vec4 u[8];
+uniform vec4 u[7];
 #define SOURCE int(u[0].x)
 #define DEST int(u[0].y)
 #define PROGRESS u[0].z
@@ -20,10 +20,7 @@ uniform vec4 u[8];
 #define COUNT u[5].z
 #define TIME u[5].w
 #define SEGMENTS u[6].x
-#define PARTICLES u[6].y
-#define SCALE u[6].z
-#define OVERLAY u[6].w
-#define INTRO u[7].x
+#define FLIGHT u[6].y
 #define TAU 6.283185307
 #define SILK 0
 #define INFINITY_WORLD 1
@@ -52,7 +49,20 @@ float hash(float x) {
     x*=x+33.33;
     return fract(x*(x+x));
 }
+// World-space bends are sampled ahead of the moving camera. Rings and dust
+// follow the same centreline. The separate slow waves avoid a short repeat.
+float tunnelDepth(float seed) { return fract(seed - FLIGHT*.119); }
+vec2 tunnelCentre(float z) {
+    float s=FLIGHT*.119+z;
+    return z*vec2(.235*sin(3.17*s)+.095*cos(5.81*s+.6),
+                  .205*cos(2.43*s)+.113*sin(4.37*s+.9));
+}
+float tunnelTwist(float z) {
+    float s=FLIGHT*.119+z;
+    return 2.78*s+.64*sin(1.53*s)+.29*cos(3.23*s)+.41*sin(FLIGHT*.147);
+}
+
 // Project onto the short edge so a circle stays round on rotation.
 vec4 project(vec2 p) {
-    return vec4(p * mix(.42,1.,INTRO) / aspect(),0.,1.);
+    return vec4(p / aspect(),0.,1.);
 }

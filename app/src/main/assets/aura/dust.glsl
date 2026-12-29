@@ -23,8 +23,11 @@ vec3 mote(int world, vec3 seed) {
         return vec3((2.*x-1.)*aspect().x+.04*sin(T+z*8.),y+v*(.23+z*z*(1.2+HIGH)),.32*fade);
     }
     if (world==INFINITY_WORLD) {
-        float r=(.12+1.1*seed.y+.19*HIT)/(.12+z*1.6);
-        return vec3(polar(a+.14*T)*r+.15*z*polar(T+z*4.),fade*(.34+.7*(1.-z)));
+        float depth=tunnelDepth(seed.z);
+        float visibility=smoothstep(0.,.13,depth)*smoothstep(0.,.17,1.-depth);
+        float r=(.14+1.04*seed.y)/(.12+depth*1.6);
+        vec2 pos=tunnelCentre(depth)+polar(a+tunnelTwist(depth))*r;
+        return vec3(pos,visibility*(.34+.7*(1.-depth)));
     }
     float depth=fract(seed.z-TRAVEL*.29);
     vec2 p=(seed.xy*2.-1.)*aspect()*1.26/(.38+depth);
@@ -38,8 +41,9 @@ void main() {
     vec3 p=mote(SOURCE,seed);
     if (SOURCE!=DEST) p=mix(p,mote(DEST,seed),PROGRESS);
     float shine=.28+.72*sq(sin(i*1.73+TIME*(.8+seed.y*1.5)));
-    float energy=p.z*shine*(.34+.89*HIGH+.3*HIT);
+    float tunnel=weight(INFINITY_WORLD);
+    float energy=p.z*shine*mix(.34+.89*HIGH+.3*HIT,.72,tunnel);
     emission=mix(palette(seed.z),vec3(1.),seed.y*.38)*energy;
-    gl_Position=project(p.xy*mix(.25+seed.z,1.,INTRO));
-    gl_PointSize=clamp((1.55+sq(seed.z)*2.+HIGH)*edge()/570.,1.3,6.);
+    gl_Position=project(p.xy);
+    gl_PointSize=clamp((1.55+sq(seed.z)*2.+mix(HIGH,.42,tunnel))*edge()/570.,1.3,6.);
 }

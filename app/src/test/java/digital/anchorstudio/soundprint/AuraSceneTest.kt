@@ -59,6 +59,33 @@ class AuraSceneTest {
         assertEquals(230f / 255f, u[12], .0001f)
     }
 
+    @Test fun infinityAdvancesIndependentlyOfPcmAndSurvivesTrackChanges() {
+        val quiet = AuraMotion()
+        val loud = AuraMotion()
+        val silence = AuraAnalysisSnapshot()
+        val kick = AuraAnalysisSnapshot(1f, 1f, 1f, orbitAngle = 1.2f, mids = .8f, treble = 1f)
+        repeat(180) { frame ->
+            val playing = scene.copy(trackId = if (frame < 80) "first" else "next", orbit = true)
+            val before = quiet.uniforms[25]
+            quiet.advance(playing, silence, 1f / 60f)
+            loud.advance(playing, if (frame % 20 < 6) kick else silence, 1f / 60f)
+            assertEquals(1f / 60f, quiet.uniforms[25] - before, .00001f)
+            assertEquals(quiet.uniforms[25], loud.uniforms[25], 0f)
+        }
+        assertEquals(3f, loud.uniforms[25], .00001f)
+        loud.advance(scene.copy(playing = false), kick, .06f)
+        assertEquals(quiet.uniforms[25], loud.uniforms[25], 0f)
+    }
+
+    @Test fun committedTransitionsKeepAGlideEvenAfterALongSwipe() {
+        assertEquals(2700, auraTransitionMillis(0f, commit = true, reduced = false))
+        for (progress in listOf(.08f, .22f, .36f, .98f)) {
+            assertTrue(auraTransitionMillis(progress, commit = true, reduced = false) in 2000..2700)
+        }
+        assertEquals(180, auraTransitionMillis(.1f, commit = true, reduced = true))
+        assertEquals(580, auraTransitionMillis(.03f, commit = false, reduced = false))
+    }
+
     @Test fun sustainedLoadReducesQualityAndRecoveryIsGradual() {
         val budget = AuraBudget()
         repeat(12) { budget.sample(33f, 16.67f, false, AuraQuality.AUTO) }

@@ -6,7 +6,7 @@ The goal is to bring your music library together in one clean experience, with m
 
 ## Features
 
-- Aura Mode (Pro): swipe between Silk, Infinity, Pulse, Eclipse and Dreamspace during playback. Tap to reveal the visualizer and sound controls. The five live environments use OpenGL ES 3.0, artwork colours and local PCM analysis. Original sound keeps visual analysis active without adding Aura effects.
+- Aura Mode (Pro): swipe between Silk, Infinity, Pulse, Eclipse and Dreamspace during playback. Tap to reveal the visualizer and sound controls. All five environments use OpenGL ES 3.0 and artwork colours. Infinity travels continuously through a twisting tunnel. The other four react to local PCM analysis. Original sound keeps visual analysis active without adding Aura effects.
 - Local library: import folders or individual files; the original audio files are never modified or deleted.
 - Background playback with a media notification, lock-screen controls, queue restore, gapless playback and optional crossfade.
 - Background music import that keeps running when you rotate the phone or leave the app.

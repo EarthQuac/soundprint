@@ -1505,7 +1505,6 @@ fun SoundprintNowPlayingScreen(
     }
     if (auraFullscreen && controller?.currentMediaItem != null && SoundprintProGate.hasPro) AuraModeScreen(
         trackId = trackId,
-        artwork = artwork,
         preferences = playbackOptionsPrefs,
         initialWorld = initialWorld,
         onToggle = togglePlayback,
