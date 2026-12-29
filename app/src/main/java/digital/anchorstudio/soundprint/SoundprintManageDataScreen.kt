@@ -32,21 +32,14 @@ internal fun SoundprintManageDataScreen(
     val user = (session as? SessionStatus.Authenticated)?.session?.user
     // Never carry a code or selection to another account.
     key(user?.id, user?.email) {
-        if (user == null || user.email.isNullOrBlank()) {
-            Column(Modifier.fillMaxSize()) {
-                PageTitle("Manage your data", "", onBack)
-                Button(onClick = onAccount, modifier = Modifier.padding(20.dp)) { Text("Sign in to verify your identity") }
-            }
-        } else {
-            DataChoices(user.id, user.email.orEmpty(), scanner, playerInset, appScope, onBack)
-        }
+        DataChoices(user?.id.orEmpty(), user?.email.orEmpty(), scanner, playerInset, appScope, onBack, onAccount)
     }
 }
 
 @Composable
 private fun DataChoices(
     owner: String, email: String, scanner: ClapLibraryScanner, playerInset: Dp,
-    appScope: CoroutineScope, onBack: () -> Unit
+    appScope: CoroutineScope, onBack: () -> Unit, onAccount: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -57,7 +50,11 @@ private fun DataChoices(
     var code by remember { mutableStateOf("") }
     var phrase by remember { mutableStateOf("") }
     var wait by remember { mutableIntStateOf(0) }
-    val all = remember { PrivacyCategory.entries.toSet() }
+    val canManageAccount = owner.isNotBlank() && email.isNotBlank()
+    val all = remember(canManageAccount) {
+        PrivacyCategory.entries.filter { it.deviceOnly || canManageAccount }.toSet()
+    }
+    val needsCode = selected.any { !it.deviceOnly }
     LaunchedEffect(wait) { if (wait > 0) { delay(1000); wait-- } }
     fun reset() {
         code = ""
@@ -76,7 +73,7 @@ private fun DataChoices(
         busy = true
         (if (isFinal) appScope else scope).launch {
             try {
-                check(SoundprintProAccess.currentUserId() == owner)
+                if (needsCode) check(canManageAccount && SoundprintProAccess.currentUserId() == owner)
                 action()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -88,7 +85,7 @@ private fun DataChoices(
         }
     }
     fun sendCode() {
-        if (selected.isEmpty() || wait > 0) return
+        if (!needsCode || !canManageAccount || wait > 0) return
         runRequest {
             val address = email
             try {
@@ -125,11 +122,15 @@ private fun DataChoices(
                             selected = if (it) all else emptySet()
                         }
                     }
+                    if (!canManageAccount) {
+                        TextButton(onClick = onAccount, enabled = !busy) { Text("Sign in to manage account data") }
+                    }
                     for (local in listOf(false, true)) {
+                        if (!local && !canManageAccount) continue
                         AccountPanel {
                             Text(if (local) "THIS DEVICE · SHARED LIBRARY" else "ACCOUNT · CLOUD & SYNCED COPIES",
                                 fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                            for (category in PrivacyCategory.entries.filter { it.deviceOnly == local }) {
+                            for (category in all.filter { it.deviceOnly == local }) {
                                 ChoiceRow(category.label, category.detail, category in selected, !busy) {
                                     selected = if (it) selected + category else selected - category
                                 }
@@ -137,9 +138,10 @@ private fun DataChoices(
                         }
                     }
                     Text("Device selections affect everyone using this library. Future listening can create new records.", fontSize = 13.sp)
-                    Button(onClick = ::sendCode, enabled = !busy && selected.isNotEmpty() && wait == 0,
+                    Button(onClick = { if (needsCode) sendCode() else step = DataStep.REVIEW },
+                        enabled = !busy && selected.isNotEmpty() && (!needsCode || wait == 0),
                         modifier = Modifier.fillMaxWidth()) {
-                        Text(if (wait > 0) "Wait ${wait}s" else "Send verification code")
+                        Text(if (!needsCode) "Review deletion" else if (wait > 0) "Wait ${wait}s" else "Send verification code")
                     }
                 }
                 DataStep.CODE -> AccountPanel {
@@ -166,10 +168,12 @@ private fun DataChoices(
                     if (step == DataStep.DONE) {
                         Button(onClick = onBack) { Text("Done") }
                     } else {
-                        Text("This cannot be undone. Type DELETE DATA within five minutes.")
+                        Text(if (needsCode) "This cannot be undone. Type DELETE DATA within five minutes."
+                            else "This cannot be undone. Type DELETE DATA to confirm.")
                         OutlinedTextField(phrase, { phrase = it }, enabled = !busy, singleLine = true,
                             label = { Text("DELETE DATA") }, colors = soundprintOutlinedFieldColors())
-                        Button(enabled = !busy && phrase == "DELETE DATA" && proof.isNotBlank(),
+                        Button(enabled = !busy && phrase == "DELETE DATA" && selected.isNotEmpty() &&
+                            (!needsCode || proof.isNotBlank()),
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
                                 contentColor = MaterialTheme.colorScheme.onError),
@@ -177,17 +181,22 @@ private fun DataChoices(
                                 val choices = selected
                                 val ticket = proof
                                 runRequest(isFinal = true) {
-                                    val result = SoundprintDataPrivacy.request(owner, "erase", choices,
-                                        proof = ticket, phrase = phrase)
-                                    proof = ""
-                                    try {
-                                        SoundprintDataPrivacy.reconcile(context, owner, result)
-                                        check(SoundprintProAccess.currentUserId() == owner)
-                                        if (choices.any { it.deviceOnly }) scanner.eraseDeviceChoices(choices)
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        throw DataRequestError("Server confirmed. Device cleanup incomplete.")
+                                    if (needsCode) {
+                                        val result = SoundprintDataPrivacy.request(owner, "erase", choices,
+                                            proof = ticket, phrase = phrase)
+                                        proof = ""
+                                        try {
+                                            SoundprintDataPrivacy.reconcile(context, owner, result)
+                                            check(SoundprintProAccess.currentUserId() == owner)
+                                            if (choices.any { it.deviceOnly }) scanner.eraseDeviceChoices(choices)
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            throw DataRequestError("Server confirmed. Device cleanup incomplete.")
+                                        }
+                                    } else {
+                                        require(choices.isNotEmpty() && choices.all { it.deviceOnly })
+                                        scanner.eraseDeviceChoices(choices)
                                     }
                                     phrase = ""
                                     step = DataStep.DONE
