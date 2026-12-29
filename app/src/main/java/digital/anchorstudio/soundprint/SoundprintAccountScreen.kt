@@ -367,6 +367,18 @@ internal fun SoundprintAccountScreen(
         }
     }
 
+    // A web reset can arrive while the Account screen is already visible.
+    androidx.compose.runtime.DisposableEffect(accountSecurityPreferences, userId) {
+        val owner = userId
+        val observer = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (owner != null && key == "erased_profile_$owner" && userId == owner) {
+                scope.launch { refreshAccount() }
+            }
+        }
+        accountSecurityPreferences.registerOnSharedPreferenceChangeListener(observer)
+        onDispose { accountSecurityPreferences.unregisterOnSharedPreferenceChangeListener(observer) }
+    }
+
     fun clearDeletionState() {
         deletionOriginalUserId?.let { accountSecurityPreferences.edit().remove("delete_verified_at_$it").apply() }
         deletionOriginalUserId = null

@@ -1,0 +1,69 @@
+{{ $first := eq .RedirectTo "https://soundprint.anchorstuds.com/account-deletion" }}
+{{ $final := eq .RedirectTo "https://soundprint.anchorstuds.com/account-deletion?step=confirm" }}
+{{ $data := eq .RedirectTo "https://soundprint.anchorstuds.com/data-deletion" }}
+{{ $review := eq .RedirectTo "https://soundprint.anchorstuds.com/data-deletion?step=confirm" }}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>SoundPrint</title>
+</head>
+<body style="margin:0;padding:0;background:#0c0c0f;color:#fff;font-family:Arial,Helvetica,sans-serif;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">
+    {{ if $first }}Verify your email to start account deletion.{{ else if $final }}Review your account deletion request.{{ else if $data }}Verify your email to delete selected data.{{ else if $review }}Review your selected data before deletion.{{ else }}Use your verification code to sign in to SoundPrint.{{ end }}
+  </div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0c0c0f">
+    <tr><td align="center" style="padding:40px 20px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#18181c" style="max-width:540px;border-radius:16px;">
+        <tr><td style="padding:32px;font-family:Arial,Helvetica,sans-serif;color:#fff;">
+          <div style="font-size:24px;line-height:30px;font-weight:700;letter-spacing:-0.5px;">SoundPrint</div>
+          <h1 style="font-size:22px;line-height:29px;margin:32px 0 20px;color:#fff;">
+            {{ if $first }}Verify your identity{{ else if $final }}Confirm account deletion{{ else if $data }}Verify your email{{ else if $review }}Confirm data deletion{{ else }}Sign in to SoundPrint{{ end }}
+          </h1>
+          <p style="margin:0 0 28px;font-size:16px;line-height:25px;color:#bcbcc6;">
+            {{ if $first }}
+              We received a request to delete your SoundPrint account. Enter this first code on the account deletion page to verify your email address.
+            {{ else if $final }}
+              Enter this code in SoundPrint to review permanent account deletion.
+            {{ else if $data }}
+              Enter this code on the data deletion page to verify your email.
+            {{ else if $review }}
+              Enter this code in SoundPrint to review the data you selected.
+            {{ else }}
+              Enter this verification code to sign in to your SoundPrint account.
+            {{ end }}
+          </p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#24242c" style="border-radius:12px;">
+            <tr><td align="center" style="padding:34px 4px;">
+              <div style="font-size:12px;line-height:18px;letter-spacing:2px;color:#bcbcc6;">
+                {{ if or $final $review }}YOUR DELETION CODE{{ else }}YOUR VERIFICATION CODE{{ end }}
+              </div>
+              <div dir="ltr" style="margin-top:16px;font-size:34px;line-height:44px;letter-spacing:7px;font-weight:700;color:#fff;white-space:nowrap;">{{ .Token }}</div>
+            </td></tr>
+          </table>
+          <p style="margin:28px 0 14px;font-size:16px;line-height:25px;color:#bcbcc6;">
+            {{ if $first }}
+              This code alone will not delete your account. After verification, request a separate deletion code on the same page.
+            {{ else if $final }}
+              Deletion becomes permanent only when you enter the confirmation phrase and select Permanently delete account.
+            {{ else if $data }}
+              You’ll need a second code to continue. Your account stays active.
+            {{ else if $review }}
+              Your account stays active. Only the items you confirm will be deleted.
+            {{ else }}
+              Enter this six-digit code in the SoundPrint app to finish signing in.
+            {{ end }}
+          </p>
+          <p style="margin:0 0 28px;font-size:13px;line-height:20px;color:#9999a3;">
+            {{ if or $first $final }}If you didn’t request account deletion, ignore this email and do not enter the code.{{ else if or $data $review }}If you didn’t request data deletion, ignore this email and do not enter the code.{{ else }}If you didn’t try to sign in, you can safely ignore this email.{{ end }}
+            Never share this code with anyone.
+          </p>
+          <div style="padding:26px 0 8px;border-top:1px solid #303035;text-align:center;color:#85858c;font-size:12px;line-height:18px;">SoundPrint · Your music, your way.</div>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>

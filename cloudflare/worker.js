@@ -254,8 +254,9 @@ ${dataOnly ? `<aside>Leaving SoundPrint?<a href="/account-deletion">Review accou
   }
   async function send(second) {
     if (Date.now() < cooldown) return;
-    const redirect = dataOnly ? "" : "?redirect_to=" + encodeURIComponent(
-      "https://soundprint.anchorstuds.com/account-deletion" + (second ? "?step=confirm" : ""));
+    const redirect = "?redirect_to=" + encodeURIComponent(
+      "https://soundprint.anchorstuds.com/${dataOnly ? "data-deletion" : "account-deletion"}" +
+      (second ? "?step=confirm" : ""));
     await post("/auth/v1/otp" + redirect, { email, create_user: false });
     cooldown = Date.now() + 60000;
     $("code").value = "";

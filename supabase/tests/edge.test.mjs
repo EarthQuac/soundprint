@@ -293,7 +293,8 @@ async function deletionBrowser(dataOnly, firstStatus = 200, validProof = true) {
   now += 60000;
   tick();
   await submit();
-  if (!dataOnly) assert.ok(decodeURIComponent(requests.at(-1).url).endsWith("/account-deletion?step=confirm"));
+  assert.ok(decodeURIComponent(requests[0].url).endsWith(path));
+  assert.ok(decodeURIComponent(requests.at(-1).url).endsWith(path + "?step=confirm"));
   elements.code.value = "234567";
   await submit();
   assert.equal(requests.at(-1).body.action, "verify");

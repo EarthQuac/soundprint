@@ -99,7 +99,8 @@ private fun DataChoices(
                 throw DataRequestError("Data deletion is unavailable. Try again later.")
             }
             SoundprintLimits.withNetwork {
-                SoundprintSupabase.client.auth.signInWith(OTP) {
+                SoundprintSupabase.client.auth.signInWith(OTP,
+                    redirectUrl = "https://soundprint.anchorstuds.com/data-deletion?step=confirm") {
                     this.email = address
                     createUser = false
                 }

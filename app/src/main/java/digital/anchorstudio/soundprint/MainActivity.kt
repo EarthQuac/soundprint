@@ -1457,7 +1457,17 @@ private fun SoundprintApp(
             is SessionStatus.Authenticated -> {
                 val userId = sessionState.session.user?.id
                 if (userId.isNullOrBlank()) ListeningStatsSync.onSignedOut(appContext)
-                else ListeningStatsSync.onAuthenticatedAccount(appContext, userId)
+                else {
+                    ListeningStatsSync.onAuthenticatedAccount(appContext, userId)
+                    // A web reset must reach this device even if automatic uploads are disabled.
+                    try {
+                        SoundprintDataPrivacy.reconcile(appContext, userId)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep offline playback available. Sync workers check again before uploading.
+                    }
+                }
             }
             is SessionStatus.NotAuthenticated -> ListeningStatsSync.onSignedOut(appContext)
             // The SDK also enters Initializing on process backgrounding. Preserve
