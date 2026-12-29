@@ -78,15 +78,34 @@ internal val soundprintLegalDocuments = listOf(
     SoundprintLegalDocument(
         id = "terms",
         title = "Terms of Service",
-        summary = "Rules for using Soundprint and the music and data you choose to manage with it.",
+        summary = "How to use SoundPrint, look after your music and manage your account, Pro access and purchases.",
         sections = listOf(
-            SoundprintLegalSection("Draft status and provider", "These draft terms describe Soundprint as provided by Alpha Francis Tichiwangani in Zimbabwe. They are not ready to be relied on as a contract until reviewed and published with an effective date. Contact soundprint.support@gmail.com."),
-            SoundprintLegalSection("Using Soundprint", "Soundprint is an offline-first music player and library tool. You may use it to play and organize audio that you are authorized to access. You remain responsible for complying with copyright, privacy, and other laws when importing, editing, or sharing files."),
-            SoundprintLegalSection("Your music and edits", "Soundprint does not sell or license the music in your device library. Your files remain under your control. Metadata edits affect a local file or a separate copy only when you choose an edit action. Back up important files before editing or restoring a library backup."),
-            SoundprintLegalSection("Accounts and eligibility", "An account is optional for local playback, but required for account-linked features such as cross-device history sync and Founder Access claims. Account features are subject to the age and guardian-consent requirements in the Privacy Policy. Do not share your sign-in codes or let another person use your account."),
-            SoundprintLegalSection("Third-party services", "Lyrics lookup, authentication, and cloud sync rely on third-party services. Those services may be unavailable, change, or return incomplete or inaccurate results. Their own terms and privacy policies apply to their services."),
-            SoundprintLegalSection("Availability and changes", "Soundprint is under active development. Features may change or be unavailable, subject to applicable law. We will not use this clause to remove mandatory consumer rights. Material terms will be presented before a new paid offer is made."),
-            SoundprintLegalSection("Liability and governing law", "These draft terms are intended to be governed by the laws of Zimbabwe, subject to any mandatory consumer protections that apply to you. Any warranty or liability limits in the final terms will apply only to the extent permitted by law."),
+            SoundprintLegalSection("Who provides SoundPrint", "Alpha Francis Tichiwangani, an independent developer based in Zimbabwe, provides SoundPrint. These terms cover the Android app, related account services and SoundPrint support pages. In these terms, “we” means the publisher and “you” means the person using SoundPrint. Contact us at soundprint.support@gmail.com."),
+            SoundprintLegalSection("Your agreement", "Please read these terms before using SoundPrint. By choosing to use the service, you agree to these terms to the extent allowed by law. If you disagree, you can stop using it. You can still request your data, close an account or exercise your legal rights. Agreement to these terms does not replace any separate consent required to process personal information."),
+            SoundprintLegalSection("Age and eligibility", "You must have legal capacity to agree or the assistance of a parent or legal guardian where required. If you are under 18, do not create an account or send personal information through online features. SoundPrint has no way in the app to verify a guardian’s written consent. A parent or guardian can contact us about a child’s information."),
+            SoundprintLegalSection("Local playback", "SoundPrint plays and organises audio you provide. You can listen locally without creating an account. SoundPrint does not supply a streaming catalogue or grant rights to songs, lyrics or artwork. You keep the rights you already have in your files and edits."),
+            SoundprintLegalSection("Imports and sharing", "Use files and direct HTTPS links you are authorised to access. Only download, convert, copy, edit or share material when you have permission or the law allows it. A working link alone does not give that permission. Do not bypass copy protection or use SoundPrint to distribute infringing material. If you share a file or backup, the destination receives a copy that you control separately."),
+            SoundprintLegalSection("Edits, deletion and backups", "Check the selected tracks and destination before you confirm. Tag edits can change original files. Conversions can affect quality. Restoring a backup can replace more recent changes. Removing a library entry and deleting a file from storage have different effects. Keep a separate copy of anything you cannot replace. Listening history sync cannot restore missing audio."),
+            SoundprintLegalSection("Recommendations and matching", "CLAP analyses music on your device. TwinSense helps identify similar or duplicate tracks. Personal Intelligence uses listening patterns for suggestions. Mood labels, matches and recommendations can be wrong. Review the results before changing your library, particularly before deleting a possible duplicate."),
+            SoundprintLegalSection("Lyrics and karaoke", "Online searches and timing requests may contact LRCLIB, lyrics.ovh or Better Lyrics. Results can be incomplete, inaccurate or unavailable. Check the match before saving lyrics or applying suggested metadata. Rights in lyrics and artwork belong to their respective owners. A search result does not give you a licence to republish it."),
+            SoundprintLegalSection("Connectivity and providers", "Some features depend on your Android version, hardware, permissions, installed components and third-party services. Downloads and sync may use mobile data and incur charges from your provider. Google Play terms apply to your use of the store. Services you access independently may have their own terms. Our obligations to you remain subject to applicable law."),
+            SoundprintLegalSection("Account security", "Use an email address you control. Protect your device, passwords, sign-in links and verification codes. Never send a password or code to support. If you suspect someone has used your account, secure the email account, reset your credentials and contact us promptly."),
+            SoundprintLegalSection("Listening and sync", "Listening history, cloud sync and routine learning start enabled. Signed-in devices may sync listening events and learned routines in the background. You can change these settings or use Manage your data to erase selected records. Turning a setting off may leave previously stored records in place. The Privacy Policy explains the controls, providers and international processing at https://soundprint.anchorstuds.com/privacy."),
+            SoundprintLegalSection("Closing your account", "Use Delete account in Account or visit https://soundprint.anchorstuds.com/account-deletion. Verify your email and confirm deletion. This permanently removes the account, its linked cloud records and Founder Access. Signing out or uninstalling does not delete an account. Local files and exported backups must be managed separately. For selected data only, visit https://soundprint.anchorstuds.com/data-deletion."),
+            SoundprintLegalSection("What is available today", "As of 29 December 2026, SoundPrint does not offer paid checkout or paid subscriptions. Seeing a Pro feature or a proposed price does not create a purchase, start a trial or authorise a charge."),
+            SoundprintLegalSection("How Founder Access works", "Founder Access is a limited, free offer. Sign in with a verified email and claim a place while the offer is available. A displayed place count can change before your request completes. Access begins when the account service confirms the claim. A failed or pending request does not reserve a place."),
+            SoundprintLegalSection("Keeping your access", "A confirmed Founder claim gives that account lifetime Pro access without recurring fees. Use the same account on another device. An internet connection may be needed to check access. Introducing paid plans will not turn Founder Access into a subscription. Deleting the account releases its place, which someone else can claim. Opening another account does not restore the claim."),
+            SoundprintLegalSection("Before any future purchase", "This section applies if a later version offers paid features through Google Play. Before you pay, the offer will identify the features, price, currency, applicable charges, duration, activation arrangements and any renewal or trial conditions. Review the order, correct errors or leave checkout before confirming. Keep your Google Play receipt and a copy of the terms for your records."),
+            SoundprintLegalSection("Payments and renewal", "Google Play handles payment. SoundPrint may verify a purchase with Google to grant or restore access. A one-time purchase does not renew. A subscription marked as auto-renewing continues at the disclosed interval until cancelled. If a trial converts to paid access, the offer will state when charges start and how much you will pay. Cancel before renewal or the trial deadline to avoid the next charge."),
+            SoundprintLegalSection("Cancellation and refunds", "For a Google Play subscription, open Google Play, tap your profile, choose Payments and subscriptions, then Subscriptions, select SoundPrint and choose Cancel subscription. Cancel separately before deleting your SoundPrint account. Uninstalling does not cancel a subscription. Ordinarily you keep access through the paid period and cancellation alone does not refund it. Use Google Play’s refund process or contact us with the order reference. Store rules cannot remove mandatory legal remedies."),
+            SoundprintLegalSection("Zimbabwean consumer rights", "Where section 53 of Zimbabwe’s Consumer Protection Act applies, you may cancel an electronic transaction without giving a reason or paying a penalty within seven days after receiving the goods or concluding the agreement, as applicable. A payment covered by that right must be refunded in full within fourteen days of cancellation. Email us to exercise this right. Other statutory rights remain available."),
+            SoundprintLegalSection("Permission to use the app", "We grant you a limited, non-exclusive licence to install and use SoundPrint on compatible devices you control, subject to these terms and applicable store rules. We and our licensors retain rights in the software and branding. Third-party and open-source components remain subject to their own licences. Nothing here restricts rights those licences or applicable law give you."),
+            SoundprintLegalSection("Protecting the service", "Do not impersonate others, access another person’s account without permission, interfere with the service, evade access checks or manipulate Founder claims or purchases. Do not resell account access or distribute modified copies as official SoundPrint releases. Report suspected abuse or a security issue privately to support."),
+            SoundprintLegalSection("Interruptions and restrictions", "Maintenance, outages or provider changes may interrupt online features. We may restrict affected access where reasonably necessary to prevent abuse, protect accounts or comply with law. Where lawful and practical, we will explain the reason and give you a way to challenge the decision. Contact support if an access check fails or you believe a restriction is mistaken."),
+            SoundprintLegalSection("Quality and responsibility", "We are responsible for providing SoundPrint with the care and quality required by law. No software works on every device or can guarantee every match, edit or recovery. If something goes wrong, contact us so we can investigate. Nothing here excludes liability that law does not allow us to exclude or limits a mandatory right to repair, replacement, refund, compensation or another remedy."),
+            SoundprintLegalSection("Questions and complaints", "Email soundprint.support@gmail.com with the feature, app version, what happened and the outcome you seek. For a rights complaint, identify the material, your rights and how we can reach you. Do not include private library backups, payment credentials or verification codes. You may also approach the Consumer Protection Commission in Zimbabwe, another competent regulator or a court with jurisdiction."),
+            SoundprintLegalSection("Applicable law", "Zimbabwean law governs these terms, subject to mandatory protections in your place of residence. You may use any forum available to you by law. If a provision cannot be enforced, the remaining provisions continue to apply to the extent permitted by law."),
+            SoundprintLegalSection("Changes to these terms", "We may update these terms as SoundPrint or the law changes. We will publish the effective date at https://soundprint.anchorstuds.com/terms and in About & Legal. We will give reasonable advance notice of material changes where practical and seek agreement when required. Changes do not retrospectively remove accrued rights or convert free access into a paid commitment. You can save or print this page for your records."),
         )
     ),
     SoundprintLegalDocument(
@@ -143,6 +162,17 @@ internal val privacyChapters = listOf(
     "Your rights and choices" to 20..22
 )
 
+internal val termsChapters = listOf(
+    "Using SoundPrint" to 0..2,
+    "Your music and files" to 3..5,
+    "Analysis and online tools" to 6..8,
+    "Accounts and privacy" to 9..11,
+    "Pro and Founder Access" to 12..14,
+    "Purchases and refunds" to 15..18,
+    "Fair use and service access" to 19..21,
+    "Your rights and support" to 22..25
+)
+
 @Composable
 private fun PolicyRow(title: String, detail: String? = null, number: Int? = null, open: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -172,10 +202,14 @@ internal fun SoundprintPolicyCenter(onDismissRequest: () -> Unit) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var chapterIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     val document = soundprintLegalDocuments.firstOrNull { it.id == selectedId }
-    val chapter = chapterIndex?.let { privacyChapters.getOrNull(it) }
+    val chapters = when (document?.id) {
+        "privacy" -> privacyChapters
+        "terms" -> termsChapters
+        else -> emptyList()
+    }
+    val chapter = chapterIndex?.let { chapters.getOrNull(it) }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val privacy = document?.id == "privacy"
     val back: () -> Unit = {
         when {
             chapter != null -> chapterIndex = null
@@ -188,12 +222,12 @@ internal fun SoundprintPolicyCenter(onDismissRequest: () -> Unit) {
         SoundprintTab(
             title = chapter?.first ?: document?.title ?: "About & Legal",
             subtitle = when {
-                chapter != null -> "Privacy Policy · Section ${(chapterIndex ?: 0) + 1} of ${privacyChapters.size}"
-                privacy -> "Effective 29 December 2026"
+                chapter != null -> "${document?.title} · Section ${(chapterIndex ?: 0) + 1} of ${chapters.size}"
+                chapters.isNotEmpty() -> "Effective 29 December 2026"
                 document != null -> "Under review"
                 else -> "SoundPrint policies"
             },
-            icon = if (privacy) SoundprintIcons.ShieldCheck else null,
+            icon = if (chapters.isNotEmpty()) SoundprintIcons.ShieldCheck else null,
             context = SoundprintTabContext.SETTINGS,
             onDismissRequest = onDismissRequest,
             content = {
@@ -203,10 +237,10 @@ internal fun SoundprintPolicyCenter(onDismissRequest: () -> Unit) {
                             PolicyRow(item.title, item.summary) { selectedId = item.id }
                         }
                     } else {
-                        if (privacy && chapter == null) {
+                        if (chapters.isNotEmpty() && chapter == null) {
                             Text(document.summary, Modifier.padding(bottom = 8.dp),
                                 color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp)
-                            privacyChapters.forEachIndexed { index, (title, _) ->
+                            chapters.forEachIndexed { index, (title, _) ->
                                 PolicyRow(title, number = index + 1) { chapterIndex = index }
                             }
                         } else {
@@ -225,8 +259,8 @@ internal fun SoundprintPolicyCenter(onDismissRequest: () -> Unit) {
                                 }
                             }
                             val next = (chapterIndex ?: -1) + 1
-                            if (chapter != null && next in privacyChapters.indices) {
-                                PolicyRow("Next · ${privacyChapters[next].first}") { chapterIndex = next }
+                            if (chapter != null && next in chapters.indices) {
+                                PolicyRow("Next · ${chapters[next].first}") { chapterIndex = next }
                             }
                         }
                         val path = when (document.id) {

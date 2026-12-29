@@ -336,3 +336,20 @@ test("public privacy policy exposes every topic with working section links", asy
     assert.ok(html.includes('href="/' + route + '"'));
   }
 });
+
+test("public terms use the chapter reader and distinguish Founder Access from future billing", async () => {
+  const response = await worker.fetch(new Request("https://soundprint.anchorstuds.com/terms"), {});
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Terms of Service/);
+  assert.match(html, /Effective 29 December 2026/);
+  assert.doesNotMatch(html, /draft|under review/i);
+  assert.match(html, /does not offer paid checkout/);
+  assert.match(html, /lifetime Pro access/);
+  assert.match(html, /href="https:\/\/soundprint\.anchorstuds\.com\/privacy"/);
+  assert.equal((html.match(/<h3>/g) || []).length, 26);
+  for (const id of ["agreement", "library", "features", "account", "access", "billing", "conduct", "rights"]) {
+    assert.ok(html.includes('href="#' + id + '"'));
+    assert.ok(html.includes('<section id="' + id + '"'));
+  }
+});

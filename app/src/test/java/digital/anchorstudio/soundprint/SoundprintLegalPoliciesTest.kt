@@ -51,6 +51,18 @@ class SoundprintLegalPoliciesTest {
         assertEquals(privacyChapters.size, privacyChapters.map { it.first }.distinct().size)
     }
 
+    @Test
+    fun termsShowCurrentOfferAndKeepFutureBillingConditional() {
+        val terms = soundprintLegalDocuments.single { it.id == "terms" }
+        assertEquals(terms.sections.indices.toList(), termsChapters.flatMap { it.second })
+        val body = documentsText("terms")
+        assertFalse(body.contains("draft", ignoreCase = true))
+        assertTrue(body.contains("does not offer paid checkout"))
+        assertTrue(body.contains("lifetime Pro access"))
+        assertTrue(body.contains("soundprint.anchorstuds.com/privacy"))
+        assertTrue(body.contains("soundprint.anchorstuds.com/account-deletion"))
+    }
+
     private fun documentsText(id: String): String =
         soundprintLegalDocuments.single { it.id == id }.sections.joinToString(" ") { it.body }
 }
