@@ -210,3 +210,33 @@ test("web deletion uses a pinned dependency and checks server proof before confi
   assert.match(html, /proof\?\.expires_in_seconds !== 600/);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
+
+await import("../functions/manage-data/index.ts");
+const manage = handler;
+test("selective erasure refuses account deletion, missing proof and invalid choices",async()=>{
+  for(const categories of [[],["account"],["history","history"],["all"],["unknown"]]){
+    assert.equal((await send(manage,{...verify,categories})).status,400);
+  }
+  assert.equal((await send(manage,{action:"erase",categories:["history"],confirmation:"DELETE DATA"})).status,400);
+  assert.equal((await send(manage,deletion)).status,400);
+  assert.deepEqual(calls,[]);
+});
+test("data proof uses verified identity and original session and never calls deleteUser",async()=>{
+  sdk.rpc=async(fn,args)=>{
+    assert.equal(fn,"manage_soundprint_data");
+    assert.equal(args.p_user,account);
+    assert.equal(args.p_session,session);
+    assert.deepEqual(args.p_categories,["history","profile"]);
+    if(args.p_action==="record") return {data:{proof:session}};
+    assert.equal(args.p_proof,session);
+    return {data:{owner:account,history:123,routines:0,profile:123}};
+  };
+  const categories=["profile","history"];
+  const result=await send(manage,{...verify,categories});
+  assert.equal(result.status,200);
+  const {proof}=await result.json();
+  assert.equal((await send(manage,{action:"erase",categories,proof,confirmation:"DELETE DATA"})).status,200);
+  assert.deepEqual(calls,["otp","cleanup:local"]);
+  sdk.auth.verifyOtp=async()=>({data:{user:{...user,id:session},session:{}}});
+  assert.equal((await send(manage,{...verify,categories})).status,400);
+});

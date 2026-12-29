@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.soundprint-pro]
 verify_jwt = false
+
+[functions.manage-data]
+verify_jwt = true

@@ -10,7 +10,7 @@ create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
 create table auth.users (
   id uuid primary key, email text, raw_user_meta_data jsonb,
-  email_confirmed_at timestamptz, banned_until timestamptz
+  email_confirmed_at timestamptz, banned_until timestamptz, deleted_at timestamptz, updated_at timestamptz
 );
 create table auth.sessions (
   id uuid primary key, user_id uuid references auth.users on delete cascade, not_after timestamptz

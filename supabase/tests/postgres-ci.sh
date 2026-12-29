@@ -25,6 +25,7 @@ for migration in migrations/*.sql; do
   echo "Applying $migration to disposable database"
   db -1 -f - < "$migration"
 done
+db -f - < tests/selective_erasure.sql
 db -1 -f - < tests/before-upgrade.sql
 db -1 -f - < pending/edge_and_sync_guards.sql
 db -1 -f - < tests/permissions.sql
