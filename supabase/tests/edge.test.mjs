@@ -356,3 +356,22 @@ test("public terms use the chapter reader and distinguish Founder Access from Pl
     assert.ok(html.includes('<section id="' + id + '"'));
   }
 });
+
+test("recovery scripts are served inline with a fresh nonce and Supabase-only connections", async () => {
+  const env = { SUPABASE_URL: "https://test.supabase.co", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test" };
+  const fetchPage = () => worker.fetch(new Request("https://soundprint.anchorstuds.com/reset-password"), env);
+  const response = await fetchPage();
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const policy = response.headers.get("content-security-policy");
+  const nonce = policy.match(/script-src 'nonce-([a-f0-9]+)';/)[1];
+  assert.equal(html.match(/<script\b/g).length, 2);
+  assert.equal(html.split('<script nonce="' + nonce + '"').length, 3);
+  assert.doesNotMatch(html, /esm\.sh|fonts\.googleapis|fonts\.gstatic|<script[^>]*\bsrc=|__AUTH_SCRIPT__|__SUPABASE_CONFIG__/i);
+  assert.ok(policy.endsWith("connect-src " + env.SUPABASE_URL));
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.notEqual((await fetchPage()).headers.get("content-security-policy"), policy);
+  env.SUPABASE_PUBLISHABLE_KEY = "sb_secret_invalid";
+  assert.equal((await fetchPage()).status, 503);
+});
