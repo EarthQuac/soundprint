@@ -328,6 +328,8 @@ test("public privacy policy exposes every topic with working section links", asy
   const html = await response.text();
   assert.match(html, /Effective 29 December 2026/);
   assert.doesNotMatch(html, /draft|under review/i);
+  assert.match(html, /aged 13 and older/);
+  assert.match(html, /purchase token/);
   assert.equal((html.match(/<h3>/g) || []).length, 23);
   const sections = [...html.matchAll(/<section id="([^"]+)"/g)].map(match => match[1]);
   assert.equal(new Set(sections).size, 8);
@@ -337,14 +339,15 @@ test("public privacy policy exposes every topic with working section links", asy
   }
 });
 
-test("public terms use the chapter reader and distinguish Founder Access from future billing", async () => {
+test("public terms use the chapter reader and distinguish Founder Access from Play billing", async () => {
   const response = await worker.fetch(new Request("https://soundprint.anchorstuds.com/terms"), {});
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /Terms of Service/);
   assert.match(html, /Effective 29 December 2026/);
   assert.doesNotMatch(html, /draft|under review/i);
-  assert.match(html, /does not offer paid checkout/);
+  assert.match(html, /Google Play Billing/);
+  assert.match(html, /aged 13 or older/);
   assert.match(html, /lifetime Pro access/);
   assert.match(html, /href="https:\/\/soundprint\.anchorstuds\.com\/privacy"/);
   assert.equal((html.match(/<h3>/g) || []).length, 26);

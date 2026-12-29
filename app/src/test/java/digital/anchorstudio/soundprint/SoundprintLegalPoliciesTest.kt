@@ -18,19 +18,19 @@ class SoundprintLegalPoliciesTest {
 
         val proText = documents.getValue("pro").sections.joinToString(" ") { it.body }
         val refundText = documents.getValue("refunds").sections.joinToString(" ") { it.body }
-        assertTrue(proText.contains("paid subscriptions are not available"))
-        assertTrue(refundText.contains("there is no Soundprint purchase to cancel or refund"))
+        assertTrue(proText.contains("Google Play Billing"))
+        assertTrue(refundText.contains("Cancel subscription"))
     }
 
     @Test
-    fun privacyDescribesCurrentControlsAndFutureBilling() {
+    fun privacyDescribesCurrentControlsAndPlayBilling() {
         val privacyText = documentsText("privacy")
 
-        assertTrue(privacyText.contains("anyone under 18 is a child"))
+        assertTrue(privacyText.contains("aged 13 and older"))
         assertTrue(privacyText.contains("written consent"))
-        assertTrue(privacyText.contains("no in-app process to verify"))
+        assertFalse(privacyText.contains("under 18, do not create"))
         assertFalse(privacyText.contains("draft", ignoreCase = true))
-        assertTrue(privacyText.contains("Paid checkout is unavailable"))
+        assertTrue(privacyText.contains("purchase token"))
         assertTrue(privacyText.contains("soundprint.anchorstuds.com/data-deletion"))
         assertTrue(privacyText.contains("soundprint.anchorstuds.com/account-deletion"))
     }
@@ -52,12 +52,13 @@ class SoundprintLegalPoliciesTest {
     }
 
     @Test
-    fun termsShowCurrentOfferAndKeepFutureBillingConditional() {
+    fun termsCoverAgeAndPlayBilling() {
         val terms = soundprintLegalDocuments.single { it.id == "terms" }
         assertEquals(terms.sections.indices.toList(), termsChapters.flatMap { it.second })
         val body = documentsText("terms")
         assertFalse(body.contains("draft", ignoreCase = true))
-        assertTrue(body.contains("does not offer paid checkout"))
+        assertTrue(body.contains("Google Play Billing"))
+        assertTrue(body.contains("aged 13 or older"))
         assertTrue(body.contains("lifetime Pro access"))
         assertTrue(body.contains("soundprint.anchorstuds.com/privacy"))
         assertTrue(body.contains("soundprint.anchorstuds.com/account-deletion"))
