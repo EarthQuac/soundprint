@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SoundprintLegalPoliciesTest {
     @Test
-    fun policyCenterContainsTheDraftDocumentsAndCurrentAvailabilityFacts() {
+    fun policyCenterContainsTheDocumentsAndCurrentAvailabilityFacts() {
         val documents = soundprintLegalDocuments.associateBy { it.id }
 
         assertEquals(
@@ -23,13 +23,16 @@ class SoundprintLegalPoliciesTest {
     }
 
     @Test
-    fun childDataDraftDoesNotClaimGuardianConsentIsImplemented() {
+    fun privacyDescribesCurrentControlsAndFutureBilling() {
         val privacyText = documentsText("privacy")
 
         assertTrue(privacyText.contains("anyone under 18 is a child"))
         assertTrue(privacyText.contains("written consent"))
-        assertTrue(privacyText.contains("does not yet contain a guardian-consent flow"))
-        assertFalse(privacyText.contains("guardian consent has been verified"))
+        assertTrue(privacyText.contains("no in-app process to verify"))
+        assertFalse(privacyText.contains("draft", ignoreCase = true))
+        assertTrue(privacyText.contains("Paid checkout is unavailable"))
+        assertTrue(privacyText.contains("soundprint.anchorstuds.com/data-deletion"))
+        assertTrue(privacyText.contains("soundprint.anchorstuds.com/account-deletion"))
     }
 
     @Test
