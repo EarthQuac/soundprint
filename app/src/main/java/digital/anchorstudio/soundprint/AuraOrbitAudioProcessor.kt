@@ -123,6 +123,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     @Volatile private var publishedLevel = 0f
     @Volatile private var publishedImpact = 0f
     @Volatile private var publishedBass = 0f
+    @Volatile private var publishedMids = 0f
+    @Volatile private var publishedTreble = 0f
     @Volatile private var publishedBpm = 0f
     @Volatile private var publishedConfidence = 0f
     @Volatile private var publishedAngle = 0f
@@ -215,7 +217,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
     /** A fresh immutable copy is made by the service thread, never by queueInput(). */
     fun readAnalysisSnapshot(): AuraAnalysisSnapshot = AuraAnalysisSnapshot(
         publishedLevel, publishedImpact, publishedBass, publishedBpm,
-        publishedConfidence, publishedAngle
+        publishedConfidence, publishedAngle, publishedMids, publishedTreble
     )
 
     /** Requests phase and analysis reset on the audio thread after seek/track change. */
@@ -251,6 +253,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
             publishedLevel = 0f
             publishedImpact = 0f
             publishedBass = 0f
+            publishedMids = 0f
+            publishedTreble = 0f
             publishedBpm = 0f
             publishedConfidence = 0f
             publishedAngle = 0f
@@ -355,6 +359,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
                 publishedLevel = a.level
                 publishedImpact = a.impact
                 publishedBass = a.bass
+                publishedMids = a.mids
+                publishedTreble = a.treble
                 publishedBpm = a.bpm
                 publishedConfidence = a.confidence
                 var visualAngle = orbitAngle - (2.0 * PI * estimatedOutputLatencySeconds / duration)
@@ -366,6 +372,8 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
             publishedLevel = 0f
             publishedImpact = 0f
             publishedBass = 0f
+            publishedMids = 0f
+            publishedTreble = 0f
             publishedBpm = 0f
             publishedConfidence = 0f
             publishedAngle = 0f
@@ -516,6 +524,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         handledAnalysisResetGeneration = analysisResetGeneration.get()
         lastAnalysisEnabled = analysisEnabled
         publishedLevel = 0f; publishedImpact = 0f; publishedBass = 0f
+        publishedMids = 0f; publishedTreble = 0f
         publishedBpm = 0f; publishedConfidence = 0f; publishedAngle = 0f
         resetAfterFade = false
         orbitMix = 0f
@@ -530,6 +539,7 @@ internal class AuraOrbitAudioProcessor(private val analyzeAudio: Boolean = true)
         analyzer?.reset()
         analyzer = null
         publishedLevel = 0f; publishedImpact = 0f; publishedBass = 0f
+        publishedMids = 0f; publishedTreble = 0f
         publishedBpm = 0f; publishedConfidence = 0f; publishedAngle = 0f
         handledResetGeneration = resetGeneration.get()
         resetAfterFade = false

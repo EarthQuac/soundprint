@@ -404,9 +404,19 @@ class SoundprintPlaybackService : MediaSessionService() {
         }
     }
 
+    // Visual demand never reapplies effects or changes either player. Beat-synced
+    // audio can still require analysis after the user leaves the fullscreen view.
+    private var auraNeedsTempo = false
+    private fun updateAuraAnalysisDemand() {
+        val active = !destroyed && auraSessionActive() && (AuraAnalysisStore.visible || auraNeedsTempo)
+        auraAudioProcessor?.setAnalysisEnabled(active)
+        handler.removeCallbacks(auraAnalysisTicker)
+        if (active && player.isPlaying) handler.post(auraAnalysisTicker) else publishEmptyAuraAnalysis()
+    }
+
     private val auraAnalysisTicker = object : Runnable {
         override fun run() {
-            if (destroyed || !::player.isInitialized ||
+            if (destroyed || !::player.isInitialized || (!AuraAnalysisStore.visible && !auraNeedsTempo) ||
                 !playbackOptions.getBoolean(KEY_AURA_MODE_ACTIVE, false) || !player.isPlaying
             ) {
                 publishEmptyAuraAnalysis()
@@ -676,6 +686,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         applyGaplessPreloading()
         playbackOptions.registerOnSharedPreferenceChangeListener(auraOptionsListener)
         playbackOptions.registerOnSharedPreferenceChangeListener(audioLabOptionsListener)
+        AuraAnalysisStore.onVisibilityChanged = ::updateAuraAnalysisDemand
         registerAuraAudioDeviceCallback()
         applyAuraProcessorOptions()
         applyAudioLabEqualizer()
@@ -827,6 +838,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             runCatching { unregisterReceiver(screenOffReceiver) }
             screenOffReceiverRegistered = false
         }
+        AuraAnalysisStore.onVisibilityChanged = null
         playbackOptions.endAuraSession()
         destroyed = true
         handler.removeCallbacks(maintenance)
@@ -936,7 +948,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         val selectedName = playbackOptions.getString(KEY_AURA_PRESET, "Custom") ?: "Custom"
         val preset = AuraPresets.find(selectedName)
         val auraActive = auraSessionActive() && preset.name != "Off"
-        val orbitEnabled = auraActive && playbackOptions.getBoolean(KEY_AURA_ORBIT_ENABLED, true)
+        val orbitEnabled = auraActive && (preset.name != "Custom" || playbackOptions.getBoolean(KEY_AURA_ORBIT_ENABLED, true))
         val headphonesConnected = playbackOptions.getBoolean(KEY_AURA_HEADPHONES_CONNECTED, false)
         val forceOrbitOnSpeakers = playbackOptions.getBoolean(KEY_AURA_FORCE_SPEAKER_ORBIT, false)
         val orbitSeconds = if (preset.name == "Custom") playbackOptions.getInt(KEY_AURA_ORBIT_SECONDS, 15).coerceIn(10, 20) else preset.orbitSeconds
@@ -946,7 +958,6 @@ class SoundprintPlaybackService : MediaSessionService() {
             setOrbitDurationSeconds(orbitSeconds)
             setBeatSyncEnabled(beatSync)
             setLowPassSoftening(softFilter)
-            setAnalysisEnabled(auraActive)
             setOutputMode(headphonesConnected, forceOrbitOnSpeakers)
             setEnabled(orbitEnabled)
         }
@@ -960,8 +971,8 @@ class SoundprintPlaybackService : MediaSessionService() {
         }
         if (::player.isInitialized) player.setPlaybackSpeed(AuraPresets.playbackSpeed(preset.name, auraActive))
         if (::standbyPlayer.isInitialized) standbyPlayer.setPlaybackSpeed(AuraPresets.playbackSpeed(preset.name, auraActive))
-        handler.removeCallbacks(auraAnalysisTicker)
-        if (auraActive) handler.post(auraAnalysisTicker) else publishEmptyAuraAnalysis()
+        auraNeedsTempo = orbitEnabled && beatSync
+        updateAuraAnalysisDemand()
         applyAuraToneEffects()
     }
 

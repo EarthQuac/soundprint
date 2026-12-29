@@ -10,6 +10,13 @@ internal object AuraPresets {
         AuraPreset("Slowed + Reverb", 18, false, 2000.toShort(), 0.toShort(), 0.85f),
         AuraPreset("Custom", 15, false, (-9000).toShort(), 0.toShort(), 1f)
     )
+    // Historical identifiers remain the storage and DSP contract.
+    fun label(name: String): String = when (name) {
+        "Off" -> "Original"
+        "Pulse" -> "Deep Bass"
+        "Dreamspace" -> "Ethereal"
+        else -> name
+    }
     fun find(name: String): AuraPreset = all.firstOrNull { it.name == name } ?: all.last()
     fun playbackSpeed(name: String, auraEnabled: Boolean = true): Float =
         if (auraEnabled) find(name).playbackSpeed else 1f

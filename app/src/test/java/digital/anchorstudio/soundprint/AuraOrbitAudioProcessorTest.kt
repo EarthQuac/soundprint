@@ -154,4 +154,20 @@ class AuraOrbitAudioProcessorTest {
         }
         assertArrayEquals(expected, actual)
     }
+
+    @Test fun visualAnalysisDoesNotModifyOriginalStereoOrLeakAfterDisable() {
+        val p = AuraOrbitAudioProcessor(analyzeAudio = true).apply {
+            setEnabled(false)
+            configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+            flush(AudioProcessor.StreamMetadata.DEFAULT)
+        }
+        val input = ShortArray(24000) { i ->
+            (10500 * sin(2 * PI * (i / 2) * 8500 / 48000) + i % 2 * 87).roundToInt().toShort()
+        }
+        assertArrayEquals(input, p.render(input))
+        assertTrue(p.readAnalysisSnapshot().treble > .25f)
+        p.setAnalysisEnabled(false)
+        assertArrayEquals(input, p.render(input))
+        assertEquals(AuraAnalysisSnapshot(), p.readAnalysisSnapshot())
+    }
 }

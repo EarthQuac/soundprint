@@ -377,6 +377,15 @@ fun SoundprintNowPlayingScreen(
     var sleepRemaining by remember { mutableLongStateOf(0L) }
     val lyricsSearch = rememberLyricsSearch(trackId, title, artist)
     var lyricsExpanded by remember { mutableStateOf(false) }
+    // Capture existence before the first Now Playing preference write. Older
+    // installs retain Silk even when they have never selected a named preset.
+    val initialWorld = remember(playbackOptionsPrefs) {
+        AuraWorld.restore(playbackOptionsPrefs.getString("aura_world", null), playbackOptionsPrefs.contains("aura_preset"))
+    }
+    LaunchedEffect(playbackOptionsPrefs) {
+        if (!playbackOptionsPrefs.contains("aura_world"))
+            playbackOptionsPrefs.edit().putString("aura_world", initialWorld.name).apply()
+    }
     var auraFullscreen by remember(playbackOptionsPrefs) {
         mutableStateOf(playbackOptionsPrefs.getBoolean("aura_mode_active", false))
     }
@@ -386,7 +395,7 @@ fun SoundprintNowPlayingScreen(
     }
     var auraPreset by remember {
         mutableStateOf(
-            (playbackOptionsPrefs.getString("aura_preset", "Custom") ?: "Custom").let { saved ->
+            (playbackOptionsPrefs.getString("aura_preset", "Off") ?: "Off").let { saved ->
                 when (saved) {
                     "Auto", "Dreamscape" -> "Custom"
                     else -> saved.takeIf { candidate -> AuraPresets.all.any { it.name == candidate } } ?: "Custom"
@@ -555,14 +564,14 @@ fun SoundprintNowPlayingScreen(
     LaunchedEffect(loudness) {
         playbackOptionsPrefs.edit().putBoolean("loudness_leveling", loudness).apply()
     }
-    LaunchedEffect(spatialAudio) {
-        playbackOptionsPrefs.edit().putBoolean("spatial_audio_enabled", spatialAudio).apply()
+    LaunchedEffect(spatialAudio, auraPreset) {
+        if (auraPreset != "Off") playbackOptionsPrefs.edit().putBoolean("spatial_audio_enabled", spatialAudio).apply()
     }
     LaunchedEffect(auraPreset) {
         playbackOptionsPrefs.edit().putString("aura_preset", auraPreset).apply()
     }
-    LaunchedEffect(auraBeatSync) {
-        playbackOptionsPrefs.edit().putBoolean("aura_beat_sync_enabled", auraBeatSync).apply()
+    LaunchedEffect(auraBeatSync, auraPreset) {
+        if (auraPreset == "Custom") playbackOptionsPrefs.edit().putBoolean("aura_beat_sync_enabled", auraBeatSync).apply()
     }
     LaunchedEffect(trackId, artwork) {
         val paletteColors = withContext(Dispatchers.IO) { extractAuraArtworkColors(context, artwork) }
@@ -571,8 +580,8 @@ fun SoundprintNowPlayingScreen(
     }
     val animatedAuraAccentA by animateColorAsState(auraAccentA, tween(650), label = "aura-accent-a")
     val animatedAuraAccentB by animateColorAsState(auraAccentB, tween(650), label = "aura-accent-b")
-    LaunchedEffect(auraOrbitEnabled, auraOrbitSeconds) {
-        playbackOptionsPrefs.edit()
+    LaunchedEffect(auraOrbitEnabled, auraOrbitSeconds, auraPreset) {
+        if (auraPreset == "Custom") playbackOptionsPrefs.edit()
             .putBoolean("aura_orbit_enabled", auraOrbitEnabled)
             .putInt("aura_orbit_seconds", auraOrbitSeconds.coerceIn(10, 20))
             .apply()
@@ -651,7 +660,9 @@ fun SoundprintNowPlayingScreen(
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Keep the artwork-derived ambient light inside the artwork's list item.
         // It now scrolls with the record instead of remaining pinned to the screen.
-        LazyColumn(
+        val nowPlayingList = androidx.compose.foundation.lazy.rememberLazyListState()
+        if (!auraFullscreen || controller?.currentMediaItem == null || !SoundprintProGate.hasPro) LazyColumn(
+            state = nowPlayingList,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -914,10 +925,6 @@ fun SoundprintNowPlayingScreen(
                         PlayerQuickAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f), selected = equalizerOpen) { equalizerOpen = true }
                         PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) {
                             if (!SoundprintProGate.require("Aura Mode") || controller?.currentMediaItem == null) return@PlayerQuickAction
-                            if (auraPreset == "Off") {
-                                auraPreset = "Custom"
-                                auraOrbitEnabled = true
-                            }
                             playbackOptionsPrefs.edit()
                                 .putString("aura_preset", auraPreset)
                                 .putString("aura_session_account", SoundprintProGate.cachedAccountId)
@@ -1498,6 +1505,9 @@ fun SoundprintNowPlayingScreen(
     }
     if (auraFullscreen && controller?.currentMediaItem != null && SoundprintProGate.hasPro) AuraModeScreen(
         trackId = trackId,
+        artwork = artwork,
+        preferences = playbackOptionsPrefs,
+        initialWorld = initialWorld,
         onToggle = togglePlayback,
         onPrevious = { controller?.run { if (currentPosition > 4_000L) seekTo(0L) else seekToPreviousMediaItem() } },
         onNext = { skipToNextAndPreservePlaybackState(controller) },
@@ -1516,11 +1526,15 @@ fun SoundprintNowPlayingScreen(
         onModeSelected = { name ->
             val mode = AuraPresets.find(name)
             auraPreset = mode.name
-            if (mode.name != "Custom") {
+            spatialAudio = mode.name != "Off" && playbackOptionsPrefs.getBoolean("spatial_audio_enabled", false)
+            if (mode.name == "Custom") {
+                auraOrbitSeconds = playbackOptionsPrefs.getInt("aura_orbit_seconds", 15).coerceIn(10, 20)
+                auraBeatSync = playbackOptionsPrefs.getBoolean("aura_beat_sync_enabled", false)
+                auraOrbitEnabled = playbackOptionsPrefs.getBoolean("aura_orbit_enabled", true)
+            } else {
                 auraOrbitSeconds = mode.orbitSeconds
                 auraBeatSync = mode.beatSync
                 auraOrbitEnabled = mode.name != "Off"
-                if (mode.name == "Off") { spatialAudio = false; closeAura() }
             }
         },
         beatSyncEnabled = auraBeatSync,

@@ -1,6 +1,23 @@
 package digital.anchorstudio.soundprint
 
+import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,6 +49,9 @@ import kotlin.math.sin
 @Composable
 internal fun AuraModeScreen(
     trackId: String,
+    artwork: String?,
+    preferences: SharedPreferences,
+    initialWorld: AuraWorld,
     title: String,
     artist: String,
     isPlaying: Boolean,
@@ -57,55 +77,207 @@ internal fun AuraModeScreen(
     onNavigateBack: () -> Unit,
     onClose: () -> Unit
 ) {
-    var controls by remember { mutableStateOf(true) }
-    var settings by remember { mutableStateOf(false) }
+    val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val switch = remember(preferences) {
+        AuraSwitch(AuraWorld.restore(preferences.getString("aura_world", initialWorld.name), true))
+    }
+    var strength by remember {
+        mutableStateOf(AuraStrength.entries.find { it.name == preferences.getString("aura_strength", null) } ?: AuraStrength.BALANCED)
+    }
+    var quality by remember {
+        mutableStateOf(AuraQuality.entries.find { it.name == preferences.getString("aura_quality", null) } ?: AuraQuality.AUTO)
+    }
+    var reduced by remember { mutableStateOf(preferences.getBoolean("aura_reduce_motion", false)) }
+    var failed by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    var resumed by remember { mutableStateOf(false) }
+    var controls by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<AuraSheet?>(null) }
+    var interaction by remember { mutableIntStateOf(0) }
+    var showName by remember { mutableStateOf(false) }
+    val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+        originalTimeoutMillis = 4000L, containsIcons = true, containsText = true, containsControls = true
+    ) ?: 4000L
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            resumed = true
+            AuraAnalysisStore.show(switch)
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                resumed = false
+                AuraAnalysisStore.hide(switch)
+            }
+        }
+    }
+    LaunchedEffect(controls, interaction, sheet, isPlaying, resumed) {
+        if (controls && sheet == null && isPlaying && resumed) {
+            delay(timeout)
+            controls = false
+        }
+    }
+    LaunchedEffect(switch.current) {
+        if (showName) {
+            delay(1450)
+            showName = false
+        }
+    }
+
+    fun finish(commit: Boolean) {
+        if (switch.settling || switch.target == switch.current) return
+        switch.settling = true
+        val end = if (commit) 1f else 0f
+        if (commit) preferences.edit().putString("aura_world", switch.target.name).apply()
+        scope.launch {
+            val length = if (reduced) 180 else if (commit) 1250 else 480
+            val duration = (length * abs(end - switch.progress)).roundToInt().coerceAtLeast(90)
+            animate(switch.progress, end, animationSpec = tween(duration)) { value, _ ->
+                switch.progress = value
+            }
+            if (commit) {
+                switch.current = switch.target
+                showName = true
+            }
+            switch.target = switch.current
+            switch.progress = 0f
+            switch.settling = false
+        }
+    }
     BackHandler(onBack = onNavigateBack)
-    Box(Modifier.fillMaxSize().background(Color(0xFF070912))) {
-        AuraLightField(trackId, isPlaying, accentA, accentB, orbitEnabled)
-        Box(Modifier.matchParentSize().clickable(onClickLabel = if (controls) "Hide controls" else "Show controls") {
-            controls = !controls
-        })
-        if (controls || !isPlaying) {
-            CompositionLocalProvider(LocalContentColor provides Color.White) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onNavigateBack) {
-                        SoundprintIcon(SoundprintIcons.ArrowLeft, "Leave player with Aura on", tint = Color.White)
-                    }
-                    IconButton(onClick = onClose) { SoundprintIcon(SoundprintIcons.X, "Close Aura Mode", tint = Color.White) }
-                    Text("Aura Mode", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = { settings = true }) {
-                        SoundprintIcon(SoundprintIcons.Settings2, "Aura settings", tint = Color.White)
+    Box(Modifier.fillMaxSize().background(Color(0xFF020308))) {
+        if (failed) {
+            SilkCompatibilityField(isPlaying, accentA, accentB, orbitEnabled)
+        } else {
+            AndroidView(
+                modifier = Modifier.matchParentSize(),
+                factory = { context ->
+                    AuraSurface(context, ready = { ready = true }, failed = {
+                        failed = true
+                        ready = true
+                        SoundprintNotificationCenter.warning("Aura graphics unavailable", "Using Silk on this device.")
+                    })
+                },
+                update = { surface ->
+                    surface.submit(
+                        AuraScene(switch.current, switch.target, switch.progress,
+                            accentA.toArgb(), accentB.toArgb(), strength, quality, reduced,
+                            orbitEnabled, isPlaying, trackId),
+                        resumed
+                    )
+                }
+            )
+        }
+        AuraEntrance(ready, reduced, artwork, title, trackId, accentA, accentB)
+        Box(
+            Modifier.matchParentSize()
+                .pointerInput(switch, failed, reduced) {
+                    if (!failed) detectHorizontalDragGestures(
+                        onDragEnd = { finish(switch.progress >= .22f) },
+                        onDragCancel = { finish(false) }
+                    ) { change, delta ->
+                        change.consume()
+                        if (!switch.settling) switch.drag(-delta / size.width.coerceAtLeast(1))
                     }
                 }
-                Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .80f))))
-                        .navigationBarsPadding().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
-                    Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White.copy(alpha = .78f))
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onPrevious) { SoundprintIcon(SoundprintIcons.SkipBack, "Previous", tint = Color.White) }
-                        FilledIconButton(onClick = onToggle, modifier = Modifier.size(56.dp)) {
-                            SoundprintIcon(if (isPlaying) SoundprintIcons.Pause else SoundprintIcons.Play, if (isPlaying) "Pause" else "Play")
+                .clickable(interactionSource = null, indication = null,
+                    onClickLabel = if (controls && isPlaying) "Hide controls" else "Show controls") {
+                    controls = !controls
+                }
+        )
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showName && !controls && isPlaying,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 24.dp),
+            enter = fadeIn(tween(280)), exit = fadeOut(tween(450))
+        ) {
+            Text(switch.current.label, color = Color.White, style = MaterialTheme.typography.titleMedium)
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = controls || !isPlaying,
+            modifier = Modifier.matchParentSize(),
+            enter = fadeIn(tween(210)), exit = fadeOut(tween(290))
+        ) {
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                Box(Modifier.fillMaxSize().displayCutoutPadding()) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .73f), Color.Transparent)))
+                            .statusBarsPadding().padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onNavigateBack) {
+                            SoundprintIcon(SoundprintIcons.ArrowLeft, "Leave player with Aura on")
                         }
-                        IconButton(onClick = onNext) { SoundprintIcon(SoundprintIcons.SkipForward, "Next", tint = Color.White) }
+                        IconButton(onClick = onClose) { SoundprintIcon(SoundprintIcons.X, "Close Aura Mode") }
+                        Text(
+                            if (failed) "Silk" else switch.current.label,
+                            Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        if (!failed) IconButton(onClick = { sheet = AuraSheet.VISUALS }) {
+                            SoundprintIcon(SoundprintIcons.Waves, "Choose visualizer")
+                        }
+                        IconButton(onClick = { sheet = AuraSheet.SOUND }) {
+                            SoundprintIcon(SoundprintIcons.SlidersHorizontal, "Sound effects")
+                        }
+                    }
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
+                            .navigationBarsPadding().padding(horizontal = 24.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                        Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White.copy(alpha = .78f))
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { interaction++; onPrevious() }) {
+                                SoundprintIcon(SoundprintIcons.SkipBack, "Previous")
+                            }
+                            FilledIconButton(onClick = { interaction++; controls = true; onToggle() }, modifier = Modifier.size(56.dp)) {
+                                SoundprintIcon(if (isPlaying) SoundprintIcons.Pause else SoundprintIcons.Play, if (isPlaying) "Pause" else "Play")
+                            }
+                            IconButton(onClick = { interaction++; onNext() }) {
+                                SoundprintIcon(SoundprintIcons.SkipForward, "Next")
+                            }
+                        }
                     }
                 }
             }
         }
     }
-    if (settings) SoundprintTab(
-        title = "Aura settings", context = SoundprintTabContext.NOW_PLAYING,
-        presentation = SoundprintTabPresentation.BOTTOM_SHEET, onDismissRequest = { settings = false },
+    if (sheet == AuraSheet.VISUALS) AuraVisualSettings(
+        switch.current, switch.settling, strength, quality, reduced,
+        accentA, accentB, isPlaying && resumed, { sheet = null },
+        onSelect = {
+            if (!switch.settling) {
+                sheet = null
+                controls = false
+                switch.target = it
+                finish(true)
+            }
+        },
+        onStrength = { strength = it; preferences.edit().putString("aura_strength", it.name).apply() },
+        onQuality = { quality = it; preferences.edit().putString("aura_quality", it.name).apply() },
+        onReduced = { reduced = it; preferences.edit().putBoolean("aura_reduce_motion", it).apply() }
+    )
+    if (sheet == AuraSheet.SOUND) SoundprintTab(
+        title = "Sound effects", context = SoundprintTabContext.NOW_PLAYING,
+        presentation = SoundprintTabPresentation.BOTTOM_SHEET, onDismissRequest = { sheet = null },
         content = {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 modes.forEach { name ->
-                    FilterChip(selected = name == selectedMode, onClick = { onModeSelected(name) }, label = { Text(name) })
+                    FilterChip(selected = name == selectedMode, onClick = { onModeSelected(name) },
+                        label = { Text(AuraPresets.label(name)) })
                 }
             }
+            Text(when (selectedMode) {
+                "Off" -> "Your playback and EQ without added Aura effects."
+                "Pulse" -> "Bass enhancement, reverb and beat-synced orbit."
+                "Dreamspace" -> "Softened highs, spacious reverb and a slow orbit."
+                "Slowed + Reverb" -> "0.85× speed, reverb and a slow orbit."
+                else -> "Tune orbit and spatial audio independently."
+            }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             @Composable fun option(name: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f))
@@ -122,7 +294,51 @@ internal fun AuraModeScreen(
     )
 }
 
-private class AuraMotion {
+private enum class AuraSheet { VISUALS, SOUND }
+
+private class AuraSwitch(initial: AuraWorld) {
+    var current by mutableStateOf(initial)
+    var target by mutableStateOf(initial)
+    var progress by mutableFloatStateOf(0f)
+    var settling by mutableStateOf(false)
+
+    fun drag(change: Float) {
+        val direction = if (target == current.neighbour(-1)) -1 else 1
+        val displacement = (progress * direction + change).coerceIn(-1f, 1f)
+        target = current.neighbour(if (displacement < 0f) -1 else 1)
+        progress = abs(displacement)
+    }
+}
+
+@Composable
+private fun AuraEntrance(ready: Boolean, reduced: Boolean, artwork: String?, title: String, track: String, a: Color, b: Color) {
+    val reveal = remember { Animatable(0f) }
+    var finished by remember { mutableStateOf(false) }
+    LaunchedEffect(ready) {
+        if (ready) {
+            reveal.animateTo(1f, tween(if (reduced) 180 else 970))
+            finished = true
+        }
+    }
+    if (!finished) Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = 1f - reveal.value }
+            .background(Brush.radialGradient(listOf(a, b.copy(alpha = .48f), Color.Black))),
+        contentAlignment = Alignment.Center
+    ) {
+        if (artwork != null) TrackArtwork(
+            artwork, title, Modifier.fillMaxWidth(.67f).widthIn(max = 340.dp).aspectRatio(1f)
+                .graphicsLayer {
+                    val zoom = if (reduced) 1f else 1f + reveal.value * 1.55f
+                    scaleX = zoom
+                    scaleY = zoom
+                    alpha = 1f - reveal.value
+                }.clip(RoundedCornerShape(26.dp)), seed = track
+        )
+    }
+}
+
+// Retain the original lightweight field only for devices without a usable ES 3 context.
+private class SilkMotion {
     var phase = 0f
     var level = 0f
     var bass = 0f
@@ -142,8 +358,8 @@ private class AuraMotion {
 }
 
 @Composable
-private fun AuraLightField(trackId: String, playing: Boolean, first: Color, second: Color, orbit: Boolean) {
-    val motion = remember(trackId) { AuraMotion() }
+private fun SilkCompatibilityField(playing: Boolean, first: Color, second: Color, orbit: Boolean) {
+    val motion = remember { SilkMotion() }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, motion, playing) {
         if (!playing) return@LaunchedEffect
