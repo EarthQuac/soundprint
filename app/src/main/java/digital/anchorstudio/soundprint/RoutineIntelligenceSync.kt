@@ -32,6 +32,8 @@ internal data class CloudRoutineObservation(
     @SerialName("hour") val hour: Int,
     @SerialName("start_minute") val startMinute: Int,
     @SerialName("sessions") val sessions: Int,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("privacy_epoch") val privacyEpoch: Long = 0L
 )
 

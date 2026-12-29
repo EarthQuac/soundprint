@@ -21,6 +21,7 @@ internal enum class PrivacyCategory(val key: String, val label: String, val deta
 internal class DataRequestError(val feedback: String) : Exception(feedback)
 
 internal object SoundprintDataPrivacy {
+    private class NotProvisioned : Exception()
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
 
@@ -39,6 +40,9 @@ internal object SoundprintDataPrivacy {
             else -> error("Invalid request")
         }
         val (status, body) = SoundprintSupabase.postFunction("manage-data", payload.toString(), owner)
+        if (action == "status" && status == 404 && JSONObject(body).optString("code") == "NOT_FOUND") {
+            throw NotProvisioned()
+        }
         if (status != 200) throw DataRequestError(when (status) {
             400 -> if (action == "verify") "Invalid or expired code." else "Check your selection."
             401 -> "Verification expired. Start again."
@@ -59,13 +63,19 @@ internal object SoundprintDataPrivacy {
 
     // Both sync workers consult the server before reading outbound queues.
     suspend fun reconcile(context: Context, owner: String, response: JSONObject? = null) {
-        val result = response ?: request(owner, "status")
+        val result = response ?: try {
+            request(owner, "status")
+        } catch (missing: NotProvisioned) {
+            // A pre-rollout installation has no erasure service. Once seen, always require it.
+            if (prefs(context).getBoolean("erasure_service_seen", false)) throw missing
+            return
+        }
         withContext(Dispatchers.IO) {
             synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
                 check(owner == SoundprintProAccess.currentUserId() && owner == ListeningStatsSync.activeAccountId(context))
                 check(result.getString("owner") == owner)
                 val store = prefs(context)
-                val edit = store.edit()
+                val edit = store.edit().putBoolean("erasure_service_seen", true)
                 for (kind in listOf("history", "routines", "profile")) {
                     val stamp = result.getLong(kind)
                     val previous = boundary(context, owner, kind)

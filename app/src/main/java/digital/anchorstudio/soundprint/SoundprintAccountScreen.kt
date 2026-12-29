@@ -484,7 +484,7 @@ internal fun SoundprintAccountScreen(
         }
         perform {
             check(supabase.auth.currentUserOrNull()?.id == currentId)
-            supabase.auth.signInWith(OTP) {
+            supabase.auth.signInWith(OTP, redirectUrl = "https://soundprint.anchorstuds.com/account-deletion?step=confirm") {
                 this.email = requestedEmail
                 createUser = false
             }
@@ -534,7 +534,7 @@ internal fun SoundprintAccountScreen(
         val owner = deletionOriginalUserId ?: return
         perform {
             check(supabase.auth.currentUserOrNull()?.id == owner)
-            supabase.auth.signInWith(OTP) {
+            supabase.auth.signInWith(OTP, redirectUrl = "https://soundprint.anchorstuds.com/account-deletion?step=confirm") {
                 this.email = deletionEmail
                 createUser = false
             }

@@ -90,9 +90,17 @@ private fun DataChoices(
     fun sendCode() {
         if (selected.isEmpty() || wait > 0) return
         runRequest {
+            val address = email
+            try {
+                SoundprintDataPrivacy.request(owner, "status")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                throw DataRequestError("Data deletion is unavailable. Try again later.")
+            }
             SoundprintLimits.withNetwork {
                 SoundprintSupabase.client.auth.signInWith(OTP) {
-                    this.email = email
+                    this.email = address
                     createUser = false
                 }
             }
