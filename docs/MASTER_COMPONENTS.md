@@ -188,5 +188,5 @@ Android may stop ordinary app processes while WorkManager and a foreground media
 
 ## Privacy and data
 
-- `app/src/main/java/digital/anchorstudio/soundprint/SoundprintManageDataScreen.kt` owns the selection, fresh email code, review and confirmation flow for Privacy and data. Both Settings and Account use the same screen. Account deletion remains separate.
+- `app/src/main/java/digital/anchorstudio/soundprint/SoundprintManageDataScreen.kt` owns the selection, review and confirmation flow for Privacy and data. Device-only selections work signed out and offline. Require a fresh email code only when a selection includes account data. Both Settings and Account use the same screen. Account deletion remains separate.
 - `app/src/main/java/digital/anchorstudio/soundprint/SoundprintDataPrivacy.kt` owns the data category keys, authenticated manage-data calls and account-scoped reset markers. History and routine sync must reconcile these markers before uploading. Reuse MusicLibraryManager and ClapLibraryScanner for local cleanup.
