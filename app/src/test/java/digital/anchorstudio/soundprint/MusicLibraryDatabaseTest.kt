@@ -762,4 +762,24 @@ class MusicLibraryDatabaseTest {
         assertTrue(manager.pendingListeningEvents("account-from-file").isEmpty())
         db.close()
     }
+
+    @Test fun selectedDeviceCleanupPreservesTracksAndUnselectedChoices() {
+        val db = MusicLibraryDatabase.getInstance(context)
+        val item = track("content://music/selective")
+        val manager = MusicLibraryManager(context)
+        db.upsert(item)
+        db.setFavorite(item.id, true)
+        val playlist = manager.createPlaylist("Keep", listOf(item.id))
+        manager.saveClapMoodProfile(item, mapOf("focus" to 0.8f), floatArrayOf(1f, 0f))
+        assertNotNull(manager.clapAudioEmbedding(item))
+        manager.eraseDeviceChoices(setOf(PrivacyCategory.ANALYSIS))
+        assertNull(manager.clapAudioEmbedding(item))
+        assertTrue(manager.isFavorite(item.id))
+        assertTrue(manager.playlists().any { it.id == playlist })
+        manager.eraseDeviceChoices(setOf(PrivacyCategory.PLAYLISTS, PrivacyCategory.FAVORITES))
+        assertFalse(manager.isFavorite(item.id))
+        assertFalse(manager.playlists().any { it.id == playlist })
+        assertEquals(item.uri, db.findById(item.id)?.uri)
+        db.close()
+    }
 }

@@ -31,7 +31,8 @@ internal data class CloudRoutineObservation(
     @SerialName("mood_id") val moodId: String,
     @SerialName("hour") val hour: Int,
     @SerialName("start_minute") val startMinute: Int,
-    @SerialName("sessions") val sessions: Int
+    @SerialName("sessions") val sessions: Int,
+    @SerialName("privacy_epoch") val privacyEpoch: Long = 0L
 )
 
 /**
@@ -190,6 +191,7 @@ internal class RoutineIntelligenceSyncWorker(
                 SoundprintProAccess.awaitSessionResolved()
                 val signedIn = SoundprintProAccess.currentUserId() ?: return failure()
                 if (signedIn != owner || !currentOwner(owner)) return Result.success()
+                SoundprintDataPrivacy.reconcile(applicationContext, owner)
                 val pending = RoutineIntelligenceSync.pendingReset(applicationContext, owner)
                 // Legacy deletion work predates the durable marker. Honor it once.
                 val legacyDelete = action == RoutineIntelligenceSync.ACTION_DELETE &&
@@ -230,6 +232,7 @@ internal class RoutineIntelligenceSyncWorker(
     private suspend fun sync(owner: String): Result {
         val app = applicationContext
         val generation = SoundprintRoutineStore.generation
+        val epoch = SoundprintDataPrivacy.boundary(app, owner, "routines")
         fun allowed() = generation == SoundprintRoutineStore.generation && currentOwner(owner) &&
             RoutineIntelligenceSync.syncPreferencesAllow(app) && RoutineIntelligenceSync.pendingReset(app, owner) == null
         if (!allowed()) return Result.success()
@@ -311,7 +314,7 @@ internal class RoutineIntelligenceSyncWorker(
                 SoundprintLimits.withNetwork<Unit> {
                     if (!allowed()) return@withNetwork
                     client.from(TABLE).upsert(
-                        chunk.map { CloudRoutineObservation(owner, it.day, it.moodId, it.hour, it.startMinute, it.sessions) }
+                        chunk.map { CloudRoutineObservation(owner, it.day, it.moodId, it.hour, it.startMinute, it.sessions, epoch) }
                     ) { onConflict = "user_id,day,mood_id,hour" }
                 }
             } catch (cancelled: CancellationException) {

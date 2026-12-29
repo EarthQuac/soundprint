@@ -185,3 +185,8 @@ Android may stop ordinary app processes while WorkManager and a foreground media
 - `TrackArtwork` in `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNowPlayingScreen.kt` renders sampled session bytes and URI covers. Pass the matching URI with session bytes to preserve custom cover gating.
 - `app/src/main/java/digital/anchorstudio/soundprint/SoundprintLyricsPanel.kt` samples the attached player for timed lyrics. Apply scroll anticipation only to the viewport.
 - Settings alone owns suggestions and committed queries. `app/src/main/java/digital/anchorstudio/soundprint/MainActivity.kt` uses the existing Settings index for suggestions and navigation. `SettingsSearchHistory` in `app/src/main/java/digital/anchorstudio/soundprint/SoundprintPreferences.kt` keeps the last three terms locally. Keep the shared search field free of history.
+
+## Privacy and data
+
+- `app/src/main/java/digital/anchorstudio/soundprint/SoundprintManageDataScreen.kt` owns the selection, fresh email code, review and confirmation flow for Privacy and data. Both Settings and Account use the same screen. Account deletion remains separate.
+- `app/src/main/java/digital/anchorstudio/soundprint/SoundprintDataPrivacy.kt` owns the data category keys, authenticated manage-data calls and account-scoped reset markers. History and routine sync must reconcile these markers before uploading. Reuse MusicLibraryManager and ClapLibraryScanner for local cleanup.

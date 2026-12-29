@@ -645,6 +645,27 @@ class ClapLibraryScanner(
         )
     }
 
+    internal suspend fun eraseDeviceChoices(choices: Set<PrivacyCategory>) {
+        val moods = PrivacyCategory.ANALYSIS in choices || PrivacyCategory.CORRECTIONS in choices
+        if (moods) {
+            pause()
+            withContext(Dispatchers.IO) {
+                WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME).result.get()
+            }
+            summaryJob?.cancelAndJoin()
+            scanJob?.cancelAndJoin()
+            if (PrivacyCategory.ANALYSIS in choices) {
+                check(preferences.edit().remove("last_scanned_track_id").remove("last_scan_at")
+                    .remove("unfinished_scan_started_at").remove("failures").commit())
+            }
+        }
+        withContext(Dispatchers.IO) { library.eraseDeviceChoices(choices) }
+        if (moods) {
+            mutableState.value = mutableState.value.copy(moodRevision = mutableState.value.moodRevision + 1)
+            refreshSummary()
+        }
+    }
+
     suspend fun clearLibraryState() {
         pause()
         val activeJob = synchronized(this) {

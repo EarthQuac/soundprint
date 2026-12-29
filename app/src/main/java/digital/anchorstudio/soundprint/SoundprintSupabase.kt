@@ -102,8 +102,8 @@ internal object SoundprintSupabase {
         payload: String,
         expectedUserId: String? = null
     ): Pair<Int, String> = SoundprintLimits.withNetwork {
-        require(function in setOf("delete-account", "request-password-reset", "soundprint-pro"))
-        require(function != "delete-account" || !expectedUserId.isNullOrBlank())
+        require(function in setOf("manage-data", "delete-account", "request-password-reset", "soundprint-pro"))
+        require((function != "delete-account" && function != "manage-data") || !expectedUserId.isNullOrBlank())
         val token = expectedUserId?.let { id ->
             client.auth.currentSessionOrNull()?.takeIf { it.user?.id == id }?.accessToken
                 ?: error("Your session has expired. Sign in again.")

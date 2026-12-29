@@ -120,4 +120,14 @@ class AccountSecurityTest {
             runBlocking { SoundprintSupabase.readEdgeBody(ByteReadChannel(value + "y")) }
         }
     }
+
+    @Test fun selectAllCannotDeleteAnAccount() {
+        val keys = PrivacyCategory.entries.map { it.key }
+        assertEquals(keys.size, keys.toSet().size)
+        assertFalse("account" in keys)
+        assertEquals(setOf("history", "profile", "routines"),
+            PrivacyCategory.entries.filterNot { it.deviceOnly }.map { it.key }.toSet())
+        assertTrue(registrationAcknowledgement(IllegalStateException("User already registered")))
+        assertFalse(registrationAcknowledgement(IOException("Network unavailable")))
+    }
 }

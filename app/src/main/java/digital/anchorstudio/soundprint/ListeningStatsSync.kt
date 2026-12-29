@@ -178,6 +178,7 @@ internal class ListeningStatsSyncWorker(
             SoundprintProAccess.awaitSessionResolved()
             val signedIn = SoundprintSupabase.client.auth.currentUserOrNull() ?: return failure(userId)
             if (signedIn.id != userId) return Result.success()
+            SoundprintDataPrivacy.reconcile(applicationContext, userId)
             val manager = MusicLibraryManager.getInstance(applicationContext)
             val generation = synchronized(SoundprintTimeAwareIntelligence.deliveryLock) { ListeningStatsSync.generation }
             fun allowed() = generation == ListeningStatsSync.generation && preferencesAllow(userId) &&

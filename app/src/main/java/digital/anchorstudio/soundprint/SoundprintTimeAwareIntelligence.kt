@@ -545,6 +545,7 @@ class SoundprintIntelligenceWorker(
         ownerId: String?,
         now: Long
     ): Boolean {
+        val since = ownerId?.let { SoundprintDataPrivacy.boundary(applicationContext, it, "routines") } ?: 0L
         val corrections = readMoodCorrections(applicationContext)
         var afterId: String? = null
         var hasCandidates = false
@@ -571,7 +572,7 @@ class SoundprintIntelligenceWorker(
             var afterEvent: LibraryHistoryEvent? = null
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val rows = manager.routineListeningPage(ids, local.since, now, afterEvent)
+                val rows = manager.routineListeningPage(ids, maxOf(local.since, since + 1), now, afterEvent)
                 if (rows.isEmpty()) break
                 rows.forEach { row ->
                     val mood = moods.getValue(row.trackId)

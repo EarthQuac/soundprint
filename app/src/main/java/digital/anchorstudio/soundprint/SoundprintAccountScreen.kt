@@ -100,6 +100,13 @@ private fun accountEmailValidationMessage(value: String): String? {
     }
 }
 
+internal fun registrationAcknowledgement(error: Throwable): Boolean {
+    val details = generateSequence(error) { it.cause }.take(8)
+        .joinToString(" ") { it.message.orEmpty() }.lowercase()
+    return listOf("already registered", "user already exists", "email address is already",
+        "user_already_exists", "email_exists").any { it in details }
+}
+
 private fun accountFriendlyError(error: Throwable, googleSignIn: Boolean = false): String {
     if (error is DeletionVerificationExpired) return "Verification expired. Request a new account deletion code."
     val details = generateSequence(error) { it.cause }.take(8)
@@ -109,18 +116,18 @@ private fun accountFriendlyError(error: Throwable, googleSignIn: Boolean = false
     return when {
         details.contains("invalid login credentials") || details.contains("invalid_credentials") ||
             details.contains("wrong password") ->
-            "We couldn't sign you in. Check your email and password. If you haven't created a SoundPrint account yet, choose Create account."
+            "Check your email and password."
         details.contains("email not confirmed") || details.contains("email_not_confirmed") ->
-            "Please verify your email address before signing in."
+            "Check your email and password."
         details.contains("already registered") || details.contains("user already exists") ||
             details.contains("email address is already") ->
-            "An account with this email already exists. Sign in instead."
+            "Check your email to continue."
         details.contains("weak password") || details.contains("password should") ||
             details.contains("password is too") ->
             "Choose a stronger password with at least 8 characters."
         (details.contains("otp") && (details.contains("expired") || details.contains("invalid"))) ||
             details.contains("token has expired") || details.contains("invalid token") ->
-            "That verification code is invalid or has expired. Request a new code and try again."
+            "Invalid or expired code."
         details.contains("session has expired") ->
             "Your session has expired. Sign in again and restart account deletion."
         details.contains("rate limit") || details.contains("too many requests") ||
@@ -165,7 +172,8 @@ private data class SoundprintProfileUpdate(@SerialName("display_name") val displ
 @Composable
 internal fun SoundprintAccountScreen(
     onBack: () -> Unit,
-    resetToSignInKey: Int = 0
+    resetToSignInKey: Int = 0,
+    onManageData: () -> Unit = {}
 ) {
     val supabase = remember { SoundprintSupabase.client }
     val scope = rememberCoroutineScope()
@@ -347,10 +355,11 @@ internal fun SoundprintAccountScreen(
             val preferences = context.getSharedPreferences("soundprint_account_security", Context.MODE_PRIVATE)
             val pendingUsername = preferences.getString("pending_username_$userId", null).orEmpty()
             usernameSyncPending = pendingUsername.isNotBlank()
-            username = pendingUsername.ifBlank {
+            val reset = preferences.getBoolean("profile_reset_$userId", false)
+            username = if (reset && !usernameSyncPending) "" else pendingUsername.ifBlank {
                 user.userMetadata?.get("username")?.toString()?.trim('"').orEmpty()
             }
-            displayName = username.ifBlank {
+            displayName = if (reset && !usernameSyncPending) "Listener" else username.ifBlank {
                 user.userMetadata?.get("display_name")?.toString()?.trim('"')
                     ?.ifBlank { null } ?: accountEmail.substringBefore("@").ifBlank { "Listener" }
             }
@@ -699,7 +708,8 @@ internal fun SoundprintAccountScreen(
                     CircularProgressIndicator()
                     Text("Checking your account…", Modifier.padding(top = 14.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            } else if (signedIn && !resetOtpVerified && username.isBlank()) {
+            } else if (signedIn && !resetOtpVerified && username.isBlank() &&
+                !accountSecurityPreferences.getBoolean("profile_reset_$userId", false)) {
                 AccountIntroPanel(
                     title = "Choose your username",
                     description = "You're signed in. Set the username SoundPrint will use to address you. You can change it later.",
@@ -771,7 +781,7 @@ internal fun SoundprintAccountScreen(
                                 Text("ACCOUNT CONNECTED", Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 9.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             }
                             TextButton(onClick = { usernameActionsOpen = true }, contentPadding = PaddingValues(0.dp), enabled = !busy) {
-                                Text("@$username", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                Text(if (username.isBlank()) "Listener" else "@$username", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                                 Spacer(Modifier.width(6.dp))
                                 Text("✎", fontSize = 16.sp, color = MaterialTheme.colorScheme.primary)
                             }
@@ -787,6 +797,7 @@ internal fun SoundprintAccountScreen(
                 if (deletionStep == "idle") {
                     AccountPanel {
                         Text("SENSITIVE", fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = onManageData, enabled = !busy) { Text("Keep your account? Manage your data") }
                         Text("Delete account", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         Text("Permanently delete your SoundPrint account and its cloud profile. This cannot be undone. Music files and your local library stored on this device are not deleted.", fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(
@@ -819,6 +830,9 @@ internal fun SoundprintAccountScreen(
                             },
                             fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface
                         )
+                        TextButton(onClick = { clearDeletionState(); onManageData() }, enabled = !busy) {
+                            Text("Delete selected data instead")
+                        }
                         if (deletionStep == "confirm") {
                             Text(
                                 buildAnnotatedString {
@@ -1174,11 +1188,11 @@ internal fun SoundprintAccountScreen(
                                     password = ""
                                     confirmPassword = ""
                                     if (resetEmailSent) {
-                                        message = "If an account exists for $requestedEmail, a password recovery code will be sent. Enter it below if you receive one."
+                                        message = "Check your email for a recovery code."
                                         messageError = false
                                     } else {
                                         otpRequested = false
-                                        message = "If an account exists for $requestedEmail, a password recovery code will be sent. Check your email and try again shortly."
+                                        message = "Check your email or try again shortly."
                                         messageError = true
                                     }
                                 }
@@ -1195,14 +1209,18 @@ internal fun SoundprintAccountScreen(
                                         messageError = true
                                     }
                                     else -> perform {
-                                        supabase.auth.signUpWith(Email, redirectUrl = SoundprintSupabase.AUTH_REDIRECT) {
-                                            this.email = email.trim()
-                                            this.password = password
+                                        try {
+                                            supabase.auth.signUpWith(Email, redirectUrl = SoundprintSupabase.AUTH_REDIRECT) {
+                                                this.email = email.trim()
+                                                this.password = password
+                                            }
+                                        } catch (e: Exception) {
+                                            if (e is CancellationException || !registrationAcknowledgement(e)) throw e
                                         }
                                         otpIsSignup = true
                                         otpRequested = true
                                         otpCode = ""
-                                        message = "Verification code sent. Enter it below to finish creating your account."
+                                        message = "Check your email to continue."
                                         messageError = false
                                     }
                                 }
@@ -1340,7 +1358,7 @@ internal fun SoundprintAccountScreen(
                     check(SoundprintProAccess.currentUserId() == id || authSessionState.isRestoringOrRetrying())
                     usernameSync.withLock {
                         withContext(Dispatchers.IO) {
-                            check(accountSecurityPreferences.edit().putString("pending_username_$id", clean).commit())
+                            check(accountSecurityPreferences.edit().putString("pending_username_$id", clean).putLong("pending_username_at_$id", System.currentTimeMillis()).commit())
                         }
                     }
                     if (userId == id) {
@@ -1369,7 +1387,11 @@ internal fun SoundprintAccountScreen(
             val key = "pending_username_$id"
             try {
                 usernameSync.withLock {
-                    val pending = accountSecurityPreferences.getString(key, null) ?: return@withLock
+                    SoundprintDataPrivacy.reconcile(context, id)
+                    val pending = accountSecurityPreferences.getString(key, null) ?: run {
+                        refreshAccount()
+                        return@withLock
+                    }
                     check(pending.matches(Regex("[a-z0-9_]{3,20}")))
                     fun stillCurrent() = SoundprintProAccess.currentUserId() == id &&
                         accountSecurityPreferences.getString(key, null) == pending
@@ -1383,7 +1405,8 @@ internal fun SoundprintAccountScreen(
                         }.decodeSingle<SoundprintProfileUpdate>()
                         check(saved.displayName == pending)
                         if (!stillCurrent()) return@withNetwork
-                        accountSecurityPreferences.edit().remove(key).apply()
+                        accountSecurityPreferences.edit().remove(key).remove("pending_username_at_$id")
+                            .remove("profile_reset_$id").apply()
                         username = pending
                         displayName = pending
                         usernameSyncPending = false
@@ -1447,7 +1470,7 @@ private fun LastUsedBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AccountPanel(content: @Composable ColumnScope.() -> Unit) {
+internal fun AccountPanel(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         Modifier.fillMaxWidth()
@@ -1496,7 +1519,7 @@ private fun Context.findActivity(): Activity? = when (this) {
 
 
 @Composable
-private fun EmailOtpCodeEntry(code: String, onCodeChange: (String) -> Unit) {
+internal fun EmailOtpCodeEntry(code: String, onCodeChange: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     BasicTextField(
         value = code,

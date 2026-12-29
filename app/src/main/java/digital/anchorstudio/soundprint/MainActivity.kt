@@ -1371,6 +1371,7 @@ private fun SoundprintApp(
     }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var manageDataOpen by remember { mutableStateOf(false) }
     var accountOpen by remember { mutableStateOf(false) }
     var accountReturnToSignInKey by remember { mutableIntStateOf(0) }
     var accountReturnToPro by remember { mutableStateOf(false) }
@@ -1599,6 +1600,7 @@ private fun SoundprintApp(
     var openedImportId by rememberSaveable { mutableStateOf<java.util.UUID?>(null) }
     fun selectTab(index: Int) {
         // Selecting a destination must dismiss every full-screen overlay.
+        manageDataOpen = false
         proOpen = false
         settingsOpen = false
         accountOpen = false
@@ -1705,6 +1707,7 @@ private fun SoundprintApp(
             proOpen -> closePro()
             recapOpen -> recapOpen = false
             statsOpen -> statsOpen = false
+            manageDataOpen -> manageDataOpen = false
             settingsOpen -> settingsOpen = false
             accountOpen -> closeAccount()
             selectedTab != 0 -> selectTab(0)
@@ -1782,6 +1785,7 @@ private fun SoundprintApp(
                     proOpen -> "pro"
                     recapOpen -> "recap"
                     statsOpen -> "stats"
+                    manageDataOpen -> "manage-data"
                     settingsOpen -> "settings"
                     accountOpen -> "account"
                     else -> "tab-$selectedTab"
@@ -1928,11 +1932,20 @@ private fun SoundprintApp(
                         )
                         "recap" -> SoundprintRecapScreen(libraryManager = libraryManager, onBack = { recapOpen = false })
                         "stats" -> ListeningStatsScreen(libraryManager = libraryManager, onBack = { statsOpen = false }, onOpenRecaps = { recapOpen = true })
+                        "manage-data" -> SoundprintManageDataScreen(
+                            scanner = clapScanner, appScope = appScope,
+                            playerInset = if (playbackHasMedia) miniPlayerInset else 0.dp,
+                            onBack = { manageDataOpen = false },
+                            onAccount = { manageDataOpen = false; settingsOpen = false; accountReturnToPro = false; accountOpen = true }
+                        )
                         "account" -> SoundprintAccountScreen(
+                            onManageData = { manageDataOpen = true },
                             onBack = { closeAccount() },
                             resetToSignInKey = accountReturnToSignInKey
                         )
                         "settings" -> SettingsScreen(
+                            onManageData = { manageDataOpen = true },
+                            onAccount = { settingsOpen = false; accountReturnToPro = false; accountOpen = true },
                             playerInset = if (playbackHasMedia) miniPlayerInset else 0.dp,
                             libraryManager = libraryManager,
                             scanner = clapScanner,
@@ -3755,7 +3768,7 @@ private fun PlaylistMix(icon: Int, title: String, subtitle: String) {
 }
 
 @Composable
-private fun PageTitle(title: String, subtitle: String, onBack: () -> Unit, showDivider: Boolean = true) {
+internal fun PageTitle(title: String, subtitle: String, onBack: () -> Unit, showDivider: Boolean = true) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(
@@ -3785,6 +3798,8 @@ private fun PageTitle(title: String, subtitle: String, onBack: () -> Unit, showD
 
 @Composable
 private fun SettingsScreen(
+    onManageData: () -> Unit,
+    onAccount: () -> Unit,
     playerInset: androidx.compose.ui.unit.Dp,
     libraryManager: MusicLibraryManager,
     scanner: ClapLibraryScanner,
@@ -3940,6 +3955,8 @@ private fun SettingsScreen(
         Triple("Backup library", "backup", "library export save json"),
         Triple("Restore backup", "restore", "library import json recover"),
         Triple("Skip short tracks", "ignore-clips", "library ignore clips import playback ringtones notifications seconds 5 10 15 20 25 30"),
+        Triple("Manage your data", "manage-data", "sensitive privacy delete synced data account favourites routines history"),
+        Triple("Delete account", "delete-account", "sensitive privacy account deletion"),
         Triple("Clear library", "clear-library", "library remove delete music"),
         Triple("Replay tutorial", "replay-tutorial", "tutorial walkthrough"),
         Triple("Help & Info", "help-info", "about help guide answers"),
@@ -4016,6 +4033,7 @@ private fun SettingsScreen(
                                 Text(
                                     when (key) {
                                         "theme", "palette", "lock-screen-player" -> "Appearance"
+                                        "manage-data", "delete-account" -> "Sensitive"
                                         "telemetry" -> "Diagnostics"
                                         "gapless", "fade", "loudness", "crossfade" -> "Audio"
                                         "lyrics-autofill" -> "Lyrics"
@@ -4480,6 +4498,14 @@ private fun SettingsScreen(
                         ShortTrackChoices()
                     }
                     SettingsActionRow("Clear library", "Removes imported tracks, playlists, favourites and listening history; original audio files stay untouched", "Clear", destructive = true, modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("clear-library"))) { clearDialog = true }
+                }
+            }
+            if (matches("sensitive manage your data privacy delete synced account favourites routines history deletion")) {
+                SettingsSection("SENSITIVE") {
+                    SettingsActionRow("Manage your data", "Delete selected data and keep your account", "Manage",
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("manage-data")), onClick = onManageData)
+                    SettingsActionRow("Delete account", "Review permanent account deletion", "Review", destructive = true,
+                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("delete-account")), onClick = onAccount)
                 }
             }
             if (matches("tutorial replay tutorial")) {

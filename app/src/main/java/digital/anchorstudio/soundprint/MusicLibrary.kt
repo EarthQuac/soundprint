@@ -2450,6 +2450,28 @@ class MusicLibraryRepository(context:Context) {
     fun updateSongsMetadata(ids:List<String>,title:String?=null,artist:String?=null,album:String?=null,genre:String?=null)=
         db.updateTracksMetadata(ids,title,artist,album,genre)
     fun resetPlayStats(id:String)=db.resetPlayStats(id)
+    internal fun eraseLibraryChoices(choices: Set<PrivacyCategory>) = db.writableDatabase.transaction {
+        if (PrivacyCategory.FAVORITES in choices) execSQL("UPDATE tracks SET is_favorite=0 WHERE is_favorite<>0")
+        if (PrivacyCategory.PLAYLISTS in choices) {
+            delete("playlist_tracks", null, null)
+            delete("playlists", null, null)
+        }
+        if (PrivacyCategory.ANALYSIS in choices) {
+            delete("audio_analysis_cache", "fingerprint GLOB 'clap:*'", null)
+            delete("clap_audio_embeddings", null, null)
+            delete("clap_scan_failures", null, null)
+        }
+        Unit
+    }
+
+    internal fun rebuildPlayStats(history: SQLiteDatabase) = db.writableDatabase.transaction {
+        execSQL("UPDATE tracks SET play_count=0,last_played_at=NULL")
+        history.rawQuery("SELECT track_id,count(*),max(timestamp) FROM history_events WHERE event_type='PLAY' GROUP BY track_id", null).use {
+            while (it.moveToNext()) execSQL("UPDATE tracks SET play_count=?,last_played_at=? WHERE id=?",
+                arrayOf(it.getLong(1), it.getLong(2), it.getString(0)))
+        }
+    }
+
     fun resetAllPlayStats()=db.resetAllPlayStats()
     fun toggleFavorite(id:String)=db.toggleFavorite(id)
     fun setFavorite(id:String,favorite:Boolean)=db.setFavorite(id,favorite)

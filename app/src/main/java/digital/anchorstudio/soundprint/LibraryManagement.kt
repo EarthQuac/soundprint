@@ -1153,6 +1153,42 @@ class MusicLibraryManager(context:Context) {
         limit: Int = SoundprintLimits.BATCH_SIZE
     ) = state.routineListeningPage(trackIds,since,until,after,limit)
     fun allListeningEvents():List<LibraryHistoryEvent> = state.allHistory()
+    internal fun eraseHistoryThrough(owner: String?, through: Long) {
+        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            val db = state.writableDatabase
+            repository.inLibraryTransaction {
+                db.transaction {
+                    val removed = if (owner == null) delete("history_events", "owner_user_id IS NULL", null)
+                    else delete("history_events", "owner_user_id=? AND timestamp<=?", arrayOf(owner, through.toString()))
+                    if (removed > 0) repository.rebuildPlayStats(db)
+                }
+            }
+            notifyHistoryChanged()
+            notifyMetadataChanged()
+        }
+    }
+
+    internal fun eraseDeviceChoices(choices: Set<PrivacyCategory>) {
+        synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
+            if (PrivacyCategory.OFFLINE in choices) eraseHistoryThrough(null, Long.MAX_VALUE)
+            repository.inLibraryTransaction {
+                state.writableDatabase.transaction {
+                    if (PrivacyCategory.PLAYLISTS in choices) {
+                        delete("managed_playlist_tracks", null, null)
+                        delete("managed_playlists", null, null)
+                    }
+                    if (PrivacyCategory.SMART in choices) delete("smart_playlists", "preset=0", null)
+                    repository.eraseLibraryChoices(choices)
+                }
+            }
+            if (PrivacyCategory.CORRECTIONS in choices) check(clapPreferences.edit().remove("mood_corrections").commit())
+            if (PrivacyCategory.ANALYSIS in choices || PrivacyCategory.CORRECTIONS in choices) {
+                clapProfileRevisionState.update { it + 1 }
+            }
+            notifyMetadataChanged()
+        }
+    }
+
     fun clearListeningHistory() {
         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
             val owner=activeStatsUserId()
