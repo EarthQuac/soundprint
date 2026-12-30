@@ -154,7 +154,11 @@ data class PlaybackResumePrompt(
     val title: String,
     val artist: String,
     val positionMs: Long
-)
+) {
+    internal fun matches(currentId: String?, currentPositionMs: Long, playRequested: Boolean): Boolean =
+        !playRequested && trackId.isNotBlank() && trackId == currentId &&
+            positionMs > 0L && positionMs == currentPositionMs
+}
 
 internal fun shouldOfferResumePrompt(
     savedAtMs: Long,
@@ -201,7 +205,15 @@ class PlaybackQueueStore(context: Context) {
             put("wasPlaying", snapshot.wasPlaying)
             put("shuffleContextKey", snapshot.shuffleContextKey)
         }
-        preferences.edit().putString(KEY_SNAPSHOT, json.toString()).apply()
+        // A play request counts even while buffering. Pausing later must not revive the offer.
+        val editor = preferences.edit().putString(KEY_SNAPSHOT, json.toString())
+        pendingResumePrompt()?.let { prompt ->
+            val currentId = snapshot.queueIds.getOrNull(snapshot.currentIndex)
+            if (!prompt.matches(currentId, snapshot.positionMs, snapshot.wasPlaying)) {
+                editor.remove(KEY_RESUME_PROMPT)
+            }
+        }
+        editor.apply()
     }
 
     fun setShuffleContextKey(key: String?) {
@@ -238,7 +250,18 @@ class PlaybackQueueStore(context: Context) {
     }
 
     fun clearPendingResumePrompt() {
-        preferences.edit().remove(KEY_RESUME_PROMPT).apply()
+        if (preferences.contains(KEY_RESUME_PROMPT)) preferences.edit().remove(KEY_RESUME_PROMPT).apply()
+    }
+
+    internal fun resumePromptFor(player: Player): PlaybackResumePrompt? =
+        pendingResumePrompt()?.takeIf {
+            it.matches(player.currentMediaItem?.mediaId, player.currentPosition, player.playWhenReady || player.isPlaying)
+        }
+
+    internal fun consumeResumePrompt(prompt: PlaybackResumePrompt, player: Player): Boolean {
+        if (resumePromptFor(player) != prompt) return false
+        clearPendingResumePrompt()
+        return true
     }
 
     private companion object {
@@ -653,6 +676,9 @@ class SoundprintPlaybackService : MediaSessionService() {
             .putBoolean("audio_lab_ab_reference", false)
             .apply()
         queueStore = PlaybackQueueStore(this)
+        // Only this service's successful restore can offer a prompt. Drop any leftover
+        // before the library lookup races a new play request.
+        queueStore.clearPendingResumePrompt()
         library = MusicLibraryManager.getInstance(applicationContext)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -733,6 +759,10 @@ class SoundprintPlaybackService : MediaSessionService() {
                 persistQueue()
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) queueStore.clearPendingResumePrompt()
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     auraSessionActive() // Recheck expiry after a pause before resuming analysis.
@@ -787,6 +817,7 @@ class SoundprintPlaybackService : MediaSessionService() {
                 reason: Int
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    queueStore.clearPendingResumePrompt()
                     auraAudioProcessor?.resetForDiscontinuity()
                     standbyAuraAudioProcessor?.resetForDiscontinuity()
                     publishEmptyAuraAnalysis()
@@ -1585,7 +1616,6 @@ class SoundprintPlaybackService : MediaSessionService() {
         if (player.mediaItemCount > 0 || player.isPlaying) return
         if (!playbackOptions.getBoolean(KEY_RESUME_PLAYBACK, true)) {
             queueStore.clear()
-            queueStore.clearPendingResumePrompt()
             return
         }
         if (saved.queueIds.isEmpty()) return
@@ -1621,14 +1651,6 @@ class SoundprintPlaybackService : MediaSessionService() {
             resumeAtMs,
             rememberPosition
         )
-        if (!sameTrack || !rememberPosition || resumeAtMs <= 0L) {
-            queueStore.clearPendingResumePrompt()
-        } else if (offerResumePrompt) {
-            val track = resolved[restoredIndex].second
-            queueStore.writePendingResumePrompt(
-                PlaybackResumePrompt(track.id, track.title, track.artist, resumeAtMs)
-            )
-        }
         player.setMediaItems(resolved.map { it.second.toSoundprintMediaItem() }, restoredIndex, resumeAtMs)
         val restoredShuffleIndices = saved.shuffleIndices.mapNotNull { savedIndex ->
             resolved.indexOfFirst { it.first == savedIndex }.takeIf { it >= 0 }
@@ -1636,7 +1658,12 @@ class SoundprintPlaybackService : MediaSessionService() {
         player.shuffleOrder = NoRepeatShuffleOrder.fromOrder(resolved.size, restoredShuffleIndices)
         player.shuffleModeEnabled = shouldRestoreSavedShuffle(saved.shuffleEnabled, explicitlyEnabled, savedMoodShuffle)
         player.prepare()
-        if (saved.wasPlaying && !offerResumePrompt) player.play()
+        if (offerResumePrompt && !player.playWhenReady) {
+            val track = resolved[restoredIndex].second
+            queueStore.writePendingResumePrompt(
+                PlaybackResumePrompt(track.id, track.title, track.artist, resumeAtMs)
+            )
+        } else if (saved.wasPlaying && !offerResumePrompt) player.play()
         refreshMediaSessionArtwork(player.currentMediaItem)
         activeTrackId = player.currentMediaItem?.mediaId
         activeMediaIndex = restoredIndex
@@ -1974,6 +2001,7 @@ class SoundprintPlaybackConnection(
     private fun startPlayback(player: MediaController, request: PendingPlay) {
         if (closed || request.tracks.isEmpty()) return
         runCatching {
+            queueStore.clearPendingResumePrompt()
             queueStore.setShuffleContextKey(request.shuffleContextKey)
             // Apply the stored mode after a delayed MediaController connection too.
             // restorePlaylistPreset() writes the user's pre-playlist repeat mode here, so

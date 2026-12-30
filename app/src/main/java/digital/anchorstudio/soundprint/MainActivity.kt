@@ -50,6 +50,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1585,18 +1588,20 @@ private fun SoundprintApp(
     var proReturnDestination by remember { mutableStateOf<String?>(null) }
     var resumePrompt by remember { mutableStateOf<PlaybackResumePrompt?>(null) }
     val playbackQueueStore = remember { PlaybackQueueStore(appContext) }
-    LaunchedEffect(playbackConnection, appReady, enteredLibrary) {
-        // The player can reconnect while the launch animation is still covering the app.
-        // Defer reading/showing the resume prompt until the user is inside the actual library.
-        if (!appReady || !enteredLibrary) return@LaunchedEffect
-        repeat(120) {
-            val controller = playbackConnection.controller
-            if (controller != null && controller.mediaItemCount > 0) {
-                playbackQueueStore.pendingResumePrompt()?.let { resumePrompt = it }
-                return@LaunchedEffect
-            }
-            delay(250L)
-        }
+    var resumeWindowClosed by remember(playbackConnection) { mutableStateOf(false) }
+    fun dismissResumePrompt() {
+        resumeWindowClosed = true
+        resumePrompt = null
+        playbackQueueStore.clearPendingResumePrompt()
+    }
+    fun acceptResumePrompt(prompt: PlaybackResumePrompt, restart: Boolean) {
+        val player = playbackConnection.controller
+        resumeWindowClosed = true
+        resumePrompt = null
+        if (player == null || !player.isConnected || !playbackQueueStore.consumeResumePrompt(prompt, player)) return
+        if (restart) player.seekTo(0L)
+        player.play()
+        nowPlayingOpen = true
     }
     var homeAlbumToOpen by remember { mutableStateOf<String?>(null) }
     // Detail destinations must outlive AnimatedContent replacing a tab with Now Playing.
@@ -1634,6 +1639,7 @@ private fun SoundprintApp(
     LaunchedEffect(resultRequest, appReady, enteredLibrary) {
         val request = resultRequest ?: return@LaunchedEffect
         if (!appReady || !enteredLibrary) return@LaunchedEffect
+        dismissResumePrompt()
         val nextScanRequest = scanResultRequest + 1
         selectTab(request.destination.tab)
         miniPlayerExpanded = false
@@ -1734,8 +1740,25 @@ private fun SoundprintApp(
             playbackHasMedia = hasMedia
             if (!hasMedia) miniPlayerExpanded = false
         }
+        fun syncResumePrompt() {
+            if (resumeWindowClosed) {
+                playbackQueueStore.clearPendingResumePrompt()
+            } else {
+                resumePrompt = playbackQueueStore.resumePromptFor(activePlayer)
+            }
+        }
         syncPlaybackPresence()
+        syncResumePrompt()
         val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_POSITION_DISCONTINUITY,
+                        Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED
+                    )
+                ) syncResumePrompt()
+            }
+
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 syncPlaybackPresence()
                 // Starting a newly selected queue item opens Now Playing once. Subsequent
@@ -1785,7 +1808,15 @@ private fun SoundprintApp(
             tagEditorOpen = true
         }
     ) {
-    Surface(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars), color = MaterialTheme.colorScheme.background) {
+    // Once the user starts browsing, a slow restore must not interrupt them.
+    // Observe the first touch without consuming it or delaying the underlying control.
+    val resumeInput = if (appReady && enteredLibrary && !resumeWindowClosed) {
+        Modifier.pointerInput(Unit) {
+            awaitPointerEventScope { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial) }
+            dismissResumePrompt()
+        }
+    } else Modifier
+    Surface(modifier = Modifier.fillMaxSize().then(resumeInput).windowInsetsPadding(WindowInsets.systemBars), color = MaterialTheme.colorScheme.background) {
         if (!enteredLibrary) {
             PublicHomeScreen(onContinue = onEnterLibrary)
         } else Column(modifier = Modifier.fillMaxSize()) {
@@ -2204,10 +2235,7 @@ private fun SoundprintApp(
                     subtitle = "Your last session is ready when you are.",
                     icon = SoundprintIcons.Play,
                     context = SoundprintTabContext.NOW_PLAYING,
-                    onDismissRequest = {
-                        playbackQueueStore.clearPendingResumePrompt()
-                        resumePrompt = null
-                    },
+                    onDismissRequest = { dismissResumePrompt() },
                     content = {
                         Column(
                             modifier = Modifier.fillMaxWidth()
@@ -2256,23 +2284,12 @@ private fun SoundprintApp(
                     actions = listOf(
                         SoundprintTabAction(
                             "Restart",
-                            {
-                                playbackQueueStore.clearPendingResumePrompt()
-                                resumePrompt = null
-                                playbackConnection.controller?.seekTo(0L)
-                                playbackConnection.controller?.play()
-                                nowPlayingOpen = true
-                            },
+                            { acceptResumePrompt(prompt, restart = true) },
                             SoundprintTabActionStyle.SECONDARY
                         ),
                         SoundprintTabAction(
                             "Continue",
-                            {
-                                playbackQueueStore.clearPendingResumePrompt()
-                                resumePrompt = null
-                                playbackConnection.controller?.play()
-                                nowPlayingOpen = true
-                            },
+                            { acceptResumePrompt(prompt, restart = false) },
                             SoundprintTabActionStyle.PRIMARY,
                             weight = 1.35f
                         )

@@ -180,6 +180,49 @@ class PlaybackEngineTest {
         assertNull(store.pendingResumePrompt())
     }
 
+    @Test fun newPlaybackBeforeTheLibraryOpensRetiresTheOldPromptEvenAfterPause() {
+        val service = PlaybackQueueStore(context)
+        val ui = PlaybackQueueStore(context)
+        val prompt = PlaybackResumePrompt("old", "Old song", "Artist", 42_000L)
+        service.writePendingResumePrompt(prompt)
+        val next = PlaybackQueueSnapshot(listOf("new"), 0, 0L, wasPlaying = true)
+
+        service.write(next)
+        service.write(next.copy(wasPlaying = false, positionMs = 5_000L))
+
+        assertNull(ui.pendingResumePrompt())
+        assertEquals(listOf("new"), ui.read().queueIds)
+    }
+
+    @Test fun onlyTheUntouchedPausedRestoreKeepsItsPrompt() {
+        val store = PlaybackQueueStore(context)
+        val prompt = PlaybackResumePrompt("old", "Old song", "Artist", 42_000L)
+        val paused = PlaybackQueueSnapshot(listOf("old", "new"), 0, prompt.positionMs)
+        store.writePendingResumePrompt(prompt)
+        store.write(paused)
+        assertEquals(prompt, store.pendingResumePrompt())
+
+        for (changed in listOf(
+            paused.copy(wasPlaying = true),
+            paused.copy(currentIndex = 1),
+            paused.copy(positionMs = 0L),
+            paused.copy(positionMs = 51_000L)
+        )) {
+            store.writePendingResumePrompt(prompt)
+            store.write(changed)
+            assertNull(store.pendingResumePrompt())
+        }
+    }
+
+    @Test fun resumeActionsRequireTheSamePausedSongAtItsSavedPosition() {
+        val prompt = PlaybackResumePrompt("old", "Old song", "Artist", 42_000L)
+        assertTrue(prompt.matches("old", 42_000L, playRequested = false))
+        assertFalse(prompt.matches("old", 42_000L, playRequested = true))
+        assertFalse(prompt.matches("new", 42_000L, playRequested = false))
+        assertFalse(prompt.matches("old", 0L, playRequested = false))
+        assertFalse(prompt.matches(null, 42_000L, playRequested = false))
+    }
+
     @Test fun clearingQueueAlsoClearsPendingResumePrompt() {
         val store = PlaybackQueueStore(context)
         store.write(PlaybackQueueSnapshot(listOf("track-a"), 0, 12_000L))
