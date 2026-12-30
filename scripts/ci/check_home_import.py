@@ -19,7 +19,7 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=30, text=True)
 
 
-def wait_for(label, *, permission=None, forbidden=None, allow_resume=False):
+def wait_for(label, *, permission=None, forbidden=None, allow_resume=False, by_description=False):
     deadline = time.monotonic() + 60
     last = []
     while time.monotonic() < deadline:
@@ -43,7 +43,7 @@ def wait_for(label, *, permission=None, forbidden=None, allow_resume=False):
             if permission:
                 matches = dialog and node.get("resource-id", "").endswith(":id/" + label)
             else:
-                matches = node.get("text") == label
+                matches = node.get("content-desc" if by_description else "text") == label
             if matches:
                 return node
     raise AssertionError(f"Waiting for {label!r}, last screen: {last}")
@@ -168,7 +168,7 @@ def playing(title):
 
 
 def focused_window():
-    line = adb("shell", "dumpsys window | grep -m 1 mCurrentFocus=").strip()
+    line = adb("shell", "dumpsys window | grep mCurrentFocus=").strip()
     if package not in line:
         raise AssertionError(f"Expected SoundPrint in front, got {line}")
     return line
@@ -228,6 +228,8 @@ def check_resume():
         if adb("shell", "pidof", package).strip() != pid or not playing("SoundprintFirst"):
             raise AssertionError("Expected the original live playback session")
         adb("shell", "input", "keyevent", "BACK")  # Minimize Now Playing.
+        # On a compact screen the expanded floating controls cover the second row.
+        tap("Minimize floating controls", by_description=True)
         switch_and_watch("SoundprintSecond", "resume-live")
 
         # Positive control: the real restore must still offer the exact old song.
