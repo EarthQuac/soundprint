@@ -413,6 +413,7 @@ function escapeHtml(value) {
   })[character]);
 }
 
+/** @type {Array<[string, string, number]>} */
 const privacyChapters = [
   ["overview", "About SoundPrint", 1],
   ["library", "Your music and device", 3],
@@ -424,6 +425,7 @@ const privacyChapters = [
   ["rights", "Your rights and choices", 3]
 ];
 
+/** @type {Array<[string, string, number]>} */
 const termsChapters = [
   ["agreement", "Using SoundPrint", 3],
   ["library", "Your music and files", 3],
