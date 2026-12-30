@@ -102,7 +102,9 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
               founderRemaining: Int = 0, founderCapacity: Int = 100, founderOfferEnabled: Boolean = false, founderMessage: String? = null,
               signedIn: Boolean = false, onSignIn: (() -> Unit)? = null,
               focusFeature: String? = null, founderAvailabilityKnown: Boolean = true,
-              founderClaimPending: Boolean = false) {
+              founderClaimPending: Boolean = false,
+              lifetimePrice: String? = null, onLifetime: (() -> Unit)? = null,
+              onRestorePurchase: (() -> Unit)? = null) {
     var policiesOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         ProPageHeader(onBack)
@@ -120,11 +122,11 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
                 if (focusFeature?.startsWith("TwinSense", ignoreCase = true) == true) TwinSenseAdvancedSpotlight()
                 if (!signedIn && onSignIn != null) ProSignInButton(onSignIn)
                 ProFounderOffer(onClaimFounder, founderRemaining, founderCapacity, founderOfferEnabled, founderMessage, signedIn, onSignIn, founderAvailabilityKnown, founderClaimPending)
-                ProPlans()
+                ProPlans(signedIn, lifetimePrice, founderClaimPending, onSignIn, onLifetime, onRestorePurchase)
                 ProTutorialSection()
                 ProFreeFeatures()
                 ProFeaturesGrid()
-                Text("Soundprint remains free to use for your music. Paid plans are not available until checkout launches. Founder Access remains subject to available spots and eligibility.",
+                Text("Soundprint remains free to use for your music. Sign in to buy or restore lifetime Pro with Google Play. Founder Access remains subject to available spots and eligibility.",
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp), fontSize = 11.sp, lineHeight = 17.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { policiesOpen = true }, modifier = Modifier.fillMaxWidth()) {
@@ -226,10 +228,10 @@ private fun ProHero() {
         }
         Text("Meet Soundprint Pro.", modifier = Modifier.padding(top = 18.dp), fontSize = 34.sp, lineHeight = 39.sp,
             letterSpacing = (-0.8).sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Text("More control, smarter music tools, and a deeper listening experience. Keep enjoying Soundprint for free, or explore the Pro power suite with the plan that works for you.",
+        Text("More control, smarter music tools, and a deeper listening experience. Keep enjoying Soundprint for free, or unlock Pro with a single purchase.",
             modifier = Modifier.padding(top = 10.dp), fontSize = 13.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(Modifier.padding(top = 17.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("Your music, your library", "Local-first listening", "Flexible plans").forEach { label ->
+            listOf("Your music, your library", "Local-first listening", "One-time purchase").forEach { label ->
                 Text(label, Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.background.copy(alpha = 0.8f))
                     .padding(horizontal = 11.dp, vertical = 7.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -291,27 +293,32 @@ private fun ProFounderOffer(onClaim: (() -> Unit)?, remaining: Int, capacity: In
 }
 
 @Composable
-private fun ProPlans() {
+private fun ProPlans(
+    signedIn: Boolean, price: String?, busy: Boolean, signIn: (() -> Unit)?,
+    purchase: (() -> Unit)?, restore: (() -> Unit)?
+) {
+    val action = if (signedIn) purchase else signIn
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column {
-            Text("Choose your Pro plan", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-            Text("Checkout is not live yet. These are planned prices; you will not be charged from this page.",
-                modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ProPlanCard("Lifetime Pro", price.orEmpty(), if (price == null) "" else "once",
+            "Pay once with Google Play. Lifetime Pro stays linked to the Soundprint account you use at checkout.",
+            "No recurring payments", true, Modifier.fillMaxWidth(), SoundprintIcons.Infinity,
+            when {
+                !signedIn -> "Sign in to buy"
+                price == null -> "Check Google Play price"
+                else -> "Buy lifetime Pro"
+            }, action.takeUnless { busy })
+        TextButton(onClick = { if (signedIn) restore?.invoke() else signIn?.invoke() },
+            enabled = !busy && (if (signedIn) restore != null else signIn != null),
+            modifier = Modifier.fillMaxWidth()) {
+            Text(if (signedIn) "Restore purchase" else "Sign in to restore a purchase")
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProPlanCard("Monthly", "$5.99", "/ month", "Flexible monthly access. Cancel any time; Pro access would end when your paid period ends.",
-                "Flexible billing", false, Modifier.weight(1f), SoundprintIcons.Timer)
-            ProPlanCard("Lifetime", "$79.99", "once", "Pay once. Keep the included Soundprint Pro features for life, with no recurring bill.",
-                "Own Pro for life", false, Modifier.weight(1f), SoundprintIcons.Infinity)
-        }
-        ProPlanCard("Yearly", "$44.99", "/ year", "One yearly payment for the best ongoing value. That's about $3.75 per month, billed annually.",
-            "BEST VALUE · SAVE 37%", true, Modifier.fillMaxWidth(), SoundprintIcons.Timer)
     }
 }
 
 @Composable
 private fun ProPlanCard(title: String, price: String, cadence: String, description: String, tag: String,
-                        featured: Boolean, modifier: Modifier = Modifier, icon: Int) {
+                        featured: Boolean, modifier: Modifier = Modifier, icon: Int,
+                        buttonLabel: String, action: (() -> Unit)?) {
     Column(modifier.clip(RoundedCornerShape(20.dp))
         .background(if (featured) MaterialTheme.colorScheme.primary.copy(alpha = 0.055f) else MaterialTheme.colorScheme.surface)
         .border(
@@ -326,7 +333,7 @@ private fun ProPlanCard(title: String, price: String, cadence: String, descripti
             Spacer(Modifier.width(6.dp))
             Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         }
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Bottom) {
+        if (price.isNotEmpty()) Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Bottom) {
             Text(price, fontSize = 25.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Text(cadence, modifier = Modifier.padding(start = 4.dp, bottom = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -336,9 +343,9 @@ private fun ProPlanCard(title: String, price: String, cadence: String, descripti
             .padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 9.sp,
             fontWeight = if (featured) FontWeight.Medium else FontWeight.Normal,
             color = if (featured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().padding(top = 13.dp), shape = RoundedCornerShape(50.dp),
+        Button(onClick = { action?.invoke() }, enabled = action != null, modifier = Modifier.fillMaxWidth().padding(top = 13.dp), shape = RoundedCornerShape(50.dp),
             contentPadding = ButtonDefaults.ContentPadding) {
-            Text(if (title == "Lifetime") "Lifetime checkout coming soon" else if (title == "Monthly") "Monthly plan coming soon" else "Annual plan coming soon",
+            Text(buttonLabel,
                 fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

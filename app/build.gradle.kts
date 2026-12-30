@@ -26,7 +26,7 @@ android {
         applicationId = "com.anchorstudios.soundprint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
+        versionCode = 9
         versionName = "0.1.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "CLAP_MODEL_SHA256", "\"$clapModelSha256\"")
@@ -90,6 +90,7 @@ android {
 }
 
 dependencies {
+    implementation("com.android.billingclient:billing:8.3.0")
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
     implementation(composeBom)
 

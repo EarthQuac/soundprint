@@ -11,3 +11,7 @@ verify_jwt = false
 
 [functions.manage-data]
 verify_jwt = true
+
+# Supabase user JWT or Google-signed Pub/Sub OIDC, validated in the handler.
+[functions.play-billing]
+verify_jwt = false

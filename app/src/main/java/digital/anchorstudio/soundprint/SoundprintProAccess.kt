@@ -191,6 +191,16 @@ internal object SoundprintProAccess {
         }
     }
 
+    suspend fun refreshAfterPlay(account: String): SoundprintProStatus {
+        statusRefreshMutex.withLock {
+            check(currentUserId() == account)
+            // Discard any Free response that was already in flight at checkout.
+            statusGeneration.incrementAndGet()
+            inFlightStatusRefreshes.remove(account)
+        }
+        return refresh().also { check(it.accountId == account && isCurrent(it)) }
+    }
+
     suspend fun refreshFounderAvailability(): FounderAvailability =
         parseFounderAvailability(invoke("founder-availability"))
 

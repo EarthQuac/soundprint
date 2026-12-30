@@ -1446,6 +1446,11 @@ private fun SoundprintApp(
         if (status.hasPro) rememberVerifiedPro() else enforceFreeTierRestrictions()
     }
 
+    val playBilling = rememberPlayBilling(
+        (authSessionState as? SessionStatus.Authenticated)?.session?.user?.id,
+        proOpen
+    ) { applyVerifiedPro(it) }
+
     suspend fun clearSignedOutPro() {
         withContext(Dispatchers.IO) { SoundprintProGate.updateEntitlement(false) }
         if (SoundprintSupabase.client.auth.sessionStatus.value is SessionStatus.NotAuthenticated) {
@@ -1925,7 +1930,12 @@ private fun SoundprintApp(
                             founderCapacity = founderAvailability?.founderCapacity ?: 100,
                             founderOfferEnabled = founderAvailability?.founderOfferEnabled == true,
                             founderAvailabilityKnown = founderAvailability != null,
-                            founderClaimPending = founderClaimPending,
+                            founderClaimPending = founderClaimPending || playBilling?.busy == true,
+                            lifetimePrice = playBilling?.price,
+                            onLifetime = playBilling?.let { billing ->
+                                { if (billing.price == null) billing.loadPrice() else billing.buy() }
+                            },
+                            onRestorePurchase = playBilling?.let { billing -> { billing.restore(true) } },
                             founderMessage = proMessage,
                             signedIn = SoundprintProAccess.hasSession(),
                             onSignIn = {
