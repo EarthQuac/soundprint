@@ -99,7 +99,16 @@ final class TwinSenseCandidates {
 
     private static boolean compatible(Entry first, Entry second, boolean audio) {
         if (!audio) return first.key.equals(second.key);
-        return (double) first.row.duration / second.row.duration >= 0.94;
+        return compatibleDuration(first.row.duration, second.row.duration);
+    }
+
+    static final long MAX_INTRO_MS = 20_000L;
+
+    // Keep the sorted index and the detailed comparison on the same duration window.
+    static boolean compatibleDuration(long a, long b) {
+        long longer = Math.max(a, b), shorter = Math.min(a, b);
+        if (shorter <= 0) return false;
+        return longer - shorter <= Math.max(longer * 0.06, Math.min(MAX_INTRO_MS, longer / 5));
     }
 
     static double coarseSimilarity(double[] first, double[] second) {

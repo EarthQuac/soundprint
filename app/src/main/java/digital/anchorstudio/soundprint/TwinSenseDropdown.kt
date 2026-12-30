@@ -326,11 +326,20 @@ internal fun TwinSenseDropdown(
         }
 
         if (expanded) {
+            var showAdvancedHelp by remember(pro.entitled) { mutableStateOf(false) }
             SoundprintTab(
                 context = SoundprintTabContext.LIBRARY,
                 title = "TwinSense",
                 subtitle = "Duplicate detection & library cleanup",
                 onDismissRequest = { closeResults() },
+                headerAction = if (pro.entitled) {
+                    {
+                        IconButton(onClick = { showAdvancedHelp = true }) {
+                            SoundprintIcon(SoundprintIcons.CircleQuestionMark, "What Advanced scan checks",
+                                Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                } else null,
                 actions = when {
                     scanning -> listOf(SoundprintTabAction("Cancel scan", controller::cancel))
                     result != null && result.matchCount > TwinSenseStore.PAGE_SIZE -> listOf(
@@ -444,6 +453,7 @@ internal fun TwinSenseDropdown(
                     }
                 }
             )
+            if (showAdvancedHelp) TwinSenseAdvancedHelp { showAdvancedHelp = false }
         }
     }
 
@@ -476,6 +486,36 @@ internal fun TwinSenseDropdown(
             }
         )
     }
+}
+
+@Composable
+private fun TwinSenseAdvancedHelp(onDismiss: () -> Unit) {
+    SoundprintTab(
+        context = SoundprintTabContext.LIBRARY,
+        title = "What Advanced scan checks",
+        onDismissRequest = onDismiss,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (item in listOf(
+                    "Audio patterns from start to finish",
+                    "Added, trimmed or changed intros",
+                    "File signatures, format, bitrate and size",
+                    "Title, artist, album, filename and duration"
+                )) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("•", color = MaterialTheme.colorScheme.primary)
+                        Text(item, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Same recording, different files", fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Text("Adele – Hello.mp3 · 320 kbps\nAUD-20261230.m4a · 128 kbps",
+                    fontSize = 12.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("TwinSense can match them by sound.", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    )
 }
 
 @Composable

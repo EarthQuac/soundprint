@@ -76,7 +76,8 @@ internal fun SoundprintTab(
     content: @Composable ColumnScope.() -> Unit,
     actions: List<SoundprintTabAction> = emptyList(),
     actionsContent: (@Composable RowScope.() -> Unit)? = null,
-    dismissEnabled: Boolean = true
+    dismissEnabled: Boolean = true,
+    headerAction: (@Composable () -> Unit)? = null
 ) {
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val horizontalInset = when (context) {
@@ -178,6 +179,7 @@ internal fun SoundprintTab(
                                 )
                             }
                         }
+                        headerAction?.invoke()
                         IconButton(onClick = onDismissRequest, enabled = dismissEnabled, modifier = Modifier.size(36.dp)) {
                             SoundprintIcon(SoundprintIcons.X, "Close", modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

@@ -118,6 +118,7 @@ internal object SoundprintIcons {
     val Sun = LucideR.drawable.lucide_ic_sun
     val Gauge = LucideR.drawable.lucide_ic_gauge
     val Info = LucideR.drawable.lucide_ic_info
+    val CircleQuestionMark = LucideR.drawable.lucide_ic_circle_question_mark
     val BookOpenText = LucideR.drawable.lucide_ic_book_open_text
     val TimerReset = LucideR.drawable.lucide_ic_timer_reset
     val Share2 = LucideR.drawable.lucide_ic_share_2

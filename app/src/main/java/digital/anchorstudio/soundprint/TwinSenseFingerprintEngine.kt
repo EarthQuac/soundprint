@@ -38,13 +38,11 @@ import java.util.concurrent.atomic.AtomicInteger
 
 private const val TWINSENSE_VERSION = TwinSenseFingerprint.CURRENT_VERSION
 private const val FEATURE_BANDS = 24
-private const val FFT_SIZE = 4096
-// Keep each concurrent decode bounded; a shorter representative window avoids RAM spikes on phones.
-private const val MAX_PCM_SAMPLES = 4_500_000
-// TwinSense works on decoded PCM, never on the compressed file bytes. Keep both
-// the decoder buffer and the resampled analysis buffer explicitly bounded.
+private const val FFT_SIZE = 1024
+private const val ANALYSIS_RATE = 8192
+// Only the separate audio profile API requires a contiguous PCM array.
+private const val MAX_PROFILE_SAMPLES = 4_500_000
 private const val MAX_SOURCE_FILE_BYTES = 1_073_741_824L
-private const val MAX_RESAMPLED_SAMPLES = 5_000_000
 private const val MAX_TRACK_DURATION_MS = 12L * 60L * 60L * 1000L
 internal const val MAX_TWINSENSE_FRAMES = 2_048
 internal const val MAX_TWINSENSE_FEATURE_BYTES = 64 * 1024
@@ -62,7 +60,7 @@ data class TwinSenseFingerprint(
     val generatedAt: Long = System.currentTimeMillis(),
     val version: Int = CURRENT_VERSION
 ) {
-    companion object { const val CURRENT_VERSION = 3 }
+    companion object { const val CURRENT_VERSION = 4 }
 }
 
 enum class TwinSenseMatchKind { EXACT_AUDIO, ACOUSTIC, METADATA, ALTERNATIVE }
@@ -175,26 +173,15 @@ class TwinSenseFingerprintEngine(private val context: Context) {
         withContext(Dispatchers.IO) {
             SoundprintLimits.withDecoder {
                 validateTrack(track)
-                val decoded = decodePcm(track, onProgress)
-                val analysisRate = decoded.sampleRate.coerceAtMost(22_050)
-                val mono = resampleMono(decoded.samples, decoded.sampleRate, analysisRate)
-                val features = extractFeatures(mono, analysisRate)
-                require(features.isNotEmpty()) { "Not enough decodable audio to create a TwinSense fingerprint." }
-                val compressed = ByteArrayOutputStream().use { output ->
-                    DeflaterOutputStream(output).use { it.write(features) }
-                    output.toByteArray()
+                var stream: TwinSenseStream? = null
+                decodePcm(track, onProgress) { samples, count, rate ->
+                    val output = stream ?: TwinSenseStream(rate).also { stream = it }
+                    require(output.inputRate == rate) { "Sample rate changed mid-track." }
+                    output.add(samples, count)
+                    true
                 }
-                TwinSenseFingerprint(
-                    trackId = track.id,
-                    sourceSize = track.sizeBytes,
-                    sourceModifiedAt = track.modifiedAt,
-                    durationMs = track.durationMs.takeIf { it > 0L }
-                        ?: if (decoded.sampleRate > 0) decoded.samples.size.toLong() * 1000L / decoded.sampleRate else 0L,
-                    sampleRate = analysisRate,
-                    frameCount = features.size / FEATURE_BANDS,
-                    featureBands = FEATURE_BANDS,
-                    compressedFeatures = compressed
-                )
+                coroutineContext.ensureActive()
+                checkNotNull(stream).finish(track)
             }
         }
 
@@ -204,8 +191,14 @@ class TwinSenseFingerprintEngine(private val context: Context) {
     ): TwinSenseAudioAnalysisProfile = withContext(Dispatchers.IO) {
         SoundprintLimits.withDecoder {
             validateTrack(track)
-            val decoded = decodePcm(track, onProgress)
-            TwinSenseAudioAnalysis.analyze(track, decoded.samples, decoded.sampleRate)
+            val profile = FloatSamples()
+            var sampleRate = 0
+            decodePcm(track, onProgress) { samples, count, rate ->
+                sampleRate = rate
+                for (i in 0 until count) profile.add(samples[i])
+                profile.size < MAX_PROFILE_SAMPLES
+            }
+            TwinSenseAudioAnalysis.analyze(track, profile.toArray(), sampleRate)
         }
     }
 
@@ -218,15 +211,15 @@ class TwinSenseFingerprintEngine(private val context: Context) {
         }
     }
 
-    private data class DecodedAudio(val samples: FloatArray, val sampleRate: Int)
-
-    private suspend fun decodePcm(track: MusicTrack, onProgress: (Int) -> Unit): DecodedAudio {
-        require(track.sizeBytes <= MAX_SOURCE_FILE_BYTES) {
-            "This file is larger than TwinSense's 1 GB safety limit and was skipped to protect memory."
-        }
+    private suspend fun decodePcm(
+        track: MusicTrack,
+        onProgress: (Int) -> Unit,
+        consume: (FloatArray, Int, Int) -> Boolean
+    ) {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
-        val samples = FloatSamples()
+        val samples = FloatArray(8192)
+        var decodedSamples = 0L
         var sourceRate = track.sampleRate.takeIf { it > 0 } ?: 44_100
         var channels = track.channelCount.takeIf { it > 0 } ?: 2
         var durationUs = track.durationMs.coerceIn(0L, MAX_TRACK_DURATION_MS) * 1000L
@@ -261,7 +254,10 @@ class TwinSenseFingerprintEngine(private val context: Context) {
             var outputRate = sourceRate
             var lastProgress = -1
 
+            var lastOutput = System.nanoTime()
             while (!outputEnded) {
+                // Limit stalled decoders, not the total runtime of a long, progressing song.
+                check(System.nanoTime() - lastOutput < 120_000_000_000L) { "Audio decoder stalled." }
                 coroutineContext.ensureActive()
                 if (!inputEnded) {
                     val inputIndex = decoder.dequeueInputBuffer(10_000)
@@ -291,14 +287,34 @@ class TwinSenseFingerprintEngine(private val context: Context) {
                     else -> if (outputIndex >= 0) {
                         try {
                             if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                                val output = decoder.getOutputBuffer(outputIndex)
-                                if (output != null) appendPcm(output, info.offset, info.size, outputChannels, outputEncoding, samples)
+                                val output = checkNotNull(decoder.getOutputBuffer(outputIndex))
+                                require(outputRate > 0)
+                                var count = 0
+                                readPcm(output, info.offset, info.size, outputChannels, outputEncoding) { value ->
+                                    samples[count++] = value
+                                    if (count == samples.size) {
+                                        coroutineContext.ensureActive()
+                                        decodedSamples += count
+                                        if (!consume(samples, count, outputRate)) {
+                                            outputEnded = true
+                                            false
+                                        } else {
+                                            count = 0
+                                            true
+                                        }
+                                    } else true
+                                }
+                                if (count > 0 && !outputEnded) {
+                                    decodedSamples += count
+                                    outputEnded = !consume(samples, count, outputRate)
+                                }
+                                lastOutput = System.nanoTime()
                                 if (durationUs > 0L && info.presentationTimeUs >= 0L) {
                                     val progress = ((info.presentationTimeUs.toDouble() / durationUs.toDouble()) * 100.0).toInt().coerceIn(0, 99)
                                     if (progress != lastProgress) { lastProgress = progress; onProgress(progress) }
                                 }
                             }
-                            if (samples.size >= MAX_PCM_SAMPLES || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputEnded = true
+                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputEnded = true
                         } finally {
                             decoder.releaseOutputBuffer(outputIndex, false)
                         }
@@ -307,10 +323,9 @@ class TwinSenseFingerprintEngine(private val context: Context) {
             }
             onProgress(100)
             val decodedRate = outputRate.takeIf { it > 0 } ?: sourceRate
-            require(samples.size >= decodedRate / 2) {
+            require(decodedSamples >= decodedRate / 2) {
                 "The audio decoder returned too little PCM audio to analyse."
             }
-            return DecodedAudio(samples.toArray(), decodedRate)
         } finally {
             runCatching { decoder?.stop() }
             runCatching { decoder?.release() }
@@ -318,7 +333,9 @@ class TwinSenseFingerprintEngine(private val context: Context) {
         }
     }
 
-    private fun appendPcm(buffer: java.nio.ByteBuffer, offset: Int, size: Int, channels: Int, encoding: Int, target: FloatSamples) {
+    private inline fun readPcm(
+        buffer: ByteBuffer, offset: Int, size: Int, channels: Int, encoding: Int, emit: (Float) -> Boolean
+    ) {
         val data = buffer.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN)
         data.position(offset)
         data.limit(offset + size)
@@ -332,7 +349,7 @@ class TwinSenseFingerprintEngine(private val context: Context) {
         require(channels in 1..256) { "Invalid PCM channel count." }
         val channelCount = channels
         val frameBytes = bytesPerSample * channelCount
-        while (data.remaining() >= frameBytes && target.size < MAX_PCM_SAMPLES) {
+        while (data.remaining() >= frameBytes) {
             var sum = 0.0
             repeat(channelCount) {
                 val value = when (encoding) {
@@ -351,67 +368,127 @@ class TwinSenseFingerprintEngine(private val context: Context) {
                 }
                 sum += value.coerceIn(-1.0, 1.0)
             }
-            target.add((sum / channelCount).toFloat())
+            if (!emit((sum / channelCount).toFloat())) break
         }
     }
 
-    private suspend fun resampleMono(input: FloatArray, inputRate: Int, outputRate: Int): FloatArray {
-        if (inputRate == outputRate) return input
-        val outputSize = (input.size.toLong() * outputRate / inputRate)
-            .coerceIn(0L, MAX_RESAMPLED_SAMPLES.toLong()).toInt()
-        val output = FloatArray(outputSize)
-        val ratio = inputRate.toDouble() / outputRate
-        for (index in output.indices) {
-            if (index % 16_384 == 0) coroutineContext.ensureActive()
-            val position = index * ratio
-            val left = position.toInt().coerceIn(0, input.lastIndex)
-            val right = (left + 1).coerceAtMost(input.lastIndex)
-            val fraction = (position - left).toFloat()
-            output[index] = input[left] * (1f - fraction) + input[right] * fraction
+    private class FloatSamples {
+        private var values = FloatArray(65_536)
+        var size = 0
+            private set
+        fun add(value: Float) {
+            if (size >= MAX_PROFILE_SAMPLES) return
+            if (size == values.size) values = values.copyOf((values.size * 2).coerceAtMost(MAX_PROFILE_SAMPLES))
+            values[size++] = value
         }
-        return output
+        fun toArray() = if (size == values.size) values else values.copyOf(size)
+    }
+}
+
+/**
+ * Reduce a continuous mono stream to a common time and frequency grid. The resampler
+ * carries fractional samples across codec buffers. Two adjacent spectra form a 250 ms
+ * frame. Long recordings merge neighboring frames instead of dropping the tail.
+ */
+internal class TwinSenseStream(val inputRate: Int) {
+    init { require(inputRate > 0) }
+
+    private val window = DoubleArray(FFT_SIZE) { 0.5 - 0.5 * cos(2.0 * PI * it / (FFT_SIZE - 1)) }
+    private val edges = IntArray(FEATURE_BANDS + 1) {
+        (70.0 * (3800.0 / 70.0).pow(it.toDouble() / FEATURE_BANDS) * FFT_SIZE / ANALYSIS_RATE).toInt()
+    }
+    private val real = DoubleArray(FFT_SIZE)
+    private val imaginary = DoubleArray(FFT_SIZE)
+    private val energy = DoubleArray(FEATURE_BANDS)
+    private val features = ByteArray(MAX_TWINSENSE_FRAMES * FEATURE_BANDS)
+    private var inputCount = 0L
+    private var remaining = inputRate
+    private var sum = 0.0
+    private var position = 0
+    private var spectra = 0
+    private var spectraPerFrame = 2
+    private var frames = 0
+
+    fun add(samples: FloatArray, count: Int = samples.size) {
+        require(count in 0..samples.size)
+        inputCount += count
+        require(inputCount <= inputRate.toLong() * (MAX_TRACK_DURATION_MS / 1000))
+        for (i in 0 until count) {
+            var weight = ANALYSIS_RATE
+            while (weight >= remaining) {
+                emit((sum + samples[i].toDouble() * remaining) / inputRate)
+                weight -= remaining
+                remaining = inputRate
+                sum = 0.0
+            }
+            sum += samples[i].toDouble() * weight
+            remaining -= weight
+        }
     }
 
-    private suspend fun extractFeatures(samples: FloatArray, sampleRate: Int): ByteArray {
-        if (samples.size < FFT_SIZE) return ByteArray(0)
-        val hop = sampleRate / 2
-        val window = DoubleArray(FFT_SIZE) { index -> 0.5 - 0.5 * cos(2.0 * PI * index / (FFT_SIZE - 1)) }
-        val real = DoubleArray(FFT_SIZE)
-        val imaginary = DoubleArray(FFT_SIZE)
-        require(hop > 0) { "Invalid PCM sample rate." }
-        val frames = (samples.size - FFT_SIZE) / hop + 1
-        require(frames <= MAX_TWINSENSE_FRAMES) { "TwinSense audio feature data exceeds the supported frame count." }
-        val result = ByteArray(frames * FEATURE_BANDS)
-        val bandEdges = IntArray(FEATURE_BANDS + 1) { band ->
-            val frequency = 70.0 * (9_500.0 / 70.0).pow(band.toDouble() / FEATURE_BANDS)
-            (frequency * FFT_SIZE / sampleRate).toInt().coerceIn(1, FFT_SIZE / 2 - 1)
+    private fun emit(sample: Double) {
+        real[position] = sample * window[position]
+        if (++position == FFT_SIZE) spectrum()
+    }
+
+    private fun spectrum() {
+        if (frames == MAX_TWINSENSE_FRAMES) {
+            // Quantized frames have equal time spans until the last partial frame.
+            for (frame in 0 until frames / 2) {
+                for (band in 0 until FEATURE_BANDS) {
+                    val i = frame * 2 * FEATURE_BANDS + band
+                    val a = features[i].toInt() and 255
+                    val b = features[i + FEATURE_BANDS].toInt() and 255
+                    features[frame * FEATURE_BANDS + band] = ((a + b + 1) / 2).toByte()
+                }
+            }
+            frames /= 2
+            spectraPerFrame *= 2
         }
-        var cursor = 0
-        var start = 0
-        while (start + FFT_SIZE <= samples.size) {
-            if (cursor % (FEATURE_BANDS * 32) == 0) coroutineContext.ensureActive()
-            for (index in 0 until FFT_SIZE) {
-                real[index] = samples[start + index] * window[index]
-                imaginary[index] = 0.0
+        real.fill(0.0, position)
+        imaginary.fill(0.0)
+        fft(real, imaginary)
+        for (band in energy.indices) {
+            var power = 0.0
+            for (bin in edges[band] until edges[band + 1]) {
+                power += real[bin] * real[bin] + imaginary[bin] * imaginary[bin]
             }
-            fft(real, imaginary)
-            val energies = DoubleArray(FEATURE_BANDS)
-            for (band in 0 until FEATURE_BANDS) {
-                val low = bandEdges[band]
-                val high = max(low + 1, bandEdges[band + 1])
-                var energy = 0.0
-                for (bin in low until high) energy += real[bin] * real[bin] + imaginary[bin] * imaginary[bin]
-                energies[band] = ln(energy / max(1, high - low) + 1e-12)
-            }
-            val mean = energies.average()
-            val deviation = sqrt(energies.sumOf { (it - mean) * (it - mean) } / FEATURE_BANDS).coerceAtLeast(1e-6)
-            for (band in 0 until FEATURE_BANDS) {
-                val normalized = ((energies[band] - mean) / deviation * 32.0 + 128.0).toInt().coerceIn(0, 255)
-                result[cursor++] = normalized.toByte()
-            }
-            start += hop
+            energy[band] += power / (edges[band + 1] - edges[band])
         }
-        return if (cursor == result.size) result else result.copyOf(cursor)
+        position = 0
+        if (++spectra == spectraPerFrame) finishFrame()
+    }
+
+    private fun finishFrame() {
+        // A relative floor limits codec noise. Standardizing each spectrum removes gain.
+        val peak = energy.max()
+        if (peak > 1e-7 * spectra) {
+            for (i in energy.indices) energy[i] = ln(max(energy[i], peak * 1e-5))
+            val mean = energy.average()
+            val scale = 32.0 / sqrt(energy.sumOf { (it - mean) * (it - mean) } / FEATURE_BANDS).coerceAtLeast(1e-6)
+            for (i in energy.indices) {
+                features[frames * FEATURE_BANDS + i] =
+                    ((energy[i] - mean) * scale + 128.5).toInt().coerceIn(0, 255).toByte()
+            }
+        } else {
+            features.fill(128.toByte(), frames * FEATURE_BANDS, (frames + 1) * FEATURE_BANDS)
+        }
+        frames++
+        spectra = 0
+        energy.fill(0.0)
+    }
+
+    fun finish(track: MusicTrack): TwinSenseFingerprint {
+        if (remaining != inputRate) emit(sum / (inputRate - remaining))
+        if (position > 0) spectrum()
+        if (spectra > 0) finishFrame()
+        require(frames >= 8) { "Not enough audio to compare." }
+        val compressed = ByteArrayOutputStream().use { output ->
+            DeflaterOutputStream(output).use { it.write(features, 0, frames * FEATURE_BANDS) }
+            output.toByteArray()
+        }
+        return TwinSenseFingerprint(track.id, track.sizeBytes, track.modifiedAt,
+            inputCount * 1000 / inputRate, ANALYSIS_RATE, frames, FEATURE_BANDS, compressed)
     }
 
     private fun fft(real: DoubleArray, imaginary: DoubleArray) {
@@ -453,18 +530,6 @@ class TwinSenseFingerprintEngine(private val context: Context) {
             length = length shl 1
         }
     }
-
-    private class FloatSamples {
-        private var values = FloatArray(65_536)
-        var size = 0
-            private set
-        fun add(value: Float) {
-            if (size >= MAX_PCM_SAMPLES) return
-            if (size == values.size) values = values.copyOf((values.size * 2).coerceAtMost(MAX_PCM_SAMPLES))
-            values[size++] = value
-        }
-        fun toArray() = if (size == values.size) values else values.copyOf(size)
-    }
 }
 
 /**
@@ -473,8 +538,8 @@ class TwinSenseFingerprintEngine(private val context: Context) {
  */
 internal data class TwinSensePreparedFingerprint(
     val source: TwinSenseFingerprint,
-    internal val features: ByteArray,
-    internal val meanBands: DoubleArray
+    internal val meanBands: DoubleArray,
+    internal val trajectory: FloatArray
 )
 
 object TwinSenseFingerprintComparator {
@@ -493,7 +558,7 @@ object TwinSenseFingerprintComparator {
             for (band in means.indices) means[band] += (features[offset + band].toInt() and 0xff) - 128
         }
         for (band in means.indices) means[band] /= fingerprint.frameCount.toDouble()
-        return TwinSensePreparedFingerprint(fingerprint, features, means)
+        return TwinSensePreparedFingerprint(fingerprint, means, trajectory(features, means))
     }
 
     internal fun coarseSimilarity(first: TwinSensePreparedFingerprint, second: TwinSensePreparedFingerprint): Double {
@@ -506,51 +571,107 @@ object TwinSenseFingerprintComparator {
         return compare(a, b)
     }
 
-    internal fun compare(first: TwinSensePreparedFingerprint, second: TwinSensePreparedFingerprint): Double? {
-        val fa = first.source
-        val fb = second.source
-        if (fa.version != TWINSENSE_VERSION || fb.version != TWINSENSE_VERSION) return null
-        if (fa.featureBands != fb.featureBands || fa.frameCount < 8 || fb.frameCount < 8) return null
-        val durationRatio = min(fa.durationMs, fb.durationMs).toDouble() / max(fa.durationMs, fb.durationMs).coerceAtLeast(1L)
-        if (durationRatio < 0.94) return null
-        val a = first.features
-        val b = second.features
-        val bands = fa.featureBands
-        if (a.size != fa.frameCount * bands || b.size != fb.frameCount * bands) return null
-        val maxOffset = min(4, min(fa.frameCount, fb.frameCount) / 12)
-        var best = 0.0
-        for (offset in -maxOffset..maxOffset) {
-            val startA = max(0, -offset)
-            val startB = max(0, offset)
-            val count = min(fa.frameCount - startA, fb.frameCount - startB)
-            if (count < 8) continue
-            var total = 0.0
-            var compared = 0
-            val stride = max(1, count / 180)
-            var frame = 0
-            while (frame < count) {
-                total += cosineFrame(a, (startA + frame) * bands, b, (startB + frame) * bands, bands)
-                compared++
-                frame += stride
+    internal fun compare(first: TwinSensePreparedFingerprint, second: TwinSensePreparedFingerprint): Double? =
+        align(first, second)?.similarity
+
+    internal data class Alignment(val similarity: Double, val changedIntro: Boolean)
+
+    // A few matching bytes or tags cannot overrule a conflicting full-track comparison.
+    internal fun reviewOnly(match: TwinSenseMatch): TwinSenseMatch = match.copy(
+        kind = TwinSenseMatchKind.ALTERNATIVE,
+        versionWarning = true,
+        reasons = match.reasons + "Full-track audio did not confirm this match. Review both versions."
+    )
+
+    // Give less weight to the common spectral shape of the recording. The varying
+    // part distinguishes different performances with similar instruments or EQ.
+    private fun trajectory(features: ByteArray, means: DoubleArray): FloatArray {
+        val result = FloatArray(features.size)
+        for (start in features.indices step FEATURE_BANDS) {
+            var norm = 0.0
+            var active = false
+            for (band in means.indices) {
+                val i = start + band
+                val current = (features[i].toInt() and 255) - 128
+                val previous = (features[max(i - FEATURE_BANDS, band)].toInt() and 255) - 128
+                val next = if (i + FEATURE_BANDS < features.size)
+                    (features[i + FEATURE_BANDS].toInt() and 255) - 128 else current
+                if (current != 0) active = true
+                val value = (previous + 2 * current + next) * 0.25 - means[band] * 0.75
+                result[i] = value.toFloat()
+                norm += value * value
             }
-            if (compared > 0) best = max(best, total / compared)
+            val gain = if (active && norm > 1e-8) (1.0 / sqrt(norm)).toFloat() else 0f
+            for (i in start until start + FEATURE_BANDS) result[i] *= gain
         }
-        return best.takeIf { it > 0.0 }
+        return result
     }
 
-    private fun cosineFrame(a: ByteArray, offsetA: Int, b: ByteArray, offsetB: Int, bands: Int): Double {
-        var dot = 0.0
-        var normA = 0.0
-        var normB = 0.0
-        for (index in 0 until bands) {
-            val av = (a[offsetA + index].toInt() and 0xff) - 128
-            val bv = (b[offsetB + index].toInt() and 0xff) - 128
-            dot += av.toDouble() * bv
-            normA += av.toDouble() * av
-            normB += bv.toDouble() * bv
+    private fun dot(a: FloatArray, b: FloatArray, i: Int, j: Int): Double {
+        var sum = 0f
+        val left = i * FEATURE_BANDS
+        val right = j * FEATURE_BANDS
+        for (band in 0 until FEATURE_BANDS) sum += a[left + band] * b[right + band]
+        return sum.toDouble().coerceIn(-1.0, 1.0)
+    }
+
+    internal fun align(first: TwinSensePreparedFingerprint, second: TwinSensePreparedFingerprint): Alignment? {
+        val fa = first.source
+        val fb = second.source
+        if (!TwinSenseCandidates.compatibleDuration(fa.durationMs, fb.durationMs)) return null
+        // When only one track crosses a compaction boundary, compare at the coarser resolution.
+        val stepA = if (fa.frameCount > fb.frameCount * 1.5) 2 else 1
+        val stepB = if (fb.frameCount > fa.frameCount * 1.5) 2 else 1
+        val n = fa.frameCount / stepA
+        val m = fb.frameCount / stepB
+        val shorter = min(n, m)
+        if (shorter < 8) return null
+        val duration = max(fa.durationMs, fb.durationMs)
+        val maxShift = (TwinSenseCandidates.MAX_INTRO_MS * max(n, m) + duration / 2) / duration
+        val limit = min(shorter.toLong() / 4, maxShift).toInt()
+        val minOverlap = max(8, (max(n, m) * 4 + 4) / 5)
+        val a = first.trajectory
+        val b = second.trajectory
+
+        // Probe the body to find the displacement, then verify the full aligned sequence.
+        var best = Double.NEGATIVE_INFINITY
+        var shift = 0
+        val probes = min(16, shorter / 2)
+        offsets@ for (offset in -limit..limit) {
+            val count = min(n + min(offset, 0), m - max(offset, 0))
+            if (count < minOverlap) continue
+            val skip = min(limit - abs(offset), count - minOverlap)
+            var score = 0.0
+            for (probe in 0 until probes) {
+                val k = skip + (2 * probe + 1) * (count - skip) / (2 * probes)
+                score += dot(a, b, (k + max(0, -offset)) * stepA, (k + max(0, offset)) * stepB)
+                // Each remaining dot product contributes at most one.
+                if (score + (probes - probe - 1) < max(best, probes * 0.55)) continue@offsets
+            }
+            if (score > best || (score == best && abs(offset) < abs(shift))) {
+                best = score
+                shift = offset
+            }
         }
-        if (normA <= 1e-9 || normB <= 1e-9) return 0.0
-        return (dot / sqrt(normA * normB)).coerceIn(-1.0, 1.0)
+        if (best < probes * 0.55) return null
+        val startA = max(0, -shift)
+        val startB = max(0, shift)
+        val count = min(n - startA, m - startB)
+        val intro = min(limit - abs(shift), count - minOverlap)
+        var total = 0.0
+        var leading = 0.0
+        var ending = 0.0
+        val tail = max(2, count / 5)
+        for (k in 0 until count) {
+            val score = dot(a, b, (startA + k) * stepA, (startB + k) * stepB)
+            total += score
+            if (k < intro) leading += score
+            if (k >= count - tail) ending += score
+        }
+        if (ending < tail * 0.72) return null
+        val replaced = intro > 0 && leading < intro * 0.80
+        val similarity = if (replaced) (total - leading) / (count - intro) else total / count
+        return Alignment(similarity.coerceIn(0.0, 1.0), replaced || abs(shift) > 1)
     }
 
     private fun decompress(fingerprint: TwinSenseFingerprint): ByteArray {
@@ -866,9 +987,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                         prepared
                     } else {
                         val created = runCatchingSuspend {
-                            withTimeoutOrNull(120_000L) {
-                                engine.create(track) { percent -> publishTrack(track, 10 + percent * 9 / 10) }
-                            }
+                            engine.create(track) { percent -> publishTrack(track, 10 + percent * 9 / 10) }
                         }.getOrNull()
                         val valid = created?.let(TwinSenseFingerprintComparator::prepare)
                         // Storage failures must not turn into a partial "successful" result.
@@ -1018,28 +1137,37 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                 first, second, TwinSenseMatchKind.EXACT_AUDIO, 100,
                 listOf("Library import already verified matching full-file SHA-256 content hash", "The complete audio files are byte-identical"), false
             )
-            sampledFileMatch -> TwinSenseMatch(
-                first, second, TwinSenseMatchKind.EXACT_AUDIO, 99,
-                listOf("Matching file size", "Matching SHA-256 signature of sampled beginning, middle and ending bytes"), false
-            )
             else -> {
-                val firstFingerprint = preparedFingerprints[first.id]
-                val secondFingerprint = preparedFingerprints[second.id]
-                val audioSimilarity = if (firstFingerprint != null && secondFingerprint != null) {
-                    TwinSenseFingerprintComparator.compare(firstFingerprint, secondFingerprint)
+                val a = preparedFingerprints[first.id]
+                val b = preparedFingerprints[second.id]
+                val alignment = if (a != null && b != null) {
+                    TwinSenseFingerprintComparator.align(a, b)?.takeIf { it.similarity >= 0.90 }
                 } else null
-                if (audioSimilarity != null && audioSimilarity >= 0.90) {
-                    val metadataMatch = compareMetadata(first, second)
-                    TwinSenseMatch(
-                        first, second, TwinSenseMatchKind.ACOUSTIC,
-                        (audioSimilarity * 100.0).toInt().coerceIn(90, 99),
-                        (listOf("Matching decoded audio fingerprint", "Similar spectral fingerprint across the track") +
-                            metadataMatch?.reasons.orEmpty()).distinct(),
-                        metadataMatch?.versionWarning ?: false
+                if (sampledFileMatch && alignment?.changedIntro != true) {
+                    val sampled = TwinSenseMatch(
+                        first, second, TwinSenseMatchKind.EXACT_AUDIO, 99,
+                        listOf("Matching file size", "Matching SHA-256 signature of sampled beginning, middle and ending bytes"), false
                     )
-                } else {
-                    compareMetadata(first, second)
+                    return if (a != null && b != null && alignment == null) {
+                        TwinSenseFingerprintComparator.reviewOnly(sampled)
+                    } else sampled
                 }
+                val metadata = compareMetadata(first, second)
+                if (alignment != null) {
+                    val changed = alignment.changedIntro || metadata?.versionWarning == true
+                    TwinSenseMatch(
+                        first, second, if (changed) TwinSenseMatchKind.ALTERNATIVE else TwinSenseMatchKind.ACOUSTIC,
+                        (alignment.similarity * 100.0).toInt().coerceIn(90, 99),
+                        buildList {
+                            add("Matching decoded audio fingerprint across both tracks")
+                            if (alignment.changedIntro) add("Different openings or timing — review both versions")
+                            addAll(metadata?.reasons.orEmpty())
+                        },
+                        changed
+                    )
+                } else if (metadata != null && a != null && b != null) {
+                    TwinSenseFingerprintComparator.reviewOnly(metadata)
+                } else metadata
             }
         }
     }

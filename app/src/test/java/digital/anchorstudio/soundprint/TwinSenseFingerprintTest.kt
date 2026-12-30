@@ -73,6 +73,99 @@ class TwinSenseFingerprintTest {
         assertTrue("The shifted copy should retain a high spectral similarity.", (score ?: 0.0) >= 0.94)
     }
 
+    @Test fun advancedCandidatesCanHaveALongerIntroAndNoSharedMetadata() {
+        val features = musicFeatures(3, 240)
+        val original = fingerprint("first", features, 60_000)
+        val edited = fingerprint("second", musicFeatures(7, 40) + features, 70_000)
+        assertTrue((TwinSenseFingerprintComparator.compare(original, edited) ?: 0.0) >= 0.90)
+        assertTrue((TwinSenseFingerprintComparator.compare(edited, original) ?: 0.0) >= 0.90)
+    }
+
+    @Test fun audioIndexIncludesIntroEditsOnlyInAdvancedMode() {
+        val bands = doubleArrayOf(1.0, 2.0)
+        fun entry(id: String, duration: Long) = TwinSenseCandidates.Entry(duration.toString(),
+            TwinSenseCandidates.Row(id, null, null, null, "", "", duration, bands))
+        val audio = listOf(entry("original", 60_000), entry("edit", 70_000), entry("excerpt", 110_000))
+        val pages = TwinSenseCandidates.Pages { acoustic, after ->
+            if (acoustic && after == null) audio else emptyList()
+        }
+        assertEquals(0L, TwinSenseCandidates.walk(pages, false, {}, null))
+        assertEquals(1L, TwinSenseCandidates.walk(pages, true, {}, null))
+    }
+
+    private fun signal(rate: Int, seconds: Int, seed: Int, gain: Double = 0.5): FloatArray =
+        FloatArray(rate * seconds) { i ->
+            val block = i / (rate / 2)
+            val frequency = 120 + ((block * 157 + seed * 37) % 23) * 97
+            (gain * sin(2 * PI * frequency * i / rate)).toFloat()
+        }
+
+    @Test fun streamRetainsTheEndingAndIgnoresCodecBufferBoundaries() {
+        val rate = 44_100
+        val stream = TwinSenseStream(rate)
+        val copy = TwinSenseStream(rate)
+        val other = TwinSenseStream(rate)
+        val chunk = FloatArray(1397)
+        for (second in 0 until 150) {
+            val audio = signal(rate, 1, second)
+            stream.add(audio)
+            other.add(if (second < 110) audio else signal(rate, 1, second + 9))
+            var offset = 0
+            while (offset < audio.size) {
+                val count = minOf(chunk.size, audio.size - offset)
+                audio.copyInto(chunk, 0, offset, offset + count)
+                copy.add(chunk, count)
+                offset += count
+            }
+        }
+        val a = stream.finish(track("original"))
+        val b = copy.finish(track("chunks"))
+        val c = other.finish(track("different-ending"))
+        assertEquals(150_000L, a.durationMs)
+        assertEquals(600, a.frameCount)
+        assertTrue(a.compressedFeatures.contentEquals(b.compressedFeatures))
+        assertTrue((TwinSenseFingerprintComparator.compare(a, c) ?: 0.0) < 0.90)
+        assertEquals(null, TwinSenseFingerprintComparator.prepare(a.copy(version = 3)))
+    }
+
+    @Test fun changedRateGainBitDepthAndIntroRemainRecognizable() {
+        val original = TwinSenseStream(44_100)
+        original.add(signal(44_100, 60, 5))
+        val edited = TwinSenseStream(48_000)
+        edited.add(signal(48_000, 8, 1))
+        val quiet = signal(48_000, 60, 5, 0.09)
+        for (i in quiet.indices) quiet[i] = (quiet[i] * 2048).toInt() / 2048f
+        edited.add(quiet)
+        val a = checkNotNull(TwinSenseFingerprintComparator.prepare(original.finish(track("mp3"))))
+        val b = checkNotNull(TwinSenseFingerprintComparator.prepare(edited.finish(track("m4a"))))
+        assertTrue(TwinSenseFingerprintComparator.coarseSimilarity(a, b) >= 0.72)
+        val alignment = checkNotNull(TwinSenseFingerprintComparator.align(a, b))
+        assertTrue(alignment.similarity >= 0.90)
+        assertTrue(alignment.changedIntro)
+    }
+
+    @Test fun aReplacedOpeningIsRecognizedButSilenceIsNotEvidence() {
+        val full = musicFeatures(2, 240)
+        val edited = musicFeatures(9, 36) + full.copyOfRange(36 * 24, full.size)
+        val a = fingerprint("first", full, 60_000)
+        val b = fingerprint("changed", edited, 60_000)
+        assertTrue((TwinSenseFingerprintComparator.compare(a, b) ?: 0.0) >= 0.90)
+        val silent = fingerprint("silent", ByteArray(240 * 24) { 128.toByte() }, 60_000)
+        assertEquals(null, TwinSenseFingerprintComparator.compare(silent, silent))
+    }
+
+    @Test fun longAudioCompactsWithoutDiscardingTheLastPartialFrame() {
+        val stream = TwinSenseStream(8192)
+        val part = signal(8192, 1, 5)
+        repeat(520) { stream.add(part) }
+        stream.add(part, 1024)
+        val result = stream.finish(track("long"))
+        assertEquals(520_125L, result.durationMs)
+        assertEquals(1041, result.frameCount)
+        assertTrue(result.compressedFeatures.size <= MAX_TWINSENSE_COMPRESSED_BYTES)
+        assertTrue(TwinSenseFingerprintComparator.prepare(result) != null)
+    }
+
     @Test fun rejectsDifferentAudioFingerprintSequences() {
         val first = musicFeatures(2)
         val second = musicFeatures(11)
@@ -82,6 +175,15 @@ class TwinSenseFingerprintTest {
         )
 
         assertTrue("Different sequences should not cross the duplicate threshold.", (score ?: 0.0) < 0.86)
+    }
+
+    @Test fun conflictingFullTrackAudioBlocksCleanupEvenWhenFileSamplesMatch() {
+        val sampled = TwinSenseMatch(track("original"), track("copy"), TwinSenseMatchKind.EXACT_AUDIO, 99,
+            listOf("Matching SHA-256 signature of sampled beginning, middle and ending bytes"), false)
+        assertTrue(TwinSenseCleanupPlanner.eligible(sampled))
+        val review = TwinSenseFingerprintComparator.reviewOnly(sampled)
+        assertEquals(TwinSenseMatchKind.ALTERNATIVE, review.kind)
+        assertFalse(TwinSenseCleanupPlanner.eligible(review))
     }
 
     @Test fun smartCleanupOnlySelectsVerifiedExactAudioCopies() {
