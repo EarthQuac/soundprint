@@ -666,6 +666,32 @@ class MusicLibraryDatabaseTest {
         db.close()
     }
 
+    @Test fun twinSenseExplanationsFollowThePublishedScanEvenForIdenticalMatches() {
+        val db = MusicLibraryDatabase.getInstance(context)
+        val manager = MusicLibraryManager(context)
+        val store = TwinSenseStore(context, manager)
+        try {
+            val first = track("content://music/original")
+            val second = track("content://music/copy")
+            db.upsert(first)
+            db.upsert(second)
+            val match = TwinSenseMatch(first, second, TwinSenseMatchKind.EXACT_AUDIO, 100,
+                listOf("Matching full-file SHA-256 content hash"), false)
+            for (advanced in listOf(true, false, null)) {
+                val run = store.beginRun(advanced)
+                store.append(run, listOf(match))
+                store.publish(run, TwinSenseScanResult(emptyList(), 2, 0, 0)) {}
+                val restored = checkNotNull(TwinSenseStore(context, manager).load(0L) {})
+                val saved = restored.groups.single().matches.single()
+                assertEquals(match.reasons, saved.reasons)
+                assertEquals(advanced == true, restored.showReasonsFor(saved))
+                assertFalse(restored.showReasonsFor(saved.copy(reasons = emptyList())))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun undoSnapshotsKeepOnlyTheRequestedDataAndRestorePublishedTwinSenseState() {
         val manager = MusicLibraryManager(context)
         val db = MusicLibraryDatabase.getInstance(context)

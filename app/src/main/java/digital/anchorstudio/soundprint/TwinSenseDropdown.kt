@@ -435,7 +435,9 @@ internal fun TwinSenseDropdown(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    TwinSenseDropdownMatch(match) { if (!busy) pendingRemoval = it }
+                                    TwinSenseDropdownMatch(match, showReasons = result.showReasonsFor(match)) {
+                                        if (!busy) pendingRemoval = it
+                                    }
                                 }
                             }
                         }
@@ -533,8 +535,7 @@ private fun TwinSenseScanButton(
 }
 
 @Composable
-private fun TwinSenseDropdownMatch(match: TwinSenseMatch, onRemove: (MusicTrack) -> Unit) {
-    var reasonsExpanded by remember(match.first.id, match.second.id) { mutableStateOf(false) }
+private fun TwinSenseDropdownMatch(match: TwinSenseMatch, showReasons: Boolean, onRemove: (MusicTrack) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 11.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -548,7 +549,8 @@ private fun TwinSenseDropdownMatch(match: TwinSenseMatch, onRemove: (MusicTrack)
         }
         TwinSenseComparedTrack(match.first, 0, onRemove)
         TwinSenseComparedTrack(match.second, 1, onRemove)
-        if (match.reasons.isNotEmpty()) {
+        if (showReasons) {
+            var reasonsExpanded by remember(match.first.id, match.second.id) { mutableStateOf(false) }
             Text(if (reasonsExpanded) "Why TwinSense reached this conclusion · Hide" else "Why TwinSense reached this conclusion",
                 Modifier.padding(top = 8.dp).clickable { reasonsExpanded = !reasonsExpanded },
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

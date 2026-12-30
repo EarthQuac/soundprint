@@ -133,8 +133,12 @@ data class TwinSenseScanResult(
         group.matches.count { it.kind != TwinSenseMatchKind.ALTERNATIVE && !it.versionWarning }.toLong()
     },
     val offset: Long = 0L,
-    val cleanupCount: Int = 0
+    val cleanupCount: Int = 0,
+    val advanced: Boolean = false
 )
+
+internal fun TwinSenseScanResult.showReasonsFor(match: TwinSenseMatch): Boolean =
+    advanced && match.reasons.isNotEmpty()
 
 internal fun TwinSenseScanResult.duplicateLabel(): String =
     if (duplicateCount == 1L) "1 possible duplicate" else "$duplicateCount possible duplicates"
@@ -828,7 +832,7 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
             val benchmark = advanced && BuildConfig.DEBUG
             val start = if (benchmark) System.nanoTime() else 0L
             store.migrate(checkpoint)
-            val run = store.beginRun()
+            val run = store.beginRun(advanced)
             val total = library.trackCount()
             val completed = AtomicInteger()
             val failed = AtomicInteger()

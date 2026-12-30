@@ -20,6 +20,8 @@ internal class TwinSenseStore(private val context: Context, private val library:
 
     companion object {
         const val PAGE_SIZE = 10
+        private const val ADVANCED = "advanced:"
+        private const val BASIC = "basic:"
         private const val BATCH = SoundprintLimits.BATCH_SIZE
         private const val PREFS = "soundprint_soundprint"
 
@@ -61,8 +63,14 @@ internal class TwinSenseStore(private val context: Context, private val library:
         }
     }
 
-    fun beginRun(): String {
-        val run = UUID.randomUUID().toString()
+    // The published run key travels with every page and undo snapshot. Older runs used bare UUIDs.
+    fun beginRun(advanced: Boolean?): String {
+        val prefix = when (advanced) {
+            true -> ADVANCED
+            false -> BASIC
+            null -> "" // Importing a legacy scan with no recorded mode.
+        }
+        val run = prefix + UUID.randomUUID()
         transaction { database ->
             for (table in listOf("ts_nodes", "ts_matches")) {
                 database.delete(table, "run NOT IN (SELECT run FROM ts_state WHERE slot=1)", null)
@@ -238,6 +246,14 @@ internal class TwinSenseStore(private val context: Context, private val library:
         }
         val run = summary.runId
         val args = arrayOf(run)
+        val advanced = when {
+            run.startsWith(ADVANCED) -> true
+            run.startsWith(BASIC) -> false
+            // Only Advanced could reuse decoded fingerprints or produce an acoustic match.
+            else -> summary.fingerprintsReused > 0 || db.rawQuery(
+                "SELECT 1 FROM ts_matches WHERE run=? AND kind='ACOUSTIC' LIMIT 1", args
+            ).use { it.moveToFirst() }
+        }
         val changed = db.rawQuery("SELECT 1 FROM ts_nodes WHERE run=? AND active<>($active) LIMIT 1", args)
             .use { it.moveToFirst() }
         if (changed) transaction { regroup(run, checkpoint) }
@@ -266,7 +282,8 @@ internal class TwinSenseStore(private val context: Context, private val library:
         }
         val cleanup = db.rawQuery("SELECT count(*) FROM ts_nodes n WHERE $removalFilter", args)
             .use { c -> c.moveToFirst(); c.getInt(0) }
-        return summary.copy(groups = groups, matchCount = count, duplicateCount = duplicates, offset = start, cleanupCount = cleanup)
+        return summary.copy(groups = groups, matchCount = count, duplicateCount = duplicates,
+            offset = start, cleanupCount = cleanup, advanced = advanced)
     }
 
     data class Mutation(val succeeded: Int, val failed: Int, val token: String)
@@ -340,7 +357,7 @@ internal class TwinSenseStore(private val context: Context, private val library:
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val raw = prefs.getString("last_scan", null) ?: return
         if (db.rawQuery("SELECT 1 FROM ts_state WHERE slot=1", null).use { !it.moveToFirst() }) {
-            val run = beginRun()
+            val run = beginRun(advanced = null)
             val batch = mutableListOf<SavedMatch>()
             fun flush() {
                 if (batch.isEmpty()) return
