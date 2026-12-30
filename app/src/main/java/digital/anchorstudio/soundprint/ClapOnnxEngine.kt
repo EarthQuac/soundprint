@@ -10,8 +10,12 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.TensorInfo
-import kotlinx.coroutines.Dispatchers
+import android.os.Process
+import android.os.SystemClock
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -34,15 +38,28 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
     private val moodEmbeddings: Map<SoundprintMood, FloatArray> get() = vibeCatalog.byMood
     private val modelManager = ClapModelManager(app)
 
-    suspend fun prepare(onProgress: (ClapModelProgress) -> Unit = {}) = withContext(Dispatchers.IO) {
+    private val dispatcher = Executors.newSingleThreadExecutor { task ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            task.run()
+        }, "Soundprint-CLAP")
+    }.asCoroutineDispatcher()
+    private var threads = 2
+    private var lastChange = 0L
+    internal var resources: ClapScanResources? = null
+
+    suspend fun prepare(onProgress: (ClapModelProgress) -> Unit = {}) = withContext(dispatcher) {
         val jobContext = coroutineContext
+        threads = resources?.allowed()?.threads ?: 2
+        lastChange = SystemClock.elapsedRealtime()
         fun report(progress: ClapModelProgress) {
             jobContext.ensureActive()
             onProgress(progress)
         }
         fun initializing(completed: Long) = report(ClapModelProgress("Initializing offline model", completed, 3L))
         val session = OrtSession.SessionOptions().use { options ->
-            options.setIntraOpNumThreads(2)
+            options.setIntraOpNumThreads(threads)
+            options.addConfigEntry("session.intra_op.allow_spinning", "0")
             fun initialize(create: () -> OrtSession): OrtSession {
                 initializing(0)
                 val embeddings = moodEmbeddings
@@ -68,26 +85,69 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         audioSession = session
     }
 
-    suspend fun analyse(track: MusicTrack, onInferenceStart: () -> Unit = {}): ClapAnalysisResult {
+    // ONNX fixes the thread count at session creation. Downshift between tracks,
+    // but avoid cycling the session during short pauses or playback transitions.
+    internal suspend fun adapt() {
+        val target = resources?.allowed()?.threads ?: return
+        if (target == threads || (target > threads && SystemClock.elapsedRealtime() - lastChange < 60_000)) return
+        audioSession?.close()
+        audioSession = null
+        prepare()
+    }
+
+    suspend fun analyse(track: MusicTrack, onInferenceStart: () -> Unit = {}): ClapAnalysisResult =
+        withContext(dispatcher) {
+            val cache = ClapWindowCache(ClapWindowCache.directory(app.cacheDir), listOf(
+                CLAP_MODEL_VERSION, BuildConfig.CLAP_MODEL_SHA256, track.id, track.uri,
+                track.sizeBytes.toString(), track.modifiedAt.toString(), track.contentHash.orEmpty(), track.mimeType
+            ), moodEmbeddings.values.first().size)
+            cache.use {
+                val result = analyseWindows(track, cache, onInferenceStart)
+                coroutineContext.ensureActive()
+                cache.discard()
+                result
+            }
+        }
+
+    private suspend fun analyseWindows(
+        track: MusicTrack, cache: ClapWindowCache, onInferenceStart: () -> Unit
+    ): ClapAnalysisResult {
         check(audioSession != null && moodEmbeddings.size == SoundprintMood.entries.size) {
             "The CLAP2 model has not been prepared."
         }
         val trackContext = coroutineContext
         val aggregate = ClapTrackAccumulator()
         var started = false
-        ClapPcmDecoder(app).decode(track) { window ->
-            trackContext.ensureActive()
-            // A quiet intro or a silent break must not abort the rest of the track.
-            if (!hasClapSignal(window)) return@decode
-            if (!started) {
-                onInferenceStart()
-                started = true
+        var index = 0
+        var start = SystemClock.elapsedRealtime()
+        var rest = 0L
+        // Suspend only after releasing the codec output. Never block a pooled
+        // coroutine thread or count the previous rest interval as work.
+        ClapPcmDecoder(app).decode(track, afterBuffer = {
+            if (rest > 0) {
+                delay(rest)
+                rest = 0L
+                start = SystemClock.elapsedRealtime()
             }
-            // The shortest validated ONNX input is one second. Weight only real samples.
-            val input = if (window.size < CLAP_SAMPLE_RATE) window.copyOf(CLAP_SAMPLE_RATE) else window
-            val vector = encode(input)
+        }) { window ->
             trackContext.ensureActive()
-            aggregate.add(vector, window.size, vibeCatalog.vocalContrast(vector))
+            val load = resources?.allowed()
+            val current = index++
+            // Constant windows still advance the decoder and participate in pacing.
+            if (hasClapSignal(window)) {
+                val vector = cache.vector(current, window) {
+                    if (!started) {
+                        onInferenceStart()
+                        started = true
+                    }
+                    // Pad only the model input. Pool using the true sample count.
+                    encode(if (window.size < CLAP_SAMPLE_RATE) window.copyOf(CLAP_SAMPLE_RATE) else window)
+                }
+                trackContext.ensureActive()
+                aggregate.add(vector, window.size, vibeCatalog.vocalContrast(vector))
+            }
+            rest += load?.restMillis(SystemClock.elapsedRealtime() - start) ?: 0L
+            start = SystemClock.elapsedRealtime()
         }
         trackContext.ensureActive()
         return classify(aggregate.embedding(), aggregate.evidence())
@@ -165,6 +225,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
     override fun close() {
         audioSession?.close()
         audioSession = null
+        dispatcher.close()
     }
 
     private fun flatten(value: Any?): FloatArray = when (value) {
@@ -246,7 +307,7 @@ internal object ClapMoodScoring {
 
 /** Decode sequentially through codec EOS, even if the library duration is stale or unknown. */
 private class ClapPcmDecoder(private val context: Context) {
-    suspend fun decode(track: MusicTrack, consume: (FloatArray) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun decode(track: MusicTrack, afterBuffer: suspend () -> Unit, consume: (FloatArray) -> Unit) {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
         val samples = ClapWindowSamples(consume)
@@ -314,10 +375,12 @@ private class ClapPcmDecoder(private val context: Context) {
                         } finally {
                             decoder.releaseOutputBuffer(outputIndex, false)
                         }
+                        afterBuffer()
                     }
                 }
             }
             samples.finish()
+            afterBuffer()
         } finally {
             runCatching { decoder?.stop() }
             runCatching { decoder?.release() }

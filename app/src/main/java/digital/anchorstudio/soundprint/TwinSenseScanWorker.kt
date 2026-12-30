@@ -170,7 +170,8 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
                     }
                 }
                 try {
-                    scanner.scan(initial.advanced, latest::set)
+                    if (initial.advanced) SoundprintLimits.withHeavyAudio { scanner.scan(true, latest::set) }
+                    else scanner.scan(false, latest::set)
                 } finally {
                     reporter.cancelAndJoin()
                 }

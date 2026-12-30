@@ -101,6 +101,11 @@ class ClapLibraryScanner(
     val state: StateFlow<ClapLibraryScanState> = mutableState
     private var scanJob: Job? = null
     private var pendingScanMode: Boolean? = null
+    internal var resources: ClapScanResources? = null
+    @Volatile internal var etaMinutes: Long? = null
+        private set
+    @Volatile internal var deferred = false
+        private set
 
     private val database = MusicLibraryDatabase.getInstance(app)
     private val failures = ClapScanFailures(database)
@@ -368,6 +373,7 @@ class ClapLibraryScanner(
         }
         summaryJob?.cancel()
         val request = OneTimeWorkRequestBuilder<ClapMoodScanWorker>()
+            .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 30, java.util.concurrent.TimeUnit.SECONDS)
             .setInputData(workDataOf(
                 ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY to retryFailedOnly,
                 ClapMoodScanWork.INPUT_SCAN_DEVICE to scanDevice
@@ -412,7 +418,11 @@ class ClapLibraryScanner(
         }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var engine: ClapOnnxEngine? = null
+            val eta = ClapScanEta()
+            deferred = false
+            etaMinutes = null
             try {
+                resources?.allowed()
                 mutableState.value = ClapLibraryScanState(
                     running = true, scanDevice = scanDevice, retryFailedOnly = retryFailedOnly,
                     stage = "Finding music", message = "Checking local music…"
@@ -420,7 +430,8 @@ class ClapLibraryScanner(
                 SoundprintProGate.restoreCached(app)
                 SoundprintProAccess.awaitSessionResolved()
                 check(SoundprintProGate.hasVerifiedProAccess()) { "Verify Pro access before scanning." }
-                if (scanDevice) {
+                val workId = resources?.workId
+                if (scanDevice && (workId == null || preferences.getString("imported_work_id", null) != workId)) {
                     val result = SoundprintLimits.withScanWorker {
                         MusicLibraryRepository.getInstance(app).scanDeviceAudio { progress ->
                             val percent = if (progress.total > 0) (progress.visited * 100L / progress.total).toInt() else null
@@ -434,6 +445,7 @@ class ClapLibraryScanner(
                     }
                     if (result.imported + result.updated > 0) library.notifyLibraryImported()
                     check(result.errorCount == 0) { "${result.errorCount} audio files could not be read. Check access and retry." }
+                    if (workId != null) preferences.edit().putString("imported_work_id", workId).apply()
                     mutableState.value = state.value.copy(scanDevice = false, message = "Checking saved profiles…")
                 }
                 val queue = ClapAnalysisQueue()
@@ -479,7 +491,8 @@ class ClapLibraryScanner(
                 preferences.edit().putLong("unfinished_scan_started_at", state.value.scanStartedAt).apply()
                 val activeEngine = ClapOnnxEngine(app)
                 engine = activeEngine
-                if (preparing) {
+                activeEngine.resources = resources
+                if (preparing) SoundprintLimits.withHeavyScanWorker {
                     activeEngine.prepare { progress ->
                         mutableState.value = mutableState.value.copy(
                             modelPercent = progress.percent, stage = progress.phase,
@@ -502,13 +515,15 @@ class ClapLibraryScanner(
                 while (true) {
                     ensureActive()
                     val id = queue.next(priorities.read()) ?: break
-                    SoundprintLimits.withScanWorker {
+                    SoundprintLimits.withHeavyScanWorker {
+                        resources?.allowed()
+                        if (preparing) activeEngine.adapt()
                         val ids = listOf(id)
-                        val track = library.activeTracksByIds(ids)[id] ?: return@withScanWorker
+                        val track = library.activeTracksByIds(ids)[id] ?: return@withHeavyScanWorker
                         if (id in library.clapMoodProfiles(listOf(track)) ||
-                            (id in failures.forTracks(ids)) != retryFailedOnly) return@withScanWorker
+                            (id in failures.forTracks(ids)) != retryFailedOnly) return@withHeavyScanWorker
                         val cachedAudio = library.cachedClapAudio(listOf(track))[id]
-                        if (!plan.needsAudio && cachedAudio == null) return@withScanWorker
+                        if (!plan.needsAudio && cachedAudio == null) return@withHeavyScanWorker
                         check(SoundprintProGate.hasVerifiedProAccess()) { "Verify Pro access to continue." }
                         if (retryFailedOnly) failed = (failed - 1).coerceAtLeast(0)
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -516,6 +531,7 @@ class ClapLibraryScanner(
                             currentTitle = track.title, currentTrackId = track.id,
                             stage = "Decoding audio", message = "Analysing " + track.title
                         )
+                        val trackStart = android.os.SystemClock.elapsedRealtime()
                         try {
                             val analysis = if (cachedAudio != null) {
                                 mutableState.value = mutableState.value.copy(
@@ -543,6 +559,9 @@ class ClapLibraryScanner(
                                 errors = errors - track.id
                             }
                             done++
+                            eta.record(android.os.SystemClock.elapsedRealtime() - trackStart)
+                        } catch (hold: ClapDeferred) {
+                            throw hold
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (error: Exception) {
@@ -552,6 +571,7 @@ class ClapLibraryScanner(
                             if (errors.size < SoundprintLimits.BATCH_SIZE || track.id in errors) errors = errors + (track.id to detail)
                         }
                         pending = (pending - 1).coerceAtLeast(0)
+                        etaMinutes = eta.minutes(pending)
                         preferences.edit().putString("last_scanned_track_id", track.id).apply()
                         mutableState.value = mutableState.value.copy(
                             completed = done, total = total, failed = failed, pending = pending,
@@ -578,6 +598,12 @@ class ClapLibraryScanner(
                         else -> "Ready"
                     },
                     message = if (failed == 0) "Your library is ready for offline mood discovery." else "Scan finished. Some tracks need another attempt."
+                )
+            } catch (hold: ClapDeferred) {
+                deferred = true
+                mutableState.value = mutableState.value.copy(
+                    running = false, currentTitle = "", currentTrackId = null,
+                    stage = "Queued", message = hold.reason
                 )
             } catch (cancel: CancellationException) {
                 mutableState.value = mutableState.value.copy(
@@ -648,6 +674,9 @@ class ClapLibraryScanner(
             summaryJob?.cancelAndJoin()
             scanJob?.cancelAndJoin()
             if (PrivacyCategory.ANALYSIS in choices) {
+                withContext(Dispatchers.IO) {
+                    SoundprintLimits.withHeavyAudio { ClapWindowCache.directory(app.cacheDir).deleteRecursively() }
+                }
                 check(preferences.edit().remove("last_scanned_track_id").remove("last_scan_at")
                     .remove("unfinished_scan_started_at").remove("failures").commit())
             }
@@ -666,7 +695,10 @@ class ClapLibraryScanner(
             scanJob
         }
         activeJob?.cancelAndJoin()
-        withContext(Dispatchers.IO) { failures.clear() }
+        withContext(Dispatchers.IO) {
+            SoundprintLimits.withHeavyAudio { ClapWindowCache.directory(app.cacheDir).deleteRecursively() }
+            failures.clear()
+        }
         preferences.edit().remove(ClapScanPriorities.KEY).remove("mood_corrections").remove("failures").remove("last_scanned_track_id").remove("last_scan_at").remove("unfinished_scan_started_at").apply()
         mutableState.value = ClapLibraryScanState()
     }

@@ -1,6 +1,8 @@
 package digital.anchorstudio.soundprint
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -127,7 +129,9 @@ internal class ClapMoodScanNotifications(context: Context) {
         SoundprintNotificationCenter.post(app, RESULT_NOTIFICATION_ID, notification)
     }
 
-    fun foregroundInfo(state: ClapLibraryScanState): ForegroundInfo {
+    fun foregroundInfo(
+        state: ClapLibraryScanState, workId: String, chargingOnly: Boolean, minutes: Long?
+    ): ForegroundInfo {
         val preparing = state.step == ClapScanStep.MODEL
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notification)
@@ -138,7 +142,19 @@ internal class ClapMoodScanNotifications(context: Context) {
                 else -> "Preparing your library"
             })
             .setContentText(state.currentTitle.ifBlank { state.stage.ifBlank { "Preparing your library" } })
-            .setSubText(state.message.ifBlank { "Analysis stays on this device" })
+            .setSubText(when {
+                minutes != null -> "About $minutes min remaining"
+                else -> state.message.ifBlank { "Analysis stays on this device" }
+            })
+            .apply {
+                if (!chargingOnly) {
+                    val intent = Intent(app, ClapChargeReceiver::class.java)
+                        .putExtra(ClapChargeReceiver.KEY, workId)
+                    addAction(0, "Only while charging", PendingIntent.getBroadcast(
+                        app, workId.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                    ))
+                }
+            }
             .setProgress(
                 100,
                 if (preparing) state.modelPercent.coerceIn(0, 100) else state.percent,
@@ -192,11 +208,13 @@ class ClapMoodScanWorker(
                 )
             )
         }
+        val resources = ClapScanResources(applicationContext, id.toString())
         val scanner = ClapLibraryScanner(
             applicationContext,
             MusicLibraryManager.getInstance(applicationContext),
             notifyOnScanResults = false
         )
+        scanner.resources = resources
         val notifications = ClapMoodScanNotifications(applicationContext)
         // Keep the progress reporter as a child of doWork: WorkManager cancellation
         // must stop progress collection immediately, not only during finally cleanup.
@@ -206,7 +224,9 @@ class ClapMoodScanWorker(
                 if (isStopped || ClapMoodScanLifecycle.isPaused(applicationContext)) return@collect
                 setProgress(ClapMoodScanWork.progressData(state))
                 if (!isStopped && state.running) {
-                    setForeground(notifications.foregroundInfo(state))
+                    setForeground(notifications.foregroundInfo(
+                        state, id.toString(), resources.chargingOnly, scanner.etaMinutes
+                    ))
                 }
             }
         }
@@ -219,6 +239,20 @@ class ClapMoodScanWorker(
             )
             scanner.awaitScanCompletion()
             val state = scanner.state.value
+            if (scanner.deferred) {
+                // Release the codec, ONNX session and foreground service while waiting.
+                // Updating the same request keeps its retry mode, tags and explicit pause semantics.
+                if (resources.chargingOnly) withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val request = androidx.work.OneTimeWorkRequestBuilder<ClapMoodScanWorker>()
+                        .setId(id).setInputData(inputData)
+                        .setConstraints(androidx.work.Constraints.Builder().setRequiresCharging(true).build())
+                        .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 30, java.util.concurrent.TimeUnit.SECONDS)
+                        .apply { this@ClapMoodScanWorker.tags.forEach { addTag(it) } }
+                        .build()
+                    androidx.work.WorkManager.getInstance(applicationContext).updateWork(request).get()
+                }
+                return Result.retry()
+            }
             val output = ClapMoodScanWork.progressData(state)
             if (state.scanStartedAt > 0L && state.stage !in setOf("Paused", "New music")) {
                 if (state.stage == "Error") notifications.failed(state.message, id.toString())

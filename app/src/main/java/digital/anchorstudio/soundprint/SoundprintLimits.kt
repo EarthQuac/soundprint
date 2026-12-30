@@ -22,6 +22,20 @@ internal object SoundprintLimits {
     const val NETWORK_SLOTS = 4
     const val REQUEST_TIMEOUT_MS = 30_000L
     const val MAX_ATTEMPTS = 3
+    // Take this before either permit. Advanced holds it for the run, CLAP for one song.
+    private val heavyAudio = Semaphore(1)
+    suspend fun <T> withHeavyAudio(block: suspend () -> T): T = heavyAudio.withPermit {
+        currentCoroutineContext().ensureActive()
+        block()
+    }
+
+    // A multi-hour Advanced scan must not keep an idle CLAP foreground
+    // service, wake lock and ONNX session alive. The worker retries later.
+    suspend fun <T> withHeavyScanWorker(block: suspend () -> T): T {
+        if (!heavyAudio.tryAcquire()) throw ClapDeferred("Waiting for the other audio scan")
+        return try { withScanWorker(block) } finally { heavyAudio.release() }
+    }
+
     private val scans = Semaphore(SCAN_WORKERS)
     private val decoders = Semaphore(DECODERS)
     private val network = Semaphore(NETWORK_SLOTS)
