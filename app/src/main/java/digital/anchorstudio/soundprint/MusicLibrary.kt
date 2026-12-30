@@ -35,6 +35,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
+private fun JSONObject.readClapEvidence(): ClapTrackEvidence? {
+    val evidence = optJSONObject("trackEvidence") ?: return null
+    return ClapTrackEvidence(
+        evidence.getDouble("meanVocals").toFloat(), evidence.getDouble("peakVocals").toFloat(),
+        evidence.getDouble("meanNorm").toFloat(), evidence.getBoolean("instrumentalMatch")
+    )
+}
+
 internal const val MAX_LIBRARY_BACKUP_BYTES = 128L * 1024L * 1024L
 private const val MAX_FOLDER_SCAN_FILES = 25_000
 private const val MAX_FOLDER_SCAN_DIRECTORIES = 10_000
@@ -1123,7 +1131,8 @@ class MusicLibraryDatabase(context: Context) :
                         sourceModifiedAt = track.modifiedAt,
                         modelVersion = profileVersion,
                         analyzedAt = root.getLong("analyzedAt"),
-                        scores = scores
+                        scores = scores,
+                        evidence = root.readClapEvidence()
                     )
                 }.getOrNull() ?: continue
                 action(track, profile)
@@ -1181,19 +1190,19 @@ class MusicLibraryDatabase(context: Context) :
             if (!cursor.moveToFirst()) null else readClapEmbedding(cursor, 0, 1)
         }
 
-    /** Read one vector per track, including the compatible legacy model if requested. */
-    fun clapEmbeddings(tracks: List<MusicTrack>, modelVersion: String, legacyVersion: String): Map<String, FloatArray> = buildMap {
+    /** Only reuse embeddings with the same model and audio coverage. */
+    fun clapEmbeddings(tracks: List<MusicTrack>, modelVersion: String): Map<String, FloatArray> = buildMap {
         tracks.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
             val requested = batch.associateBy { it.id }
             val marks = requested.keys.joinToString(",") { "?" }
             readableDatabase.rawQuery(
                 """SELECT e.track_id,e.dimension,e.embedding,e.source_size,e.source_modified_at,e.content_hash,e.mime_type
                    FROM clap_audio_embeddings e JOIN tracks t ON t.id=e.track_id
-                   WHERE e.track_id IN ($marks) AND e.model_version IN (?,?)
+                   WHERE e.track_id IN ($marks) AND e.model_version=?
                      AND e.source_size=t.size_bytes AND e.source_modified_at=t.modified_at
                      AND e.content_hash=COALESCE(t.content_hash,'') AND e.mime_type=t.mime_type
                      AND t.is_available=1 AND t.id NOT IN(SELECT track_id FROM soundprint_trash)""",
-                (requested.keys.toList() + modelVersion + legacyVersion).toTypedArray()
+                (requested.keys.toList() + modelVersion).toTypedArray()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val track = requested.getValue(cursor.getString(0))
@@ -2554,8 +2563,8 @@ class MusicLibraryRepository(context:Context) {
     fun saveTwinSenseFingerprint(fingerprint:TwinSenseFingerprint)=db.saveTwinSenseFingerprint(fingerprint)
     fun twinSenseFingerprints(tracks:List<MusicTrack>) = db.twinSenseFingerprints(tracks)
     fun cachedAnalyses(keys:List<String>) = db.analyses(keys)
-    fun clapAudioEmbeddings(tracks:List<MusicTrack>, modelVersion:String, legacyVersion:String) =
-        db.clapEmbeddings(tracks, modelVersion, legacyVersion)
+    fun clapAudioEmbeddings(tracks:List<MusicTrack>, modelVersion:String) =
+        db.clapEmbeddings(tracks, modelVersion)
     fun clapMoodProfiles(tracks:List<MusicTrack>, profileVersion:String) = db.clapMoodProfiles(tracks, profileVersion)
     fun twinSenseFingerprint(trackId:String,size:Long,modifiedAt:Long)=db.twinSenseFingerprint(trackId,size,modifiedAt)
     fun deleteTwinSenseFingerprint(trackId:String) = deleteTwinSenseFingerprints(listOf(trackId))
@@ -2570,13 +2579,17 @@ class MusicLibraryRepository(context:Context) {
         profileVersion: String,
         scores: Map<String, Float>,
         embedding: FloatArray,
-        audioModelVersion: String = profileVersion
+        audioModelVersion: String = profileVersion,
+        evidence: ClapTrackEvidence? = null
     ) {
         require(scores.values.all { it.isFinite() && it in 0f..1f }) { "CLAP2 returned invalid mood scores." }
         val contentHash=track.contentHash.orEmpty()
         val payload=JSONObject().put("trackId",track.id).put("sourceSize",track.sizeBytes)
             .put("sourceModifiedAt",track.modifiedAt).put("contentHash",contentHash).put("modelVersion",profileVersion)
             .put("analyzedAt",System.currentTimeMillis()).put("scores",JSONObject().apply { scores.forEach { (key,value) -> put(key,value.toDouble()) } })
+        if (evidence != null) payload.put("trackEvidence", JSONObject()
+            .put("meanVocals", evidence.meanVocals.toDouble()).put("peakVocals", evidence.peakVocals.toDouble())
+            .put("meanNorm", evidence.meanNorm.toDouble()).put("instrumentalMatch", evidence.instrumentalMatch))
         db.saveClapProfile(
             "clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$profileVersion",
             payload.toString(), track, audioModelVersion, embedding
@@ -2599,7 +2612,7 @@ class MusicLibraryRepository(context:Context) {
             val root=JSONObject(raw);val scores=root.getJSONObject("scores")
             ClapMoodProfile(track.id,root.getLong("sourceSize"),root.getLong("sourceModifiedAt"),
                 root.getString("modelVersion"),root.getLong("analyzedAt"),
-                scores.keys().asSequence().associateWith { scores.getDouble(it).toFloat() })
+                scores.keys().asSequence().associateWith { scores.getDouble(it).toFloat() }, root.readClapEvidence())
         }.getOrNull()
     }
     fun clearClapMoodProfile(trackId:String) {

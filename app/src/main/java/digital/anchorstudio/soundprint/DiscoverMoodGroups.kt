@@ -39,10 +39,10 @@ internal val discoverMoments = listOf(
     DiscoverMood("winding_down", "Winding down", listOf("winding_down"), "Gentle sounds to end the day.")
 )
 
-internal val discoverInstrumentalVibeIds = listOf("focus", "sleep")
+// Manual moods never establish the absence of vocals. Require a current, musical track.
+internal fun clapInstrumentalScore(profile: ClapMoodProfile?): Float? =
+    profile?.takeIf { it.modelVersion == CLAP_PROFILE_VERSION }
+        ?.evidence?.instrumentalScore()
 
-internal fun clapInstrumentalScore(profile: ClapMoodProfile?, correction: String?): Float? =
-    discoverInstrumentalVibeIds.mapNotNull { clapMoodMatchScore(profile, correction, it) }.maxOrNull()
-
-internal fun clapSoundsInstrumental(profile: ClapMoodProfile?, correction: String?): Boolean =
-    clapInstrumentalScore(profile, correction) != null
+internal fun clapSoundsInstrumental(profile: ClapMoodProfile?): Boolean =
+    clapInstrumentalScore(profile) != null

@@ -120,7 +120,6 @@ class ClapLibraryScanner(
 
     // Only the worker needs title order. Summaries keep their stable ID cursor.
     private suspend fun visitPages(retry: Boolean, queue: ClapAnalysisQueue?, visit: suspend (List<MusicTrack>, Int, Int, Int) -> Unit) {
-        val corrections = moodCorrections()
         var cursor: MusicTrack? = null
         while (true) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -129,8 +128,8 @@ class ClapLibraryScanner(
             cursor = page.last()
             val cached = library.clapMoodProfiles(page)
             val failed = failures.forTracks(page.map { it.id })
-            val unfinished = page.filterNot { it.id in corrections || it.id in cached }
-            val stale = failed.keys.filter { it in corrections || it in cached }
+            val unfinished = page.filterNot { it.id in cached }
+            val stale = failed.keys.filter { it in cached }
             failures.remove(stale)
             val requested = unfinished.filter { (it.id in failed) == retry }
             if (queue != null) requested.forEach { queue.add(it.id) }
@@ -147,7 +146,7 @@ class ClapLibraryScanner(
             plan.failed += failed
             plan.requested += requested.size
             if (queue != null && !plan.needsAudio && requested.isNotEmpty()) {
-                plan.needsAudio = library.clapAudioEmbeddings(requested).size < requested.size
+                plan.needsAudio = library.cachedClapAudio(requested).size < requested.size
             }
         }
         return plan
@@ -499,23 +498,17 @@ class ClapLibraryScanner(
                 )
                 // Take one ID at a time. No page of prefetched tracks can jump ahead
                 // of a new assignment, and the active decoder is never interrupted.
-                var correctionJson = preferences.getString("mood_corrections", null)
-                var corrections = moodCorrections()
+                // Corrections override mood matches, never audio coverage or vocal evidence.
                 while (true) {
                     ensureActive()
                     val id = queue.next(priorities.read()) ?: break
                     SoundprintLimits.withScanWorker {
                         val ids = listOf(id)
                         val track = library.activeTracksByIds(ids)[id] ?: return@withScanWorker
-                        val latest = preferences.getString("mood_corrections", null)
-                        if (latest != correctionJson) {
-                            correctionJson = latest
-                            corrections = moodCorrections()
-                        }
-                        if (id in corrections || id in library.clapMoodProfiles(listOf(track)) ||
+                        if (id in library.clapMoodProfiles(listOf(track)) ||
                             (id in failures.forTracks(ids)) != retryFailedOnly) return@withScanWorker
-                        val cachedEmbedding = library.clapAudioEmbedding(track)
-                        if (!plan.needsAudio && cachedEmbedding == null) return@withScanWorker
+                        val cachedAudio = library.cachedClapAudio(listOf(track))[id]
+                        if (!plan.needsAudio && cachedAudio == null) return@withScanWorker
                         check(SoundprintProGate.hasVerifiedProAccess()) { "Verify Pro access to continue." }
                         if (retryFailedOnly) failed = (failed - 1).coerceAtLeast(0)
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -524,12 +517,12 @@ class ClapLibraryScanner(
                             stage = "Decoding audio", message = "Analysing " + track.title
                         )
                         try {
-                            val analysis = if (cachedEmbedding != null) {
+                            val analysis = if (cachedAudio != null) {
                                 mutableState.value = mutableState.value.copy(
                                     stage = "Refreshing vibe matches",
                                     message = "Reclassifying " + track.title + " with the latest vibe descriptions"
                                 )
-                                activeEngine.classify(cachedEmbedding)
+                                activeEngine.classify(cachedAudio.first, cachedAudio.second)
                             } else {
                                 SoundprintLimits.withDecoder { activeEngine.analyse(track) {
                                     mutableState.value = mutableState.value.copy(
@@ -543,7 +536,7 @@ class ClapLibraryScanner(
                                 stage = "Saving mood profile",
                                 message = "Saving the mood profile for " + track.title
                             )
-                            library.saveClapMoodProfile(track, analysis.scores, analysis.embedding)
+                            library.saveClapMoodProfile(track, analysis.scores, analysis.embedding, analysis.evidence)
                             if (priorities.read().any { it.id == id }) priorities.remove(setOf(id))
                             if (retryFailedOnly) {
                                 failures.remove(listOf(track.id))
@@ -705,11 +698,7 @@ class ClapLibraryScanner(
         updated[trackId] = moodId
         preferences.edit().putString("mood_corrections", JSONObject(updated as Map<*, *>).toString()).apply()
         mutableState.value = mutableState.value.copy(moodRevision = mutableState.value.moodRevision + 1)
-        scope.launch {
-            priorities.remove(setOf(trackId))
-            failures.remove(listOf(trackId))
-            refreshSummary()
-        }
+        refreshSummary()
     }
 
     fun removeMoodCorrection(trackId: String) {
@@ -943,9 +932,9 @@ fun ClapDiscoverScreen(
                     songSnapshot.mapNotNull { track ->
                         val profile = profileSnapshot[track.id]
                         val correction = correctionSnapshot[track.id]
-                        if (instrumental && !clapSoundsInstrumental(profile, correction)) return@mapNotNull null
+                        if (instrumental && !clapSoundsInstrumental(profile)) return@mapNotNull null
                         val score = choice?.score(profile, correction)
-                            ?: if (choice == null) clapInstrumentalScore(profile, correction) else null
+                            ?: if (choice == null) clapInstrumentalScore(profile) else null
                         score?.let { track to it }
                     }.sortedByDescending { it.second }
                 }
@@ -1032,7 +1021,7 @@ fun ClapDiscoverScreen(
             }
         }
         if (tracks.isNotEmpty()) {
-            DiscoverScanSongs(libraryManager, scanner, scan, tracks, profiles, corrections)
+            DiscoverScanSongs(libraryManager, scanner, scan, tracks, profiles)
         }
 
         if (displayResults) {
@@ -1435,8 +1424,7 @@ private fun DiscoverScanSongs(
     scanner: ClapLibraryScanner,
     scan: ClapLibraryScanState,
     tracks: List<MusicTrack>,
-    profiles: Map<String, ClapMoodProfile>,
-    corrections: Map<String, String>
+    profiles: Map<String, ClapMoodProfile>
 ) {
     var scanSongsExpanded by remember { mutableStateOf(!scan.ready) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -1458,18 +1446,17 @@ private fun DiscoverScanSongs(
     val order = if (phrase.isEmpty()) assignments else emptyList()
     val includeCompleted = searchOpen || scan.ready
     val knownProfiles = if (!includeCompleted) profiles else emptyMap()
-    LaunchedEffect(tracks, phrase, order, knownProfiles, corrections, includeCompleted, scanSongsExpanded) {
+    LaunchedEffect(tracks, phrase, order, knownProfiles, includeCompleted, scanSongsExpanded) {
         if (!scanSongsExpanded) return@LaunchedEffect
         searching = phrase.isNotEmpty()
         if (searching) delay(150)
         val snapshot = tracks
-        val corrected = corrections
         queueSongs = withContext(Dispatchers.IO) {
             when {
                 phrase.isNotEmpty() -> libraryManager.allSongs(phrase)
                 includeCompleted -> orderClapTracks(snapshot, order) { it.id }
                 else -> {
-                    val waiting = snapshot.filterNot { it.id in knownProfiles || it.id in corrected }
+                    val waiting = snapshot.filterNot { it.id in knownProfiles }
                     orderClapTracks(waiting, order) { it.id }
                 }
             }
@@ -1541,7 +1528,7 @@ private fun DiscoverScanSongs(
                 LaunchedEffect(phrase, searchOpen) { listState.scrollToItem(0) }
                 // Read only the viewport, even when the library contains thousands of tracks.
                 var status by remember { mutableStateOf(emptyMap<String, String?>()) }
-                LaunchedEffect(songs, scan.lastCompletedTrackId, scan.running, corrections) {
+                LaunchedEffect(songs, scan.lastCompletedTrackId, scan.running) {
                     snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
                         .collectLatest { indices ->
                             val visible = indices.mapNotNull { songs.getOrNull(it) }
@@ -1554,7 +1541,7 @@ private fun DiscoverScanSongs(
                 }
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 216.dp).containVerticalScroll(), state = listState) {
                     items(songs, key = { it.id }) { track ->
-                        val isComplete = status[track.id] == "" || track.id in profiles || track.id in corrections
+                        val isComplete = status[track.id] == "" || track.id in profiles
                         val isCurrent = scan.currentTrackId == track.id
                         val failure = status[track.id]?.takeIf { !isCurrent && !isComplete && it.isNotEmpty() }
                         Row(

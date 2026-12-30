@@ -61,7 +61,6 @@ private data class PlayerMoodChoice(
 private data class PlayerMoodSnapshot(
     val tracks: List<MusicTrack>,
     val profiledTrackIds: Set<String>,
-    val corrections: Map<String, String>,
     val recommendations: List<Pair<MusicTrack, Float>>
 )
 
@@ -106,7 +105,6 @@ fun SoundprintNowPlayingMoodSection(
     var selectedMoodCategory by remember { mutableStateOf("Main Mood") }
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var profiledTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var corrections by remember { mutableStateOf(emptyMap<String, String>()) }
     var recommendations by remember { mutableStateOf(emptyList<Pair<MusicTrack, Float>>()) }
     var loadedMoodId by remember { mutableStateOf<String?>(null) }
     var requestScan by remember { mutableStateOf(false) }
@@ -117,7 +115,6 @@ fun SoundprintNowPlayingMoodSection(
     // Saved matches need no ONNX session. The shared worker prepares it only for new audio.
     LaunchedEffect(scanner) {
         scanner.refreshSummary()
-        corrections = scanner.moodCorrections()
     }
 
     // Stream saved profiles from SQLite and retain only matching tracks, not a second
@@ -164,7 +161,6 @@ fun SoundprintNowPlayingMoodSection(
                 PlayerMoodSnapshot(
                     tracks = songs,
                     profiledTrackIds = savedProfileIds,
-                    corrections = savedCorrections,
                     recommendations = topMatches.toList()
                         .sortedWith(compareByDescending<Pair<MusicTrack, Float>> { it.second }
                             .thenBy { it.first.title }.thenBy { it.first.artist })
@@ -172,7 +168,6 @@ fun SoundprintNowPlayingMoodSection(
             }
             tracks = snapshot.tracks
             profiledTrackIds = snapshot.profiledTrackIds
-            corrections = snapshot.corrections
             recommendations = snapshot.recommendations
             loadedMoodId = selectedMoodId
             if (scan.running) delay(1400L)
@@ -435,7 +430,7 @@ fun SoundprintNowPlayingMoodSection(
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                             tracks.forEach { song ->
                                 val failure = scan.failureMessages[song.id]
-                                val isComplete = song.id in profiledTrackIds || corrections.containsKey(song.id)
+                                val isComplete = song.id in profiledTrackIds
                                 val isCurrent = scan.currentTrackId == song.id
                                 val markColor = when {
                                     failure != null -> Color(0xFFD97968)

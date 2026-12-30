@@ -1,6 +1,9 @@
 package digital.anchorstudio.soundprint
 
 import android.content.Context
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -495,6 +498,62 @@ class MusicLibraryDatabaseTest {
         database.close()
     }
 
+
+    @Test fun fullSongUpgradeRequeuesCenterClipsEvenWithCorrectionsAndKeepsVocalEvidence() {
+        val db = MusicLibraryDatabase.getInstance(context)
+        val manager = MusicLibraryManager(context)
+        val repo = MusicLibraryRepository.getInstance(context)
+        val item = track("content://music/upgrade")
+        val legacy = track("content://music/v7")
+        val rows = listOf(item, legacy)
+        rows.forEach { db.upsert(it) }
+        val vector = floatArrayOf(.6f, .8f)
+        repo.saveClapMoodProfile(item, "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-center20-v10",
+            mapOf("focus" to .88f), vector, "clap2-small-audioxl-s1b-int8-dynamic30-v3")
+        db.saveClapEmbedding(legacy, "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-center20-v7", vector)
+        assertTrue(manager.clapMoodProfiles(rows).isEmpty())
+        assertTrue(manager.clapAudioEmbeddings(rows).isEmpty())
+        assertTrue(manager.clapAudioEmbeddingTrackIds().isEmpty())
+        assertNull(manager.clapAudioEmbedding(legacy))
+        assertTrue(manager.cachedClapAudio(rows).isEmpty())
+
+        val prefs = context.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
+        val corrections = org.json.JSONObject().put(item.id, "party").toString()
+        prefs.edit().clear().putString("mood_corrections", corrections).commit()
+        val failures = ClapScanFailures(db)
+        failures.record(legacy.id, "center was silent")
+        ClapLibraryScanner(context, manager, false).use { scanner ->
+            scanner.refreshSummary()
+            val state = runBlocking { withTimeout(10_000) { scanner.state.first { it.total == 2 } } }
+            assertEquals(2, state.pending)
+            assertEquals(0, state.completed)
+            assertEquals(0, state.failed)
+
+            val vocals = ClapTrackEvidence(-.03f, .04f, .95f, true)
+            manager.saveClapMoodProfile(item, mapOf("focus" to .88f), vector, vocals)
+            val profile = manager.clapMoodProfiles(rows).getValue(item.id)
+            assertEquals(vocals, profile.evidence)
+            assertEquals(profile, manager.clapMoodProfile(item))
+            assertEquals(vocals, manager.cachedClapAudio(rows).getValue(item.id).second)
+            assertFalse(clapSoundsInstrumental(profile))
+            assertEquals(corrections, prefs.getString("mood_corrections", null))
+            val correction = scanner.moodCorrections()[item.id]
+            assertEquals(1f, clapMoodMatchScore(profile, correction, "party")!!)
+            assertNull(clapMoodMatchScore(profile, correction, "focus"))
+            assertFalse("instrumental" in manager.clapAudioRuleProfiles(rows).getValue(item.id).moodLabels)
+
+            failures.record(legacy.id, "new failure")
+            scanner.refreshSummary()
+            val updated = runBlocking { withTimeout(10_000) { scanner.state.first { it.completed == 1 } } }
+            assertEquals(1, updated.failed)
+            assertEquals(0, updated.pending)
+            manager.saveClapMoodProfile(item, mapOf("hype" to .8f), vector, ClapTrackEvidence(-.04f, -.01f, .98f, true))
+            assertTrue("instrumental" in manager.clapAudioRuleProfiles(rows).getValue(item.id).moodLabels)
+            assertTrue(manager.cachedClapAudio(listOf(item.copy(modifiedAt = 101))).isEmpty())
+        }
+        prefs.edit().clear().commit()
+        db.close()
+    }
 
     @Test fun clapAudioEmbeddingsPersistAndCanBeEnumerated() {
         val db = MusicLibraryDatabase(context)

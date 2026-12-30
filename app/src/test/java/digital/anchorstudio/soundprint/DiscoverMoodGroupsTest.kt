@@ -38,8 +38,10 @@ class DiscoverMoodGroupsTest {
         assertEquals(choices.size, choices.map { it.id }.toSet().size)
     }
 
-    @Test fun instrumentalPreferenceUsesOnlyCuratedLowVocalChoices() {
-        assertTrue(realVibeIds.containsAll(discoverInstrumentalVibeIds))
-        assertEquals(setOf("focus", "sleep"), discoverInstrumentalVibeIds.toSet())
+    @Test fun focusAndSleepNeverSubstituteForVocalAnalysis() {
+        val profile = ClapMoodProfile("track", 1, 2, CLAP_PROFILE_VERSION, 3,
+            mapOf("focus" to .9f, "sleep" to .8f))
+        assertTrue(!clapSoundsInstrumental(profile))
+        assertTrue(!clapSoundsInstrumental(null))
     }
 }

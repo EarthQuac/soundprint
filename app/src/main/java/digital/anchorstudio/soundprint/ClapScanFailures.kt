@@ -1,32 +1,15 @@
 package digital.anchorstudio.soundprint
 
 import android.content.SharedPreferences
-import android.util.JsonReader
-import java.io.StringReader
 
 /** A retry marker survives eviction of its diagnostic. All paths run off the UI thread. */
 internal class ClapScanFailures(private val db: MusicLibraryDatabase) {
     fun migrate(prefs: SharedPreferences) = synchronized(migrationLock) {
-        val legacy = prefs.getString("failures", null) ?: return@synchronized
-        val sql = db.writableDatabase
-        sql.beginTransaction()
-        try {
-            JsonReader(StringReader(legacy)).use { reader ->
-                reader.beginObject()
-                while (reader.hasNext()) {
-                    val id = reader.nextName()
-                    val detail = reader.nextString()
-                    sql.execSQL("INSERT OR IGNORE INTO clap_scan_failures(track_id,message) SELECT id,? FROM tracks WHERE id=?",
-                        arrayOf(detail.take(512), id))
-                }
-                reader.endObject()
-            }
-            trim()
-            sql.setTransactionSuccessful()
-        } finally {
-            sql.endTransaction()
-        }
-        check(prefs.edit().remove("failures").commit()) { "Could not finish importing scan failures." }
+        // A failed center clip (e.g. a silent bridge) says nothing about the whole song.
+        // Retry old failures once. Keep any subsequent failures for explicit retry.
+        if (prefs.getString("failure_audio_version", null) == CLAP_MODEL_VERSION) return@synchronized
+        clear()
+        check(prefs.edit().remove("failures").putString("failure_audio_version", CLAP_MODEL_VERSION).commit())
     }
 
     fun forTracks(ids: List<String>): Map<String, String> {

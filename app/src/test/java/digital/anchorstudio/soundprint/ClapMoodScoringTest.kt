@@ -79,22 +79,18 @@ class ClapMoodScoringTest {
         assertEquals(null, profile.similarity(SoundprintMood.FEEL_GOOD))
     }
 
-    @Test fun instrumentalFilterUsesOnlyTheCuratedFocusDescription() {
+    @Test fun moodAndCorrectionCannotClaimAnInstrumentalWithoutVocalEvidence() {
         val profile = ClapMoodProfile("track", 1L, 2L, CLAP_PROFILE_VERSION, 3L,
-            mapOf("focus" to 0.80f, "work_out" to 0.95f))
-        assertEquals(0.60f, clapMoodMatchScore(profile, null, "instrumental")!!, 0.00001f)
-    }
-
-    @Test fun legacyMoodRequiresAtLeastOneCredibleMappedCuratedChoice() {
-        val profile = ClapMoodProfile("track", 1L, 2L, CLAP_PROFILE_VERSION, 3L,
-            mapOf("focus" to 0.58f, "work_out" to 0.95f))
+            mapOf("focus" to 0.80f, "sleep" to 0.90f))
         assertEquals(null, clapMoodMatchScore(profile, null, "instrumental"))
+        assertEquals(null, clapMoodMatchScore(profile, "focus", "instrumental"))
+        assertEquals(null, clapMoodMatchScore(null, "studying", "instrumental"))
     }
 
     @Test fun manualCorrectionsOverrideExactAndLegacyMoodMatching() {
         val profile = ClapMoodProfile("track", 1L, 2L, CLAP_PROFILE_VERSION, 3L,
             mapOf("work_out" to 0.95f))
-        assertEquals(1f, clapMoodMatchScore(profile, "focus", "instrumental")!!)
+        assertEquals(1f, clapMoodMatchScore(profile, "focus", "focus")!!)
         assertEquals(null, clapMoodMatchScore(profile, "focus", "workout"))
         assertEquals(1f, clapMoodMatchScore(profile, "work_out", "work_out")!!)
     }

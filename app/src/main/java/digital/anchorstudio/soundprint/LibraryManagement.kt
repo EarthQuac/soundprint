@@ -26,21 +26,19 @@ data class LibraryArtist(val name:String,val tracks:List<MusicTrack>,val albums:
 data class LibraryCategory(val name:String,val tracks:List<MusicTrack>)
 data class AudioRuleProfile(val energy:Double?=null,val tempo:Double?=null,val moodLabel:String?=null,val hasLyrics:Boolean?=null,val moodLabels:Set<String> = emptySet(),val moodIds:Set<String> = emptySet())
  
-private const val CLAP_LEGACY_AUDIO_EMBEDDING_VERSION = "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-center20-v7"
-
 private val CLAP_LEGACY_MOOD_LABELS = mapOf(
     "work_out" to setOf("workout", "upbeat"),
     "feel_good" to setOf("happy", "upbeat"),
     "energize" to setOf("party", "upbeat"),
     "wind_down" to setOf("chill", "peaceful"),
-    "focus" to setOf("focus", "instrumental"),
+    "focus" to setOf("focus"),
     "sleep" to setOf("sleep", "peaceful"),
     "morning_run" to setOf("workout", "upbeat"),
     "after_work" to setOf("chill", "peaceful"),
     "rainy_night_drive" to setOf("late-night", "driving"),
     "night_walking" to setOf("late-night", "driving"),
     "road_trip" to setOf("driving", "upbeat"),
-    "studying" to setOf("focus", "instrumental"),
+    "studying" to setOf("focus"),
     "winding_down" to setOf("chill", "peaceful"),
     "sad_melancholy" to setOf("sad", "melancholy"),
     "workout" to setOf("workout"),
@@ -93,6 +91,7 @@ internal fun clapMoodMatchScore(
     correction: String?,
     selectedMoodId: String
 ): Float? {
+    if (selectedMoodId == "instrumental") return clapInstrumentalScore(profile)
     if (correction != null) {
         return when {
             correction == selectedMoodId -> 1f
@@ -879,22 +878,33 @@ class MusicLibraryManager(context:Context) {
     private val clapProfileRevisionState = MutableStateFlow(0)
     internal val clapProfileRevision = clapProfileRevisionState.asStateFlow()
 
-    fun saveClapMoodProfile(track:MusicTrack,scores:Map<String,Float>,embedding:FloatArray) {
-        repository.saveClapMoodProfile(track,CLAP_PROFILE_VERSION,scores,embedding,CLAP_MODEL_VERSION)
+    fun saveClapMoodProfile(track:MusicTrack,scores:Map<String,Float>,embedding:FloatArray, evidence:ClapTrackEvidence? = null) {
+        repository.saveClapMoodProfile(track,CLAP_PROFILE_VERSION,scores,embedding,CLAP_MODEL_VERSION,evidence)
         clapProfileRevisionState.update { it + 1 }
     }
     fun clapMoodProfile(track:MusicTrack):ClapMoodProfile? =
         repository.clapMoodProfile(track,CLAP_PROFILE_VERSION)
     fun clapAudioEmbedding(track:MusicTrack):FloatArray? =
         repository.clapAudioEmbedding(track,CLAP_MODEL_VERSION)
-            ?: repository.clapAudioEmbedding(track,CLAP_LEGACY_AUDIO_EMBEDDING_VERSION)
     fun clapAudioEmbeddings(tracks:List<MusicTrack>):Map<String,FloatArray> =
-        repository.clapAudioEmbeddings(tracks,CLAP_MODEL_VERSION,CLAP_LEGACY_AUDIO_EMBEDDING_VERSION)
+        repository.clapAudioEmbeddings(tracks,CLAP_MODEL_VERSION)
+    // A pooled vector cannot reconstruct the strongest vocal contrast. Reclassification
+    // requires both pieces from a source-matched full-song scan.
+    internal fun cachedClapAudio(tracks: List<MusicTrack>): Map<String, Pair<FloatArray, ClapTrackEvidence>> {
+        val vectors = clapAudioEmbeddings(tracks)
+        if (vectors.isEmpty()) return emptyMap()
+        val profiles = repository.clapMoodProfiles(tracks, CLAP_FULL_SONG_PROFILE)
+        return buildMap {
+            for ((id, vector) in vectors) {
+                val evidence = profiles[id]?.evidence ?: continue
+                put(id, vector to evidence)
+            }
+        }
+    }
     fun clapAudioEmbeddings():Map<String,FloatArray> =
         repository.clapAudioEmbeddings(CLAP_MODEL_VERSION)
     fun clapAudioEmbeddingTrackIds():Set<String> =
-        repository.clapAudioEmbeddingTrackIds(CLAP_MODEL_VERSION) +
-            repository.clapAudioEmbeddingTrackIds(CLAP_LEGACY_AUDIO_EMBEDDING_VERSION)
+        repository.clapAudioEmbeddingTrackIds(CLAP_MODEL_VERSION)
     fun forEachClapAudioEmbedding(action:(MusicTrack,FloatArray)->Unit):Int =
         repository.forEachClapAudioEmbedding(CLAP_MODEL_VERSION,action)
     fun forEachClapMoodProfile(action:(MusicTrack,ClapMoodProfile)->Unit):Int =
@@ -925,7 +935,8 @@ class MusicLibraryManager(context:Context) {
             } else null
             val labels = scored.flatMap { (vibeId, _, _) ->
                 CLAP_LEGACY_MOOD_LABELS[vibeId].orEmpty()
-            }.toSet()
+            }.toMutableSet()
+            if (clapSoundsInstrumental(profile)) labels += "instrumental"
             val moodIds = scored.map { it.first }.toSet()
             val primaryVibe = scored.maxByOrNull { it.second }?.first
             val primaryLabel = primaryVibe?.let { CLAP_LEGACY_MOOD_LABELS[it]?.firstOrNull() ?: it }
@@ -943,7 +954,8 @@ class MusicLibraryManager(context:Context) {
             result[trackId] = AudioRuleProfile(
                 energy = energy?.times(100.0),
                 moodLabel = labels.firstOrNull() ?: moodId,
-                moodLabels = labels,
+                moodLabels = if (result[trackId]?.moodLabels?.contains("instrumental") == true)
+                    labels + "instrumental" else labels,
                 moodIds = setOf(moodId)
             )
         }

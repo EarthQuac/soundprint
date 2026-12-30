@@ -9,8 +9,10 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
 
-const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v3"
-const val CLAP_PROFILE_VERSION = "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-center20-v10"
+const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v3-full20"
+// Prompt-only revisions can still read the per-window vocal evidence from this profile.
+internal const val CLAP_FULL_SONG_PROFILE = "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-full20-v11"
+const val CLAP_PROFILE_VERSION = CLAP_FULL_SONG_PROFILE
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
 private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 
@@ -40,7 +42,8 @@ data class ClapMoodProfile(
     val sourceModifiedAt: Long,
     val modelVersion: String,
     val analyzedAt: Long,
-    val scores: Map<String, Float>
+    val scores: Map<String, Float>,
+    val evidence: ClapTrackEvidence? = null
 ) {
     val primaryMood: SoundprintMood?
         get() = scores.maxByOrNull { it.value }?.key?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id } }

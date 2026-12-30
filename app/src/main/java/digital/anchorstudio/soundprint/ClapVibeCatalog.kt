@@ -81,14 +81,19 @@ class ClapVibeCatalog(context: Context) {
         }
     }
 
-    internal fun dimensionsOf(audio: FloatArray): ClapDimensions {
-        fun contrast(name: String): Float {
-            val (high, low) = dimensions.getValue(name)
-            return requireNotNull(ClapVibeMath.cosineSimilarity(audio, high)) -
-                requireNotNull(ClapVibeMath.cosineSimilarity(audio, low))
-        }
-        return ClapDimensions(contrast("energy"), contrast("valence"), contrast("vocals"))
+    private fun contrast(audio: FloatArray, name: String): Float {
+        val (high, low) = dimensions.getValue(name)
+        return requireNotNull(ClapVibeMath.cosineSimilarity(audio, high)) -
+            requireNotNull(ClapVibeMath.cosineSimilarity(audio, low))
     }
+
+    internal fun vocalContrast(audio: FloatArray) = contrast(audio, "vocals")
+
+    internal fun instrumentalSimilarity(audio: FloatArray) =
+        requireNotNull(ClapVibeMath.cosineSimilarity(audio, dimensions.getValue("vocals").second))
+
+    internal fun dimensionsOf(audio: FloatArray) =
+        ClapDimensions(contrast(audio, "energy"), contrast(audio, "valence"), vocalContrast(audio))
 
     fun vibe(id: String): ClapVibeDefinition =
         byId[id] ?: throw IllegalArgumentException("Unknown Soundprint vibe: $id")
