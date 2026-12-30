@@ -551,6 +551,40 @@ function responseHeaders(contentType = "text/html; charset=utf-8", supabaseUrl =
   });
 }
 
+function homePage(nonce) {
+  const logo = htmlTemplate.match(/data:image\/png;base64,[a-zA-Z0-9+/=]+/)?.[0];
+  const wave = Array.from({length: 80}, (_, i) => {
+    const height = 6 + Math.round(90 * Math.sin(i * Math.PI / 80) *
+      Math.abs(Math.cos(i / 8) * .6 + Math.sin(i * 1.4) * .4));
+    return '<i style="height:' + height + '%"></i>';
+  }).join("");
+  return `<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SoundPrint — Offline music player for Android</title>
+<script nonce="${nonce}">if (/(?:^|&)(access_token|error|type=recovery)(?:=|&|$)/.test(location.hash.slice(1))) location.replace("/reset-password"+location.search+location.hash)</script>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:0 6%;background:radial-gradient(ellipse at 80% 25%,#281e42,transparent 55%),#090a0d;color:#faf8ff;font:16px/1.55 system-ui,sans-serif}
+header,footer,nav,.brand{display:flex;align-items:center;gap:18px;flex-wrap:wrap}header,footer{justify-content:space-between;padding:25px 0;font-size:14px}
+.brand{font-weight:700;font-size:21px;gap:10px}img{border-radius:10px}a{color:#d9c8ff;text-underline-offset:4px}
+h1{font-size:clamp(52px,9vw,100px);line-height:1;letter-spacing:-.065em;margin:18px 0 24px}span,small{color:#c7aaff}small{letter-spacing:.18em;font-weight:650}
+p{color:#c4c0ce;max-width:580px;margin:0}article{padding-top:6vh}article p{font-size:19px}
+.wave{height:145px;display:flex;align-items:center;gap:.55%;background:linear-gradient(110deg,#77dedc,#a390ff,#f6a4db);background-clip:text}
+i{width:.7%;border-radius:8px;background:linear-gradient(#81e1eb,#b99aff,#f098d1)}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:24px;padding:26px 0;border-block:1px solid #ffffff24}
+h2{font-size:18px;margin:0 0 7px}aside{margin:32px 0}footer{border-top:1px solid #ffffff24}
+</style></head><body>
+<header><div class="brand">${logo ? '<img width="40" height="40" alt="" src="'+logo+'">' : ""}SoundPrint</div><a href="mailto:soundprint.support@gmail.com">Contact support</a></header>
+<main><article><small>ANDROID MUSIC PLAYER</small><h1>Your music.<br><span>Your world.</span></h1>
+<p>Play the music stored on your phone, even when you’re offline. Start listening for free without creating an account.</p></article>
+<div class="wave" aria-hidden="true">${wave}</div>
+<section><div><h2>Explore your library</h2><p>Browse songs, albums and artists. Build playlists from your own collection.</p></div>
+<div><h2>Rediscover old favourites</h2><p>Find tracks by mood or revisit your listening history.</p></div>
+<div><h2>Watch the music move</h2><p>With Aura Mode in Pro, switch between music visualisations while you listen.</p></div></section>
+<aside><h2>Signing in with Google</h2><p>Google sign-in is optional. SoundPrint uses your Google account identity and email to sign you in and connect your SoundPrint account to features like Pro access and purchase restoration.</p></aside></main>
+<footer><nav><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a><a href="/policies">All policies</a></nav><a href="/reset-password">Reset password</a></footer>
+</body></html>`;
+}
+
 function redirect(location) {
   return new Response(null, {
     status: 302,
@@ -563,13 +597,33 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/") {
-      return redirect(new URL("/reset-password" + url.search, url).toString());
+      if (["code", "token", "token_hash", "error", "type", "access_token"].some(k => url.searchParams.has(k))) {
+        return redirect(new URL("/reset-password" + url.search, url).toString());
+      }
+      if (!["GET", "HEAD"].includes(request.method)) {
+        return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+      }
+      const nonce = crypto.randomUUID().replaceAll("-", "");
+      const headers = responseHeaders();
+      headers.set("Content-Security-Policy", headers.get("Content-Security-Policy")
+        .replace("script-src 'none'", "script-src 'nonce-" + nonce + "'"));
+      return new Response(request.method === "HEAD" ? null : homePage(nonce), { headers });
     }
     if (url.pathname === "/auth" || url.pathname === "/auth/") {
       return redirect("soundprint://auth");
     }
     if (url.pathname === "/reset-password/") {
-      return redirect(new URL("/reset-password" + url.search, url).toString());
+      if (["code", "token", "token_hash", "error", "type", "access_token"].some(k => url.searchParams.has(k))) {
+        return redirect(new URL("/reset-password" + url.search, url).toString());
+      }
+      if (!["GET", "HEAD"].includes(request.method)) {
+        return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+      }
+      const nonce = crypto.randomUUID().replaceAll("-", "");
+      const headers = responseHeaders();
+      headers.set("Content-Security-Policy", headers.get("Content-Security-Policy")
+        .replace("script-src 'none'", "script-src 'nonce-" + nonce + "'"));
+      return new Response(request.method === "HEAD" ? null : homePage(nonce), { headers });
     }
     if (url.pathname === "/policies/") {
       return redirect(new URL("/policies" + url.search, url).toString());

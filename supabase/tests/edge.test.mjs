@@ -375,3 +375,17 @@ test("recovery scripts are served inline with a fresh nonce and Supabase-only co
   env.SUPABASE_PUBLISHABLE_KEY = "sb_secret_invalid";
   assert.equal((await fetchPage()).status, 503);
 });
+
+test("public homepage keeps recovery callbacks and policy links", async () => {
+  const get = (path, method = "GET") => worker.fetch(new Request("https://soundprint.anchorstuds.com/" + path, { method }), {});
+  const page = await get("");
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /Your music/);
+  assert.match(html, /href="\/privacy"/);
+  assert.match(html, /href="\/terms"/);
+  assert.ok(page.headers.get("content-security-policy").includes("nonce-" + html.match(/nonce="([^"]+)"/)[1]));
+  assert.equal((await get("?code=sample")).headers.get("location"), "https://soundprint.anchorstuds.com/reset-password?code=sample");
+  assert.equal((await get("", "HEAD")).body, null);
+  assert.equal((await get("", "POST")).status, 405);
+});
