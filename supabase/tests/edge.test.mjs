@@ -386,6 +386,7 @@ test("public homepage keeps recovery callbacks and policy links", async () => {
   assert.match(html, /href="\/terms"/);
   assert.ok(page.headers.get("content-security-policy").includes("nonce-" + html.match(/nonce="([^"]+)"/)[1]));
   assert.equal((await get("?code=sample")).headers.get("location"), "https://soundprint.anchorstuds.com/reset-password?code=sample");
+  assert.equal((await get("reset-password/")).headers.get("location"), "https://soundprint.anchorstuds.com/reset-password");
   assert.equal((await get("", "HEAD")).body, null);
   assert.equal((await get("", "POST")).status, 405);
 });

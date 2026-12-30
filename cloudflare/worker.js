@@ -613,17 +613,7 @@ export default {
       return redirect("soundprint://auth");
     }
     if (url.pathname === "/reset-password/") {
-      if (["code", "token", "token_hash", "error", "type", "access_token"].some(k => url.searchParams.has(k))) {
-        return redirect(new URL("/reset-password" + url.search, url).toString());
-      }
-      if (!["GET", "HEAD"].includes(request.method)) {
-        return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-      }
-      const nonce = crypto.randomUUID().replaceAll("-", "");
-      const headers = responseHeaders();
-      headers.set("Content-Security-Policy", headers.get("Content-Security-Policy")
-        .replace("script-src 'none'", "script-src 'nonce-" + nonce + "'"));
-      return new Response(request.method === "HEAD" ? null : homePage(nonce), { headers });
+      return redirect(new URL("/reset-password" + url.search, url).toString());
     }
     if (url.pathname === "/policies/") {
       return redirect(new URL("/policies" + url.search, url).toString());
