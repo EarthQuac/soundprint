@@ -39,6 +39,9 @@ object SoundprintMusicImportQueue {
     internal const val UNIQUE_WORK = "soundprint_music_import_queue"
     private const val INPUT_REQUEST_ID = "request_id"
 
+    fun enqueueDevice(context: Context, useCustomArtwork: Boolean): UUID =
+        enqueue(context, "device", emptyList(), useCustomArtwork)
+
     fun enqueueFolder(context: Context, treeUri: Uri, useCustomArtwork: Boolean = false): UUID =
         enqueue(context, "folder", listOf(treeUri), useCustomArtwork)
 
@@ -134,7 +137,10 @@ object SoundprintMusicImportQueue {
                 .setInputData(workDataOf(INPUT_REQUEST_ID to id.toString()))
                 .addTag(UNIQUE_WORK)
                 .addTag("import_time:" + System.currentTimeMillis())
-                .apply { if (type == "url") addTag(LINK_TAG) }
+                .apply {
+                    if (type == "url") addTag(LINK_TAG)
+                    if (type == "device") addTag(DEVICE_TAG)
+                }
                 .build()
             temporary.outputStream().use {
                 it.write(payload.toString().toByteArray(Charsets.UTF_8))
@@ -161,6 +167,7 @@ object SoundprintMusicImportQueue {
 
     internal const val NOTIFICATION_ID = 4107
     internal const val INPUT_ID = INPUT_REQUEST_ID
+    internal const val DEVICE_TAG = "soundprint_device_import"
     internal const val LINK_TAG = "soundprint_link_import"
     internal const val PROGRESS_STAGE = "progress_stage"
     internal const val PROGRESS_TITLE = "progress_title"
@@ -249,11 +256,12 @@ class SoundprintMusicImportWorker(
                 for (index in 0 until urisJson.length()) add(Uri.parse(urisJson.getString(index)))
             }
             val sourceUrl = payload.optString("sourceUrl").takeIf { it.isNotBlank() && it != "null" }
-            require(uris.isNotEmpty() || (type == "url" && sourceUrl != null)) { "The import request contains no files." }
+            require(type == "device" || uris.isNotEmpty() || (type == "url" && sourceUrl != null)) { "The import request contains no files." }
 
             setForeground(notifications.foregroundInfo(
                 when (type) {
                     "url" -> "Connecting to audio link"
+                    "device" -> "Finding music on device"
                     "folder" -> "Scanning selected folder"
                     else -> "Preparing selected audio"
                 },
@@ -263,7 +271,7 @@ class SoundprintMusicImportWorker(
             ))
 
             setProgress(workDataOf(
-                SoundprintMusicImportQueue.PROGRESS_STAGE to "Preparing",
+                SoundprintMusicImportQueue.PROGRESS_STAGE to if (type == "device") "Scanning device" else "Preparing",
                 SoundprintMusicImportQueue.PROGRESS_TITLE to if (type == "url") "Connecting to audio link" else "Getting your music ready",
                 SoundprintMusicImportQueue.PROGRESS_TOTAL to 0,
                 SoundprintMusicImportQueue.PROGRESS_VISITED to 0,
@@ -290,6 +298,7 @@ class SoundprintMusicImportWorker(
             val cutoffSeconds = payload.importCutoffSeconds()
             var linkTitle: String? = null
             val result = when (type) {
+                "device" -> repository.importDeviceAndSavedMusic(cutoffSeconds, useCustomArtwork, publishProgress)
                 "folder" -> repository.importTree(uris.single(), useCustomArtwork, cutoffSeconds, publishProgress)
                 "files" -> repository.importQueuedFiles(uris, useCustomArtwork, checkpointDir, cutoffSeconds, publishProgress)
                 "url" -> {
@@ -362,6 +371,7 @@ class SoundprintMusicImportWorker(
                 val reason = when {
                     SoundprintMusicImportQueue.LINK_TAG in tags -> linkFailure(error,
                         link?.failure ?: "Could not start the link import. Reopen SoundPrint and try again.")
+                    error is SecurityException && SoundprintMusicImportQueue.DEVICE_TAG in tags -> "Allow music access and scan the device again."
                     error is SecurityException -> "Music access was lost. Select the file or folder again."
                     transient -> "Download interrupted. Check your connection and try again."
                     else -> "Music import failed. Check the selected audio, archive limits and available space."

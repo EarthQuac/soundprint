@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import android.content.Context
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -102,6 +103,25 @@ class ArtworkAssignmentDatabaseTest {
             db.updateTrack(edited)
             assertFalse(db.hideGeneratedArtwork(edited))
             assertEquals(edited.artworkUri, db.findById(prior.id)?.artworkUri)
+        } finally { db.close() }
+    }
+
+    @Test fun bulkProgressCountsAvailableTracksSeparatelyFromChangedCovers() = runBlocking {
+        val db = MusicLibraryDatabase.getInstance(context)
+        try {
+            db.upsert(track("manual", "/data/manual.jpg"))
+            db.upsert(track("unavailable").copy(isAvailable = false))
+            db.upsertImportedTrack(track("automatic"), catalogue = catalogue) { true }
+            db.upsert(track("no-cover"))
+            val events = mutableListOf<LibraryScanProgress>()
+            val changed = MusicLibraryRepository(context).setCustomArtworkEnabled(false,
+                onProgress = { events.add(it) })
+            assertEquals(1, changed)
+            assertEquals(0, events.first().visited)
+            assertTrue(events.all { it.total == 3 })
+            assertEquals(3, events.last().visited)
+            assertEquals(1, events.last().updated)
+            assertEquals("/data/manual.jpg", db.findById("manual")?.artworkUri)
         } finally { db.close() }
     }
 

@@ -606,6 +606,10 @@ class MusicLibraryDatabase(context: Context) :
             } }
     }
 
+    internal fun savedFileCount(): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM library_file_sources", null
+    ).use { it.moveToFirst(); it.getInt(0) }
+
     internal fun scanSourcePage(files: Boolean, afterUri: String): List<MusicLibrarySource> {
         val table = if (files) "library_file_sources" else "library_sources"
         return readableDatabase.rawQuery(
@@ -1924,6 +1928,7 @@ class MusicLibraryRepository(context:Context) {
 
     suspend fun rescanSavedFolders(
         cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
+        useCustomArtwork: Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val total=MutableScanResult()
@@ -1936,7 +1941,7 @@ class MusicLibraryRepository(context:Context) {
                     db.markSourceMissing(source.uri);total.unavailable++
                     val message="Folder is unavailable or its permission was revoked."
                     total.errors+=LibraryScanError(source.uri,message);db.recordScanError(source.uri,null,message)
-                } else total.add(scanRoot(root,source.uri,onProgress,cutoffSeconds=cutoffSeconds))
+                } else total.add(scanRoot(root,source.uri,onProgress,useCustomArtwork,cutoffSeconds))
             } catch(cancel:CancellationException) { throw cancel }
             catch(error:Exception) {
                 val message=error.message ?: "Folder scan failed."
@@ -1948,9 +1953,12 @@ class MusicLibraryRepository(context:Context) {
 
     suspend fun rescanSavedFiles(
         cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
+        useCustomArtwork: Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val errors=MusicScanErrors();var visited=0;var imported=0;var updated=0;var unavailable=0;var skipped=0
+        val total = db.savedFileCount()
+        if (total > 0) onProgress(LibraryScanProgress("Saved files", 0, 0, 0, 0, total, stage = "Checking saved files"))
         forEachSavedSource(files = true) { (rawUri,name) ->
             coroutineContext.ensureActive()
             val uri=Uri.parse(rawUri)
@@ -1966,7 +1974,7 @@ class MusicLibraryRepository(context:Context) {
                     if (db.shouldSkipImport(track, cutoffSeconds)) skipped++
                     else {
                         val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                        if(upsertImportedTrack(track.copy(duplicateOf=canonical))) imported++ else updated++
+                        if(upsertImportedTrack(track.copy(duplicateOf=canonical), useCustomArtwork = useCustomArtwork)) imported++ else updated++
                     }
                 }
             } catch(cancel:CancellationException) { throw cancel }
@@ -1974,7 +1982,9 @@ class MusicLibraryRepository(context:Context) {
                 val message=error.message ?: "Could not rescan this audio file."
                 errors+=LibraryScanError(rawUri,message);db.recordScanError(rawUri,rawUri,message)
             }
-            visited++;onProgress(LibraryScanProgress(name,visited,imported,skipped,errors.total))
+            visited++
+            onProgress(LibraryScanProgress("Saved files", visited, imported, skipped, errors.total,
+                total, updated, name, "Checking saved files"))
         }
         LibraryScanResult(visited,imported,updated,skipped,unavailable,errors.snapshot(),errorCount=errors.total)
     }
@@ -1982,6 +1992,7 @@ class MusicLibraryRepository(context:Context) {
     /** Scan the device-wide MediaStore audio collection after Android grants audio access. */
     suspend fun scanDeviceAudio(
         cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
+        useCustomArtwork: Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val permission = if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -1995,7 +2006,10 @@ class MusicLibraryRepository(context:Context) {
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.DISPLAY_NAME
+            MediaStore.Audio.Media.DISPLAY_NAME,
+            MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.SIZE,
+            MediaStore.Audio.Media.DATE_MODIFIED
         )
         val errors = MusicScanErrors()
         var visited = 0
@@ -2012,6 +2026,9 @@ class MusicLibraryRepository(context:Context) {
         cursor.use { rows ->
             val idColumn = rows.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val nameColumn = rows.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val mimeColumn = rows.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+            val sizeColumn = rows.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+            val modifiedColumn = rows.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
             val total = rows.count
             onProgress(LibraryScanProgress("Device music", 0, 0, 0, 0, total, 0, "Finding audio files", "Scanning device"))
             while (rows.moveToNext()) {
@@ -2020,15 +2037,21 @@ class MusicLibraryRepository(context:Context) {
                 val mediaUri = android.content.ContentUris.withAppendedId(collection, rows.getLong(idColumn))
                 val name = rows.getString(nameColumn) ?: "Audio file $visited"
                 try {
-                    val file = DocumentFile.fromSingleUri(app, mediaUri)
-                    if (file == null || !file.isFile || !isSupported(file)) {
+                    // Read these fields once in the collection query instead of querying the
+                    // provider again for every DocumentFile property on every song.
+                    val mime = rows.getString(mimeColumn) ?: app.contentResolver.getType(mediaUri)
+                    if (!isSupported(mime, name)) {
                         skipped++
                     } else {
-                        val track = readMetadata(file, collection.toString())
+                        val info = AudioInfo(mediaUri, name, mime, rows.getLong(sizeColumn),
+                            rows.getLong(modifiedColumn) * 1000L, "")
+                        val track = SoundprintLimits.withScanWorker {
+                            decodeMetadata(info, collection.toString(), db.findByUri(mediaUri.toString()))
+                        }
                         if (db.shouldSkipImport(track, cutoffSeconds)) skipped++
                         else {
                             val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
-                            if (upsertImportedTrack(track.copy(duplicateOf = canonical))) imported++ else updated++
+                            if (upsertImportedTrack(track.copy(duplicateOf = canonical), useCustomArtwork = useCustomArtwork)) imported++ else updated++
                         }
                     }
                 } catch (cancel: CancellationException) {
@@ -2057,10 +2080,32 @@ class MusicLibraryRepository(context:Context) {
 
     suspend fun rescanAllSavedSources(
         cutoffSeconds: Int = SoundprintImportPreferences.importCutoffSeconds(app),
+        useCustomArtwork: Boolean = isCustomArtworkEnabled(),
         onProgress:(LibraryScanProgress)->Unit={}
     ):LibraryScanResult {
-        val folders=rescanSavedFolders(cutoffSeconds,onProgress);val files=rescanSavedFiles(cutoffSeconds,onProgress)
+        val folders = rescanSavedFolders(cutoffSeconds, useCustomArtwork, onProgress)
+        val files = rescanSavedFiles(cutoffSeconds, useCustomArtwork, onProgress)
         return MutableScanResult().apply { add(folders); add(files) }.result()
+    }
+
+    internal suspend fun importDeviceAndSavedMusic(
+        cutoffSeconds: Int,
+        useCustomArtwork: Boolean,
+        onProgress: (LibraryScanProgress) -> Unit
+    ): LibraryScanResult {
+        // WorkManager persists each update. Keep the first and last count of each stage,
+        // and avoid a database write and notification for every file in between.
+        val throttle = ScanProgressThrottle(onProgress, minIntervalMs = 180L)
+        val report: (LibraryScanProgress) -> Unit = { progress ->
+            throttle.publish(progress, force = progress.total > 0 &&
+                (progress.visited == 0 || progress.visited == progress.total))
+        }
+        val device = scanDeviceAudio(cutoffSeconds, useCustomArtwork, report)
+        onProgress(LibraryScanProgress("Saved music", 0, 0, 0, 0, stage = "Checking saved locations"))
+        val saved = rescanAllSavedSources(cutoffSeconds, useCustomArtwork) { progress ->
+            report(if (progress.stage == "Importing tracks") progress.copy(stage = "Checking saved folder") else progress)
+        }
+        return MutableScanResult().apply { add(device); add(saved) }.result()
     }
 
     private fun hasPersistedReadPermission(uri:Uri):Boolean =
@@ -2224,11 +2269,12 @@ class MusicLibraryRepository(context:Context) {
         LibraryScanResult(aVisited.get(),aImported.get(),aUpdated.get(),aSkipped.get(),unavailable,errors.snapshot(),errorCount=errors.total)
     }
 
-    private fun isSupported(file:DocumentFile):Boolean {
-        val mime=(file.type ?: app.contentResolver.getType(file.uri)).orEmpty().lowercase(Locale.ROOT)
-        val ext=file.name?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
-        return mime.startsWith("audio/") || ext in AUDIO_EXTENSIONS
-    }
+    private fun isSupported(file: DocumentFile): Boolean =
+        isSupported(file.type ?: app.contentResolver.getType(file.uri), file.name.orEmpty())
+
+    private fun isSupported(mime: String?, name: String): Boolean =
+        mime.orEmpty().startsWith("audio/", ignoreCase = true) ||
+            name.substringAfterLast('.', "").lowercase(Locale.ROOT) in AUDIO_EXTENSIONS
 
     private fun upsertImportedTrack(track: MusicTrack, scanId: String? = null, useCustomArtwork: Boolean = isCustomArtworkEnabled()): Boolean =
         db.upsertImportedTrack(track, scanId, artworkCatalogue) { useCustomArtwork && isCustomArtworkEnabled() }
@@ -2437,10 +2483,20 @@ class MusicLibraryRepository(context:Context) {
             app.getSharedPreferences("soundprint_native_preferences",Context.MODE_PRIVATE)
                 .getBoolean("custom_artwork_enabled",false)
 
-    suspend fun setCustomArtworkEnabled(enabled:Boolean, onBatchChanged: () -> Unit = {}):Int = withContext(Dispatchers.IO) {
+    suspend fun setCustomArtworkEnabled(
+        enabled: Boolean,
+        onBatchChanged: () -> Unit = {},
+        onProgress: ((LibraryScanProgress) -> Unit)? = null
+    ): Int = withContext(Dispatchers.IO) {
         // A delayed job must never clear the user's choice during account verification.
         if (enabled && !isProArtworkEntitled()) return@withContext 0
+        val total = if (onProgress == null) 0 else db.count()
+        val throttle = onProgress?.let { ScanProgressThrottle(it, minIntervalMs = 150L) }
+        var checked = 0
         var changed = 0
+        fun snapshot() = LibraryScanProgress("Custom artwork", checked, 0, 0, 0,
+            total, changed, stage = if (enabled) "Applying custom artwork" else "Hiding custom artwork")
+        throttle?.publish(snapshot(), force = true)
         forEachArtworkTrack { track ->
             // Refresh visible songs while a large library is still being processed.
             val updated = if (enabled) applyArtworkFor(track) else db.hideGeneratedArtwork(track)
@@ -2448,6 +2504,8 @@ class MusicLibraryRepository(context:Context) {
                 changed++
                 if (changed == 1 || changed % SoundprintLimits.BATCH_SIZE == 0) onBatchChanged()
             }
+            checked++
+            throttle?.publish(snapshot(), force = checked == total)
         }
         changed
     }

@@ -828,9 +828,14 @@ class MusicLibraryManager(context:Context) {
     private val artworkChangeMutex = kotlinx.coroutines.sync.Mutex()
     // Settings uses the app scope to survive tab changes. Keep the actual owner cancellable
     // and serialize mutations so switching Custom artwork off and on cannot interleave.
-    suspend fun setCustomArtworkEnabled(enabled:Boolean):Int =
+    suspend fun setCustomArtworkEnabled(
+        enabled: Boolean,
+        onProgress: ((LibraryScanProgress) -> Unit)? = null
+    ): Int =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val changed = artworkChangeMutex.withLock { repository.setCustomArtworkEnabled(enabled, ::notifyArtworkChanged) }
+            val changed = artworkChangeMutex.withLock {
+                repository.setCustomArtworkEnabled(enabled, ::notifyArtworkChanged, onProgress)
+            }
             artworkRevisionState.value=artworkRevisionState.value+1
             changed
         }

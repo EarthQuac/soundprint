@@ -481,7 +481,8 @@ class MainActivity : ComponentActivity() {
                 homeProAccount?.let { preferences.edit().putBoolean("custom_artwork_offer_seen_$it", true).apply() }
                 customArtworkOfferOpen = false
             }
-            val importingMusic = importUiProgress?.finished == false
+            var queuingImports by remember { mutableIntStateOf(0) }
+            val importingMusic = queuingImports > 0 || importUiProgress?.finished == false
             LaunchedEffect(homeProAccount, libraryTrackCount, importingMusic, artworkImportRevision) {
                 val userId = homeProAccount ?: return@LaunchedEffect
                 customArtworkOfferOpen = userId == SoundprintProAccess.currentUserId() &&
@@ -519,27 +520,59 @@ class MainActivity : ComponentActivity() {
                     initial = false
                 }
             }
-            suspend fun scanDeviceAndSavedMusic() = SoundprintTelemetry.recordSuspend("library.import") {
-                libraryStatus = "Scanning music on this device…"
-                try {
-                    val cutoffSeconds = SoundprintImportPreferences.importCutoffSeconds(applicationContext)
-                    val deviceScan = withContext(Dispatchers.IO) { libraryRepository.scanDeviceAudio(cutoffSeconds) }
-                    val savedScan = withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources(cutoffSeconds) }
-                    artworkImportCompleted(deviceScan.imported + savedScan.imported)
-                    if (deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated > 0) {
-                        withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
+            fun enqueueMusicImport(label: String, enqueue: () -> Unit) {
+                queuingImports++
+                if (importUiProgress?.finished == true) importUiProgress = null
+                scope.launch {
+                    try {
+                        runCatchingSuspend { withContext(Dispatchers.IO) { enqueue() } }
+                            .onSuccess { libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app." }
+                            .onFailure { libraryStatus = "$label could not be queued. Check the selected file permissions and try again." }
+                    } finally {
+                        queuingImports--
                     }
-                    refreshLibraryState()
-                    libraryStatus = if (deviceScan.visited == 0 && savedScan.visited == 0 && deviceScan.errors.isEmpty() && savedScan.errors.isEmpty() && deviceScan.imported + deviceScan.updated + savedScan.imported + savedScan.updated == 0) "No music was found on this device." else "Music scan complete: ${deviceScan.imported + savedScan.imported} added, ${deviceScan.updated + savedScan.updated} updated, ${deviceScan.skipped + savedScan.skipped} skipped, ${deviceScan.errorCount + savedScan.errorCount} errors."
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (error: Exception) {
-                    libraryStatus = "Music scan failed: ${error.message ?: "Unknown error"}"
+                }
+                // The worker is independent of the permission result, even on dismissal.
+                requestImportNotifications()
+            }
+            var artworkProgress by remember { mutableStateOf<SoundprintImportUiProgress?>(null) }
+            var artworkJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+            fun changeCustomArtwork(enabled: Boolean) {
+                if (enabled && !SoundprintProGate.hasVerifiedProAccess()) {
+                    SoundprintProGate.lockedFeature = "Custom artwork"
+                    return
+                }
+                preferences.edit().putBoolean("custom_artwork_enabled", enabled).apply()
+                artworkJob?.cancel()
+                artworkProgress = artworkUiProgress(enabled)
+                artworkJob = scope.launch {
+                    try {
+                        val changed = libraryManager.setCustomArtworkEnabled(enabled) { scan ->
+                            // Child updates return to the UI dispatcher and cancel with this request.
+                            launch { if (artworkProgress != null) artworkProgress = artworkUiProgress(enabled, scan) }
+                        }
+                        if (enabled && !SoundprintProGate.hasVerifiedProAccess()) {
+                            SoundprintNotificationCenter.warning("Custom artwork requires Pro")
+                        } else {
+                            SoundprintNotificationCenter.success(
+                                if (enabled) "Custom artwork enabled" else "Custom artwork hidden",
+                                if (changed == 1) "1 song updated" else "$changed songs updated"
+                            )
+                        }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (_: Exception) {
+                        SoundprintNotificationCenter.error("Could not finish updating artwork", "Try again in Settings.")
+                    } finally {
+                        if (artworkJob === coroutineContext[kotlinx.coroutines.Job]) artworkProgress = null
+                    }
                 }
             }
             fun startDeviceImport() {
-                scope.launch { scanDeviceAndSavedMusic() }
-                requestImportNotifications()
+                val artwork = preferences.getBoolean("custom_artwork_enabled", false)
+                enqueueMusicImport("Device import") {
+                    SoundprintMusicImportQueue.enqueueDevice(applicationContext, artwork)
+                }
             }
             val audioLibraryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Manifest.permission.READ_MEDIA_AUDIO
@@ -584,15 +617,6 @@ class MainActivity : ComponentActivity() {
                 }
                 refreshLibraryState()
                 imported
-            }
-            fun enqueueMusicImport(label: String, enqueue: () -> Unit) {
-                scope.launch {
-                    runCatchingSuspend { withContext(Dispatchers.IO) { enqueue() } }
-                        .onSuccess { libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app." }
-                        .onFailure { libraryStatus = "$label could not be queued. Check the selected file permissions and try again." }
-                }
-                // The worker is independent of the permission result, even on dismissal.
-                requestImportNotifications()
             }
             fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false) {
                 val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
@@ -1038,6 +1062,7 @@ class MainActivity : ComponentActivity() {
                     onImportFiles = { filesPicker.launch(arrayOf("audio/*", "application/zip", "application/x-zip-compressed")) },
                     onImportSingle = { singleFilePicker.launch(arrayOf("audio/*", "application/zip", "application/x-zip-compressed")) },
                     onImportLink = { linkImportDialogOpen = true },
+                    onChangeCustomArtwork = ::changeCustomArtwork,
                     onRescan = {
                         if (checkSelfPermission(audioLibraryPermission) == PackageManager.PERMISSION_GRANTED) {
                             startDeviceImport()
@@ -1137,12 +1162,16 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
-                    importUiProgress?.let { progress ->
+                    val visibleImport = importUiProgress ?: if (queuingImports > 0) preparingImportProgress() else null
+                    visibleImport?.takeUnless { it.finished && artworkProgress != null }?.let { progress ->
                         SoundprintImportProgressBanner(
                             progress = progress,
                             onDismiss = { importUiProgress = null },
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
+                    }
+                    artworkProgress?.let { progress ->
+                        SoundprintImportProgressBanner(progress, Modifier.padding(horizontal = 16.dp))
                     }
                 }
                 if (linkImportDialogOpen) {
@@ -1219,11 +1248,7 @@ class MainActivity : ComponentActivity() {
                             onClick = {
                                 if (homeProAccount == SoundprintProAccess.currentUserId() && SoundprintProGate.hasVerifiedProAccess()) {
                                     dismissArtworkOffer()
-                                    preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                                    scope.launch {
-                                        val changed = withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(true) }
-                                        libraryStatus = "Custom artwork enabled. Updated $changed songs in your library."
-                                    }
+                                    changeCustomArtwork(true)
                                 } else {
                                     SoundprintProGate.lockedFeature = "Custom artwork"
                                 }
@@ -1339,6 +1364,7 @@ private fun SoundprintApp(
     onImportSingle: () -> Unit,
     onImportLink: () -> Unit,
     onRescan: () -> Unit,
+    onChangeCustomArtwork: (Boolean) -> Unit,
     onRemoveSource: (String) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
@@ -2073,6 +2099,7 @@ private fun SoundprintApp(
                             onImportMusic = onImportMusic,
                             onImportFiles = { addMusicDialogOpen = true },
                             onRescan = onRescan,
+                            onChangeCustomArtwork = onChangeCustomArtwork,
                             onRemoveSource = onRemoveSource,
                             onBackup = onBackup,
                             onRestore = onRestore,
@@ -3926,6 +3953,7 @@ private fun SettingsScreen(
     onImportMusic: () -> Unit,
     onImportFiles: () -> Unit,
     onRescan: () -> Unit,
+    onChangeCustomArtwork: (Boolean) -> Unit,
     onRemoveSource: (String) -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
@@ -3955,8 +3983,6 @@ private fun SettingsScreen(
     }
     var query by remember { mutableStateOf("") }
     val settingsContext = LocalContext.current
-    // Settings work that changes app-wide state must outlive the Settings page.
-    val settingsScope = appScope
     val lockScreenPrefs by SoundprintPreferences.themeSettings(settingsContext).collectAsState(
         initial = SoundprintThemeSettings(lockScreenPlayerEnabled = false)
     )
@@ -4636,11 +4662,7 @@ private fun SettingsScreen(
                         if (!proAccess.entitled) {
                             proAccess.onOpenPro()
                         } else {
-                            customArtwork = enabled
-                            artworkPreferences.edit().putBoolean("custom_artwork_enabled", enabled).apply()
-                            settingsScope.launch {
-                                withContext(Dispatchers.IO) { libraryManager.setCustomArtworkEnabled(enabled) }
-                            }
+                            onChangeCustomArtwork(enabled)
                         }
                     }
                     SettingsActionRow("Your music", "$libraryTrackCount songs stored on this device", "Add folder", modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("your-music")), onClick = onImportMusic)
