@@ -12,7 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +45,8 @@ internal data class SoundprintImportUiProgress(
     /** True once the import has completed; the card then shows the green result state. */
     val finished: Boolean = false,
     val fromLink: Boolean = false,
-    val artwork: Boolean = false
+    val artwork: Boolean = false,
+    val workId: java.util.UUID? = null
 ) {
     val fraction: Float? get() = when {
         finished -> 1f
@@ -48,6 +54,9 @@ internal data class SoundprintImportUiProgress(
         else -> (visited.toFloat() / total).coerceIn(0f, 1f)
     }
 }
+
+internal fun LibraryScanProgress.asImportProgress(id: java.util.UUID) =
+    SoundprintImportUiProgress(stage, currentTitle, total, visited, imported, updated, skipped, errors, workId = id)
 
 internal fun preparingImportProgress() =
     SoundprintImportUiProgress("Preparing", "", 0, 0, 0, 0, 0, 0)
@@ -133,6 +142,27 @@ internal fun SoundprintImportProgressBanner(
     modifier: Modifier = Modifier,
     onDismiss: (() -> Unit)? = null
 ) {
+    val id = progress.workId?.takeUnless { progress.finished || progress.artwork }
+    if (id == null) {
+        ImportBannerContent(progress, modifier, onDismiss, ImportCommand.RUN, null)
+        return
+    }
+    key(id) {
+        val app = LocalContext.current.applicationContext
+        val commands = remember(id) { MusicImportControl.observe(app, id) }
+        val command by commands.collectAsState(remember(id) { MusicImportControl.current(app, id) })
+        ImportBannerContent(progress, modifier, onDismiss, command) { MusicImportControl.set(app, id, it) }
+    }
+}
+
+@Composable
+private fun ImportBannerContent(
+    progress: SoundprintImportUiProgress,
+    modifier: Modifier,
+    onDismiss: (() -> Unit)?,
+    command: ImportCommand,
+    onCommand: ((ImportCommand) -> Unit)?
+) {
     val scheme = MaterialTheme.colorScheme
     val fraction = progress.fraction
     val animatedFraction by animateFloatAsState(
@@ -142,6 +172,7 @@ internal fun SoundprintImportProgressBanner(
     )
     val accent = if (progress.finished) soundprintSuccessColor() else scheme.primary
     val (headline, detail) = importProgressText(progress)
+    val stopped = command != ImportCommand.RUN
 
     Surface(
         modifier = modifier
@@ -166,15 +197,30 @@ internal fun SoundprintImportProgressBanner(
                     contentDescription = null, modifier = Modifier.size(18.dp), tint = accent
                 )
                 Column(Modifier.weight(1f)) {
-                    Text(headline, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface, maxLines = 1)
-                    Text(detail, fontSize = 11.sp, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(if (command == ImportCommand.CANCEL) "Cancelling import…" else headline,
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = scheme.onSurface,
+                        maxLines = if (onCommand == null) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    Text(if (onCommand != null && fraction != null) "${(fraction * 100).toInt()}% · $detail" else detail, fontSize = 11.sp, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (!progress.finished && fraction != null) Text("${(fraction * 100).toInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
+                if (onCommand != null && command != ImportCommand.CANCEL) {
+                    Row {
+                        IconButton(onClick = { onCommand(if (stopped) ImportCommand.RUN else ImportCommand.PAUSE) }) {
+                            SoundprintIcon(
+                                if (stopped) SoundprintIcons.Play else SoundprintIcons.Pause,
+                                if (stopped) "Resume import" else "Pause import",
+                                Modifier.size(22.dp), tint = accent
+                            )
+                        }
+                        IconButton(onClick = { onCommand(ImportCommand.CANCEL) }) {
+                            SoundprintIcon(SoundprintIcons.X, "Cancel import", Modifier.size(22.dp), tint = scheme.onSurface)
+                        }
+                    }
+                } else if (!progress.finished && fraction != null) Text("${(fraction * 100).toInt()}%", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
             }
             if (!progress.finished) {
                 SoundprintLinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                    progress = if (fraction != null) ({ animatedFraction }) else null,
+                    progress = if (fraction != null || stopped) ({ animatedFraction }) else null,
                     color = accent,
                     trackColor = scheme.surfaceVariant
                 )

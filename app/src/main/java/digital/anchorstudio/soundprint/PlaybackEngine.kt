@@ -388,6 +388,15 @@ class SoundprintPlaybackService : MediaSessionService() {
     private var standbyAuraAudioProcessor: AuraOrbitAudioProcessor? = null
     private var auraAudioManager: AudioManager? = null
     private var auraDeviceCallback: AudioDeviceCallback? = null
+    private val nativePreferences by lazy {
+        getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
+    }
+    private fun playbackIntent() = SoundprintNotificationCenter.playbackIntent(
+        this, nativePreferences.getBoolean("lock_screen_player_enabled", false)
+    )
+    private val playerDestinationListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == "lock_screen_player_enabled") mediaSession.setSessionActivity(playbackIntent())
+    }
     private val gaplessOptionsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == null || key == KEY_GAPLESS_ENABLED || key == KEY_CROSSFADE_SECONDS || key == KEY_STOP_AFTER_CURRENT) {
             applyGaplessPreloading()
@@ -631,16 +640,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         setMediaNotificationProvider(object : MediaNotification.Provider {
             private fun applyAccent(notification: MediaNotification): MediaNotification {
                 notification.notification.color = SoundprintNotificationCenter.accentColor(this@SoundprintPlaybackService)
-                val lockPlayerEnabled = getSharedPreferences("soundprint_native_preferences", Context.MODE_PRIVATE)
-                    .getBoolean("lock_screen_player_enabled", false)
-                if (lockPlayerEnabled) {
-                    val intent = Intent(this@SoundprintPlaybackService, LockScreenPlayerActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    notification.notification.contentIntent = android.app.PendingIntent.getActivity(
-                        this@SoundprintPlaybackService, 4201, intent,
-                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-                    )
-                }
+                notification.notification.contentIntent = playbackIntent()
                 return notification
             }
 
@@ -706,8 +706,10 @@ class SoundprintPlaybackService : MediaSessionService() {
             .build()
         standbyPlayer.shuffleOrder = NoRepeatShuffleOrder(0)
         mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(playbackIntent())
             .setMediaButtonPreferences(buildMediaButtonPreferences())
             .build()
+        nativePreferences.registerOnSharedPreferenceChangeListener(playerDestinationListener)
         playbackOptions.registerOnSharedPreferenceChangeListener(gaplessOptionsListener)
         applyGaplessPreloading()
         playbackOptions.registerOnSharedPreferenceChangeListener(auraOptionsListener)
@@ -894,6 +896,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         }
         flushListeningTime()
         persistQueue()
+        nativePreferences.unregisterOnSharedPreferenceChangeListener(playerDestinationListener)
         playbackOptions.unregisterOnSharedPreferenceChangeListener(gaplessOptionsListener)
         playbackOptions.unregisterOnSharedPreferenceChangeListener(auraOptionsListener)
         autoEqJob?.cancel()

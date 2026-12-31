@@ -1642,7 +1642,7 @@ class MusicLibraryRepository(context:Context) {
         var updated = 0
         var skipped = 0
         selected.forEach { uri ->
-            coroutineContext.ensureActive()
+            awaitImportBoundary()
             visited++
             var currentTitle = "Audio file $visited"
             try {
@@ -1718,8 +1718,12 @@ class MusicLibraryRepository(context:Context) {
         try {
             val source = resolver.openInputStream(archiveUri)
                 ?: throw java.io.IOException("Soundprint could not open this ZIP archive.")
-            BoundedZipReader(source.buffered()) { context.ensureActive() }.use { zip ->
+            BoundedZipReader(source.buffered()) {
+                context.ensureActive()
+                context[ImportGate]?.checkCancelled()
+            }.use { zip ->
                 while (true) {
+                    awaitImportBoundary()
                     val entry = zip.nextEntry() ?: break
                     if (entry.isDirectory) {
                         zip.copyEntry(null)
@@ -1805,7 +1809,7 @@ class MusicLibraryRepository(context:Context) {
         val aImported=AtomicInteger(0)
         val aUpdated=AtomicInteger(0)
         val aSkipped=AtomicInteger(0)
-        val throttle=ScanProgressThrottle(onProgress)
+        val throttle=ScanProgressThrottle(onProgress, gate = coroutineContext[ImportGate])
         var lastTitle="Audio file"
         fun snapshot(title:String)=LibraryScanProgress(
             sourceName = "Selected audio files",
@@ -1820,6 +1824,7 @@ class MusicLibraryRepository(context:Context) {
         suspend fun importAudioPage(page: List<Uri>) = coroutineScope {
             val known = db.tracksForImport(page.map(Uri::toString))
             page.chunked(importParallelism()).forEach { batch ->
+                awaitImportBoundary()
                 batch.map { uri ->
                 async {
                     SoundprintLimits.withScanWorker {
@@ -1873,7 +1878,7 @@ class MusicLibraryRepository(context:Context) {
             pending.clear()
         }
         for ((index, uri) in selected.withIndex()) {
-            coroutineContext.ensureActive()
+            awaitImportBoundary()
             val name: String
             val mime: String
             try {
@@ -1938,7 +1943,7 @@ class MusicLibraryRepository(context:Context) {
     ):LibraryScanResult = withContext(Dispatchers.IO) {
         val total=MutableScanResult()
         forEachSavedSource(files = false) { source ->
-            coroutineContext.ensureActive()
+            awaitImportBoundary()
             try {
                 val sourceUri=Uri.parse(source.uri)
                 val root=if(hasPersistedReadPermission(sourceUri)) DocumentFile.fromTreeUri(app,sourceUri) else null
@@ -1965,7 +1970,7 @@ class MusicLibraryRepository(context:Context) {
         val total = db.savedFileCount()
         if (total > 0) onProgress(LibraryScanProgress("Saved files", 0, 0, 0, 0, total, stage = "Checking saved files"))
         forEachSavedSource(files = true) { (rawUri,name) ->
-            coroutineContext.ensureActive()
+            awaitImportBoundary()
             val uri=Uri.parse(rawUri)
             if(!hasPersistedReadPermission(uri)) {
                 db.markSourceMissing(rawUri);unavailable++
@@ -2037,7 +2042,7 @@ class MusicLibraryRepository(context:Context) {
             val total = rows.count
             onProgress(LibraryScanProgress("Device music", 0, 0, 0, 0, total, 0, "Finding audio files", "Scanning device"))
             while (rows.moveToNext()) {
-                coroutineContext.ensureActive()
+                awaitImportBoundary()
                 visited++
                 val mediaUri = android.content.ContentUris.withAppendedId(collection, rows.getLong(idColumn))
                 val name = rows.getString(nameColumn) ?: "Audio file $visited"
@@ -2100,12 +2105,13 @@ class MusicLibraryRepository(context:Context) {
     ): LibraryScanResult {
         // WorkManager persists each update. Keep the first and last count of each stage,
         // and avoid a database write and notification for every file in between.
-        val throttle = ScanProgressThrottle(onProgress, minIntervalMs = 180L)
+        val throttle = ScanProgressThrottle(onProgress, minIntervalMs = 180L, gate = coroutineContext[ImportGate])
         val report: (LibraryScanProgress) -> Unit = { progress ->
             throttle.publish(progress, force = progress.total > 0 &&
                 (progress.visited == 0 || progress.visited == progress.total))
         }
         val device = scanDeviceAudio(cutoffSeconds, useCustomArtwork, report)
+        awaitImportBoundary()
         onProgress(LibraryScanProgress("Saved music", 0, 0, 0, 0, stage = "Checking saved locations"))
         val saved = rescanAllSavedSources(cutoffSeconds, useCustomArtwork) { progress ->
             report(if (progress.stage == "Importing tracks") progress.copy(stage = "Checking saved folder") else progress)
@@ -2138,7 +2144,7 @@ class MusicLibraryRepository(context:Context) {
         ))
         directories.add(root)
         while(directories.isNotEmpty() && !traversalLimitReached) {
-            coroutineContext.ensureActive()
+            awaitImportBoundary()
             val directory=directories.removeLast()
             onProgress(LibraryScanProgress(
                 sourceName = root.name ?: "Music folder",
@@ -2158,7 +2164,7 @@ class MusicLibraryRepository(context:Context) {
             }
             scannedDirectories++
             children.forEach { child ->
-                coroutineContext.ensureActive()
+                awaitImportBoundary()
                 when {
                     child.isDirectory -> {
                         if (directories.size + scannedDirectories >= MAX_FOLDER_SCAN_DIRECTORIES) traversalLimitReached = true
@@ -2198,7 +2204,7 @@ class MusicLibraryRepository(context:Context) {
         val aImported=AtomicInteger(0)
         val aUpdated=AtomicInteger(0)
         val aSkipped=AtomicInteger(skipped)
-        val throttle=ScanProgressThrottle(onProgress)
+        val throttle=ScanProgressThrottle(onProgress, gate = coroutineContext[ImportGate])
         val sourceName=root.name ?: "Music folder"
         var lastTitle="Importing"
         fun snapshot(title:String)=LibraryScanProgress(
@@ -2215,6 +2221,7 @@ class MusicLibraryRepository(context:Context) {
             audioFiles.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { page ->
                 val knownByUri = db.tracksForImport(page.map { it.uri.toString() })
                 page.chunked(importParallelism()).forEach { batch ->
+                    awaitImportBoundary()
                 batch.map { child ->
                 async {
                     SoundprintLimits.withScanWorker {
@@ -2266,7 +2273,7 @@ class MusicLibraryRepository(context:Context) {
             }
         }
         throttle.publish(snapshot(lastTitle),force=true)
-        coroutineContext.ensureActive()
+        awaitImportBoundary()
         val unavailable = db.writableDatabase.transaction {
             db.saveSource(sourceUri,sourceName,scanId)
             db.completeSourceScan(sourceUri,scanId,!traversalFailed && errors.total == 0)
@@ -2399,7 +2406,14 @@ class MusicLibraryRepository(context:Context) {
             val stream:InputStream=app.contentResolver.openInputStream(uri) ?: return null
             stream.use { input ->
                 val buffer=ByteArray(64*1024)
-                while(true) { coroutineContext.ensureActive();val read=input.read(buffer);if(read<0) break;digest.update(buffer,0,read) }
+                val gate = coroutineContext[ImportGate]
+                while (true) {
+                    coroutineContext.ensureActive()
+                    gate?.checkCancelled()
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
             }
             digest.digest().joinToString("") { "%02x".format(it) }
         } catch(cancel:CancellationException) { throw cancel }
@@ -2754,18 +2768,23 @@ class MusicLibraryRepository(context:Context) {
 }
 
 
-/** 2-4 files are read at once: enough to overlap storage and CPU work without starving a low-end phone. */
-private fun importParallelism():Int = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+// An interactive import must have exactly one song in flight when pause is pressed.
+// Unattended maintenance can still overlap storage and CPU work.
+private suspend fun importParallelism(): Int =
+    if (coroutineContext[ImportGate] != null) 1
+    else (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
 
 /** Forwards import progress at most a few times per second; the final update is always sent. */
 private class ScanProgressThrottle(
     private val sink:(LibraryScanProgress)->Unit,
-    private val minIntervalMs:Long = 250L
+    private val minIntervalMs:Long = 250L,
+    private val gate: ImportGate? = null
 ) {
     private var last = 0L
     @Synchronized fun publish(progress:LibraryScanProgress,force:Boolean = false) {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (force || now - last >= minIntervalMs) {
+        // A hold can last indefinitely. Publish the song that just finished.
+        if (force || now - last >= minIntervalMs || gate?.pauseRequested == true) {
             last = now
             sink(progress)
         }

@@ -48,6 +48,64 @@ class ResultNotificationTest {
         assertNull(SoundprintNotificationCenter.consumeResultIntent(warmStart))
     }
 
+    @Test fun foregroundImportReopensSongsWithoutConsumingTheCompletedJob() {
+        val id = UUID.randomUUID()
+        val completed = SoundprintNotificationCenter.resultIntent(app, ResultDestination.IMPORT, 4108, id)
+        val progress = SoundprintImportNotifications(app).foregroundInfo("Adding music", 10, 1, false)
+        val pending = requireNotNull(progress.notification.contentIntent)
+        assertNotEquals(completed, pending)
+        val request = requireNotNull(SoundprintNotificationCenter.consumeResultIntent(tap(pending)))
+        assertEquals(ResultDestination.IMPORT, request.destination)
+        assertEquals(1, request.destination.tab)
+        assertNull(request.importWorkId)
+        assertEquals(id, SoundprintNotificationCenter.consumeResultIntent(tap(completed))?.importWorkId)
+    }
+
+    @Test fun ongoingMoodAnalysisReopensDiscoverSeparatelyFromTheScanResult() {
+        val progress = ClapMoodScanNotifications(app).foregroundInfo(
+            ClapLibraryScanState(running = true, total = 2), UUID.randomUUID().toString(), ClapPower(false, null), null
+        )
+        val pending = requireNotNull(progress.notification.contentIntent)
+        assertNotEquals(SoundprintNotificationCenter.resultIntent(app, ResultDestination.MOOD_SCAN, 4111), pending)
+        val request = requireNotNull(SoundprintNotificationCenter.consumeResultIntent(tap(pending)))
+        assertEquals(ResultDestination.MOOD_SCAN, request.destination)
+        assertEquals(4, request.destination.tab)
+    }
+
+    @Test fun playbackOpensNowPlayingUnlessTheDedicatedPlayerIsEnabled() {
+        val intent = tap(SoundprintNotificationCenter.playbackIntent(app, false))
+        assertEquals(ResultDestination.NOW_PLAYING, SoundprintNotificationCenter.consumeResultIntent(intent)?.destination)
+        assertNull(SoundprintNotificationCenter.consumeResultIntent(intent))
+        val themed = SoundprintNotificationCenter.playbackIntent(app, true)
+        assertTrue(themed.isImmutable)
+        themed.send()
+        assertEquals(LockScreenPlayerActivity::class.java.name, shadowOf(app).nextStartedActivity.component?.className)
+    }
+
+    @Test fun notificationControlsArePrivateAndScopedToTheirImport() {
+        val id = UUID.randomUUID()
+        val notifications = SoundprintImportNotifications(app, id)
+        fun actions() = notifications.foregroundInfo("Music", 10, 1, false).notification.actions
+        fun send(action: android.app.Notification.Action) {
+            val pending = requireNotNull(action.actionIntent)
+            assertTrue(pending.isImmutable)
+            val intent = shadowOf(pending).savedIntent
+            assertEquals(ImportActionReceiver::class.java.name, intent.component?.className)
+            ImportActionReceiver().onReceive(app, intent)
+        }
+        val running = actions()
+        assertEquals(2, running.size)
+        send(running[0])
+        assertEquals(ImportCommand.PAUSE, MusicImportControl.current(app, id))
+        val held = actions()
+        assertNotEquals(running[0].title, held[0].title)
+        send(held[0])
+        assertEquals(ImportCommand.RUN, MusicImportControl.current(app, id))
+        send(running[1])
+        assertEquals(ImportCommand.CANCEL, MusicImportControl.current(app, id))
+        MusicImportControl.clear(app, id)
+    }
+
     @Test fun replacementImportUsesLatestJob() {
         val first = SoundprintNotificationCenter.resultIntent(app, ResultDestination.IMPORT, 4108, UUID.randomUUID())
         val latestId = UUID.randomUUID()
@@ -71,7 +129,9 @@ class ResultNotificationTest {
             app, ResultDestination.TWIN_SENSE, TwinSenseScanNotifications.RESULT_ID
         )
         val progress = TwinSenseScanNotifications(app).foreground(TwinSenseScanProgress(scanTotal = 2))
-        assertNotEquals(results, progress.notification.contentIntent)
+        val active = requireNotNull(progress.notification.contentIntent)
+        assertNotEquals(results, active)
+        assertEquals(ResultDestination.TWIN_SENSE, SoundprintNotificationCenter.consumeResultIntent(tap(active))?.destination)
         assertNotEquals(results, SoundprintNotificationCenter.resultIntent(app, ResultDestination.MOOD_SCAN, 4111))
         val intent = tap(results)
         val request = requireNotNull(SoundprintNotificationCenter.consumeResultIntent(intent))

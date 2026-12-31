@@ -79,7 +79,8 @@ private fun pendingMixNotification(): SoundprintToastMessage? {
 internal enum class ResultDestination(val action: String, val tab: Int) {
     IMPORT("com.anchorstudios.soundprint.IMPORT_RESULT", 1),
     MOOD_SCAN("com.anchorstudios.soundprint.MOOD_SCAN_RESULT", 4),
-    TWIN_SENSE("com.anchorstudios.soundprint.TWIN_SENSE_RESULT", 1)
+    TWIN_SENSE("com.anchorstudios.soundprint.TWIN_SENSE_RESULT", 1),
+    NOW_PLAYING("com.anchorstudios.soundprint.NOW_PLAYING", 0)
 }
 
 internal class NotificationResultRequest(val destination: ResultDestination, val importWorkId: UUID?)
@@ -110,6 +111,15 @@ internal object SoundprintNotificationCenter {
         val state = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(state)
         return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    internal fun playbackIntent(context: Context, lockScreenPlayer: Boolean): PendingIntent {
+        if (!lockScreenPlayer) return resultIntent(context, ResultDestination.NOW_PLAYING, 4201)
+        val intent = Intent(context, LockScreenPlayerActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(
+            context, 4201, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     internal fun resultIntent(

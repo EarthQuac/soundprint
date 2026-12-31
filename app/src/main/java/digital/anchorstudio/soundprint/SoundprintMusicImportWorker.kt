@@ -129,33 +129,37 @@ object SoundprintMusicImportQueue {
             .put("artworkAccountId", artworkAccountId ?: JSONObject.NULL)
             .put("sourceUrl", sourceUrl ?: JSONObject.NULL)
             .put("uris", JSONArray().apply { uris.forEach { put(it.toString()) } })
-        val notifications = SoundprintImportNotifications(app)
+        // A second selection is appended behind the active worker. Do not replace
+        // the active notification (and its controls) with one for blocked work.
+        val showQueued = manager.getWorkInfosForUniqueWork(UNIQUE_WORK).get().none { !it.state.isFinished }
         val marker = File(directory, "$id.queued")
+        val request = OneTimeWorkRequestBuilder<SoundprintMusicImportWorker>()
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Random.nextLong(15L, 31L), TimeUnit.SECONDS)
+            .setInputData(workDataOf(INPUT_REQUEST_ID to id.toString()))
+            .addTag(UNIQUE_WORK)
+            .addTag("import_time:" + System.currentTimeMillis())
+            .apply {
+                if (type == "url") addTag(LINK_TAG)
+                if (type == "device") addTag(DEVICE_TAG)
+            }
+            .build()
+        val notifications = SoundprintImportNotifications(app, request.id)
         try {
-            val request = OneTimeWorkRequestBuilder<SoundprintMusicImportWorker>()
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Random.nextLong(15L, 31L), TimeUnit.SECONDS)
-                .setInputData(workDataOf(INPUT_REQUEST_ID to id.toString()))
-                .addTag(UNIQUE_WORK)
-                .addTag("import_time:" + System.currentTimeMillis())
-                .apply {
-                    if (type == "url") addTag(LINK_TAG)
-                    if (type == "device") addTag(DEVICE_TAG)
-                }
-                .build()
             temporary.outputStream().use {
                 it.write(payload.toString().toByteArray(Charsets.UTF_8))
                 it.fd.sync()
             }
             check(temporary.renameTo(destination)) { "Could not save the music import request." }
             marker.writeText(request.id.toString(), Charsets.UTF_8)
-            notifications.queued(type)
+            if (showQueued) notifications.queued(type)
             // Only report queued after WorkManager has durably accepted the work.
             manager.enqueueUniqueWork(UNIQUE_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request).result.get()
         } catch (error: Exception) {
             temporary.delete()
             destination.delete()
             marker.delete()
-            notifications.dismiss()
+            if (showQueued) notifications.dismiss()
+            MusicImportControl.clear(app, request.id)
             notifications.failed("Soundprint couldn't queue this music import.")
             throw error
         }
@@ -184,9 +188,13 @@ class SoundprintMusicImportWorker(
     parameters: WorkerParameters
 ) : CoroutineWorker(context, parameters) {
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) { runImport() }
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val notifications = SoundprintImportNotifications(applicationContext, id)
+        val gate = MusicImportControl.gate(applicationContext, id, notifications::paused, notifications::resuming)
+        withContext(gate) { runImport(notifications, gate) }
+    }
 
-    private suspend fun runImport(): Result {
+    private suspend fun runImport(notifications: SoundprintImportNotifications, gate: ImportGate): Result {
         // Workers may be the first process component after a reboot; restore the durable grant.
         SoundprintProGate.restoreCached(applicationContext)
         val requestId = inputData.getString(SoundprintMusicImportQueue.INPUT_ID)
@@ -198,8 +206,8 @@ class SoundprintMusicImportWorker(
             requestFile.delete()
             File(requestFile.parentFile, "$requestId.queued").delete()
             checkpointDir.deleteRecursively()
+            MusicImportControl.clear(applicationContext, id)
         }
-        val notifications = SoundprintImportNotifications(applicationContext)
         var link: LinkAudioImport? = null
         val telemetrySpan = SoundprintTelemetry.startSpan("library.import")
 
@@ -209,6 +217,30 @@ class SoundprintMusicImportWorker(
             }
             val payload = JSONObject(requestFile.readText(Charsets.UTF_8))
             val type = payload.getString("type")
+            setForeground(notifications.foregroundInfo(
+                when (type) {
+                    "url" -> "Connecting to audio link"
+                    "device" -> "Finding music on device"
+                    "folder" -> "Scanning selected folder"
+                    else -> "Preparing selected audio"
+                },
+                0,
+                0,
+                true
+            ))
+
+            setProgress(workDataOf(
+                SoundprintMusicImportQueue.PROGRESS_STAGE to if (type == "device") "Scanning device" else "Preparing",
+                SoundprintMusicImportQueue.PROGRESS_TITLE to if (type == "url") "Connecting to audio link" else "Getting your music ready",
+                SoundprintMusicImportQueue.PROGRESS_TOTAL to 0,
+                SoundprintMusicImportQueue.PROGRESS_VISITED to 0,
+                SoundprintMusicImportQueue.PROGRESS_IMPORTED to 0,
+                SoundprintMusicImportQueue.PROGRESS_UPDATED to 0,
+                SoundprintMusicImportQueue.PROGRESS_SKIPPED to 0,
+                SoundprintMusicImportQueue.PROGRESS_ERRORS to 0
+            ))
+            // A retry or process restart must honor an explicit pause before doing any work.
+            awaitImportBoundary()
             // Import jobs can outlive the screen that queued them. Revalidate against the
             // entitlement service before granting generated artwork to a background import.
             val artworkAccountId = payload.optString("artworkAccountId")
@@ -258,28 +290,7 @@ class SoundprintMusicImportWorker(
             val sourceUrl = payload.optString("sourceUrl").takeIf { it.isNotBlank() && it != "null" }
             require(type == "device" || uris.isNotEmpty() || (type == "url" && sourceUrl != null)) { "The import request contains no files." }
 
-            setForeground(notifications.foregroundInfo(
-                when (type) {
-                    "url" -> "Connecting to audio link"
-                    "device" -> "Finding music on device"
-                    "folder" -> "Scanning selected folder"
-                    else -> "Preparing selected audio"
-                },
-                0,
-                0,
-                true
-            ))
-
-            setProgress(workDataOf(
-                SoundprintMusicImportQueue.PROGRESS_STAGE to if (type == "device") "Scanning device" else "Preparing",
-                SoundprintMusicImportQueue.PROGRESS_TITLE to if (type == "url") "Connecting to audio link" else "Getting your music ready",
-                SoundprintMusicImportQueue.PROGRESS_TOTAL to 0,
-                SoundprintMusicImportQueue.PROGRESS_VISITED to 0,
-                SoundprintMusicImportQueue.PROGRESS_IMPORTED to 0,
-                SoundprintMusicImportQueue.PROGRESS_UPDATED to 0,
-                SoundprintMusicImportQueue.PROGRESS_SKIPPED to 0,
-                SoundprintMusicImportQueue.PROGRESS_ERRORS to 0
-            ))
+            awaitImportBoundary()
             val repository = MusicLibraryRepository.getInstance(applicationContext)
             val publishProgress: (LibraryScanProgress) -> Unit = { progress ->
                 notifications.update(progress)
@@ -306,7 +317,10 @@ class SoundprintMusicImportWorker(
                     link = importer
                     var lastReport = -500L
                     val (indexed, title) = importer.run(
-                        requireNotNull(sourceUrl), repository, useCustomArtwork, { isStopped },
+                        requireNotNull(sourceUrl), repository, useCustomArtwork, {
+                            gate.checkCancelled()
+                            isStopped
+                        },
                         report = { bytes, size ->
                             val now = android.os.SystemClock.elapsedRealtime()
                             if (now - lastReport >= 350L || bytes == size) {
@@ -324,6 +338,7 @@ class SoundprintMusicImportWorker(
                             }
                         },
                         indexing = {
+                            awaitImportBoundary()
                             notifications.linkIndexing()
                             setProgress(workDataOf(SoundprintMusicImportQueue.PROGRESS_STAGE to "Indexing link"))
                         }
@@ -353,6 +368,14 @@ class SoundprintMusicImportWorker(
                     .putInt("errors", result.errorCount)
                     .build()
             )
+        } catch (cancelled: ImportCancelled) {
+            currentCoroutineContext().ensureActive()
+            finishRequest()
+            notifications.dismiss()
+            MusicLibraryManager.getInstance(applicationContext).notifyArtworkChanged()
+            // WorkManager propagates cancellation/failure to all dependent requests.
+            // Consume just this item, preserving previously imported tracks and queued jobs.
+            Result.success(workDataOf("cancelled" to true))
         } catch (cancelled: CancellationException) {
             // WorkManager owns cancellation and will remove its foreground notification.
             notifications.dismiss()

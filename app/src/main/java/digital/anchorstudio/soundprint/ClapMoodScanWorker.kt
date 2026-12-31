@@ -161,6 +161,7 @@ internal class ClapMoodScanNotifications(context: Context) {
     ): ForegroundInfo {
         val preparing = state.step == ClapScanStep.MODEL
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
+            .setContentIntent(SoundprintNotificationCenter.resultIntent(app, ResultDestination.MOOD_SCAN, NOTIFICATION_ID))
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle(if (state.waitingForCharge) "Mood scan paused" else when (state.step) {

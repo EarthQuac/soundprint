@@ -1,14 +1,17 @@
 package digital.anchorstudio.soundprint
 
 import android.app.Notification
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Intent
+import java.util.UUID
 import android.content.Context
-import android.os.Build
 import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import androidx.work.ForegroundInfo
 
 /** Foreground-service notification for the durable WorkManager music importer. */
-class SoundprintImportNotifications(context: Context) {
+class SoundprintImportNotifications(context: Context, private val workId: UUID? = null) {
     private val app = context.applicationContext
 
     init {
@@ -37,15 +40,9 @@ class SoundprintImportNotifications(context: Context) {
             completed,
             indeterminate
         )
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(
-                SoundprintMusicImportQueue.NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            ForegroundInfo(SoundprintMusicImportQueue.NOTIFICATION_ID, notification)
-        }
+        return SoundprintNotificationCenter.foregroundInfo(
+            SoundprintMusicImportQueue.NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        )
     }
 
 
@@ -135,6 +132,14 @@ class SoundprintImportNotifications(context: Context) {
         SoundprintNotificationCenter.cancel(app, SoundprintMusicImportQueue.NOTIFICATION_ID)
     }
 
+    fun paused() {
+        post(ongoingNotification("Import on hold", "Tap ▶ to continue", 0, 0, false))
+    }
+
+    fun resuming() {
+        post(ongoingNotification("Continuing music import", "Getting your music ready", 0, 0, true))
+    }
+
     private fun ongoingNotification(
         title: String,
         summary: String,
@@ -143,6 +148,10 @@ class SoundprintImportNotifications(context: Context) {
         indeterminate: Boolean
     ): Notification =
         NotificationCompat.Builder(app, CHANNEL_ID)
+            // Live imports use the shared progress banner, never a completed-result card.
+            .setContentIntent(SoundprintNotificationCenter.resultIntent(
+                app, ResultDestination.IMPORT, SoundprintMusicImportQueue.NOTIFICATION_ID
+            ))
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle("Adding music")
@@ -151,8 +160,27 @@ class SoundprintImportNotifications(context: Context) {
             .setProgress(total.coerceAtLeast(0), completed.coerceAtLeast(0), indeterminate)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .apply {
+                val id = workId ?: return@apply
+                val command = MusicImportControl.current(app, id)
+                if (command == ImportCommand.CANCEL) return@apply
+                // Android 7+ normally shows only the action title. Keep it icon-only there too.
+                if (command == ImportCommand.PAUSE) {
+                    addAction(SoundprintIcons.Play, "▶︎", actionIntent(id, ImportCommand.RUN))
+                } else {
+                    addAction(SoundprintIcons.Pause, "⏸︎", actionIntent(id, ImportCommand.PAUSE))
+                }
+                addAction(SoundprintIcons.X, "✕", actionIntent(id, ImportCommand.CANCEL))
+            }
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .build()
+
+    private fun actionIntent(id: UUID, command: ImportCommand): PendingIntent {
+        val intent = Intent(app, ImportActionReceiver::class.java)
+            .setAction(command.name)
+            .setData(android.net.Uri.parse("soundprint-import://work/$id"))
+        return PendingIntent.getBroadcast(app, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+    }
 
     private fun post(notification: Notification, id: Int = SoundprintMusicImportQueue.NOTIFICATION_ID) {
         SoundprintNotificationCenter.post(app, id, notification)
@@ -162,5 +190,14 @@ class SoundprintImportNotifications(context: Context) {
         const val CHANNEL_ID = "soundprint_music_import"
         const val RESULT_CHANNEL_ID = "soundprint_music_import_updates"
         const val COMPLETION_NOTIFICATION_ID = 4108
+    }
+}
+
+/** The notification body opens the app. Only these explicit, private actions change work. */
+class ImportActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val command = ImportCommand.entries.firstOrNull { it.name == intent.action } ?: return
+        val id = intent.data?.lastPathSegment?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return
+        MusicImportControl.set(context, id, command)
     }
 }

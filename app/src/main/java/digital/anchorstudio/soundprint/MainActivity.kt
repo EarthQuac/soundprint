@@ -490,16 +490,19 @@ class MainActivity : ComponentActivity() {
             val proEntitled = SoundprintProGate.hasPro
             val folderWatchMutex = remember { Mutex() }
             var importUiProgress by remember { mutableStateOf<SoundprintImportUiProgress?>(null) }
+            var watchedProgress by remember { mutableStateOf<SoundprintImportUiProgress?>(null) }
+            var recoveryProgress by remember { mutableStateOf<SoundprintImportUiProgress?>(null) }
+            var linkImportDialogOpen by remember { mutableStateOf(false) }
             LaunchedEffect(resultRequest) {
                 val request = resultRequest ?: return@LaunchedEffect
                 enteredLibrary = true
+                linkImportDialogOpen = false
                 if (request.destination == ResultDestination.IMPORT && importUiProgress?.finished == true) {
                     importUiProgress = null
                 }
             }
             var homeProAccount by remember { mutableStateOf<String?>(null) }
             var customArtworkOfferOpen by remember(homeProAccount) { mutableStateOf(false) }
-            var linkImportDialogOpen by remember { mutableStateOf(false) }
             var artworkImportRevision by remember { mutableIntStateOf(0) }
             fun artworkImportCompleted(added: Int) {
                 if (added <= 0 || preferences.getBoolean("custom_artwork_enabled", false)) return
@@ -513,7 +516,8 @@ class MainActivity : ComponentActivity() {
                 customArtworkOfferOpen = false
             }
             var queuingImports by remember { mutableIntStateOf(0) }
-            val importingMusic = queuingImports > 0 || importUiProgress?.finished == false
+            val importingMusic = queuingImports > 0 || importUiProgress?.finished == false ||
+                watchedProgress != null || recoveryProgress != null
             LaunchedEffect(homeProAccount, libraryTrackCount, importingMusic, artworkImportRevision) {
                 val userId = homeProAccount ?: return@LaunchedEffect
                 customArtworkOfferOpen = userId == SoundprintProAccess.currentUserId() &&
@@ -616,38 +620,63 @@ class MainActivity : ComponentActivity() {
                 if (granted) startDeviceImport()
                 else libraryStatus = "Music access was not allowed. You can still add music by choosing a folder or individual audio files."
             }
-            suspend fun importPendingWatchedFolderSongs(): Int = SoundprintTelemetry.recordSuspend("library.import") {
-                val pending = watchedFolderPendingUris.distinct()
+            suspend fun importPendingWatchedFolderSongs(automatic: Boolean = false): Int = SoundprintTelemetry.recordSuspend("library.import") {
+                // A cancelled batch stays available for manual addition, without being
+                // silently restarted by the next 30-second watcher tick.
+                val excluded = preferences.getStringSet("watch_cancelled_uris", emptySet()).orEmpty()
+                val pending = watchedFolderPendingUris.distinct().filterNot { automatic && it in excluded }
                 if (pending.isEmpty()) return@recordSuspend 0
                 val watchedTreeUri = Uri.parse(watchedFolderUri ?: return@recordSuspend 0)
                 var imported = 0
                 var updated = 0
                 val succeeded = mutableSetOf<String>()
                 val cutoffSeconds = SoundprintImportPreferences.importCutoffSeconds(applicationContext)
-                for (batch in pending.asSequence().chunked(SoundprintLimits.BATCH_SIZE)) {
-                    if (watchedFolderUri != watchedTreeUri.toString()) break
-                    val scan = withContext(Dispatchers.IO) {
-                        libraryRepository.importDiscoveredWatchedFolderFiles(watchedTreeUri, batch.map { Uri.parse(it) }, cutoffSeconds)
+                val id = java.util.UUID.nameUUIDFromBytes("watch:$watchedTreeUri".toByteArray())
+                val gate = MusicImportControl.gate(applicationContext, id)
+                var processed = 0
+                var cancelled = false
+                watchedProgress = preparingImportProgress().copy(workId = id, total = pending.size)
+                try {
+                    for (batch in pending.asSequence().chunked(SoundprintLimits.BATCH_SIZE)) {
+                        if (watchedFolderUri != watchedTreeUri.toString()) break
+                        val scan = withContext(Dispatchers.IO + gate) {
+                            libraryRepository.importDiscoveredWatchedFolderFiles(watchedTreeUri, batch.map { Uri.parse(it) }, cutoffSeconds) { scan ->
+                                watchedProgress = scan.asImportProgress(id).copy(total = pending.size,
+                                    visited = processed + scan.visited, imported = imported + scan.imported)
+                            }
+                        }
+                        val failedUris = scan.errors.mapNotNull { it.uri }.toSet()
+                        // An unattributed failure must not silently discard pending selections.
+                        if (scan.errorCount == scan.errors.size && scan.errors.none { it.uri == null }) {
+                            succeeded.addAll(batch.filterNot { it in failedUris })
+                        }
+                        imported += scan.imported
+                        updated += scan.updated
+                        processed += batch.size
                     }
-                    val failedUris = scan.errors.mapNotNull { it.uri }.toSet()
-                    // An unattributed failure must not silently discard pending selections.
-                    if (scan.errorCount == scan.errors.size && scan.errors.none { it.uri == null }) {
-                        succeeded.addAll(batch.filterNot { it in failedUris })
+                } catch (_: ImportCancelled) {
+                    cancelled = true
+                    preferences.edit().putStringSet("watch_cancelled_uris", (excluded + pending) - succeeded).apply()
+                } finally {
+                    watchedProgress = null
+                    // Retain a pause across activity recreation, including automatic checks.
+                    if (MusicImportControl.current(applicationContext, id) != ImportCommand.PAUSE) {
+                        MusicImportControl.clear(applicationContext, id)
                     }
-                    imported += scan.imported
-                    updated += scan.updated
                 }
+                if (!automatic && !cancelled) preferences.edit().remove("watch_cancelled_uris").apply()
                 if (watchedFolderUri == watchedTreeUri.toString()) {
                     val remaining = watchedFolderPendingUris.filterNot { it in succeeded }
                     watchedFolderPendingUris = remaining
                     preferences.edit().putStringSet("watched_folder_pending_uris", remaining.toSet()).apply()
                 }
                 artworkImportCompleted(imported)
-                if (imported > 0 || updated > 0) {
+                if (cancelled || imported > 0 || updated > 0) {
                     withContext(Dispatchers.IO) { libraryManager.notifyLibraryImported() }
                 }
                 refreshLibraryState()
-                imported
+                if (cancelled) SoundprintNotificationCenter.info("Music import was cancelled.")
+                if (cancelled) -1 else imported
             }
             fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false) {
                 val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
@@ -752,7 +781,8 @@ class MainActivity : ComponentActivity() {
                     .collect { workInfos ->
                         if (workInfos.isNotEmpty()) {
                             val active = workInfos.lastOrNull { it.state == WorkInfo.State.RUNNING }
-                                ?: workInfos.lastOrNull { !it.state.isFinished }
+                                ?: workInfos.firstOrNull { it.state == WorkInfo.State.ENQUEUED }
+                                ?: workInfos.firstOrNull { !it.state.isFinished }
                             if (active != null) {
                                 val data = active.progress
                                 importUiProgress = SoundprintImportUiProgress(
@@ -765,6 +795,7 @@ class MainActivity : ComponentActivity() {
                                     updated = data.getInt(SoundprintMusicImportQueue.PROGRESS_UPDATED, 0),
                                     skipped = data.getInt(SoundprintMusicImportQueue.PROGRESS_SKIPPED, 0),
                                     errors = data.getInt(SoundprintMusicImportQueue.PROGRESS_ERRORS, 0),
+                                    workId = active.id,
                                     waiting = active.state == WorkInfo.State.ENQUEUED,
                                     fromLink = SoundprintMusicImportQueue.LINK_TAG in active.tags
                                 )
@@ -778,6 +809,11 @@ class MainActivity : ComponentActivity() {
                                 } ?: return@collect
                                 val seenBefore = preferences.getString("last_handled_import_work", null) == latest.id.toString()
                                 if (!seenBefore) preferences.edit().putString("last_handled_import_work", latest.id.toString()).apply()
+                                if (!seenBefore && latest.outputData.getBoolean("cancelled", false)) {
+                                    refreshLibraryState()
+                                    libraryStatus = "Music import was cancelled."
+                                    return@collect
+                                }
                                 if (!seenBefore && latest.state == WorkInfo.State.SUCCEEDED) {
                                     artworkImportCompleted(latest.outputData.getInt("imported", 0))
                                 }
@@ -860,7 +896,7 @@ class MainActivity : ComponentActivity() {
                                     preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
                                 }
                                 if (autoAddNewSongs && watchedFolderPendingUris.isNotEmpty()) {
-                                    runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
+                                    runCatchingSuspend { importPendingWatchedFolderSongs(automatic = true) }.fold(
                                         { added ->
                                             if (added > 0) libraryStatus = "Folder auto-watch found and auto-added $added new songs."
                                         },
@@ -911,8 +947,8 @@ class MainActivity : ComponentActivity() {
                                 preferences.edit().putStringSet("watched_folder_pending_uris", pending.toSet()).apply()
                             }
                             if (autoAddNewSongs && watchedFolderPendingUris.isNotEmpty()) {
-                                runCatchingSuspend { importPendingWatchedFolderSongs() }.fold(
-                                    { added -> libraryStatus = "Folder scan found and auto-added $added new songs." },
+                                runCatchingSuspend { importPendingWatchedFolderSongs(automatic = true) }.fold(
+                                    { added -> if (added >= 0) libraryStatus = "Folder scan found and auto-added $added new songs." },
                                     { error -> libraryStatus = "Auto-add could not import discovered songs: ${error.message ?: "Unknown error"}" }
                                 )
                             } else {
@@ -1031,7 +1067,7 @@ class MainActivity : ComponentActivity() {
                         if (watchedFolderPendingUris.isNotEmpty()) requestImportNotifications()
                         scope.launch {
                             runCatchingSuspend { folderWatchMutex.withLock { importPendingWatchedFolderSongs() } }.fold(
-                                { added -> libraryStatus = if (added > 0) "Added $added discovered songs to your library." else "Those discovered songs are already in your library." },
+                                { added -> if (added >= 0) libraryStatus = if (added > 0) "Added $added discovered songs to your library." else "Those discovered songs are already in your library." },
                                 { error -> libraryStatus = "Could not add discovered songs: ${error.message ?: "Unknown error"}" }
                             )
                         }
@@ -1167,11 +1203,22 @@ class MainActivity : ComponentActivity() {
                                     }
                                     if (result.isSuccess) {
                                         val scan = runScanWithoutSwallowingCancellation {
-                                            withContext(Dispatchers.IO) { libraryRepository.rescanAllSavedSources() }
+                                            val id = java.util.UUID.randomUUID()
+                                            recoveryProgress = preparingImportProgress().copy(workId = id)
+                                            try {
+                                                withContext(Dispatchers.IO + MusicImportControl.gate(applicationContext, id)) {
+                                                    libraryRepository.rescanAllSavedSources { recoveryProgress = it.asImportProgress(id) }
+                                                }
+                                            } catch (_: ImportCancelled) {
+                                                null
+                                            } finally {
+                                                recoveryProgress = null
+                                                MusicImportControl.clear(applicationContext, id)
+                                            }
                                         }
                                         refreshLibraryState()
                                         libraryStatus = "Backup restored (${result.getOrNull()} records). " +
-                                            scan.fold({ "Recovery scan found ${it.unavailable} unavailable locations." }, { "Recovery scan failed: ${it.message}" })
+                                            scan.fold({ if (it == null) "Recovery scan cancelled." else "Recovery scan found ${it.unavailable} unavailable locations." }, { "Recovery scan failed: ${it.message}" })
                                         SoundprintNotificationCenter.successWithAction("Library backup restored", "Undo") {
                                             scope.launch {
                                                 runCatching {
@@ -1202,6 +1249,8 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
                     }
+                    watchedProgress?.let { SoundprintImportProgressBanner(it, Modifier.padding(horizontal = 16.dp)) }
+                    recoveryProgress?.let { SoundprintImportProgressBanner(it, Modifier.padding(horizontal = 16.dp)) }
                     artworkProgress?.let { progress ->
                         SoundprintImportProgressBanner(progress, Modifier.padding(horizontal = 16.dp))
                     }
@@ -1708,7 +1757,8 @@ private fun SoundprintApp(
         if (!appReady || !enteredLibrary) return@LaunchedEffect
         dismissResumePrompt()
         val nextScanRequest = scanResultRequest + 1
-        selectTab(request.destination.tab)
+        // The full player overlays the current tab. Keep its navigation stack for Back.
+        if (request.destination != ResultDestination.NOW_PLAYING) selectTab(request.destination.tab)
         miniPlayerExpanded = false
         addMusicDialogOpen = false
         openSongsRecycleBin = false
@@ -1717,6 +1767,7 @@ private fun SoundprintApp(
             ResultDestination.TWIN_SENSE -> twinSenseController.resultsRequested = true
             ResultDestination.MOOD_SCAN -> scanResultRequest = nextScanRequest
             ResultDestination.IMPORT -> openedImportId = request.importWorkId
+            ResultDestination.NOW_PLAYING -> nowPlayingOpen = true
         }
         onResultOpened(request)
     }

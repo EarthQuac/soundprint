@@ -41,6 +41,23 @@ class ImportProgressBannerTest {
         progressBar(ProgressBarRangeInfo.Indeterminate).assertDoesNotExist()
     }
 
+    @Test fun iconOnlyControlsReflectTheActiveRequestAndDisappearWhenFinished() {
+        val id = java.util.UUID.randomUUID()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val progress = mutableStateOf(preparingImportProgress().copy(workId = id))
+        compose.setContent { SoundprintImportProgressBanner(progress.value) }
+        compose.onNodeWithText("Pause").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Pause import").performClick()
+        compose.onNodeWithContentDescription("Resume import").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Pause import").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cancel import").performClick()
+        compose.onNodeWithText("Cancelling import…").assertIsDisplayed()
+        compose.runOnIdle { progress.value = progress.value.copy(finished = true) }
+        compose.onNodeWithContentDescription("Cancel import").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Pause import").assertDoesNotExist()
+        MusicImportControl.clear(context, id)
+    }
+
     @Test fun artworkCountsCheckedSongsEvenIfNoCoversChanged() {
         val scan = LibraryScanProgress("Custom artwork", 180, 0, 0, 0, total = 720)
         val progress = mutableStateOf(artworkUiProgress(true, scan))
