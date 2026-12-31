@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitCancellation
 import androidx.media3.common.Player
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import androidx.work.WorkManager
 import androidx.work.WorkInfo
@@ -45,6 +46,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -98,11 +100,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -4070,22 +4077,60 @@ private fun SettingsScreen(
     ) }
     val settingRequesters = remember { settingSearchEntries.associate { it.second to BringIntoViewRequester() } }
     var pendingSettingNavigation by remember { mutableStateOf<String?>(null) }
+    val reviewTarget = "listening-review"
+    val reviewing = pendingSettingNavigation == reviewTarget
+    var sectionBounds by remember(reviewing) { mutableStateOf<LayoutCoordinates?>(null) }
+    var cloudBounds by remember(reviewing) { mutableStateOf<LayoutCoordinates?>(null) }
+    val reviewPulse = remember { Animatable(0f) }
+    val accent = MaterialTheme.colorScheme.primary
+    val reviewHighlight = if (reviewing) Modifier.drawBehind {
+        drawRect(accent.copy(alpha = reviewPulse.value))
+    } else Modifier
+
+    fun requestListeningReview() {
+        focusManager.clearFocus()
+        query = ""
+        pendingSettingNavigation = reviewTarget
+    }
     LaunchedEffect(reviewListening) {
         if (reviewListening) {
-            pendingSettingNavigation = "history-enabled"
+            requestListeningReview()
             onListeningReviewOpened()
         }
     }
     if (showListeningOptions) ListeningOptionsPrompt(
         onDismiss = { showListeningOptions = false },
-        onReview = { pendingSettingNavigation = "history-enabled" }
+        onReview = { requestListeningReview() }
     )
     LaunchedEffect(pendingSettingNavigation) {
         val target = pendingSettingNavigation ?: return@LaunchedEffect
-        query = ""
-        delay(120L)
-        settingRequesters[target]?.bringIntoView()
-        pendingSettingNavigation = null
+        if (target != reviewTarget) {
+            query = ""
+            delay(120L)
+            settingRequesters[target]?.bringIntoView()
+            pendingSettingNavigation = null
+            return@LaunchedEffect
+        }
+
+        try {
+            // Measure both edges in scroll-content coordinates, independent of the saved scroll.
+            val destination = snapshotFlow {
+                val section = sectionBounds?.takeIf { it.isAttached } ?: return@snapshotFlow null
+                val cloud = cloudBounds?.takeIf { it.isAttached } ?: return@snapshotFlow null
+                val content = section.parentLayoutCoordinates ?: return@snapshotFlow null
+                val top = content.localPositionOf(section, Offset.Zero).y.toInt()
+                val bottom = content.localPositionOf(cloud, Offset.Zero).y.toInt() + cloud.size.height
+                // Prefer the heading, but keep Cloud sync visible above the mini player on short screens.
+                maxOf(top, bottom - scrollState.viewportSize)
+            }.filterNotNull().first()
+            scrollState.scrollTo(destination)
+            repeat(3) {
+                reviewPulse.animateTo(0.18f, tween(320))
+                reviewPulse.animateTo(0f, tween(480))
+            }
+        } finally {
+            if (pendingSettingNavigation == reviewTarget) pendingSettingNavigation = null
+        }
     }
     val suggestions = remember {
         settingSearchEntries.filter { it.second in setOf("theme", "crossfade", "lock-screen-player", "background-activity", "history-enabled") }
@@ -4327,12 +4372,15 @@ private fun SettingsScreen(
                 }
             }
             if (matches("cloud sync routines learn habits personal intelligence listening history recommendations music playlist automatic background activity personalize privacy smart mixes rediscovery forgotten music free")) {
-                SettingsSection("LISTENING & PERSONALIZATION") {
+                SettingsSection(
+                    "LISTENING & PERSONALIZATION",
+                    modifier = if (reviewing) Modifier.onGloballyPositioned { sectionBounds = it } else Modifier
+                ) {
                     SettingsToggleRow(
                         "Listening history",
                         "Record recently played songs, play counts, listening time and streaks. Turning this off stops new history; it does not erase existing history.",
                         historyEnabled,
-                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("history-enabled"))
+                        modifier = reviewHighlight.bringIntoViewRequester(settingRequesters.getValue("history-enabled"))
                     ) { enabled ->
                         historyEnabled = enabled
                         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
@@ -4346,7 +4394,7 @@ private fun SettingsScreen(
                         "Learn my listening routines",
                         if (historyEnabled) "Learn when you listen for routine suggestions. Turning this off forgets learned routines." else "Requires Listening history above. Turning this off forgets learned routines.",
                         routineLearningEnabled,
-                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-learning"))
+                        modifier = reviewHighlight.bringIntoViewRequester(settingRequesters.getValue("routine-learning"))
                     ) { enabled ->
                         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
                             if (enabled && !historyEnabled) showListeningOptions = true
@@ -4367,7 +4415,8 @@ private fun SettingsScreen(
                         "Cloud sync",
                         "With history on, sync plays and learned routines in the background with your account via Supabase in London, UK.",
                         cloudSyncEnabled,
-                        modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("cloud-sync"))
+                        modifier = reviewHighlight.bringIntoViewRequester(settingRequesters.getValue("cloud-sync"))
+                            .then(if (reviewing) Modifier.onGloballyPositioned { cloudBounds = it } else Modifier)
                     ) { enabled ->
                         if (listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()) {
                             if (enabled && !historyEnabled) showListeningOptions = true
@@ -4970,8 +5019,8 @@ private fun HelpInfoTopic(title: String, body: String) {
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+private fun SettingsSection(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(title, fontSize = 11.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
