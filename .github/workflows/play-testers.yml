@@ -2,7 +2,7 @@ name: SoundPrint Play tester AAB
 
 on:
   workflow_dispatch:
-  # Build the install-time migration once. Subsequent builds use Run workflow on main.
+  # Build version code 12 once. Subsequent builds use Run workflow on main.
   push:
     branches: [main]
     paths: [.github/workflows/play-testers.yml]
@@ -15,7 +15,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.before == 'c887d984203cd35480da50d45fb8507207951be3')
+       github.event.before == '23333bac28e728a409d6c6e629cff591dea75350')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -120,7 +120,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       github.event.before == 'c887d984203cd35480da50d45fb8507207951be3')
+       github.event.before == '23333bac28e728a409d6c6e629cff591dea75350')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
