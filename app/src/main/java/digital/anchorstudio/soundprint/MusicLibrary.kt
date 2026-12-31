@@ -1410,6 +1410,17 @@ class MusicLibraryRepository(context:Context) {
     fun activeTracksByIds(ids:List<String>) = db.findByIds(ids, activeOnly = true)
     fun trackPage(afterId: String?, limit: Int) = db.trackPage(afterId, limit)
     fun trackByUri(uri:String) = db.findByUri(uri)
+
+    // An Android media scan can index the download before our worker does. Treat
+    // that update as a new addition on Home without changing playback history.
+    internal fun finishLinkImport(uri: Uri): String {
+        val track = checkNotNull(trackByUri(uri.toString()))
+        check(!isInTrash(track.id))
+        val values = android.content.ContentValues().apply { put("added_at", System.currentTimeMillis()) }
+        check(db.writableDatabase.update("tracks", values,
+            "id=? AND uri=? AND is_available=1", arrayOf(track.id, uri.toString())) == 1)
+        return track.title
+    }
     fun isInTrash(id:String) = db.isInTrash(id)
     private val artworkCatalogue by lazy { SoundprintArtwork.catalogueUris(app) }
     private val artworkDir=java.io.File(app.filesDir,"music-artwork")

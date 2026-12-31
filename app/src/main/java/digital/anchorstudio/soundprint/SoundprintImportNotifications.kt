@@ -50,8 +50,17 @@ class SoundprintImportNotifications(context: Context) {
 
 
     fun queued(type: String) {
-        val label = if (type == "folder") "Folder scan queued" else "Music import queued"
+        val label = if (type == "url") "Link import queued" else if (type == "folder") "Folder scan queued" else "Music import queued"
         post(ongoingNotification(label, "Waiting for Soundprint to start importing", 0, 0, true))
+    }
+
+    fun linkProgress(size: String, percent: Int, known: Boolean) {
+        post(ongoingNotification("Downloading audio from link",
+            if (known) "$size · $percent%" else size, if (known) 100 else 0, percent, !known))
+    }
+
+    fun linkIndexing() {
+        post(ongoingNotification("Importing from link", "Adding song to library", 0, 0, true))
     }
 
     fun update(progress: LibraryScanProgress) {
@@ -74,7 +83,7 @@ class SoundprintImportNotifications(context: Context) {
         post(ongoingNotification(title, summary, total, completed, total <= 0))
     }
 
-    fun complete(result: LibraryScanResult, workId: java.util.UUID? = null) {
+    fun complete(result: LibraryScanResult, workId: java.util.UUID? = null, linkTitle: String? = null) {
         // The in-app card already reports this while Soundprint is on screen.
         val state = android.app.ActivityManager.RunningAppProcessInfo()
         android.app.ActivityManager.getMyMemoryState(state)
@@ -93,8 +102,8 @@ class SoundprintImportNotifications(context: Context) {
                 ))
                 .setSmallIcon(R.drawable.ic_stat_notification)
                 .setColor(SoundprintNotificationCenter.accentColor(app))
-                .setContentTitle(if (noMusicFound) "No music found" else "Music ready")
-                .setContentText(message)
+                .setContentTitle(if (linkTitle != null) "Link import complete" else if (noMusicFound) "No music found" else "Music ready")
+                .setContentText(linkTitle ?: message)
                 .setSubText(if (noMusicFound) "Choose audio files or a folder containing music." else if (result.skipped > 0) "${result.skipped} files skipped" else "Your library is up to date")
                 .setProgress(0, 0, false)
                 .setOngoing(false)

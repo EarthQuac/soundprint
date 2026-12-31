@@ -38,7 +38,8 @@ internal data class SoundprintImportUiProgress(
     val errors: Int,
     val waiting: Boolean = false,
     /** True once the import has completed; the card then shows the green result state. */
-    val finished: Boolean = false
+    val finished: Boolean = false,
+    val fromLink: Boolean = false
 )
 
 /** Success green used for completed work. Progress itself always uses the active theme's primary. */
@@ -77,6 +78,13 @@ internal fun SoundprintImportProgressBanner(
     val showCount = !progress.finished && !progress.waiting && total > 0
 
     val headline = when {
+        progress.fromLink -> when {
+            progress.finished -> "Link import complete"
+            progress.waiting -> "Link import queued"
+            progress.stage == "Downloading" -> "Downloading audio from link"
+            progress.stage == "Indexing link" -> "Adding song to library"
+            else -> "Connecting to audio link"
+        }
         progress.finished -> when {
             progress.imported > 0 -> "${formatCount(progress.imported)} ${songsLabel(progress.imported)} added"
             progress.updated > 0 -> "${formatCount(progress.updated)} ${songsLabel(progress.updated)} updated"
@@ -89,6 +97,10 @@ internal fun SoundprintImportProgressBanner(
     }
     val detail = listOfNotNull(
         when {
+            progress.fromLink && progress.finished -> "Added · " + progress.currentTitle.ifBlank { "Song from link" }
+            progress.fromLink && progress.stage == "Downloading" -> progress.currentTitle + " downloaded"
+            progress.fromLink && progress.stage == "Indexing link" -> "Reading track details"
+            progress.fromLink && !progress.waiting -> "Starting download…"
             progress.finished -> if (progress.imported + progress.updated > 0) "Your library is ready" else "No new songs were found"
             progress.waiting -> "Starting shortly"
             total > 0 -> "${formatCount(visited)} of ${formatCount(total)} songs"

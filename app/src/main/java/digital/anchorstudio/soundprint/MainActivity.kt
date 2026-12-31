@@ -702,12 +702,17 @@ class MainActivity : ComponentActivity() {
                                     updated = data.getInt(SoundprintMusicImportQueue.PROGRESS_UPDATED, 0),
                                     skipped = data.getInt(SoundprintMusicImportQueue.PROGRESS_SKIPPED, 0),
                                     errors = data.getInt(SoundprintMusicImportQueue.PROGRESS_ERRORS, 0),
-                                    waiting = active.state == WorkInfo.State.ENQUEUED
+                                    waiting = active.state == WorkInfo.State.ENQUEUED,
+                                    fromLink = SoundprintMusicImportQueue.LINK_TAG in active.tags
                                 )
                                 libraryStatus = "Music import is running in the background. You can safely leave Soundprint."
                             } else {
                                 if (importUiProgress?.finished != true) importUiProgress = null
-                                val latest = workInfos.last()
+                                // WorkManager does not promise insertion order for unique work chains.
+                                val latest = workInfos.asReversed().maxByOrNull { work ->
+                                    work.tags.firstOrNull { it.startsWith("import_time:") }
+                                        ?.substringAfter(':')?.toLongOrNull() ?: 0L
+                                } ?: return@collect
                                 val seenBefore = preferences.getString("last_handled_import_work", null) == latest.id.toString()
                                 if (!seenBefore) preferences.edit().putString("last_handled_import_work", latest.id.toString()).apply()
                                 if (!seenBefore && latest.state == WorkInfo.State.SUCCEEDED) {
@@ -1270,7 +1275,8 @@ private fun ImportNotificationResult(workId: java.util.UUID, onDismiss: () -> Un
 
 private fun finishedImportProgress(output: androidx.work.Data) = SoundprintImportUiProgress(
     stage = "Finished",
-    currentTitle = "",
+    fromLink = output.getString("link_title") != null,
+    currentTitle = output.getString("link_title").orEmpty(),
     total = 0,
     visited = 0,
     imported = output.getInt("imported", 0),

@@ -140,6 +140,8 @@ object SoundprintMusicImportQueue {
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Random.nextLong(15L, 31L), TimeUnit.SECONDS)
                 .setInputData(workDataOf(INPUT_REQUEST_ID to id.toString()))
                 .addTag(UNIQUE_WORK)
+                .addTag("import_time:" + System.currentTimeMillis())
+                .apply { if (type == "url") addTag(LINK_TAG) }
                 .build()
             temporary.outputStream().use {
                 it.write(payload.toString().toByteArray(Charsets.UTF_8))
@@ -166,6 +168,7 @@ object SoundprintMusicImportQueue {
 
     internal const val NOTIFICATION_ID = 4107
     internal const val INPUT_ID = INPUT_REQUEST_ID
+    internal const val LINK_TAG = "soundprint_link_import"
     internal const val PROGRESS_STAGE = "progress_stage"
     internal const val PROGRESS_TITLE = "progress_title"
     internal const val PROGRESS_TOTAL = "progress_total"
@@ -183,7 +186,7 @@ class SoundprintMusicImportWorker(
 
     private class RetryableDownload : java.io.IOException("Music download was interrupted.")
 
-    private suspend fun downloadAudioToMediaStore(rawUrl: String, checkpoint: ImportMediaCheckpoint): Uri {
+    private suspend fun downloadAudioToMediaStore(rawUrl: String, checkpoint: ImportMediaCheckpoint, report: (Long, Long) -> Unit): Uri {
         val job = currentCoroutineContext()
         val resolver = applicationContext.contentResolver
         fun publish(uri: Uri) {
@@ -252,7 +255,7 @@ class SoundprintMusicImportWorker(
                     }
                     require(responseCode == HttpURLConnection.HTTP_OK) { "The audio link returned HTTP $responseCode." }
                     val contentType = connection.contentType?.substringBefore(';')?.lowercase(Locale.ROOT).orEmpty()
-                    require(contentType.startsWith("audio/") || contentType in setOf("application/octet-stream", "binary/octet-stream")) {
+                    require(contentType.startsWith("audio/") || (extension == "ogg" && contentType == "application/ogg") || contentType in setOf("application/octet-stream", "binary/octet-stream")) {
                         "That link does not appear to point directly to an audio file."
                     }
                     val expected = connection.contentLengthLong
@@ -272,6 +275,7 @@ class SoundprintMusicImportWorker(
                                     total += read
                                     require(total <= BoundedZipReader.MAX_ENTRY_BYTES) { "Audio files must be 250 MiB or smaller." }
                                     out.write(buffer, 0, read)
+                                    report(total, expected)
                                 }
                             }
                         }
@@ -373,7 +377,11 @@ class SoundprintMusicImportWorker(
             require(uris.isNotEmpty() || (type == "url" && sourceUrl != null)) { "The import request contains no files." }
 
             setForeground(notifications.foregroundInfo(
-                if (type == "folder") "Scanning selected folder" else "Preparing selected audio",
+                when (type) {
+                    "url" -> "Connecting to audio link"
+                    "folder" -> "Scanning selected folder"
+                    else -> "Preparing selected audio"
+                },
                 0,
                 0,
                 true
@@ -405,19 +413,42 @@ class SoundprintMusicImportWorker(
             }
             // Snapshot the setting in the durable request; old queued jobs keep their behavior.
             val cutoffSeconds = payload.importCutoffSeconds()
+            var linkTitle: String? = null
             val result = when (type) {
                 "folder" -> repository.importTree(uris.single(), useCustomArtwork, cutoffSeconds, publishProgress)
                 "files" -> repository.importQueuedFiles(uris, useCustomArtwork, checkpointDir, cutoffSeconds, publishProgress)
                 "url" -> {
                     val downloaded = try {
                         SoundprintLimits.withNetwork(timeoutMillis = 600_000L) {
-                            downloadAudioToMediaStore(requireNotNull(sourceUrl), ImportMediaCheckpoint(checkpointDir, 0))
+                            var lastReport = -500L
+                            downloadAudioToMediaStore(requireNotNull(sourceUrl), ImportMediaCheckpoint(checkpointDir, 0)) { bytes, size ->
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - lastReport >= 350L || bytes == size) {
+                                    lastReport = now
+                                    val known = size > 0
+                                    val percent = if (known) (100L * bytes / size).coerceIn(0L, 100L).toInt() else 0
+                                    val detail = android.text.format.Formatter.formatShortFileSize(applicationContext, bytes)
+                                    notifications.linkProgress(detail, percent, known)
+                                    setProgressAsync(workDataOf(
+                                        SoundprintMusicImportQueue.PROGRESS_STAGE to "Downloading",
+                                        SoundprintMusicImportQueue.PROGRESS_TITLE to detail,
+                                        SoundprintMusicImportQueue.PROGRESS_TOTAL to if (known) 100 else 0,
+                                        SoundprintMusicImportQueue.PROGRESS_VISITED to percent
+                                    ))
+                                }
+                            }
                         }
                     } catch (timeout: TimeoutCancellationException) {
                         currentCoroutineContext().ensureActive()
                         throw RetryableDownload()
                     }
-                    repository.importFiles(listOf(downloaded), useCustomArtwork, cutoffSeconds, publishProgress)
+                    notifications.linkIndexing()
+                    setProgress(workDataOf(SoundprintMusicImportQueue.PROGRESS_STAGE to "Indexing link"))
+                    // Explicitly requested audio may be shorter than the bulk scanner's cutoff.
+                    val indexed = repository.importFiles(listOf(downloaded), useCustomArtwork, 0) { }
+                    check(indexed.imported + indexed.updated > 0)
+                    linkTitle = repository.finishLinkImport(downloaded).take(150)
+                    indexed
                 }
                 else -> throw IllegalArgumentException("Unknown music import type.")
             }
@@ -425,15 +456,16 @@ class SoundprintMusicImportWorker(
             if (result.errorCount > 0 && result.imported + result.updated == 0) {
                 throw IllegalStateException("No selected songs could be imported.")
             }
-            notifications.complete(result, id)
             if (result.imported > 0 || result.updated > 0) {
                 // The import worker writes directly through the repository, so explicitly
                 // notify the in-process player screens that track artwork may have changed.
                 MusicLibraryManager.getInstance(applicationContext).notifyLibraryImported()
             }
+            notifications.complete(result, id, linkTitle)
             finishRequest()
             Result.success(
                 Data.Builder()
+                    .putString("link_title", linkTitle)
                     .putInt("imported", result.imported)
                     .putInt("updated", result.updated)
                     .putInt("skipped", result.skipped)
@@ -456,6 +488,7 @@ class SoundprintMusicImportWorker(
             } else {
                 finishRequest()
                 val reason = when {
+                    SoundprintMusicImportQueue.LINK_TAG in tags -> "Link import failed. Check the direct audio URL, connection and storage."
                     error is SecurityException -> "Music access was lost. Select the file or folder again."
                     transient -> "Download interrupted. Check your connection and try again."
                     else -> "Music import failed. Check the selected audio, archive limits and available space."
