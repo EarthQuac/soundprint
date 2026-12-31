@@ -22,7 +22,7 @@ class SoundprintGenreInferenceTest {
         )
 
         assertEquals("Metal", suggestions.first().genre)
-        assertTrue(suggestions.first().evidence.contains("CLAP2 mood"))
+        assertTrue(suggestions.first().evidence.contains("Mood analysis"))
         assertTrue(suggestions.first().evidence.contains("Lyric themes"))
     }
 
@@ -33,7 +33,7 @@ class SoundprintGenreInferenceTest {
         )
 
         assertEquals("Metal", suggestions.first().genre)
-        assertTrue(suggestions.first().evidence.contains("CLAP2 mood"))
+        assertTrue(suggestions.first().evidence.contains("Mood analysis"))
         assertFalse(suggestions.first().evidence.contains("Audio model"))
     }
 

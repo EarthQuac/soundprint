@@ -137,7 +137,7 @@ internal class ClapMoodScanNotifications(context: Context) {
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle(when (state.step) {
-                ClapScanStep.MODEL -> "Preparing offline model"
+                ClapScanStep.MODEL -> "Preparing mood scanner"
                 ClapScanStep.ANALYSIS -> "Scanning your music"
                 else -> "Preparing your library"
             })
@@ -277,11 +277,11 @@ class ClapMoodScanWorker(
         } catch (error: Exception) {
             telemetrySpan?.recordException(error)
             telemetrySpan?.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR)
-            if (scanner.state.value.scanStartedAt > 0L) notifications.failed(error.message.orEmpty(), id.toString())
+            if (scanner.state.value.scanStartedAt > 0L) notifications.failed(error.message.orEmpty().moodScanText(), id.toString())
             Result.failure(
                 Data.Builder()
                     .putAll(ClapMoodScanWork.progressData(scanner.state.value))
-                    .putString("error", error.message ?: "The offline mood scan could not finish.")
+                    .putString("error", error.message?.moodScanText() ?: "The offline mood scan could not finish.")
                     .build()
             )
         } finally {

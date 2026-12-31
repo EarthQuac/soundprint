@@ -213,7 +213,7 @@ class ClapLibraryScanner(
                 } else if (active != null) {
                     val data = active.progress.takeUnless(ClapMoodScanWork::isLegacyModelStep)
                         ?: androidx.work.Data.EMPTY
-                    val stage = data.getString(ClapMoodScanWork.PROGRESS_STAGE)
+                    val stage = data.getString(ClapMoodScanWork.PROGRESS_STAGE)?.moodScanText()
                         ?: if (active.state == WorkInfo.State.ENQUEUED) "Queued" else "Preparing"
                     mutableState.value = mutableState.value.copy(
                         running = true,
@@ -232,7 +232,7 @@ class ClapLibraryScanner(
                         lastCompletedTrackId = data.getString(ClapMoodScanWork.PROGRESS_LAST_COMPLETED_TRACK_ID)
                             ?: mutableState.value.lastCompletedTrackId,
                         stage = stage,
-                        message = data.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty()
+                        message = data.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty().moodScanText()
                     )
                 } else if (workInfos.isNotEmpty()) {
                     val latest = workInfos.last()
@@ -266,8 +266,8 @@ class ClapLibraryScanner(
                                 currentTrackId = null,
                                 lastCompletedTrackId = output.getString(ClapMoodScanWork.PROGRESS_LAST_COMPLETED_TRACK_ID)
                                     ?: mutableState.value.lastCompletedTrackId,
-                                stage = output.getString(ClapMoodScanWork.PROGRESS_STAGE).orEmpty(),
-                                message = output.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty()
+                                stage = output.getString(ClapMoodScanWork.PROGRESS_STAGE).orEmpty().moodScanText(),
+                                message = output.getString(ClapMoodScanWork.PROGRESS_MESSAGE).orEmpty().moodScanText()
                             )
                             notifyScanResultOnce(latest, mutableState.value)
                             refreshSummary()
@@ -277,7 +277,7 @@ class ClapLibraryScanner(
                                 running = false, currentTitle = "", currentTrackId = null,
                                 scanStartedAt = output.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, mutableState.value.scanStartedAt)),
                                 stage = "Error",
-                                message = output.getString("error") ?: "The background mood scan could not finish."
+                                message = output.getString("error")?.moodScanText() ?: "The background mood scan could not finish."
                             )
                             notifyScanResultOnce(latest, mutableState.value)
                         }
@@ -469,7 +469,7 @@ class ClapLibraryScanner(
                             total == 0 -> "Your library has no tracks to analyse."
                             retryFailedOnly -> "There are no failed tracks to retry."
                             failed > 0 -> "No new tracks are pending. Retry the failed tracks to try them again."
-                            else -> "All tracks have saved CLAP profiles or manual mood assignments."
+                            else -> "All tracks have saved mood profiles or manual mood assignments."
                         }
                     )
                     return@launch
@@ -485,8 +485,8 @@ class ClapLibraryScanner(
                     lastScanAt = preferences.getLong("last_scan_at", 0L),
                     pending = pending, failureMessages = errors,
                     scanStartedAt = System.currentTimeMillis(),
-                    stage = if (preparing) "Preparing offline model" else "Refreshing vibe matches",
-                    message = if (preparing) "Checking the included CLAP2 model…" else "Using saved audio embeddings."
+                    stage = if (preparing) "Preparing mood scanner" else "Refreshing vibe matches",
+                    message = if (preparing) "Checking the offline mood scanner…" else "Using saved audio profiles."
                 )
                 preferences.edit().putLong("unfinished_scan_started_at", state.value.scanStartedAt).apply()
                 val activeEngine = ClapOnnxEngine(app)
@@ -495,10 +495,14 @@ class ClapLibraryScanner(
                 if (preparing) SoundprintLimits.withHeavyScanWorker {
                     activeEngine.prepare { progress ->
                         mutableState.value = mutableState.value.copy(
-                            modelPercent = progress.percent, stage = progress.phase,
+                            modelPercent = progress.percent, stage = when (progress.phase) {
+                                "Verifying offline model" -> "Checking mood scanner"
+                                "Initializing offline model" -> "Starting mood scanner"
+                                else -> "Preparing mood scanner"
+                            },
                             message = when (progress.phase) {
-                                "Initializing offline model" -> "Setting up CLAP2 · ${progress.completed} of ${progress.total}"
-                                else -> "Preparing CLAP2 for offline analysis"
+                                "Initializing offline model" -> "Setting up mood scanner · ${progress.completed} of ${progress.total}"
+                                else -> "Preparing to analyse songs offline"
                             }
                         )
                     }
@@ -506,8 +510,8 @@ class ClapLibraryScanner(
                 mutableState.value = mutableState.value.copy(
                     step = ClapScanStep.ANALYSIS, stage = "Scanning your library",
                     modelPercent = 100,
-                    message = if (!plan.needsAudio) "Refreshing vibe matches from cached audio embeddings."
-                    else "CLAP is analysing new audio on this device."
+                    message = if (!plan.needsAudio) "Refreshing vibe matches from saved audio profiles."
+                    else "Analysing new songs on this device."
                 )
                 // Take one ID at a time. No page of prefetched tracks can jump ahead
                 // of a new assignment, and the active decoder is never interrupted.
@@ -542,8 +546,8 @@ class ClapLibraryScanner(
                             } else {
                                 SoundprintLimits.withDecoder { activeEngine.analyse(track) {
                                     mutableState.value = mutableState.value.copy(
-                                        stage = "Scoring with CLAP",
-                                        message = "Scoring the audio mood for " + track.title
+                                        stage = "Analysing mood",
+                                        message = "Analysing the mood of " + track.title
                                     )
                                 } }
                             }
@@ -565,7 +569,7 @@ class ClapLibraryScanner(
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (error: Exception) {
-                            val detail = if (error is SecurityException) "Audio access denied." else "CLAP could not analyse this audio."
+                            val detail = if (error is SecurityException) "Audio access denied." else "Could not analyse this song."
                             failures.record(track.id, detail)
                             failed++
                             if (errors.size < SoundprintLimits.BATCH_SIZE || track.id in errors) errors = errors + (track.id to detail)
@@ -617,7 +621,7 @@ class ClapLibraryScanner(
                 mutableState.value = mutableState.value.copy(
                     running = false, currentTitle = "", currentTrackId = null,
                     stage = "Error",
-                    message = error.message ?: "CLAP could not be prepared on this device."
+                    message = error.message?.moodScanText() ?: "Could not prepare the mood scanner on this device."
                 )
             } finally {
                 engine?.close()
@@ -1001,9 +1005,9 @@ fun ClapDiscoverScreen(
                 allMatchedTracks = emptyList()
                 if (choice != null && pendingMoodPlayId == choice.id) {
                     pendingMoodPlayId = null
-                    SoundprintNotificationCenter.error("Couldn't play this mood", error.message ?: "The selected vibe could not be matched.")
+                    SoundprintNotificationCenter.error("Couldn't play this mood", error.message?.moodScanText() ?: "The selected vibe could not be matched.")
                 }
-                recommendationError = error.message ?: "The selected vibe could not be matched."
+                recommendationError = error.message?.moodScanText() ?: "The selected vibe could not be matched."
             } finally {
                 recommendationsLoading = false
             }
@@ -1373,6 +1377,7 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
             icon = discoverChoiceIcon(selectedChoice.id),
             context = SoundprintTabContext.LIBRARY,
             presentation = SoundprintTabPresentation.BOTTOM_SHEET,
+            sheetGestures = true,
             onDismissRequest = { moodActionsOpen = false },
             actions = listOf(
                 SoundprintTabAction(
@@ -1471,6 +1476,7 @@ private fun DiscoverScanSongs(
         discoverPrefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { discoverPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+    val listState = rememberLazyListState()
     var queueSongs by remember { mutableStateOf(emptyList<MusicTrack>()) }
     var searching by remember { mutableStateOf(false) }
     // Keep ranked search results stable when the worker completes a priority song.
@@ -1492,6 +1498,10 @@ private fun DiscoverScanSongs(
                     orderClapTracks(waiting, order) { it.id }
                 }
             }
+        }
+        // A keyed LazyColumn otherwise follows the former first item past newly promoted songs.
+        if (phrase.isEmpty() && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+            listState.requestScrollToItem(0)
         }
         searching = false
     }
@@ -1555,8 +1565,9 @@ private fun DiscoverScanSongs(
                 AnimatedVisibility(visible = searchOpen) {
                     SoundprintSearchField(query, { query = it }, "Search songs, artists or albums", compact = true)
                 }
-                val songs = if (searching) emptyList() else queueSongs
-                val listState = rememberLazyListState()
+                val (activeSong, songs) = remember(queueSongs, searching, scan.currentTrackId) {
+                    splitScanQueue(if (searching) emptyList() else queueSongs, scan.currentTrackId) { it.id }
+                }
                 LaunchedEffect(phrase, searchOpen) { listState.scrollToItem(0) }
                 // Read only the viewport, even when the library contains thousands of tracks.
                 var status by remember { mutableStateOf(emptyMap<String, String?>()) }
@@ -1571,83 +1582,89 @@ private fun DiscoverScanSongs(
                 if (searchOpen && !searching && songs.isEmpty()) {
                     Text("No matching songs", Modifier.padding(vertical = 10.dp), fontSize = 12.sp)
                 }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 216.dp).containVerticalScroll(), state = listState) {
-                    items(songs, key = { it.id }) { track ->
-                        val isComplete = status[track.id] == "" || track.id in profiles
-                        val isCurrent = scan.currentTrackId == track.id
-                        val failure = status[track.id]?.takeIf { !isCurrent && !isComplete && it.isNotEmpty() }
-                        Row(
-                            Modifier.animateItem().fillMaxWidth().heightIn(min = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            when {
-                                failure != null -> ScanStatusMark(kind = "error")
-                                isComplete -> ScanStatusMark(kind = "success")
-                                isCurrent -> CircularProgressIndicator(
-                                    Modifier.size(17.dp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    strokeWidth = 2.dp
-                                )
-                                else -> ScanStatusMark(kind = "pending")
-                            }
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        track.title,
-                                        modifier = Modifier.weight(1f),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                val songRow: @Composable (MusicTrack, Modifier) -> Unit = { track, rowModifier ->
+                    val isCurrent = scan.currentTrackId == track.id
+                    val isComplete = !isCurrent && (status[track.id] == "" || track.id in profiles)
+                    val failure = status[track.id]?.takeIf { !isCurrent && !isComplete && it.isNotEmpty() }
+                    Row(
+                        rowModifier.fillMaxWidth().heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        when {
+                            failure != null -> ScanStatusMark(kind = "error")
+                            isComplete -> ScanStatusMark(kind = "success")
+                            isCurrent -> CircularProgressIndicator(
+                                Modifier.size(17.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                strokeWidth = 2.dp
+                            )
+                            else -> ScanStatusMark(kind = "pending")
+                        }
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    when {
-                                        failure != null -> failure
-                                        isComplete -> "Scanned successfully"
-                                        isCurrent -> scan.stage.ifBlank { "Analysing on this device" }
-                                        else -> track.artist.ifBlank { "Waiting to be scanned" }
-                                    },
-                                    modifier = Modifier.padding(top = 2.dp),
-                                    fontSize = 10.sp,
-                                    color = when {
-                                        failure != null -> MaterialTheme.colorScheme.error
-                                        isComplete -> soundprintSuccessColor()
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
+                                    track.title,
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (isComplete || isCurrent) {
-                                Text(
-                                    if (isComplete) "Done" else "Scanning",
-                                    fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
-                                    color = if (isComplete) soundprintSuccessColor() else MaterialTheme.colorScheme.primary
-                                )
-                            } else if (track.id in status) {
-                                val assigned = assignments.firstOrNull { it.id == track.id }?.priority
-                                var open by remember { mutableStateOf(false) }
-                                Box {
-                                    TextButton(onClick = { open = true }) {
-                                        AnimatedContent(assigned, label = "Scan priority") { priority ->
-                                            Text(priority?.label ?: "Priority", fontSize = 11.sp)
-                                        }
-                                        SoundprintDropdownArrow(open, Modifier.padding(start = 4.dp),
-                                            description = "Analysis priority for ${track.title}")
+                            Text(
+                                when {
+                                    failure != null -> failure
+                                    isComplete -> "Scanned successfully"
+                                    isCurrent -> scan.stage.ifBlank { "Analysing on this device" }
+                                    else -> track.artist.ifBlank { "Waiting to be scanned" }
+                                },
+                                modifier = Modifier.padding(top = 2.dp),
+                                fontSize = 10.sp,
+                                color = when {
+                                    failure != null -> MaterialTheme.colorScheme.error
+                                    isComplete -> soundprintSuccessColor()
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isComplete || isCurrent) {
+                            Text(
+                                if (isComplete) "Done" else "Scanning",
+                                fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (isComplete) soundprintSuccessColor() else MaterialTheme.colorScheme.primary
+                            )
+                        } else if (track.id in status) {
+                            val assigned = assignments.firstOrNull { it.id == track.id }?.priority
+                            var open by remember { mutableStateOf(false) }
+                            Box {
+                                TextButton(onClick = { open = true }) {
+                                    AnimatedContent(assigned, label = "Scan priority") { priority ->
+                                        Text(priority?.label ?: "Priority", fontSize = 11.sp)
                                     }
-                                    SoundprintDropdownMenu(open, onDismissRequest = { open = false }, width = 160.dp) {
-                                        ClapPriority.entries.forEach { priority ->
-                                            SoundprintMenuItem(priority.label,
-                                                icon = if (priority == assigned) SoundprintIcons.Check else null) {
-                                                open = false
-                                                scanner.setPriority(track.id, priority)
-                                            }
+                                    SoundprintDropdownArrow(open, Modifier.padding(start = 4.dp),
+                                        description = "Analysis priority for ${track.title}")
+                                }
+                                SoundprintDropdownMenu(open, onDismissRequest = { open = false }, width = 160.dp) {
+                                    ClapPriority.entries.forEach { priority ->
+                                        SoundprintMenuItem(priority.label,
+                                            icon = if (priority == assigned) SoundprintIcons.Check else null) {
+                                            open = false
+                                            scanner.setPriority(track.id, priority)
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                Column(Modifier.fillMaxWidth().heightIn(max = 216.dp)) {
+                    if (activeSong != null) songRow(activeSong, Modifier)
+                    LazyColumn(Modifier.fillMaxWidth().containVerticalScroll(), state = listState) {
+                        items(songs, key = { it.id }) { track ->
+                            songRow(track, Modifier.animateItem(fadeOutSpec = null))
                         }
                     }
                 }

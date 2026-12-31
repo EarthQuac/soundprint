@@ -198,7 +198,7 @@ internal fun VibeBlenderPanel(
                     Column(Modifier.weight(1f)) {
                         Text(if (loading) "Crafting your mix…" else "$matchCount tracks in your blend",
                             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                        Text("Top 30 ranked using your saved CLAP2 mood profiles",
+                        Text("Top 30 ranked using your saved mood profiles",
                             Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (scanPending > 0) Text("SCAN IN PROGRESS", fontSize = 9.sp, fontWeight = FontWeight.Bold,

@@ -4,6 +4,15 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +86,7 @@ internal fun SoundprintTab(
     actions: List<SoundprintTabAction> = emptyList(),
     actionsContent: (@Composable RowScope.() -> Unit)? = null,
     dismissEnabled: Boolean = true,
+    sheetGestures: Boolean = false,
     headerAction: (@Composable () -> Unit)? = null
 ) {
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
@@ -107,6 +117,10 @@ internal fun SoundprintTab(
         }
     }
 
+    val bodyScroll = rememberScrollState()
+    val dismiss by rememberUpdatedState(onDismissRequest)
+    val gestures = sheetGestures && dismissEnabled && presentation == SoundprintTabPresentation.BOTTOM_SHEET
+    var dragY by remember(gestures) { mutableFloatStateOf(0f) }
     val modalShape = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) {
         RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
     } else {
@@ -122,13 +136,66 @@ internal fun SoundprintTab(
             ),
             contentAlignment = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) Alignment.BottomCenter else Alignment.Center
         ) {
+            if (gestures) {
+                // A separate layer behind the sheet cannot receive a tap that began on the card.
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val ready = alpha.value == 1f && scale.value == 1f
+                        down.consume()
+                        while (true) {
+                            val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                            if (change.id != down.id || change.isConsumed ||
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                            if (!change.pressed) {
+                                change.consume()
+                                if (ready && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                                    dismiss()
+                                }
+                                break
+                            }
+                        }
+                    }
+                })
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.dp else horizontalInset)
                     .widthIn(max = maxWidthOverride ?: maxWidth)
                     .heightIn(max = screenHeight * (if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.82f else maxHeightFraction))
+                    .then(if (!gestures) Modifier else Modifier.pointerInput(Unit) {
+                        val threshold = 64.dp.toPx()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (scale.value < 1f || bodyScroll.value > 0) return@awaitEachGesture
+                            try {
+                                while (true) {
+                                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                                    if (change.id != down.id || change.isConsumed) break
+                                    val delta = change.position - down.position
+                                    if (!change.pressed) {
+                                        if (dragY >= threshold && delta.y >= threshold && delta.y > abs(delta.x)) {
+                                            change.consume()
+                                            dismiss()
+                                        }
+                                        break
+                                    }
+                                    if (delta.getDistance() <= viewConfiguration.touchSlop) {
+                                        dragY = 0f
+                                        continue
+                                    }
+                                    if (delta.y <= abs(delta.x)) break
+                                    change.consume()
+                                    dragY = delta.y
+                                }
+                            } finally {
+                                dragY = 0f
+                            }
+                        }
+                    })
                     .graphicsLayer {
+                        translationY = dragY
                         scaleX = scale.value
                         scaleY = scale.value
                         this.alpha = alpha.value
@@ -190,7 +257,7 @@ internal fun SoundprintTab(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .heightIn(max = screenHeight * 0.64f)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(bodyScroll)
                         .padding(top = if (titleContent != null || !title.isNullOrBlank()) 14.dp else 0.dp),
                     content = content
                 )

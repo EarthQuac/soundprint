@@ -120,7 +120,7 @@ internal fun <T> withVerifiedClapAsset(
         }
         val actual = digest.digest().joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
         check(size > 0 && checked == size && actual == expectedSha) {
-            "The included CLAP2 model failed verification. Update or reinstall Soundprint."
+            "The included mood scanner failed verification. Update or reinstall Soundprint."
         }
     }
     if (mapped != null) {
@@ -137,7 +137,7 @@ internal fun <T> withVerifiedClapAsset(
     val temp = try {
         File.createTempFile("clap2-", ".onnx", cacheDir)
     } catch (error: IOException) {
-        throw IOException("Could not prepare CLAP2. Check free storage and try again.", error)
+        throw IOException("Could not prepare the mood scanner. Check free storage and try again.", error)
     }
     try {
         try {
@@ -155,7 +155,7 @@ internal fun <T> withVerifiedClapAsset(
             }
             temp.inputStream().use { input -> verify(temp.length()) { input.read(it) } }
         } catch (error: IOException) {
-            throw IOException("Could not read the included CLAP2 model. Check free storage or reinstall Soundprint.", error)
+            throw IOException("Could not read the included mood scanner. Check free storage or reinstall Soundprint.", error)
         }
         return fromFile(temp)
     } finally {

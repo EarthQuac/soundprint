@@ -50,3 +50,19 @@ internal class ClapAnalysisQueue {
         return iterator.next().also { pending.remove(it) }
     }
 }
+
+/** Pin the worker's current song outside the scrollable priority list. Keep search scoped to matches. */
+internal fun <T> splitScanQueue(
+    ordered: List<T>, currentId: String?, id: (T) -> String
+): Pair<T?, List<T>> {
+    if (currentId == null) return null to ordered
+    val activeIndex = ordered.indexOfFirst { id(it) == currentId }
+    if (activeIndex < 0) return null to ordered
+    // No full-library copy on every track change.
+    val waiting = object : AbstractList<T>() {
+        override val size = ordered.size - 1
+        override fun get(index: Int): T =
+            ordered[if (index < activeIndex) index else index + 1]
+    }
+    return ordered[activeIndex] to waiting
+}

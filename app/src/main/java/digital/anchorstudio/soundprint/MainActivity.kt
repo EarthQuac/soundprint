@@ -4037,7 +4037,7 @@ private fun SettingsScreen(
         Triple("Loudness leveling", "loudness", "audio volume consistent"),
         Triple("Crossfade", "crossfade", "audio transition seconds cross fade overlap"),
         Triple("Song info autofill", "lyrics-autofill", "lyrics automatic auto-fill autofill metadata title artist album song details pro"),
-        Triple("Background mood scan", "mood-scan", "music intelligence background offline CLAP2 analysis progress"),
+        Triple("Background mood scan", "mood-scan", "music intelligence background offline mood scanner analysis progress"),
         Triple("Cloud sync", "cloud-sync", "sync listening history routines upload account"),
         Triple("Listening history", "history-enabled", "history recently played play count listening stats tracking privacy"),
         Triple("Music recommendations", "music-recommendations", "discover recommendations personalized music suggestions disable"),

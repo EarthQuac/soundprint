@@ -84,7 +84,7 @@ internal fun ClapScanProgress(
                         }
                         ClapScanStep.MODEL -> if (running && fraction != null) {
                             "${state.stage} · ${state.modelPercent}%"
-                        } else if (running) state.stage else "Prepare offline model"
+                        } else if (running) state.stage else "Prepare mood scanner"
                         ClapScanStep.ANALYSIS -> if (active || done) "Analyse songs · ${state.completed} of ${state.total}" else "Analyse songs"
                         ClapScanStep.RESULTS -> if (state.ready) "Mood results ready" else "Mood results"
                     },

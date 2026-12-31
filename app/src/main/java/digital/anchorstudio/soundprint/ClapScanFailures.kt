@@ -19,7 +19,7 @@ internal class ClapScanFailures(private val db: MusicLibraryDatabase) {
             "SELECT track_id,message FROM clap_scan_failures WHERE track_id IN (${ids.joinToString(",") { "?" }})",
             ids.toTypedArray()
         ).use { c -> buildMap {
-            while (c.moveToNext()) put(c.getString(0), c.getString(1) ?: FALLBACK)
+            while (c.moveToNext()) put(c.getString(0), c.getString(1)?.moodScanText() ?: FALLBACK)
         } }
     }
 
@@ -29,7 +29,7 @@ internal class ClapScanFailures(private val db: MusicLibraryDatabase) {
             ORDER BY f.track_id LIMIT ? OFFSET ?""",
         arrayOf(SoundprintLimits.BATCH_SIZE.toString(), offset.coerceAtLeast(0).toString())
     ).use { c -> buildMap {
-        while (c.moveToNext()) put(c.getString(0), c.getString(1) ?: FALLBACK)
+        while (c.moveToNext()) put(c.getString(0), c.getString(1)?.moodScanText() ?: FALLBACK)
     } }
 
     fun record(id: String, message: String) {

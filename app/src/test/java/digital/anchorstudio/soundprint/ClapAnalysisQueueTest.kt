@@ -49,4 +49,20 @@ class ClapAnalysisQueueTest {
         check((taken + rest).size == ids.size && (taken + rest).toSet() == ids.toSet())
         check(queue.next(edits.assign(ids[0], ClapPriority.LOW)) == null)
     }
+
+    @Test fun activeSongStaysAboveHighPrioritiesInAssignmentOrder() {
+        val tracks = listOf("Adele", "Alvin", "Beat It", "Benson")
+        val edits = emptyList<ClapAssignment>()
+            .assign("Adele", ClapPriority.LOW)
+            .assign("Benson", ClapPriority.HIGH)
+            .assign("Alvin", ClapPriority.HIGH)
+        val ordered = orderClapTracks(tracks, edits) { it }
+        val (active, waiting) = splitScanQueue(ordered, "Adele") { it }
+        check(active == "Adele")
+        check(waiting == listOf("Benson", "Alvin", "Beat It"))
+        check(splitScanQueue(ordered, null) { it }.second === ordered)
+        val filtered = listOf("Alvin")
+        check(splitScanQueue(filtered, "Adele") { it } == (null to filtered))
+        check("Scoring with CLAP".moodScanText() == "Analysing mood")
+    }
 }

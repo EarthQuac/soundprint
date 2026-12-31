@@ -62,3 +62,12 @@ data class ClapLibraryScanState(
         else -> step
     }
 }
+
+/** Also covers diagnostic text saved by older workers. Never apply this to song titles. */
+internal fun String.moodScanText(): String = when {
+    equals("Scoring with CLAP", ignoreCase = true) -> "Analysing mood"
+    equals("CLAP could not analyse this audio.", ignoreCase = true) -> "Could not analyse this song."
+    startsWith("CLAP ") || startsWith("CLAP2 ") || contains(" CLAP2 ") ||
+        contains(" CLAP profiles") || contains("CLAP2.") -> "Mood scan couldn't finish. Check free storage and try again."
+    else -> this
+}

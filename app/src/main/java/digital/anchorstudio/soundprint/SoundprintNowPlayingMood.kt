@@ -221,7 +221,7 @@ fun SoundprintNowPlayingMoodSection(
             recommendations.isNotEmpty() ->
                 "Found " + recommendations.size + " matching songs for " + mood.label + "; " + queueRecommendations.size + " upcoming songs added to your queue."
             scan.analysing && unanalysed > 0 ->
-                "Checking " + unanalysed + " songs without saved CLAP profiles. New matches will join your queue automatically."
+                "Checking " + unanalysed + " songs without saved mood profiles. New matches will join your queue automatically."
             scan.failed > 0 && !scan.running ->
                 "Some songs need attention. Retry the failed scans below."
             scan.pending == 0 && !scan.running ->
@@ -342,7 +342,7 @@ fun SoundprintNowPlayingMoodSection(
                 }
 
                 Text(
-                    "Soundprint uses saved CLAP mood profiles first. Songs without a profile are analysed on this device and matching tracks join your queue automatically.",
+                    "Soundprint uses saved mood profiles first. Songs without a profile are analysed on this device and matching tracks join your queue automatically.",
                     Modifier.padding(top = 12.dp),
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
