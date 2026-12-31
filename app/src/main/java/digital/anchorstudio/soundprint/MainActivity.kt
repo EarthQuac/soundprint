@@ -1038,6 +1038,7 @@ class MainActivity : ComponentActivity() {
                         if (request === resultRequest) resultRequest = null
                     },
                     onFounderAccessClaimed = proCelebrationViewModel::onFounderAccessClaimed,
+                    onPurchaseAcknowledged = proCelebrationViewModel::onPurchaseAcknowledged,
                     proEntitled = proEntitled,
                     themeMode = themeMode,
                     onThemeModeChange = { mode ->
@@ -1418,6 +1419,7 @@ private fun SoundprintApp(
     resultRequest: NotificationResultRequest?,
     onResultOpened: (NotificationResultRequest) -> Unit,
     onFounderAccessClaimed: (String) -> Unit,
+    onPurchaseAcknowledged: (String) -> Unit,
     proEntitled: Boolean,
     themeMode: String,
     onThemeModeChange: (String) -> Unit,
@@ -1559,7 +1561,8 @@ private fun SoundprintApp(
 
     val playBilling = rememberPlayBilling(
         (authSessionState as? SessionStatus.Authenticated)?.session?.user?.id,
-        proOpen
+        proOpen,
+        onPurchaseAcknowledged
     ) { applyVerifiedPro(it) }
 
     suspend fun clearSignedOutPro() {

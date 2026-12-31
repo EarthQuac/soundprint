@@ -24,14 +24,20 @@ private const val OK = BillingClient.BillingResponseCode.OK
 internal fun rememberPlayBilling(
     account: String?,
     proOpen: Boolean,
+    onPurchaseAcknowledged: (String) -> Unit,
     applyStatus: suspend (SoundprintProStatus) -> Unit
 ): PlayLifetimeBilling? {
     val activity = LocalActivity.current ?: return null
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latest by rememberUpdatedState(applyStatus)
+    val latestAcknowledged by rememberUpdatedState(onPurchaseAcknowledged)
     val scope = rememberCoroutineScope()
     val billing = remember(activity, account) {
-        if (account == null) null else PlayLifetimeBilling(activity, account, scope) { latest(it) }
+        if (account == null) null else PlayLifetimeBilling(
+            activity, account, scope,
+            onPurchaseAcknowledged = { latestAcknowledged(it) },
+            applyStatus = { latest(it) }
+        )
     }
     DisposableEffect(lifecycle, billing) {
         val observer = LifecycleEventObserver { _, event ->
@@ -49,11 +55,20 @@ internal fun rememberPlayBilling(
     return billing
 }
 
+// Restore purchase and the automatic resume query can return the same token as checkout.
+internal enum class PlayDelivery(val interactive: Boolean) {
+    PURCHASE_UPDATE(true), RESTORE(true), RESUME(false);
+
+    fun shouldCelebrate(status: SoundprintProStatus, voided: Boolean): Boolean =
+        this == PURCHASE_UPDATE && !voided && status.hasPro && status.isLifetime
+}
+
 /** Owned by the root composition, including while Play's purchase sheet covers the Activity. */
 internal class PlayLifetimeBilling(
     private val activity: Activity,
     private val account: String,
     private val scope: CoroutineScope,
+    private val onPurchaseAcknowledged: (String) -> Unit,
     private val applyStatus: suspend (SoundprintProStatus) -> Unit
 ) {
     var price by mutableStateOf<String?>(null)
@@ -69,7 +84,7 @@ internal class PlayLifetimeBilling(
             if (current()) {
                 busy = false
                 when (result.responseCode) {
-                    OK -> runOperation(true) { deliver(purchases.orEmpty(), true) }
+                    OK -> runOperation(true) { deliver(purchases.orEmpty(), PlayDelivery.PURCHASE_UPDATE) }
                     BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> restore(true)
                     BillingClient.BillingResponseCode.USER_CANCELED -> Unit
                     else -> failed()
@@ -183,10 +198,11 @@ internal class PlayLifetimeBilling(
                 if (waiter.isActive) waiter.resume(owned.takeIf { result.responseCode == OK })
             }
         }
-        deliver(checkNotNull(purchases), interactive)
+        deliver(checkNotNull(purchases), if (interactive) PlayDelivery.RESTORE else PlayDelivery.RESUME)
     }
 
-    private suspend fun deliver(purchases: List<Purchase>, interactive: Boolean) {
+    private suspend fun deliver(purchases: List<Purchase>, delivery: PlayDelivery) {
+        val interactive = delivery.interactive
         if (!current()) return
         val owned = purchases.filter { LIFETIME in it.products }
         val purchase = owned.firstOrNull { it.purchaseState == Purchase.PurchaseState.PURCHASED }
@@ -210,9 +226,14 @@ internal class PlayLifetimeBilling(
         }
         val status = SoundprintProAccess.refreshAfterPlay(account)
         applyStatus(status)
-        if (interactive && current()) {
-            if (status.hasPro) SoundprintNotificationCenter.success("Lifetime Pro is active")
-            else SoundprintNotificationCenter.warning("No active lifetime purchase found")
+        if (!interactive || !current() || !SoundprintProAccess.isCurrent(status)) return
+        // The server acknowledges valid purchases before verify returns. The local
+        // Purchase snapshot can still report isAcknowledged == false at this point.
+        val voided = result.optBoolean("voided")
+        when {
+            delivery.shouldCelebrate(status, voided) -> onPurchaseAcknowledged(purchase.purchaseToken)
+            status.isLifetime && !voided -> SoundprintNotificationCenter.success("Lifetime Pro is active")
+            else -> SoundprintNotificationCenter.warning("No active lifetime purchase found")
         }
     }
 }
