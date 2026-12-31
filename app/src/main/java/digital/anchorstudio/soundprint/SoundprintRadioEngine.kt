@@ -184,7 +184,7 @@ internal fun rankRadio(
     // Only the highest-ranked song per artist competes at each step. Skipping the previous
     // artist costs one extra heap operation, including at a continuous batch boundary.
     val groups = picks.sortedByDescending { it.score }.groupBy { it.artist }
-    val heads = PriorityQueue<RadioPick>(compareByDescending { it.score }.thenBy { it.track.id })
+    val heads = PriorityQueue<RadioPick>(compareByDescending<RadioPick> { it.score }.thenBy { it.track.id })
     val positions = hashMapOf<String, Int>()
     groups.values.forEach { heads.add(it.first()) }
     val result = mutableListOf<MusicTrack>()
