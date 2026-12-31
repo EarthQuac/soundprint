@@ -105,6 +105,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -3979,7 +3980,6 @@ private fun SettingsScreen(
     var policiesOpen by remember { mutableStateOf(false) }
     val listeningPreferences = remember(settingsContext) { SoundprintListeningPreferences.preferences(settingsContext) }
     var cloudSyncEnabled by remember { mutableStateOf(SoundprintListeningPreferences.cloudSyncEnabled(settingsContext)) }
-    var showListeningOptions by remember { mutableStateOf(false) }
     var historyEnabled by remember { mutableStateOf(SoundprintListeningPreferences.historyEnabled(settingsContext)) }
     var musicRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.musicRecommendationsEnabled(settingsContext)) }
     var playlistRecommendationsEnabled by remember { mutableStateOf(SoundprintListeningPreferences.playlistRecommendationsEnabled(settingsContext)) }
@@ -4087,21 +4087,14 @@ private fun SettingsScreen(
         drawRect(accent.copy(alpha = reviewPulse.value))
     } else Modifier
 
-    fun requestListeningReview() {
-        focusManager.clearFocus()
-        query = ""
-        pendingSettingNavigation = reviewTarget
-    }
     LaunchedEffect(reviewListening) {
         if (reviewListening) {
-            requestListeningReview()
+            focusManager.clearFocus()
+            query = ""
+            pendingSettingNavigation = reviewTarget
             onListeningReviewOpened()
         }
     }
-    if (showListeningOptions) ListeningOptionsPrompt(
-        onDismiss = { showListeningOptions = false },
-        onReview = { requestListeningReview() }
-    )
     LaunchedEffect(pendingSettingNavigation) {
         val target = pendingSettingNavigation ?: return@LaunchedEffect
         if (target != reviewTarget) {
@@ -4392,12 +4385,16 @@ private fun SettingsScreen(
                     }
                     SettingsToggleRow(
                         "Learn my listening routines",
-                        if (historyEnabled) "Learn when you listen for routine suggestions. Turning this off forgets learned routines." else "Requires Listening history above. Turning this off forgets learned routines.",
+                        "Learn when you listen for routine suggestions. Turning this off forgets learned routines.",
                         routineLearningEnabled,
+                        disabledReason = when {
+                            historyEnabled -> null
+                            routineLearningEnabled -> "Paused. Turn on Listening history to resume learning."
+                            else -> "Turn on Listening history to learn routines."
+                        },
                         modifier = reviewHighlight.bringIntoViewRequester(settingRequesters.getValue("routine-learning"))
                     ) { enabled ->
                         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
-                            if (enabled && !historyEnabled) showListeningOptions = true
                             routineLearningEnabled = enabled
                             listeningPreferences.edit()
                                 .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_LEARNING_ENABLED, enabled)
@@ -4415,11 +4412,15 @@ private fun SettingsScreen(
                         "Cloud sync",
                         "With history on, sync plays and learned routines in the background with your account via Supabase in London, UK.",
                         cloudSyncEnabled,
+                        disabledReason = when {
+                            historyEnabled -> null
+                            cloudSyncEnabled -> "Paused. Turning on Listening history resumes sync with Supabase in London, UK."
+                            else -> "Turn on Listening history to enable cloud sync."
+                        },
                         modifier = reviewHighlight.bringIntoViewRequester(settingRequesters.getValue("cloud-sync"))
                             .then(if (reviewing) Modifier.onGloballyPositioned { cloudBounds = it } else Modifier)
                     ) { enabled ->
                         if (listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()) {
-                            if (enabled && !historyEnabled) showListeningOptions = true
                             cloudSyncEnabled = enabled
                             ListeningStatsSync.onCloudSyncPreferenceChanged(settingsContext, enabled)
                         }
@@ -4430,7 +4431,6 @@ private fun SettingsScreen(
                         musicRecommendationsEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("music-recommendations"))
                     ) { enabled ->
-                        if (enabled && !historyEnabled) showListeningOptions = true
                         musicRecommendationsEnabled = enabled
                         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
                             listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_MUSIC_RECOMMENDATIONS_ENABLED, enabled).commit()
@@ -4449,7 +4449,6 @@ private fun SettingsScreen(
                         playlistRecommendationsEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("playlist-recommendations"))
                     ) { enabled ->
-                        if (enabled && !historyEnabled) showListeningOptions = true
                         playlistRecommendationsEnabled = enabled
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_PLAYLIST_RECOMMENDATIONS_ENABLED, enabled).apply()
                     }
@@ -4459,7 +4458,6 @@ private fun SettingsScreen(
                         rediscoveryEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("rediscovery"))
                     ) { enabled ->
-                        if (enabled && !historyEnabled) showListeningOptions = true
                         rediscoveryEnabled = enabled
                         listeningPreferences.edit()
                             .putBoolean(SoundprintListeningPreferences.KEY_REDISCOVERY_ENABLED, enabled)
@@ -4471,7 +4469,6 @@ private fun SettingsScreen(
                         automaticPlaylistsEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("automatic-playlists"))
                     ) { enabled ->
-                        if (enabled && !historyEnabled) showListeningOptions = true
                         automaticPlaylistsEnabled = enabled
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_AUTOMATIC_PLAYLISTS_ENABLED, enabled).apply()
                     }
@@ -4494,12 +4491,13 @@ private fun SettingsScreen(
                         "Routine recommendations",
                         "Use the routines SoundPrint has learned to recommend music that fits your usual moments, such as a morning run or evening wind-down.",
                         SoundprintProGate.hasPro && routineRecommendationsEnabled,
+                        disabledReason = if (historyEnabled && routineLearningEnabled) null
+                            else "Requires Listening history and Learn my listening routines.",
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-recommendations")),
                         proFeature = true
                     ) { enabled ->
                         if (SoundprintProGate.require("Personal Intelligence")) {
                             synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
-                                if (enabled && (!historyEnabled || !routineLearningEnabled)) showListeningOptions = true
                                 routineRecommendationsEnabled = enabled
                                 listeningPreferences.edit()
                                     .putBoolean(SoundprintListeningPreferences.KEY_ROUTINE_RECOMMENDATIONS_ENABLED, enabled)
@@ -4859,18 +4857,31 @@ internal fun SettingsSearchBox(
 }
 
 @Composable
-private fun SettingsToggleRow(label: String, description: String, checked: Boolean, modifier: Modifier = Modifier, proFeature: Boolean = false, onCheckedChange: (Boolean) -> Unit) {
+internal fun SettingsToggleRow(
+    label: String,
+    description: String,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    proFeature: Boolean = false,
+    disabledReason: String? = null,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val enabled = disabledReason == null
     ProFeatureGate(modifier = modifier, enabled = proFeature, featureKey = "settings:$label") {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                Column(Modifier.weight(1f).padding(end = 10.dp).alpha(if (enabled) 1f else 0.55f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(label, Modifier.weight(1f, fill = false), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, lineHeight = 18.sp)
                         if (proFeature) ProFeatureBadge()
                     }
-                    Text(description, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(disabledReason ?: description, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                SoundprintSwitch(checked = checked, onCheckedChange = onCheckedChange)
+                SoundprintSwitch(
+                    checked = enabled && checked,
+                    enabled = enabled,
+                    onCheckedChange = { if (enabled) onCheckedChange(it) }
+                )
             }
             SettingsDivider()
         }
