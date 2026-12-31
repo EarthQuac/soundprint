@@ -68,6 +68,7 @@ internal object SoundprintIntelligenceStore {
     private const val PREFS = "soundprint_intelligence_private"
     private const val KEY_RECOMMENDATIONS = "recommendations_v1"
 
+    const val DELIVERED_IDS = "delivered_nudge_ids"
     const val PENDING_MIX = "pending_foreground_mix"
 
     fun preferences(context: Context) =
@@ -121,37 +122,56 @@ internal object SoundprintIntelligenceStore {
         val array = runCatching { JSONArray(json) }.getOrNull() ?: return null
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
-            if (item.optString("id") != id) continue
-            if (item.has("accountId") && item.optString("accountId") != account) return null
-            return runCatching {
-                val createdAt = item.getLong("createdAt")
-                require(isPrivateRecommendationFresh(createdAt, now)) { "This recommendation has expired." }
-                val moodId = item.getString("moodId")
-                require(SoundprintMood.entries.any { it.id == moodId }) { "This recommendation contains an unknown mood." }
-                val ids = item.getJSONArray("trackIds")
-                val trackIds = (0 until ids.length())
-                    .map { ids.optString(it) }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .take(MAX_PRIVATE_RECOMMENDATION_TRACKS)
-                require(trackIds.isNotEmpty()) { "This recommendation has no songs." }
-                val source = item.optString("source", "TIME_BASED")
-                require(source == "TIME_BASED" || source == "PERSONAL_ROUTINE") { "This recommendation has an unknown source." }
-                require(source != "PERSONAL_ROUTINE" || allowRoutine) {
-                    "Personal routine recommendations are disabled."
-                }
-                SoundprintPrivateRecommendation(
-                    id = item.getString("id"),
-                    title = item.getString("title").take(100),
-                    moodId = moodId,
-                    trackIds = trackIds,
-                    createdAt = createdAt,
-                    source = source,
-                    reason = item.optString("reason").take(240)
-                )
-            }.getOrNull()
+            if (item.optString("id") == id) return decodeItem(item, account, now, allowRoutine)
         }
         return null
+    }
+
+    // Only successfully posted snapshots count. The previous app stored just the latest ID.
+    fun recentDeliveries(context: Context, account: String?, now: Long, allowRoutine: Boolean): List<SoundprintPrivateRecommendation> {
+        val prefs = preferences(context)
+        val ids = prefs.getStringSet(DELIVERED_IDS, null).orEmpty()
+        val latest = prefs.getString("last_nudge_id", null)
+        val array = runCatching { JSONArray(prefs.getString(KEY_RECOMMENDATIONS, "[]") ?: "[]") }
+            .getOrNull() ?: return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id")
+            if (id != latest && id !in ids) return@mapNotNull null
+            if (item.optString("accountId") != account.orEmpty()) return@mapNotNull null
+            decodeItem(item, account, now, allowRoutine)
+        }
+    }
+
+    private fun decodeItem(item: JSONObject, account: String?, now: Long, allowRoutine: Boolean): SoundprintPrivateRecommendation? {
+        if (item.has("accountId") && item.optString("accountId") != account) return null
+        return runCatching {
+            val createdAt = item.getLong("createdAt")
+            require(isPrivateRecommendationFresh(createdAt, now)) { "This recommendation has expired." }
+            val moodId = item.getString("moodId")
+            require(SoundprintMood.entries.any { it.id == moodId }) { "This recommendation contains an unknown mood." }
+            val ids = item.getJSONArray("trackIds")
+            val trackIds = (0 until ids.length())
+                .map { ids.optString(it) }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(MAX_PRIVATE_RECOMMENDATION_TRACKS)
+            require(trackIds.isNotEmpty()) { "This recommendation has no songs." }
+            val source = item.optString("source", "TIME_BASED")
+            require(source == "TIME_BASED" || source == "PERSONAL_ROUTINE") { "This recommendation has an unknown source." }
+            require(source != "PERSONAL_ROUTINE" || allowRoutine) {
+                "Personal routine recommendations are disabled."
+            }
+            SoundprintPrivateRecommendation(
+                id = item.getString("id"),
+                title = item.getString("title").take(100),
+                moodId = moodId,
+                trackIds = trackIds,
+                createdAt = createdAt,
+                source = source,
+                reason = item.optString("reason").take(240)
+            )
+        }.getOrNull()
     }
 
     fun savedPlaylistId(context: Context, recommendationId: String): String? {
@@ -204,7 +224,7 @@ internal object SoundprintIntelligenceStore {
 
     @Synchronized
     fun clearAll(context: Context) {
-        preferences(context).edit().remove(KEY_RECOMMENDATIONS).remove(PENDING_MIX).commit()
+        preferences(context).edit().remove(KEY_RECOMMENDATIONS).remove(DELIVERED_IDS).remove(PENDING_MIX).commit()
     }
 
     fun dismissPendingMix(context: Context, id: String) {
@@ -231,7 +251,10 @@ internal object SoundprintIntelligenceStore {
                 retained.put(item)
             }
         }
-        prefs.edit().putString(KEY_RECOMMENDATIONS, retained.toString()).commit()
+        val retainedIds = (0 until retained.length()).map { retained.getJSONObject(it).optString("id") }.toSet()
+        prefs.edit().putString(KEY_RECOMMENDATIONS, retained.toString())
+            .putStringSet(DELIVERED_IDS, prefs.getStringSet(DELIVERED_IDS, null).orEmpty().intersect(retainedIds))
+            .commit()
         return removedCurrent
     }
 
@@ -251,10 +274,56 @@ internal object SoundprintIntelligenceStore {
  * Workout and morning-run moods are reserved for a learned PERSONAL_ROUTINE.
  */
 internal fun timeBasedVibeIds(hour: Int): List<String> = when (hour.coerceIn(0, 23)) {
-    in 5..9 -> listOf("energize", "hype", "feel_good")
-    in 10..15 -> listOf("studying", "focus", "feel_good", "energize")
-    in 16..20 -> listOf("after_work", "romantic", "winding_down", "peaceful")
-    else -> listOf("sleep", "peaceful", "night_walking", "romantic")
+    in 5..9 -> listOf("energize", "hype", "feel_good", "peaceful", "focus")
+    in 10..15 -> listOf("studying", "focus", "feel_good", "energize", "peaceful")
+    in 16..20 -> listOf("after_work", "romantic", "winding_down", "peaceful", "feel_good")
+    else -> listOf("sleep", "peaceful", "night_walking", "romantic", "winding_down")
+}
+
+/** Choices start in preference order. Use every eligible choice before repeating any. */
+internal fun leastRecentMixChoice(choices: List<String>, newestFirst: List<String>): String? =
+    choices.maxByOrNull { choice ->
+        newestFirst.indexOf(choice).let { if (it < 0) Int.MAX_VALUE else it }
+    }
+
+internal fun mixNotificationReason(
+    moodId: String,
+    hour: Int,
+    routineLabel: String?,
+    recentReasons: List<String>
+): String {
+    val choices = if (routineLabel != null) {
+        listOf(
+            "You often play $routineLabel around now.",
+            "Back to your usual $routineLabel?",
+            "You tend to reach for $routineLabel at this hour.",
+            "In the mood for $routineLabel again?",
+            "Time for another round of $routineLabel?"
+        )
+    } else {
+        val moodLines = when (moodId) {
+            "feel_good" -> listOf("A few songs to put a smile on your face.", "How about a little lift?", "Turn up the good mood.")
+            "energize" -> listOf("Put a little spring in your step.", "Need a second wind?", "Pick up the pace with these tracks.")
+            "hype" -> listOf("Ready to turn it up?", "Big beats, right from the first track.", "Bring a little extra energy.")
+            "focus" -> listOf("Give one thing your full attention.", "Settle in and find your rhythm.", "A little less noise, a little more focus.")
+            "studying" -> listOf("A soundtrack for the next chapter.", "Opening the books?", "Keep the music going while you read.")
+            "after_work" -> listOf("Leave the workday behind.", "Clocking off?", "Switch from work mode to play.")
+            "romantic" -> listOf("Set the mood with a love song.", "Something a little sweeter?", "Make room for romance.")
+            "peaceful" -> listOf("Take a quiet minute.", "A softer sound for a slower moment.", "Take a breath between tracks.")
+            "winding_down" -> listOf("Let the day fade out.", "Ease into a slower rhythm.", "Ready to take it down a notch?")
+            "night_walking" -> listOf("A soundtrack for the streets after dark.", "Out for a moonlit stroll?", "Find a rhythm for the night.")
+            "sleep" -> listOf("Soft sounds to drift off to.", "Ready to call it a night?", "Close your eyes and settle in.")
+            else -> emptyList()
+        }
+        val clockLines = when (hour) {
+            in 5..9 -> listOf("Start your morning with a song.", "What does today sound like?", "Your morning soundtrack is ready.")
+            in 10..15 -> listOf("Take a music break.", "Give the day a different rhythm.", "A few picks to carry you through the day.")
+            in 16..20 -> listOf("What’s playing this evening?", "Give your evening a soundtrack.", "A little music as the day winds down.")
+            else -> listOf("Still up for a few songs?", "Something for the late hours.", "Your library after dark.")
+        }
+        moodLines + clockLines
+    }
+    return leastRecentMixChoice(choices, recentReasons) ?: choices.first()
 }
 
 internal fun hasStrongRoutineEvidence(distinctDays: Int, plays: Int, share: Float): Boolean =
@@ -435,6 +504,7 @@ class SoundprintIntelligenceWorker(
         // The routine is due but this library has no matching mood-scanned music (for example
         // a new phone before its scan finishes): stay quiet and keep the routine until it does.
         if (routine != null && routineMatches.size < MIN_MATCHES) return noRecommendation()
+        val recent = SoundprintIntelligenceStore.recentDeliveries(app, account, now, routineEnabled)
         val chosen = if (routine != null && routineMatches.size >= MIN_MATCHES) {
             Triple(routine, routineMatches, "PERSONAL_ROUTINE")
         } else {
@@ -442,25 +512,20 @@ class SoundprintIntelligenceWorker(
                 val candidate = SoundprintMood.entries.firstOrNull { it.id == id } ?: return@mapNotNull null
                 val matches = rankings.getValue(candidate).ranked()
                 if (matches.size < MIN_MATCHES) null else candidate to matches
-            }.maxByOrNull { (_, matches) ->
+            }.sortedByDescending { (_, matches) ->
                 matches.take(12).map { it.second }.average() + (matches.size.coerceAtMost(30) * 0.002)
-            } ?: return noRecommendation()
-            Triple(timeCandidates.first, timeCandidates.second, "TIME_BASED")
+            }
+            val moodId = leastRecentMixChoice(timeCandidates.map { it.first.id }, recent.map { it.moodId })
+                ?: return noRecommendation()
+            val (selected, matches) = timeCandidates.first { it.first.id == moodId }
+            Triple(selected, matches, "TIME_BASED")
         }
 
         val mood = chosen.first
         val recommendationId = UUID.randomUUID().toString()
-        val timeLabel = when (currentHour) {
-            in 5..9 -> "the morning"
-            in 10..15 -> "the day"
-            in 16..20 -> "this evening"
-            else -> "late night"
-        }
-        val reason = if (chosen.third == "PERSONAL_ROUTINE") {
-            "You often play " + routineMusicLabel(mood) + " around this time."
-        } else {
-            "It's " + timeLabel + ", and these songs fit the moment."
-        }
+        val reason = mixNotificationReason(
+            mood.id, currentHour, routine?.let { routineMusicLabel(it) }, recent.map { it.reason }
+        )
         val recommendation = SoundprintPrivateRecommendation(
             id = recommendationId,
             title = mixTitle(mood),
@@ -513,6 +578,7 @@ class SoundprintIntelligenceWorker(
                 prefs.edit()
                     .putString("last_nudge_day", day)
                     .putString("last_nudge_id", recommendationId)
+                    .putStringSet(SoundprintIntelligenceStore.DELIVERED_IDS, recent.map { it.id }.toSet() + recommendationId)
                     .putLong("last_nudge_at", now)
                     .commit()
             }
@@ -597,16 +663,13 @@ class SoundprintIntelligenceWorker(
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val title = notificationTitle(recommendation.moodId)
         if (!canPostSystemNotification(context)) return false
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(context))
-            .setContentTitle(title)
-            .setContentText("${recommendation.title} · $count songs")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(
-                recommendation.reason + " " + count + " songs from your library are ready. Tap to explore your " + recommendation.title + "."
-            ))
+            .setContentTitle("${recommendation.title} · $count songs")
+            .setContentText(recommendation.reason)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(recommendation.reason))
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
@@ -655,20 +718,6 @@ class SoundprintIntelligenceWorker(
         "studying" -> "study music"
         "winding_down" -> "winding-down music"
         else -> mood.title.lowercase(Locale.ROOT) + " music"
-    }
-
-    private fun notificationTitle(moodId: String): String = when (moodId) {
-        "morning_run" -> "Going on a morning run?"
-        "studying" -> "Time to focus?"
-        "after_work" -> "Unwinding after work?"
-        "sleep" -> "Winding down for the night?"
-        "work_out" -> "Ready to get moving?"
-        "hype" -> "Need a little more energy?"
-        "party" -> "Making plans tonight?"
-        "road_trip" -> "Hitting the road?"
-        "night_walking" -> "Going for a night walk?"
-        "rainy_night_drive" -> "A rainy-night drive?"
-        else -> "Music for this moment?"
     }
 
     private fun ensureNotificationChannel(context: Context) {

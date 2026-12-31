@@ -1,9 +1,24 @@
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+
 val ciDebugKeystorePath = System.getenv("SOUNDPRINT_DEBUG_KEYSTORE_PATH")
 val ciDebugKeystorePassword = System.getenv("SOUNDPRINT_DEBUG_KEYSTORE_PASSWORD")
 val ciDebugKeyAlias = System.getenv("SOUNDPRINT_DEBUG_KEY_ALIAS")
 val ciDebugKeyPassword = System.getenv("SOUNDPRINT_DEBUG_KEY_PASSWORD")
 // Generated with the ONNX artifact after validation on Android-matching ONNX Runtime 1.22.0 at 1s, 6s, 20s and 30s.
 val clapModelSha256 = rootProject.file("clapmodels/model.sha256").readText().trim()
+// Compute once per build. A manual asset edit must invalidate stale classifications
+// even if the exporter was bypassed. Only the vocal axis affects per-window evidence.
+fun clapDigest(text: String) = MessageDigest.getInstance("SHA-256")
+    .digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+val clapAssets = listOf("mood_embeddings", "clap_non_music", "clap_dimensions").map {
+    file("src/main/assets/$it.json").readText().replace("\r\n", "\n")
+}
+val clapScoringSha = clapDigest(clapAssets.joinToString("\n"))
+val clapVocals = (JsonSlurper().parseText(clapAssets.last()) as Map<*, *>)["vocals"] as Map<*, *>
+val clapVocalSha = clapDigest(listOf("high", "low").flatMap { clapVocals[it] as List<*> }
+    .joinToString(",") { (it as Number).toDouble().toFloat().toRawBits().toString() })
+
 val hasCiDebugSigning = listOf(
     ciDebugKeystorePath,
     ciDebugKeystorePassword,
@@ -28,6 +43,8 @@ android {
         targetSdk = 36
         versionCode = 11
         versionName = "0.1.6"
+        buildConfigField("String", "CLAP_SCORING_SHA", "\"$clapScoringSha\"")
+        buildConfigField("String", "CLAP_VOCAL_SHA", "\"$clapVocalSha\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "CLAP_MODEL_SHA256", "\"$clapModelSha256\"")
     }

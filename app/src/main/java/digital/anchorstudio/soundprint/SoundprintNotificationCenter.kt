@@ -64,6 +64,7 @@ private fun pendingMixNotification(): SoundprintToastMessage? {
         val dismiss = { SoundprintIntelligenceStore.dismissPendingMix(context, id) }
         SoundprintToastMessage(
             id = -1L, kind = SoundprintToastKind.INFO, title = "${mix.title} · ${mix.trackIds.size} songs",
+            description = mix.reason,
             actionLabel = "Open mix", onDismiss = dismiss,
             onAction = {
                 dismiss()

@@ -527,6 +527,38 @@ class MusicLibraryDatabaseTest {
     }
 
 
+    @Test fun scoringRevisionsKeepFullSongEvidenceButNeverExposeStaleScores() {
+        val initial = ClapCacheVersions()
+        val updated = ClapCacheVersions(scoringRevision = 2)
+        assertEquals(CLAP_FULL_SONG_PROFILE, initial.profile)
+        assertEquals(initial.audio, updated.audio)
+        assertEquals(initial.evidence, updated.evidence)
+        assertNotEquals(initial.profile, updated.profile)
+        assertNotEquals(initial.profile, ClapCacheVersions(scoringSha = "new").profile)
+        assertNotEquals(initial.evidence, ClapCacheVersions(vocalSha = "new").evidence)
+        assertNotEquals(initial.audio, ClapCacheVersions(modelSha = "new").audio)
+        val db = MusicLibraryDatabase.getInstance(context)
+        val repo = MusicLibraryRepository(context)
+        val song = track("content://music/reclassify")
+        val rows = listOf(song)
+        db.upsert(song)
+        val evidence = ClapTrackEvidence(-.03f, .04f, .95f, true)
+        val vector = floatArrayOf(.6f, .8f)
+        for (version in listOf(initial, updated)) {
+            repo.saveClapMoodProfile(song, version.profile, mapOf("focus" to .8f), vector, version.audio, evidence)
+            val next = ClapCacheVersions(scoringRevision = 3)
+            assertTrue(db.clapMoodProfiles(rows, next.profile).isEmpty())
+            assertNull(repo.clapMoodProfile(song, next.profile))
+            assertEquals(evidence, repo.clapEvidence(rows)[song.id])
+            assertArrayEquals(vector, db.clapEmbedding(song, next.audio)!!, .000001f)
+            assertEquals(version.profile, db.clapMoodProfiles(rows, version.profile).getValue(song.id).modelVersion)
+            assertTrue(db.clapMoodProfiles(rows, ClapCacheVersions(evidenceRevision = 2).evidence,
+                evidenceOnly = true).isEmpty())
+        }
+        assertTrue(db.clapMoodProfiles(rows, initial.profile).isEmpty())
+        assertNull(repo.clapMoodProfile(song, initial.profile))
+    }
+
     @Test fun fullSongUpgradeRequeuesCenterClipsEvenWithCorrectionsAndKeepsVocalEvidence() {
         val db = MusicLibraryDatabase.getInstance(context)
         val manager = MusicLibraryManager(context)

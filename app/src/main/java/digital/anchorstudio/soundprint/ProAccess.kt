@@ -86,6 +86,7 @@ internal fun ProFeatureGate(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     featureKey: String = "",
+    openedFromNotification: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val access = LocalSoundprintProUiAccess.current
@@ -93,6 +94,7 @@ internal fun ProFeatureGate(
         !enabled -> Box(modifier) { content() }
         access.entitled -> SoundprintProUnlockReveal(
             featureKey = featureKey.ifBlank { content.javaClass.name },
+            openedFromNotification = openedFromNotification,
             modifier = modifier,
             content = content
         )

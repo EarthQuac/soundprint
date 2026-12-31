@@ -373,6 +373,7 @@ internal fun TwinSenseDropdown(
                             ProFeatureGate(
                                 modifier = if (pro.entitled) Modifier.wrapContentWidth() else Modifier.weight(1f),
                                 featureKey = "twinsense_advanced_scan",
+                                openedFromNotification = controller.resultsRequested,
                             ) {
                                 TwinSenseScanButton(
                                     title = "Advanced scan",

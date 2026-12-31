@@ -71,7 +71,8 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                             val current = mix
                             if (current != null && SoundprintProGate.hasPro) {
                                 key(current.item.id) {
-                                    SoundprintProUnlockReveal("intelligence-mix", Modifier.fillMaxSize()) { MixContent(current) }
+                                    // Both Android and in-app nudges open this account-verified mix directly.
+                                    MixContent(current)
                                 }
                             } else {
                                 Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

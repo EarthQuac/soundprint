@@ -898,10 +898,10 @@ class MusicLibraryManager(context:Context) {
     internal fun cachedClapAudio(tracks: List<MusicTrack>): Map<String, Pair<FloatArray, ClapTrackEvidence>> {
         val vectors = clapAudioEmbeddings(tracks)
         if (vectors.isEmpty()) return emptyMap()
-        val profiles = repository.clapMoodProfiles(tracks, CLAP_FULL_SONG_PROFILE)
+        val evidenceById = repository.clapEvidence(tracks)
         return buildMap {
             for ((id, vector) in vectors) {
-                val evidence = profiles[id]?.evidence ?: continue
+                val evidence = evidenceById[id] ?: continue
                 put(id, vector to evidence)
             }
         }

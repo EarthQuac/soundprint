@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Export CLAP2-S audio ONNX and the 17 curated Soundprint mood and moment embeddings."""
 from __future__ import annotations
-import hashlib,json,sys
+import hashlib,sys
+from clap_asset_diff import write_asset
 from pathlib import Path
 from types import MethodType
 import onnxruntime as ort
@@ -127,9 +128,9 @@ def write_text_assets(model,tokenizer,vectors):
  for key,pair in DIMENSIONS.items():
   high,low=encode_text_rows(model,tokenizer,list(pair))
   axes[key]={"high":high,"low":low}
- MOOD_PATH.with_name("clap_dimensions.json").write_text(json.dumps(axes,indent=2)+"\n",encoding="utf-8")
- MOOD_PATH.write_text(json.dumps(payload,indent=2)+"\n",encoding="utf-8")
- MOOD_PATH.with_name("clap_non_music.json").write_text(json.dumps(noise,indent=2)+"\n",encoding="utf-8")
+ write_asset(MOOD_PATH.with_name("clap_dimensions.json"), axes)
+ write_asset(MOOD_PATH, payload)
+ write_asset(MOOD_PATH.with_name("clap_non_music.json"), noise)
 
 def export_mood_embeddings_only():
  print(f"Loading {MODEL_ID} text encoder through official OpenCLIP API",flush=True)

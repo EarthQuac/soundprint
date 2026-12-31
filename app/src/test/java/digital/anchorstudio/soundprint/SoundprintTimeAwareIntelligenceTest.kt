@@ -7,10 +7,42 @@ import org.junit.Test
 
 class SoundprintTimeAwareIntelligenceTest {
     @Test fun timeBasedIntelligenceUsesDistinctLocalDaypartsWithoutAssumingExercise() {
-        assertEquals(listOf("energize", "hype", "feel_good"), timeBasedVibeIds(7))
+        assertEquals(listOf("energize", "hype", "feel_good", "peaceful", "focus"), timeBasedVibeIds(7))
         assertTrue(timeBasedVibeIds(13).contains("studying"))
         assertTrue(timeBasedVibeIds(18).contains("after_work"))
         assertTrue(timeBasedVibeIds(23).contains("sleep"))
+    }
+
+    @Test fun strongestEligibleMoodWinsFirstThenAllCandidatesGetATurn() {
+        val ranked = listOf("feel_good", "focus", "peaceful")
+        var recent = emptyList<String>()
+        val picks = List(6) {
+            val pick = requireNotNull(leastRecentMixChoice(ranked, recent))
+            recent = listOf(pick) + recent
+            pick
+        }
+        assertEquals(ranked + ranked, picks)
+        assertEquals("focus", leastRecentMixChoice(listOf("focus"), recent))
+        assertTrue(leastRecentMixChoice(emptyList(), recent) == null)
+    }
+
+    @Test fun wordingRotatesEvenWithJustOneEligibleMoodOrAnEstablishedRoutine() {
+        for (hour in listOf(7, 12, 18, 23)) {
+            for (id in timeBasedVibeIds(hour)) {
+                val reasons = mutableListOf<String>()
+                repeat(6) {
+                    reasons.add(0, mixNotificationReason(id, hour, null, reasons))
+                }
+                assertEquals(6, reasons.distinct().size)
+                assertEquals(reasons.last(), mixNotificationReason(id, hour, null, reasons))
+            }
+        }
+        val routine = mutableListOf<String>()
+        repeat(5) {
+            routine.add(0, mixNotificationReason("work_out", 6, "workout music", routine))
+        }
+        assertEquals(5, routine.distinct().size)
+        assertTrue(routine.all { "workout music" in it })
     }
 
     @Test fun workoutAndMorningRunAreNeverClockOnlySuggestions() {
@@ -129,6 +161,29 @@ class SoundprintIntelligenceStoreTest {
         source = source,
         reason = "A useful mix."
     )
+
+    @Test fun rotationUsesSuccessfulDeliveriesForThisAccountAndRespectsPrivacyAndExpiry() {
+        val store = SoundprintIntelligenceStore
+        val prefs = store.preferences(context)
+        val previous = recommendation("TIME_BASED")
+        val routine = recommendation("PERSONAL_ROUTINE").copy(moodId = "work_out")
+        val failed = recommendation("TIME_BASED").copy(moodId = "energize")
+        for (item in listOf(previous, routine, failed)) assertTrue(store.save(context, item))
+        val owner = SoundprintProGate.cachedAccountId
+        val now = failed.createdAt + 1000L
+        prefs.edit().putString("last_nudge_id", previous.id).commit()
+        assertEquals(listOf(previous), store.recentDeliveries(context, owner, now, true))
+        prefs.edit().putStringSet(store.DELIVERED_IDS, setOf(previous.id, routine.id))
+            .putString("last_nudge_id", routine.id).commit()
+        assertEquals(listOf(routine, previous), store.recentDeliveries(context, owner, now, true))
+        assertEquals(listOf(previous), store.recentDeliveries(context, owner, now, false))
+        assertTrue(store.recentDeliveries(context, "other-account", now, true).isEmpty())
+        assertTrue(store.recentDeliveries(context, owner, now + 31L * 86400000, true).isEmpty())
+        assertTrue(store.clearPersonalRoutineRecommendations(context))
+        assertEquals(setOf(previous.id), prefs.getStringSet(store.DELIVERED_IDS, null))
+        store.clearAll(context)
+        assertFalse(prefs.contains(store.DELIVERED_IDS))
+    }
 
     @Test fun pendingMixSurvivesReopeningAndStaleDismissalsCannotRemoveItsReplacement() {
         val store = SoundprintIntelligenceStore

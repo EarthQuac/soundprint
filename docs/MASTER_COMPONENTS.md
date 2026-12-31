@@ -24,7 +24,9 @@ Pro entitlement and feature enforcement remain part of Soundprint. **The only pe
 | Pro entitlement, badge and unlock reveal | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintProAccess.kt`, `ProAccess.kt`, and `SoundprintProUnlockAnimation.kt` | Verified Pro entitlement, shared four-point sparkle marker, non-entitled dimming and first-view unlock reveal | Use the shared `ProFeatureBadge` (four curved arms, theme fill, champagne-gold outline) for non-entitled Pro labels. `ProFeatureGate` dims non-entitled content and routes taps to upgrade; for entitled users it wraps the feature in `SoundprintProUnlockReveal`, which animates once per account/feature on first visibility. |
 | Pro upgrade prompt | `app/src/main/java/digital/anchorstudio/soundprint/SoundprintUpgradePrompt.kt` | Shared Pro upgrade prompt and benefit copy | Reuse the shared prompt when an action requires Pro, but present it without lock or sparkle artwork. |
 
-**Required:** `SoundprintProUnlockAnimation.kt` owns the shared `SoundprintProUnlockReveal`. Every gated Pro feature uses it for a one-time first-view reveal after entitlement is verified. `ProFeatureBadge` remains the static four-point Soundprint sparkle and is hidden for entitled users. Non-entitled content is dimmed by `ProFeatureGate`; protected operations still verify entitlement at the action/controller/data boundary.
+**Required:** `SoundprintProUnlockAnimation.kt` owns the shared `SoundprintProUnlockReveal`. By default, gated Pro features use it for a one-time first-view reveal after entitlement is verified. `ProFeatureBadge` remains the static four-point Soundprint sparkle and is hidden for entitled users. Non-entitled content is dimmed by `ProFeatureGate`; protected operations still verify entitlement at the action/controller/data boundary.
+
+**Silent entry.** Open verified notification mixes directly without a reveal. Set `openedFromNotification` on `ProFeatureGate` for notification-driven surfaces such as TwinSense results. Discover and its `discover.vibe_blender` entry remain still even when a scan first produces matches. Silent entries never consume the first-view flag. Keep the same access checks throughout.
 
 **Find by mood exception.** In `app/src/main/java/digital/anchorstudio/soundprint/SoundprintNowPlayingMood.kt`, keep the shared dimmed Pro gate and entitlement checks without a sparkle on the Find by mood button.
 
@@ -109,7 +111,7 @@ Before writing code, answer these questions:
 - [ ] Have I searched for existing master components and consumers?
 - [ ] Have I read the complete source of every relevant master?
 - [ ] Am I reusing the master rather than reproducing its UI or behavior?
-- [ ] Have I verified that every Pro feature uses the exact shared four-point Soundprint sparkle, that non-entitled gated content is greyed out, that entitled gated features use the shared one-time unlock reveal, and that no star/PRO pill or lock icon/overlay was introduced?
+- [ ] Have I verified that every Pro feature uses the exact shared four-point Soundprint sparkle, that non-entitled gated content is greyed out, that entitled gated features follow the shared reveal and silent-entry rules, and that no star/PRO pill or lock icon/overlay was introduced?
 - [ ] If a master needs work, am I extending it and checking all consumers?
 - [ ] Have I preserved page-specific action scope, access checks, state, and accessibility?
 - [ ] If I introduced a new reusable master, did I update this registry in the same commit?

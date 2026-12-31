@@ -27,6 +27,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import java.security.MessageDigest
 
+// Discover already owns access to the whole screen. Its Blender appears asynchronously
+// as scan data arrives. Neither that nor a notification tap is an unlock event.
+internal fun shouldRevealProFeature(
+    entitled: Boolean,
+    featureKey: String,
+    openedFromNotification: Boolean
+): Boolean = entitled && !openedFromNotification && featureKey != "discover.vibe_blender"
+
 /**
  * Shared first-view Pro unlock reveal. Called by ProFeatureGate so feature surfaces
  * get the same treatment without adding a new lock icon or changing feature UI.
@@ -34,11 +42,12 @@ import java.security.MessageDigest
 @Composable
 internal fun SoundprintProUnlockReveal(
     featureKey: String,
+    openedFromNotification: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     val proUi = LocalSoundprintProUiAccess.current
-    if (!proUi.entitled) {
+    if (!shouldRevealProFeature(proUi.entitled, featureKey, openedFromNotification)) {
         Box(modifier) { content() }
         return
     }

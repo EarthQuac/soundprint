@@ -9,10 +9,38 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
 
-const val CLAP_MODEL_VERSION = "clap2-small-audioxl-s1b-int8-dynamic30-v3-full20"
-// Prompt-only revisions can still read the per-window vocal evidence from this profile.
+// Preserve the exact Play v11 keys for unchanged assets. Bump the corresponding
+// revision for code-only changes to decoding, per-window evidence or scoring.
+private const val V11_AUDIO = "clap2-small-audioxl-s1b-int8-dynamic30-v3-full20"
 internal const val CLAP_FULL_SONG_PROFILE = "clap2-small-audioxl-s1b-17-curated-moods-moments-32khz-full20-v11"
-const val CLAP_PROFILE_VERSION = CLAP_FULL_SONG_PROFILE
+private const val V11_MODEL_SHA = "f7c5a2b2151e21774f24133485877fce3b98400706acce088d46e8b23c06acda"
+private const val V11_VOCAL_SHA = "40c2c7b6bc5b9afb0118fb62a4bb0ba9f878471403394a31349c32ea28d6830a"
+private const val V11_SCORING_SHA = "39e6d2d5aef4e698942ca4859879a6d4a3cc8a786cb0fe6a144ce7e53e594713"
+
+internal class ClapCacheVersions(
+    modelSha: String = BuildConfig.CLAP_MODEL_SHA256,
+    vocalSha: String = BuildConfig.CLAP_VOCAL_SHA,
+    scoringSha: String = BuildConfig.CLAP_SCORING_SHA,
+    audioRevision: Int = 1,
+    evidenceRevision: Int = 1,
+    scoringRevision: Int = 1
+) {
+    val audio = if (modelSha == V11_MODEL_SHA && audioRevision == 1) V11_AUDIO
+        else "$V11_AUDIO-a$audioRevision-$modelSha"
+    val evidence = if (audio == V11_AUDIO && vocalSha == V11_VOCAL_SHA && evidenceRevision == 1)
+        CLAP_FULL_SONG_PROFILE else "$audio-e$evidenceRevision-$vocalSha"
+    val scoring = "s$scoringRevision-$scoringSha"
+    val profile = if (scoringRevision == 1 && scoringSha == V11_SCORING_SHA) evidence
+        else "$evidence|scores=$scoring"
+}
+
+// A single cache row per source and evidence generation, even after multiple
+// rescoring updates. Its JSON records the exact profile including the score ID.
+internal fun clapEvidenceKey(profile: String) = profile.substringBefore("|scores=")
+private val clapVersions = ClapCacheVersions()
+val CLAP_MODEL_VERSION = clapVersions.audio
+internal val CLAP_EVIDENCE_VERSION = clapVersions.evidence
+val CLAP_PROFILE_VERSION = clapVersions.profile
 const val CLAP_MOOD_CONFIDENCE_THRESHOLD = 0.20f
 private const val CLAP2_AUDIO_MODEL_SHA256 = BuildConfig.CLAP_MODEL_SHA256
 

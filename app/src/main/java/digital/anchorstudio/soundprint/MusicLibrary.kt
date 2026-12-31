@@ -1081,12 +1081,14 @@ class MusicLibraryDatabase(context: Context) :
      * profile version before JSON is parsed; no per-track follow-up SELECT is needed.
      */
     fun forEachClapMoodProfile(profileVersion: String, action: (MusicTrack, ClapMoodProfile) -> Unit): Int =
-        visitClapProfiles(profileVersion, null, action)
+        visitClapProfiles(profileVersion, null, false, action)
 
-    fun clapMoodProfiles(tracks: List<MusicTrack>, profileVersion: String): Map<String, ClapMoodProfile> = buildMap {
+    fun clapMoodProfiles(
+        tracks: List<MusicTrack>, profileVersion: String, evidenceOnly: Boolean = false
+    ): Map<String, ClapMoodProfile> = buildMap {
         tracks.asSequence().chunked(SoundprintLimits.BATCH_SIZE).forEach { batch ->
             val requested = batch.associateBy { it.id }
-            visitClapProfiles(profileVersion, requested.keys) { track, profile ->
+            visitClapProfiles(profileVersion, requested.keys, evidenceOnly) { track, profile ->
                 val expected = requested.getValue(track.id)
                 if (expected.sizeBytes == track.sizeBytes && expected.modifiedAt == track.modifiedAt &&
                     expected.mimeType == track.mimeType && expected.contentHash.orEmpty() == track.contentHash.orEmpty()
@@ -1098,6 +1100,7 @@ class MusicLibraryDatabase(context: Context) :
     private fun visitClapProfiles(
         profileVersion: String,
         ids: Set<String>?,
+        evidenceOnly: Boolean,
         action: (MusicTrack, ClapMoodProfile) -> Unit
     ): Int {
         var visited = 0
@@ -1114,7 +1117,7 @@ class MusicLibraryDatabase(context: Context) :
                 AND a.source_mime = t.mime_type
                WHERE t.is_available=1
                  AND t.id NOT IN(SELECT track_id FROM soundprint_trash)$filter""",
-            (listOf(profileVersion) + ids.orEmpty()).toTypedArray()
+            (listOf(clapEvidenceKey(profileVersion)) + ids.orEmpty()).toTypedArray()
         ).use { cursor ->
             val profileIndex = cursor.getColumnIndexOrThrow("profile_json")
             while (cursor.moveToNext()) {
@@ -1125,7 +1128,9 @@ class MusicLibraryDatabase(context: Context) :
                     require(root.getLong("sourceSize") == track.sizeBytes)
                     require(root.getLong("sourceModifiedAt") == track.modifiedAt)
                     require(root.optString("contentHash") == track.contentHash.orEmpty())
-                    require(root.getString("modelVersion") == profileVersion)
+                    val storedVersion = root.getString("modelVersion")
+                    require(storedVersion == profileVersion ||
+                        (evidenceOnly && clapEvidenceKey(storedVersion) == profileVersion))
                     val scoreJson = root.getJSONObject("scores")
                     val scores = scoreJson.keys().asSequence().associateWith { scoreJson.getDouble(it).toFloat() }
                     require(scores.values.all { it.isFinite() && it in 0f..1f })
@@ -1133,7 +1138,7 @@ class MusicLibraryDatabase(context: Context) :
                         trackId = track.id,
                         sourceSize = track.sizeBytes,
                         sourceModifiedAt = track.modifiedAt,
-                        modelVersion = profileVersion,
+                        modelVersion = storedVersion,
                         analyzedAt = root.getLong("analyzedAt"),
                         scores = scores,
                         evidence = root.readClapEvidence()
@@ -2676,6 +2681,8 @@ class MusicLibraryRepository(context:Context) {
     fun clapAudioEmbeddings(tracks:List<MusicTrack>, modelVersion:String) =
         db.clapEmbeddings(tracks, modelVersion)
     fun clapMoodProfiles(tracks:List<MusicTrack>, profileVersion:String) = db.clapMoodProfiles(tracks, profileVersion)
+    internal fun clapEvidence(tracks: List<MusicTrack>) =
+        db.clapMoodProfiles(tracks, CLAP_EVIDENCE_VERSION, evidenceOnly = true).mapValues { it.value.evidence }
     fun twinSenseFingerprint(trackId:String,size:Long,modifiedAt:Long)=db.twinSenseFingerprint(trackId,size,modifiedAt)
     fun deleteTwinSenseFingerprint(trackId:String) = deleteTwinSenseFingerprints(listOf(trackId))
     fun deleteTwinSenseFingerprints(trackIds:List<String>) = db.deleteTwinSenseFingerprints(trackIds)
@@ -2701,7 +2708,7 @@ class MusicLibraryRepository(context:Context) {
             .put("meanVocals", evidence.meanVocals.toDouble()).put("peakVocals", evidence.peakVocals.toDouble())
             .put("meanNorm", evidence.meanNorm.toDouble()).put("instrumentalMatch", evidence.instrumentalMatch))
         db.saveClapProfile(
-            "clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:$profileVersion",
+            "clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:$contentHash:${track.mimeType}:${clapEvidenceKey(profileVersion)}",
             payload.toString(), track, audioModelVersion, embedding
         )
     }
@@ -2716,10 +2723,11 @@ class MusicLibraryRepository(context:Context) {
     ): Int = db.forEachClapMoodProfile(profileVersion, action)
 
     fun clapMoodProfile(track:MusicTrack,modelVersion:String):ClapMoodProfile? {
-        val key="clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:${track.contentHash.orEmpty()}:${track.mimeType}:$modelVersion"
+        val key="clap:${track.id}:${track.sizeBytes}:${track.modifiedAt}:${track.contentHash.orEmpty()}:${track.mimeType}:${clapEvidenceKey(modelVersion)}"
         val raw=db.analysis(key) ?: return null
         return runCatching {
             val root=JSONObject(raw);val scores=root.getJSONObject("scores")
+            require(root.getString("modelVersion") == modelVersion)
             ClapMoodProfile(track.id,root.getLong("sourceSize"),root.getLong("sourceModifiedAt"),
                 root.getString("modelVersion"),root.getLong("analyzedAt"),
                 scores.keys().asSequence().associateWith { scores.getDouble(it).toFloat() }, root.readClapEvidence())
