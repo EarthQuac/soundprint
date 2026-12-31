@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -25,38 +26,37 @@ import androidx.compose.ui.unit.sp
 /**
  * The shared Soundprint action button. Dialog actions use a fixed 52dp height,
  * the same corner radius and typography, and a visible outline for secondary actions.
+ * Tonal buttons retain the accent on the label and can grow with the font scale.
  */
 @Composable
 internal fun SoundprintButton(
     action: SoundprintTabAction,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tonal: Boolean = false
 ) {
     val shape = RoundedCornerShape(18.dp)
     val enabled = action.enabled
     val primary = action.style == SoundprintTabActionStyle.PRIMARY
     val destructive = action.style == SoundprintTabActionStyle.DESTRUCTIVE
-    val fill = when {
-        primary -> MaterialTheme.colorScheme.primary
-        destructive -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
-    }
+    val scheme = MaterialTheme.colorScheme
+    val accent = if (destructive) scheme.error else scheme.primary
+    val fill = if (tonal || primary || destructive) accent else scheme.surfaceVariant
     val foreground = when {
-        primary -> MaterialTheme.colorScheme.onPrimary
-        destructive -> MaterialTheme.colorScheme.onError
-        else -> MaterialTheme.colorScheme.onSurface
+        tonal -> accent
+        primary -> scheme.onPrimary
+        destructive -> scheme.onError
+        else -> scheme.onSurface
     }
-    val outline = when {
-        primary -> MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-        destructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.9f)
-        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)
-    }
+    val outline = if (tonal || primary || destructive) accent else scheme.outline
+    val fillAlpha = (if (tonal) 0.12f else 1f) * (if (enabled) 1f else 0.42f)
+    val outlineAlpha = (if (tonal) 0.36f else 1f) * (if (enabled) 1f else 0.35f)
 
     Box(
         modifier = modifier
-            .height(52.dp)
+            .then(if (tonal) Modifier.heightIn(min = 52.dp) else Modifier.height(52.dp))
             .clip(shape)
-            .background(fill.copy(alpha = if (enabled) 1f else 0.42f))
-            .border(1.dp, outline.copy(alpha = if (enabled) 1f else 0.35f), shape)
+            .background(fill.copy(alpha = fillAlpha))
+            .border(1.dp, outline.copy(alpha = outlineAlpha), shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = action.onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
@@ -77,11 +77,11 @@ internal fun SoundprintButton(
             Text(
                 text = action.label,
                 color = foreground.copy(alpha = if (enabled) 1f else 0.55f),
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
+                fontSize = if (tonal) 14.sp else 12.sp,
+                lineHeight = if (tonal) 19.sp else 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                maxLines = 2
+                maxLines = if (tonal) Int.MAX_VALUE else 2
             )
         }
     }

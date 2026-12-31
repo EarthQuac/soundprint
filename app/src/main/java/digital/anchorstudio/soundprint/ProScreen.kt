@@ -15,13 +15,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -43,9 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -200,42 +201,47 @@ private fun TwinSenseBenefitRow(title: String, detail: String) {
 
 @Composable
 private fun ProPageHeader(onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-            shape = RoundedCornerShape(0.dp)).padding(start = 10.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-            SoundprintIcon(SoundprintIcons.ChevronLeft, null, tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(21.dp))
+    Row(
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            SoundprintIcon(SoundprintIcons.ArrowLeft, contentDescription = "Back")
         }
-        Column(Modifier.weight(1f).padding(start = 6.dp)) {
-            Text("Soundprint Pro", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-        }
+        Text(
+            "Soundprint Pro", modifier = Modifier.weight(1f), fontSize = 21.sp, lineHeight = 26.sp,
+            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground
+        )
+        ProFeatureBadge()
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProHero() {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-        .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f), RoundedCornerShape(26.dp))
-        .padding(22.dp)) {
-        Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-            .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            ProFeatureBadge()
-            Spacer(Modifier.width(7.dp))
-            Text("Your music. Your way.", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    val tint = scheme.primary.copy(alpha = 0.14f).compositeOver(scheme.surface)
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.linearGradient(listOf(tint, scheme.surface)))
+            .border(1.dp, scheme.primary.copy(alpha = 0.20f), shape)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column {
+            Text(
+                "Your music.", fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp,
+                fontWeight = FontWeight.Bold, color = scheme.onSurface
+            )
+            Text(
+                "Your world.", fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp,
+                fontWeight = FontWeight.Bold, color = scheme.primary
+            )
         }
-        Text("Meet Soundprint Pro.", modifier = Modifier.padding(top = 18.dp), fontSize = 34.sp, lineHeight = 39.sp,
-            letterSpacing = (-0.8).sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Text("More control, smarter music tools, and a deeper listening experience. Keep enjoying Soundprint for free, or unlock Pro with a single purchase.",
-            modifier = Modifier.padding(top = 10.dp), fontSize = 13.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(Modifier.padding(top = 17.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("Your music, your library", "Local-first listening", "One-time purchase").forEach { label ->
-                Text(label, Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.background.copy(alpha = 0.8f))
-                    .padding(horizontal = 11.dp, vertical = 7.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        Text(
+            "Build smart playlists, blend moods and sing along with synced lyrics.",
+            fontSize = 14.sp, lineHeight = 21.sp, color = scheme.onSurfaceVariant
+        )
     }
 }
 
@@ -298,56 +304,50 @@ private fun ProPlans(
     purchase: (() -> Unit)?, restore: (() -> Unit)?
 ) {
     val action = if (signedIn) purchase else signIn
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProPlanCard("Lifetime Pro", price.orEmpty(), if (price == null) "" else "once",
-            "Pay once with Google Play. Lifetime Pro stays linked to the Soundprint account you use at checkout.",
-            "No recurring payments", true, Modifier.fillMaxWidth(), SoundprintIcons.Infinity,
-            when {
-                !signedIn -> "Sign in to buy"
-                price == null -> "Check Google Play price"
-                else -> "Buy lifetime Pro"
-            }, action.takeUnless { busy })
-        TextButton(onClick = { if (signedIn) restore?.invoke() else signIn?.invoke() },
-            enabled = !busy && (if (signedIn) restore != null else signIn != null),
-            modifier = Modifier.fillMaxWidth()) {
-            Text(if (signedIn) "Restore purchase" else "Sign in to restore a purchase")
+    val restoreAction = if (signedIn) restore else signIn
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(scheme.surface)
+            .border(1.dp, scheme.primary.copy(alpha = 0.30f), shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoundprintIcon(SoundprintIcons.Infinity, null, Modifier.size(20.dp), tint = scheme.primary)
+            Text("Lifetime Pro", fontSize = 17.sp, lineHeight = 22.sp,
+                fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
         }
-    }
-}
-
-@Composable
-private fun ProPlanCard(title: String, price: String, cadence: String, description: String, tag: String,
-                        featured: Boolean, modifier: Modifier = Modifier, icon: Int,
-                        buttonLabel: String, action: (() -> Unit)?) {
-    Column(modifier.clip(RoundedCornerShape(20.dp))
-        .background(if (featured) MaterialTheme.colorScheme.primary.copy(alpha = 0.055f) else MaterialTheme.colorScheme.surface)
-        .border(
-            1.dp,
-            if (featured) MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f),
-            RoundedCornerShape(20.dp)
+        if (signedIn && !price.isNullOrBlank()) {
+            Text(price, fontSize = 24.sp, lineHeight = 29.sp,
+                fontWeight = FontWeight.Bold, color = scheme.onSurface)
+        }
+        Text(
+            "Pay once with Google Play. Pro stays linked to the Soundprint account you use at checkout. No recurring payments.",
+            fontSize = 13.sp, lineHeight = 19.sp, color = scheme.onSurfaceVariant
         )
-        .padding(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SoundprintIcon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Button(
+            onClick = { action?.invoke() }, enabled = !busy && action != null,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(18.dp)
+        ) {
+            Text(
+                when {
+                    !signedIn -> "Sign in to buy"
+                    price == null -> "Check Google Play price"
+                    else -> "Buy lifetime Pro"
+                },
+                fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
         }
-        if (price.isNotEmpty()) Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Bottom) {
-            Text(price, fontSize = 25.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            Text(cadence, modifier = Modifier.padding(start = 4.dp, bottom = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(description, modifier = Modifier.padding(top = 8.dp), fontSize = 11.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(tag, modifier = Modifier.padding(top = 12.dp).clip(RoundedCornerShape(50))
-            .background(if (featured) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.background)
-            .padding(horizontal = 9.dp, vertical = 6.dp), fontSize = 9.sp,
-            fontWeight = if (featured) FontWeight.Medium else FontWeight.Normal,
-            color = if (featured) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = { action?.invoke() }, enabled = action != null, modifier = Modifier.fillMaxWidth().padding(top = 13.dp), shape = RoundedCornerShape(50.dp),
-            contentPadding = ButtonDefaults.ContentPadding) {
-            Text(buttonLabel,
-                fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        SoundprintButton(
+            action = SoundprintTabAction(
+                label = if (signedIn) "Restore purchase" else "Sign in to restore a purchase",
+                onClick = { restoreAction?.invoke() },
+                enabled = !busy && restoreAction != null
+            ),
+            modifier = Modifier.fillMaxWidth(),
+            tonal = true
+        )
     }
 }
 
@@ -481,7 +481,10 @@ private fun ProScreenPromotionalPreview() {
             outlineVariant = Color(0xFF34333D)
         )
     ) {
-        ProScreen(onBack = {})
+        ProScreen(
+            onBack = {}, signedIn = true, founderRemaining = 10, founderOfferEnabled = true,
+            onClaimFounder = {}, onLifetime = {}, onRestorePurchase = {}
+        )
     }
 }
 

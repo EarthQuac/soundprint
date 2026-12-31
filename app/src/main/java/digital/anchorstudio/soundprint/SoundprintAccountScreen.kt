@@ -766,11 +766,11 @@ internal fun SoundprintAccountScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (busy) "Saving…" else "Continue") }
                 }
-                TextButton(
-                    onClick = { signOutConfirmationOpen = true },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Sign out") }
+                SoundprintButton(
+                    action = SoundprintTabAction("Sign out", { signOutConfirmationOpen = true }, enabled = !busy),
+                    modifier = Modifier.fillMaxWidth(),
+                    tonal = true
+                )
             } else if (signedIn && !resetOtpVerified) {
                 AccountPanel {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -809,7 +809,16 @@ internal fun SoundprintAccountScreen(
                 if (deletionStep == "idle") {
                     AccountPanel {
                         Text("SENSITIVE", fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = onManageData, enabled = !busy) { Text("Keep your account? Manage your data") }
+                        SoundprintButton(
+                            action = SoundprintTabAction(
+                                label = "Keep your account?\nManage your data",
+                                onClick = onManageData,
+                                enabled = !busy
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                            tonal = true
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .42f))
                         Text("Delete account", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                         Text("Permanently delete your SoundPrint account and its cloud profile. This cannot be undone. Music files and your local library stored on this device are not deleted.", fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(
@@ -936,9 +945,11 @@ internal fun SoundprintAccountScreen(
                         ) { Text("Cancel") }
                     }
                 }
-                TextButton(onClick = { signOutConfirmationOpen = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("Sign out")
-                }
+                SoundprintButton(
+                    action = SoundprintTabAction("Sign out", { signOutConfirmationOpen = true }, enabled = !busy),
+                    modifier = Modifier.fillMaxWidth(),
+                    tonal = true
+                )
             } else {
                 if (resetOtpVerified) {
                     AccountPanel {
@@ -1439,32 +1450,49 @@ internal fun SoundprintAccountScreen(
             }
         }
     }
-    if (signOutConfirmationOpen) SoundprintAlertTab(
+    if (signOutConfirmationOpen) {
+        val dismiss = { signOutConfirmationOpen = false }
+        SoundprintTab(
             context = SoundprintTabContext.ACCOUNT,
-        onDismissRequest = { signOutConfirmationOpen = false },
-        title = { Text("Sign out of SoundPrint?") },
-        text = { Text("You'll be signed out of your SoundPrint account on this device. Your music files and local library will remain on this device.") },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    signOutConfirmationOpen = false
-                    perform {
-                        supabase.auth.signOut()
-                        clearDeletionState()
-                        refreshAccount()
-                        message = "Signed out."
-                        messageError = false
-                    }
-                },
-                enabled = !busy
-            ) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = {
-            TextButton(onClick = { signOutConfirmationOpen = false }, enabled = !busy) {
-                Text("Cancel")
+            title = "Sign out of SoundPrint?",
+            onDismissRequest = dismiss,
+            dismissEnabled = !busy,
+            content = {
+                Text(
+                    "You’ll sign out on this device. Your music files and local library will stay here.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp
+                )
+            },
+            actionsContent = {
+                SoundprintButton(
+                    action = SoundprintTabAction("Cancel", dismiss, enabled = !busy),
+                    modifier = Modifier.weight(1f),
+                    tonal = true
+                )
+                SoundprintButton(
+                    action = SoundprintTabAction(
+                        label = "Sign out",
+                        style = SoundprintTabActionStyle.DESTRUCTIVE,
+                        enabled = !busy,
+                        onClick = {
+                            dismiss()
+                            perform {
+                                supabase.auth.signOut()
+                                clearDeletionState()
+                                refreshAccount()
+                                message = "Signed out."
+                                messageError = false
+                            }
+                        }
+                    ),
+                    modifier = Modifier.weight(1f),
+                    tonal = true
+                )
             }
-        }
-    )
+        )
+    }
 }
 
 @Composable
