@@ -42,6 +42,22 @@ class MusicLibraryDatabaseTest {
         contentHash = "sha256-test", sourceUri = source
     )
 
+    @Test fun completedLinkAppearsFirstWithoutChangingPlayHistory() {
+        val db = MusicLibraryDatabase.getInstance(context)
+        val repository = MusicLibraryRepository(context)
+        val link = track("content://media/external/audio/media/120").copy(title = "Link sample", durationMs = 6100)
+        db.upsert(link)
+        db.upsert(track("content://media/external/audio/media/121").copy(addedAt = 500))
+        assertEquals(link.title, repository.finishLinkImport(android.net.Uri.parse(link.uri)))
+        val first = repository.tracks(sort = TrackSort.DATE_ADDED, ascending = false).first()
+        assertEquals(link.id, first.id)
+        assertEquals(0, first.playCount)
+        assertNull(first.lastPlayedAt)
+        assertTrue(runCatching {
+            repository.finishLinkImport(android.net.Uri.parse("content://media/external/audio/media/122"))
+        }.isFailure)
+    }
+
     @Test fun songSearchKeepsCommonLeadingWordsAndRanksExactTitles() {
         val db = MusicLibraryDatabase(context)
         val exact = track("content://music/the-search").copy(title = "The Search", artist = "NF")
