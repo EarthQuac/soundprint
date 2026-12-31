@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Assert.assertEquals
@@ -14,6 +15,25 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ListeningSettingsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun reviewFromStatsShowsListeningControlsWithoutAppearance() {
+        val reviewing = mutableStateOf(false)
+        compose.setContent {
+            if (reviewing.value) {
+                ListeningReviewScreen(0.dp) { reviewing.value = false }
+            } else {
+                ListeningHistoryOff(onReviewListening = { reviewing.value = true }, onBack = {})
+            }
+        }
+        repeat(2) {
+            compose.onNodeWithText("Review settings").performClick()
+            compose.onNodeWithText("Listening history").assertIsDisplayed()
+            compose.onNodeWithText("Learn my listening routines").assertExists()
+            compose.onNodeWithText("Cloud sync").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Theme").assertDoesNotExist()
+            compose.runOnIdle { reviewing.value = false }
+        }
+    }
 
     @Test fun pausedChoiceIsDisabledAndRestoresWithoutWritingConsent() {
         val history = mutableStateOf(false)

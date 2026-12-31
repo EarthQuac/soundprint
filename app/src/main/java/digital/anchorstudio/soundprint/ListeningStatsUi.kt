@@ -38,7 +38,29 @@ private data class StatsSnapshot(
 )
 
 @Composable
-fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOpenRecaps:()->Unit={},onReviewListening:()->Unit={}) {
+internal fun ListeningHistoryOff(onReviewListening: () -> Unit, onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Listening history is off", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+        Text(
+            "Stats need listening history. Turn it on in Settings → Listening & personalization. Routine learning and cloud sync are optional.",
+            Modifier.padding(top = 10.dp),
+            fontSize = 14.sp,
+            lineHeight = 21.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        TextButton(onClick = onReviewListening, modifier = Modifier.padding(top = 12.dp)) {
+            Text("Review settings")
+        }
+        TextButton(onClick = onBack, modifier = Modifier.padding(top = 12.dp)) { Text("Back") }
+    }
+}
+
+@Composable
+fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOpenRecaps:()->Unit={},onReviewListening:()->Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var historyEnabled by remember { mutableStateOf(SoundprintListeningPreferences.historyEnabled(context)) }
     var cloudSyncEnabled by remember { mutableStateOf(SoundprintListeningPreferences.cloudSyncEnabled(context)) }
@@ -56,24 +78,7 @@ fun ListeningStatsScreen(libraryManager:MusicLibraryManager,onBack:()->Unit,onOp
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     if (!historyEnabled) {
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("Listening history is off", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-            Text(
-                "Stats need listening history. Turn it on in Settings → Listening & personalization. Routine learning and cloud sync are optional.",
-                Modifier.padding(top = 10.dp),
-                fontSize = 14.sp,
-                lineHeight = 21.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = onReviewListening, modifier = Modifier.padding(top = 12.dp)) {
-                Text("Review settings")
-            }
-            TextButton(onClick = onBack, modifier = Modifier.padding(top = 12.dp)) { Text("Back") }
-        }
+        ListeningHistoryOff(onReviewListening, onBack)
         return
     }
     val scope = rememberCoroutineScope()
