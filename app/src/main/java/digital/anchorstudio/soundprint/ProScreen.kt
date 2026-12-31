@@ -73,6 +73,12 @@ private val proFeatures = listOf(
 
 private val proGuides = listOf(
     ProGuide("Automatic song-info autofill", "Search or open a track’s lyrics/catalog lookup", listOf("Open a song whose tags are incomplete.", "Run the lyrics or catalog lookup and review the available match.", "Use the autofill action to apply the returned title, artist, album and other available metadata.", "Check the result before leaving the editor; catalog matches can be incomplete or ambiguous.")),
+    ProGuide("Embed artwork in an audio file", "Song menu → Edit File Tags", listOf(
+        "With Lifetime or Founder Access, open a song’s three-dot menu and choose Edit File Tags.",
+        "Under Artwork to embed, keep the selected cover or choose a Soundprint cover or an image from your device.",
+        "Turn on Embed artwork in audio file and tap Save audio tag changes. You can save just the cover.",
+        "Choose Save as copy to keep the original intact, or Save original to replace its embedded cover."
+    )),
     ProGuide("Discover: recommendations for your mood", "Discover", listOf("Open Discover from the app navigation.", "Choose a mood, genre, activity or recommendation category.", "Browse the suggested tracks and use the available play or queue action to try them.", "Use local mood matching to find tracks already in your own library when available.")),
     ProGuide("Vibe Blender: blend up to six Main Moods", "Discover → top-right Vibe Blender", listOf("Open Discover and tap Vibe Blender in the top-right corner.", "Start with the three suggested Main Moods or add up to six distinct choices from the nine current Main Moods. Moments are intentionally excluded.", "Adjust each mood's influence; Soundprint combines the selected moods using the mood scores saved for each song.", "Preview the ranked matches, play the blend, or save the current top 30 as a playlist.")),
     ProGuide("Background audio scan: offline mood analysis", "Settings → Discover / Offline mood scan", listOf("Open the Discover or mood-scan controls in Settings.", "Start the offline mood scan. Soundprint includes the mood scanner when you install the app.", "Let Soundprint analyse your library in the background and check the progress, completed, pending and failed track counts.", "Pause the scan when needed or retry tracks that failed. Analysis runs on-device.")),
@@ -460,7 +466,11 @@ private fun ProActiveCard(entitlementSource: String?) {
             when (entitlementSource) { "founder" -> "Founder Access is active"; "lifetime" -> "Lifetime access is active"; else -> "Welcome to Soundprint Pro" },
             modifier = Modifier.padding(top = 16.dp), fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            when (entitlementSource) { "founder" -> "Your lifetime Founder Access is active. Founder accounts are entitled to embed Soundprint artwork into audio files; the current editor does not yet provide that action."; "lifetime" -> "Your Lifetime entitlement is active. Lifetime accounts are entitled to embed Soundprint artwork into audio files; the current editor does not yet provide that action."; else -> "Your Pro entitlement is active. Soundprint artwork is available inside the app, but cannot be embedded into audio files with a Pro plan." },
+            when (entitlementSource) {
+                "founder" -> "Thanks for being a founder. You have lifetime access to Soundprint Pro."
+                "lifetime" -> "You have Soundprint Pro for life on this account. No renewals or recurring payments."
+                else -> "Your Soundprint Pro features are unlocked."
+            },
             modifier = Modifier.padding(top = 8.dp), fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

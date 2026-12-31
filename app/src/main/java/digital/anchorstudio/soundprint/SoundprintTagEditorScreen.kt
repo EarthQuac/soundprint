@@ -124,7 +124,6 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             }
             if (persisted.isSuccess) {
                 artworkUri = uri.toString()
-                embedArt = access.canWriteSoundprintArtworkToFile
             } else {
                 SoundprintNotificationCenter.error("Could not keep access to that image. Please choose another.")
             }
@@ -133,6 +132,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
 
     val tracks = remember(query, refresh) { library.searchSongs(query).take(100) }
     val selected = tracks.firstOrNull { it.id == selectedId } ?: initialTrack?.takeIf { it.id == selectedId }
+    val writeCover = embedArt && access.canWriteSoundprintArtworkToFile && !artworkUri.isNullOrBlank()
     val hasTagChanges = selected?.let { original ->
         title.trim() != original.title ||
             artist.trim() != original.artist ||
@@ -140,15 +140,14 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             albumArtist.trim() != original.albumArtist ||
             (year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0) != original.year ||
             genre.trim() != original.genre ||
-            artworkUri != original.artworkUri ||
-            embedArt != (!original.artworkUri.isNullOrBlank() && access.canWriteSoundprintArtworkToFile)
+            writeCover
     } ?: false
     LaunchedEffect(selectedId, selected?.title, selected?.artist, selected?.album, selected?.albumArtist, selected?.year, selected?.genre, selected?.artworkUri) {
         selected?.let {
             title = it.title; artist = it.artist; album = it.album; albumArtist = it.albumArtist
             year = it.year.takeIf { y -> y in 1000..2100 }?.toString().orEmpty(); genre = it.genre
             artworkUri = it.artworkUri
-            embedArt = !it.artworkUri.isNullOrBlank() && access.canWriteSoundprintArtworkToFile
+            embedArt = false
         }
     }
 
@@ -190,6 +189,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             } catch (failure: Exception) {
                 Result.failure(failure)
             }
+            embedArt = false
             refresh++
             val successCopy = (if (result.embeddedArtwork) {
                 "Audio file and embedded Soundprint artwork updated."
@@ -380,9 +380,9 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     }
 
     fun request(track: MusicTrack) = SoundprintTagWriteRequest(
-        track.copy(artworkUri = if (embedArt && access.canWriteSoundprintArtworkToFile) artworkUri else track.artworkUri),
+        track.copy(artworkUri = if (writeCover) artworkUri else track.artworkUri),
         title, artist, album, albumArtist, year.toIntOrNull() ?: 0, genre,
-        embedArt && access.canWriteSoundprintArtworkToFile
+        writeCover
     )
     fun copyName(track: MusicTrack): String {
         val original = track.fileName.ifBlank { Uri.parse(track.uri).lastPathSegment ?: (title.ifBlank { "Audio" } + ".mp3") }
@@ -615,7 +615,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
             },
             onSelect = { selectedUri ->
                 artworkUri = selectedUri
-                embedArt = access.canWriteSoundprintArtworkToFile
+            if (selectedUri.isNullOrBlank()) embedArt = false
                 showArtworkPicker = false
             }
         )
