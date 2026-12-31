@@ -18,6 +18,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.coroutineContext
 
@@ -129,59 +131,82 @@ internal class ClapMoodScanNotifications(context: Context) {
         SoundprintNotificationCenter.post(app, RESULT_NOTIFICATION_ID, notification)
     }
 
+    private fun scanAction(workId: String, cancel: Boolean): PendingIntent {
+        val intent = Intent(app, ClapChargeReceiver::class.java)
+            .putExtra(ClapChargeReceiver.KEY, workId)
+        if (cancel) intent.action = ClapChargeReceiver.CANCEL
+        return PendingIntent.getBroadcast(app, workId.hashCode(), intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    // WorkManager removes its foreground notification while a constraint is unmet.
+    fun pausedUntilCharging(workId: String) {
+        val message = ClapPower(false, workId).detail
+        val notification = NotificationCompat.Builder(app, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_notification)
+            .setColor(SoundprintNotificationCenter.accentColor(app))
+            .setContentTitle("Mood scan paused until charging")
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(SoundprintNotificationCenter.resultIntent(app, ResultDestination.MOOD_SCAN, WAITING_ID))
+            .addAction(0, "Cancel", scanAction(workId, true))
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .build()
+        SoundprintNotificationCenter.post(app, WAITING_ID, notification)
+    }
+
     fun foregroundInfo(
-        state: ClapLibraryScanState, workId: String, chargingOnly: Boolean, minutes: Long?
+        state: ClapLibraryScanState, workId: String, power: ClapPower, minutes: Long?
     ): ForegroundInfo {
         val preparing = state.step == ClapScanStep.MODEL
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_notification)
             .setColor(SoundprintNotificationCenter.accentColor(app))
-            .setContentTitle(when (state.step) {
+            .setContentTitle(if (state.waitingForCharge) "Mood scan paused" else when (state.step) {
                 ClapScanStep.MODEL -> "Preparing mood scanner"
                 ClapScanStep.ANALYSIS -> "Scanning your music"
                 else -> "Preparing your library"
             })
-            .setContentText(state.currentTitle.ifBlank { state.stage.ifBlank { "Preparing your library" } })
+            .setContentText(if (state.waitingForCharge) state.message else
+                state.currentTitle.ifBlank { state.stage.ifBlank { "Preparing your library" } })
             .setSubText(when {
+                state.waitingForCharge -> state.stage
                 minutes != null -> "About $minutes min remaining"
                 else -> state.message.ifBlank { "Analysis stays on this device" }
             })
             .apply {
-                if (!chargingOnly) {
-                    val intent = Intent(app, ClapChargeReceiver::class.java)
-                        .putExtra(ClapChargeReceiver.KEY, workId)
-                    addAction(0, "Only while charging", PendingIntent.getBroadcast(
-                        app, workId.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                    ))
+                addAction(0, power.action(workId), scanAction(workId, power.canCancel(workId)))
+                if (state.waitingForCharge) {
+                    setStyle(NotificationCompat.BigTextStyle().bigText(state.message))
+                } else {
+                    setProgress(
+                        100,
+                        if (preparing) state.modelPercent.coerceIn(0, 100) else state.percent,
+                        if (preparing) state.modelFraction == null else state.total <= 0
+                    )
                 }
             }
-            .setProgress(
-                100,
-                if (preparing) state.modelPercent.coerceIn(0, 100) else state.percent,
-                if (preparing) state.modelFraction == null else state.total <= 0
-            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .build()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else ForegroundInfo(NOTIFICATION_ID, notification)
+        return SoundprintNotificationCenter.foregroundInfo(
+            NOTIFICATION_ID, notification,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else null
+        )
     }
 
     fun dismiss() {
         SoundprintNotificationCenter.cancel(app, NOTIFICATION_ID)
     }
 
-    private companion object {
-        const val CHANNEL_ID = "soundprint_clap_mood_scan"
-        const val NOTIFICATION_ID = 4110
-        const val RESULT_NOTIFICATION_ID = 4111
-        const val RESULT_CHANNEL_ID = "soundprint_clap_mood_scan_results"
+    companion object {
+        const val WAITING_ID = 4112
+        private const val CHANNEL_ID = "soundprint_clap_mood_scan"
+        private const val NOTIFICATION_ID = 4110
+        private const val RESULT_NOTIFICATION_ID = 4111
+        private const val RESULT_CHANNEL_ID = "soundprint_clap_mood_scan_results"
     }
 }
 
@@ -218,21 +243,40 @@ class ClapMoodScanWorker(
         val notifications = ClapMoodScanNotifications(applicationContext)
         // Keep the progress reporter as a child of doWork: WorkManager cancellation
         // must stop progress collection immediately, not only during finally cleanup.
+        val workId = id.toString()
+        val prefs = applicationContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
+        prefs.edit().putString(ClapChargeReceiver.ACTIVE, workId).apply()
+        SoundprintNotificationCenter.cancel(applicationContext, ClapMoodScanNotifications.WAITING_ID)
+        val powerFlow = scanPowerFlow(applicationContext)
         val reporterScope = CoroutineScope(coroutineContext)
         val reporter = reporterScope.launch {
-            scanner.state.collect { state ->
+            scanner.state.combine(powerFlow) { state, power -> state to power }.collect { (state, power) ->
                 if (isStopped || ClapMoodScanLifecycle.isPaused(applicationContext)) return@collect
-                setProgress(ClapMoodScanWork.progressData(state))
-                if (!isStopped && state.running) {
-                    setForeground(notifications.foregroundInfo(
-                        state, id.toString(), resources.chargingOnly, scanner.etaMinutes
-                    ))
-                }
+                if (power.waiting(workId)) resources.chargeReady = false
+                if (!state.running) return@collect
+                val visible = if (power.waiting(workId)) state.waitForCharge(power) else state
+                setProgress(ClapMoodScanWork.progressData(visible))
+                if (!isStopped) setForeground(notifications.foregroundInfo(
+                    visible, workId, power, scanner.etaMinutes
+                ))
             }
         }
 
         val telemetrySpan = SoundprintTelemetry.startSpan("clap.analyze")
         return try {
+            if (resources.chargingOnly) {
+                // The charging constraint wakes this same work request. Wait before opening
+                // any audio or model resources. Unplugging resets the shared monotonic timer.
+                val power = powerFlow.first { current ->
+                    if (!current.plugged || !current.waiting(workId)) return@first true
+                    val waiting = ClapLibraryScanState().waitForCharge(current)
+                    setProgress(ClapMoodScanWork.progressData(waiting))
+                    setForeground(notifications.foregroundInfo(waiting, workId, current, null))
+                    false
+                }
+                resources.chargeReady = power.plugged && !power.waiting(workId)
+            }
+            if (ClapMoodScanLifecycle.isPaused(applicationContext)) return Result.success()
             scanner.startScanInProcess(
                 scanDevice = inputData.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, false),
                 retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false)
@@ -286,9 +330,18 @@ class ClapMoodScanWorker(
             )
         } finally {
             withContext(NonCancellable) {
+                val plugged = powerFlow.replayCache.lastOrNull()?.plugged
                 reporter.cancelAndJoin()
                 scanner.close()
                 notifications.dismiss()
+                if (prefs.getString(ClapChargeReceiver.ACTIVE, null) == workId) {
+                    if (!scanner.deferred && !isStopped) {
+                        prefs.edit().remove(ClapChargeReceiver.ACTIVE).remove(ClapChargeReceiver.KEY).apply()
+                    } else if (resources.chargingOnly && !ClapMoodScanLifecycle.isPaused(applicationContext) &&
+                        plugged == false) {
+                        notifications.pausedUntilCharging(workId)
+                    }
+                }
                 telemetrySpan?.end()
             }
         }

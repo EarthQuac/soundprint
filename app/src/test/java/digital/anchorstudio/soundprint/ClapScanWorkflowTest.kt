@@ -88,4 +88,16 @@ class ClapScanWorkflowTest {
         check(scanning.showDiscover && !scanning.ready && scanning.percent == 25)
         check(scanning.copy(running = false, pending = 0, completed = 4).ready)
     }
+
+    @Test fun chargingWaitPreservesProgressWithoutShowingPreparationOrStartingAnotherScan() {
+        val active = ClapLibraryScanState(step = ClapScanStep.ANALYSIS, running = true,
+            completed = 60, total = 120, pending = 60, currentTitle = "In progress", currentTrackId = "track")
+        val waiting = active.waitForCharge(ClapPower(false, "job"))
+        check(waiting.stage == "Paused until charging")
+        check(waiting.waitingForCharge && !waiting.analysing && !waiting.canAutoStart && !waiting.canResume)
+        check(waiting.percent == 50 && waiting.currentTitle.isEmpty() && waiting.currentTrackId == null)
+        val connected = waiting.waitForCharge(ClapPower(true, "job", 3))
+        check(connected.stage == "Charger connected" && "3 minutes" in connected.message)
+        check(!connected.ready && !connected.analysing && !connected.canAutoStart)
+    }
 }

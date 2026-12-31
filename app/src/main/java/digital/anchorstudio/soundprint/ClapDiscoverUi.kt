@@ -66,6 +66,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -201,7 +202,12 @@ class ClapLibraryScanner(
         // Remove the retired optional mood-bookmark setting; it is not part of Discover.
         preferences.edit().remove("saved_moods").apply()
         if (notifyOnScanResults) scope.launch {
-            WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(ClapMoodScanWork.WORK_NAME).collect { workInfos ->
+            WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(ClapMoodScanWork.WORK_NAME)
+                .combine(scanPowerFlow(app)) { work, power ->
+                    work to if (work.any { !it.state.isFinished && it.id.toString() == power.scheduledId })
+                        power else ClapPower(false, null)
+                }.distinctUntilChanged()
+                .collect { (workInfos, power) ->
                 val active = workInfos.lastOrNull { !it.state.isFinished }
                 if (active != null && isPausedByUser()) {
                     WorkManager.getInstance(app).cancelWorkById(active.id)
@@ -209,6 +215,16 @@ class ClapLibraryScanner(
                         running = false, currentTitle = "", currentTrackId = null,
                         stage = "Paused",
                         message = "Scan paused. Completed profiles are saved and will be reused when you resume."
+                    )
+                } else if (active != null && power.waiting(active.id.toString())) {
+                    // ENQUEUED retries can have empty progress. Retain the last completed counts
+                    // and never turn an automatic charging wait into a manual pause.
+                    val previous = mutableState.value
+                    mutableState.value = previous.waitForCharge(power).copy(
+                        scanStartedAt = preferences.getLong("unfinished_scan_started_at", previous.scanStartedAt),
+                        retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in active.tags,
+                        scanDevice = ClapMoodScanWork.INPUT_SCAN_DEVICE in active.tags &&
+                            preferences.getString("imported_work_id", null) != active.id.toString()
                     )
                 } else if (active != null) {
                     val data = active.progress.takeUnless(ClapMoodScanWork::isLegacyModelStep)

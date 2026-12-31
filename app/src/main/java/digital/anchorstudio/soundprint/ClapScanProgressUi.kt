@@ -54,7 +54,8 @@ internal fun ClapScanProgress(
         steps.forEach { step ->
             val done = state.ready || step < current
             val active = !done && step == current
-            val running = active && (state.running || autoStarting)
+            val waiting = active && state.waitingForCharge
+            val running = active && !waiting && (state.running || autoStarting)
             val fraction = when (step) {
                 ClapScanStep.LIBRARY -> state.libraryPercent?.div(100f)
                 ClapScanStep.MODEL -> state.modelFraction
@@ -62,6 +63,7 @@ internal fun ClapScanProgress(
                 ClapScanStep.RESULTS -> null
             }
             val description = when {
+                waiting -> state.stage
                 done -> "Complete"
                 running -> fraction?.let { "${(it * 100).toInt()} percent" } ?: "In progress"
                 active && error -> "Needs attention"
@@ -76,7 +78,7 @@ internal fun ClapScanProgress(
             ) {
                 SoundprintScanMark(done, running, fraction)
                 Text(
-                    when (step) {
+                    if (waiting) state.stage else when (step) {
                         ClapScanStep.LIBRARY -> when {
                             done -> "${state.total} local songs"
                             discover && running && !state.scanDevice -> "Preparing offline analysis"
@@ -100,6 +102,7 @@ internal fun ClapScanProgress(
             }
         }
         val detail = when {
+            state.waitingForCharge -> state.message
             autoStarting -> "Checking saved profiles…"
             state.running && state.currentTitle.isNotBlank() -> state.currentTitle
             state.ready && state.lastScanAt > 0L -> "Last scanned " +
@@ -127,6 +130,7 @@ internal fun ClapScanProgress(
             }
         ) {
             Text(when {
+                state.waitingForCharge -> "Cancel"
                 state.running -> "Pause"
                 state.canResume -> "Resume"
                 needsDevice -> "Scan device"

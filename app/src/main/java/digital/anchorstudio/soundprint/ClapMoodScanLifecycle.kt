@@ -19,7 +19,9 @@ internal object ClapMoodScanLifecycle {
 
     fun pause(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_USER_PAUSED, true).commit()
+            .edit().putBoolean(KEY_USER_PAUSED, true)
+            .remove(ClapChargeReceiver.KEY).remove(ClapChargeReceiver.ACTIVE).commit()
+        SoundprintNotificationCenter.cancel(context, ClapMoodScanNotifications.WAITING_ID)
     }
 
     fun resume(context: Context) {

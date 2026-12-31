@@ -45,7 +45,9 @@ data class ClapLibraryScanState(
     val retryOnContinue: Boolean get() = (failed > 0 && pending == 0) ||
         (retryFailedOnly && (stage == "Paused" || stage == "Error"))
 
-    val analysing: Boolean get() = running && step == ClapScanStep.ANALYSIS
+    // The request stays active in WorkManager, but no song is being analysed during this wait.
+    val waitingForCharge: Boolean get() = stage == "Paused until charging" || stage == "Charger connected"
+    val analysing: Boolean get() = running && !waitingForCharge && step == ClapScanStep.ANALYSIS
 
     val canAutoStart: Boolean get() = !running && pending > 0 &&
         stage !in setOf("Error", "Queued", "Paused")
@@ -71,3 +73,11 @@ internal fun String.moodScanText(): String = when {
         contains(" CLAP profiles") || contains("CLAP2.") -> "Mood scan couldn't finish. Check free storage and try again."
     else -> this
 }
+
+internal fun ClapLibraryScanState.waitForCharge(power: ClapPower) = copy(
+    running = true,
+    stage = if (power.plugged) "Charger connected" else "Paused until charging",
+    message = power.detail,
+    currentTrackId = null,
+    currentTitle = ""
+)
