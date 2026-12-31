@@ -854,8 +854,15 @@ fun ClapDiscoverScreen(
         }
         return
     }
+    var radioOpen by remember(resultRequest) { mutableStateOf(false) }
+    if (radioOpen) SoundprintRadioPanel(libraryManager, playback) { radioOpen = false }
     if (!SoundprintProGate.hasPro) {
-        ProFeatureLockedScreen("Discover music for your mood", "Explore your library through personalized mood and activity matching.")
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                DiscoverHeader(onRadio = { radioOpen = true })
+            }
+            ProFeatureLockedScreen("Discover music for your mood", "Explore your library through personalized mood and activity matching.")
+        }
         return
     }
     val scan by scanner.state.collectAsState()
@@ -1063,17 +1070,12 @@ fun ClapDiscoverScreen(
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text("Discover", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = MaterialTheme.colorScheme.onSurface)
-                Text("Your library, in a different light", modifier = Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (displayResults) ProFeatureGate(featureKey = "discover.vibe_blender") {
-                VibeBlenderEntry(onClick = {
-                    if (SoundprintProGate.require("Vibe Blender")) vibeBlenderExpanded = true
-                })
-            }
-        }
+        DiscoverHeader(
+            onRadio = { radioOpen = true },
+            onBlend = if (displayResults) ({
+                if (SoundprintProGate.require("Vibe Blender")) vibeBlenderExpanded = true
+            }) else null
+        )
         ClapScanProgress(
             scanner, scan, discover = true,
             autoStarting = autoStarting || (!scan.running && scan.stage.isEmpty() &&
@@ -1483,6 +1485,26 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
     }
 }
 
+
+@Composable
+private fun DiscoverHeader(onRadio: () -> Unit, onBlend: (() -> Unit)? = null) {
+    Text("Discover", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = MaterialTheme.colorScheme.onSurface)
+    Text("Your library, in a different light", modifier = Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val station by SoundprintRadio.active.collectAsState()
+        DiscoverAction(
+            if (station != null) "My radio" else "Radio", SoundprintIcons.Waves,
+            modifier = Modifier.weight(1f), onClick = onRadio
+        )
+        if (onBlend != null) ProFeatureGate(modifier = Modifier.weight(1f), featureKey = "discover.vibe_blender") {
+            DiscoverAction("Vibe Blender", SoundprintIcons.SlidersHorizontal, Modifier.fillMaxWidth(), pro = true, onClick = onBlend)
+        }
+    }
+}
 
 @Composable
 private fun DiscoverScanSongs(

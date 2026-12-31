@@ -301,8 +301,12 @@ fun SoundprintNowPlayingScreen(
     var spin by remember { mutableStateOf(playerPrefs.getBoolean("disc-spin", true)) }
     var spinSpeed by remember { mutableIntStateOf(playerPrefs.getInt("disc-speed", 4).coerceIn(2, 8)) }
     var tonearm by remember { mutableStateOf(playerPrefs.getBoolean("disc-tonearm", true)) }
-    val arm = remember(controller, trackId, tonearm, discStyle) {
-        if (controller != null && trackId.isNotBlank() && tonearm && discStyle == PlayerDiscStyle.VINYL) {
+    val style = rememberPlayerStyle()
+    var stylesOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val dedicatedDeck = style == PlayerStyle.VINYL
+    val useArm = dedicatedDeck || (style == PlayerStyle.SIGNATURE && tonearm && discStyle == PlayerDiscStyle.VINYL)
+    val arm = remember(controller, trackId, useArm) {
+        if (controller != null && trackId.isNotBlank() && useArm) {
             VinylArm(controller, trackId)
         } else null
     }
@@ -658,11 +662,20 @@ fun SoundprintNowPlayingScreen(
     val manualEqEnabled = !autoEqEnabled
     val manualAlpha = if (manualEqEnabled) 1f else 0.42f
 
+    val displayPlayer = !auraFullscreen || controller?.currentMediaItem == null || !SoundprintProGate.hasPro
+    val waveform = if (displayPlayer && style == PlayerStyle.WAVE) rememberPlayerWaveform(libraryTrack, duration) else null
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Keep the artwork-derived ambient light inside the artwork's list item.
         // It now scrolls with the record instead of remaining pinned to the screen.
         val nowPlayingList = androidx.compose.foundation.lazy.rememberLazyListState()
-        if (!auraFullscreen || controller?.currentMediaItem == null || !SoundprintProGate.hasPro) LazyColumn(
+        if (displayPlayer && style == PlayerStyle.CINEMA) {
+            CinemaBackdrop(artwork, title, trackId, Modifier.matchParentSize().graphicsLayer {
+                alpha = if (nowPlayingList.firstVisibleItemIndex == 0)
+                    1f - (nowPlayingList.firstVisibleItemScrollOffset / 48.dp.toPx()).coerceIn(0f, .88f)
+                else .12f
+            })
+        }
+        if (displayPlayer) LazyColumn(
             state = nowPlayingList,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
@@ -693,24 +706,22 @@ fun SoundprintNowPlayingScreen(
             }
             item {
                 Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                    if (ambientGlow && artwork != null && LocalSoundprintDarkTheme.current) {
+                    if ((style == PlayerStyle.SIGNATURE || dedicatedDeck) && ambientGlow && artwork != null && LocalSoundprintDarkTheme.current) {
                         Box(Modifier.matchParentSize().alpha(.25f)) {
                             TrackArtwork(artwork, title, Modifier.fillMaxSize().blur(42.dp), seed = trackId)
                         }
                     }
-                    val rotationTransition = rememberInfiniteTransition(label = "vinyl-rotation")
-                    val rotation by rotationTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                            animation = tween(durationMillis = spinSpeed * 1000, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "vinyl-angle"
-                    )
+                    val bounds = when (style) {
+                        PlayerStyle.MINIMAL -> Modifier.fillMaxWidth().height(168.dp)
+                        PlayerStyle.CASSETTE -> Modifier.widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1.59f)
+                        PlayerStyle.WAVE -> Modifier.widthIn(max = 300.dp).fillMaxWidth(.78f).aspectRatio(1f)
+                        PlayerStyle.CINEMA -> Modifier.fillMaxWidth().height(
+                            (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * .42f).dp
+                        )
+                        else -> Modifier.widthIn(max = 384.dp).fillMaxWidth().aspectRatio(1f)
+                    }
                     Box(
-                        Modifier.widthIn(max = 384.dp).fillMaxWidth().aspectRatio(1f)
-                            .pointerInput(artworkSeek) {
+                        bounds.pointerInput(artworkSeek) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown()
                                     val up = waitForUpOrCancellation() ?: return@awaitEachGesture
@@ -739,30 +750,20 @@ fun SoundprintNowPlayingScreen(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (discStyle == PlayerDiscStyle.NONE) {
-                            TrackArtwork(artwork, title, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), seed = trackId)
-                        } else if (discStyle == PlayerDiscStyle.VINYL) {
-                            SoundprintVinylDeck(
-                                artwork = artwork, title = title, trackId = trackId, finish = discFinish,
-                                arm = arm, grooveAngle = TonearmMotion.groove(position, duration),
-                                playing = playing, spin = spin, spinSeconds = spinSpeed,
-                                accent = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.fillMaxSize()
+                        when (style) {
+                            PlayerStyle.SIGNATURE, PlayerStyle.VINYL -> PlayerDisc(
+                                if (dedicatedDeck) PlayerDiscStyle.VINYL else discStyle,
+                                discFinish, artwork, title, trackId, arm, TonearmMotion.groove(position, duration),
+                                playing, dedicatedDeck || spin, spinSpeed, illuminated = dedicatedDeck
                             )
-                        } else {
-                            Box(Modifier.fillMaxWidth(.82f).aspectRatio(1f).clip(CircleShape)
-                                .background(discBrush(discStyle, discFinish))
-                                .then(if (spin && playing) Modifier.rotate(rotation) else Modifier),
-                                contentAlignment = Alignment.Center) {
-                                if (discStyle == PlayerDiscStyle.ARTWORK) TrackArtwork(artwork, title, Modifier.fillMaxSize().clip(CircleShape), seed = trackId)
-                                else Box(Modifier.fillMaxWidth(.34f).aspectRatio(1f).clip(CircleShape)
-                                    ) {
-                                    TrackArtwork(artwork, title, Modifier.fillMaxSize().clip(CircleShape), seed = trackId)
-                                }
-                                if (discStyle == PlayerDiscStyle.CD) {
-                                    Box(Modifier.fillMaxSize())
-                                }
-                            }
+                            PlayerStyle.CASSETTE -> Cassette(title, animatedProgress, playing)
+                            PlayerStyle.MINIMAL -> TrackArtwork(
+                                artwork, title, Modifier.size(128.dp).clip(RoundedCornerShape(18.dp)), seed = trackId
+                            )
+                            PlayerStyle.WAVE -> TrackArtwork(
+                                artwork, title, Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)), seed = trackId
+                            )
+                            PlayerStyle.CINEMA -> Unit // The cover fills the player behind this gesture target.
                         }
                         seekFeedback?.let { feedback ->
                             Text(
@@ -776,8 +777,10 @@ fun SoundprintNowPlayingScreen(
                                 fontSize = 20.sp
                             )
                         }
-                        IconButton(onClick = { customizerOpen = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).background(Color.Black.copy(alpha=.55f), CircleShape)) {
-                            SoundprintIcon(SoundprintIcons.SlidersHorizontal, "Customize artwork", tint = Color.White)
+                        if (style == PlayerStyle.SIGNATURE) {
+                            IconButton(onClick = { customizerOpen = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp).background(Color.Black.copy(alpha=.55f), CircleShape)) {
+                                SoundprintIcon(SoundprintIcons.SlidersHorizontal, "Customize artwork", tint = Color.White)
+                            }
                         }
                     }
                 }
@@ -793,7 +796,11 @@ fun SoundprintNowPlayingScreen(
                             item?.mediaMetadata?.title,
                             sessionTitle
                         )
-                        Text(displayTitle, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val minimal = style == PlayerStyle.MINIMAL
+                        Text(displayTitle, fontSize = if (minimal) 30.sp else 20.sp,
+                            lineHeight = if (minimal) 34.sp else 24.sp,
+                            fontWeight = if (minimal) FontWeight.Medium else FontWeight.Bold,
+                            maxLines = if (minimal) 2 else 1, overflow = TextOverflow.Ellipsis)
                         Text("$artist · $album", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { track?.let { editTrack = it } }) { SoundprintIcon(SoundprintIcons.Pencil, "Edit song info", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -808,7 +815,17 @@ fun SoundprintNowPlayingScreen(
             }
             item {
                 Spacer(Modifier.height(16.dp))
-                Box(
+                if (waveform != null) {
+                    val colors = MaterialTheme.colorScheme
+                    WaveformSeekBar(trackId, animatedProgress, colors.primary,
+                        androidx.compose.ui.graphics.lerp(colors.primary, colors.onSurface, .26f),
+                        colors.onSurfaceVariant.copy(alpha = .33f), measured = waveform
+                    ) { fraction ->
+                        if (duration > 0L && controller != null && controller.currentMediaItem?.mediaId == trackId && controller.isCurrentMediaItemSeekable) {
+                            controller.seekTo((duration * fraction).toLong().coerceIn(0L, duration))
+                        }
+                    }
+                } else Box(
                     Modifier.fillMaxWidth().height(30.dp)
                         .pointerInput(duration) {
                             detectTapGestures { point ->
@@ -895,7 +912,7 @@ fun SoundprintNowPlayingScreen(
                     }
                     FilledIconButton(
                         onClick = togglePlayback,
-                        modifier = Modifier.size(64.dp),
+                        modifier = Modifier.size(if (style == PlayerStyle.MINIMAL) 52.dp else 64.dp),
                         shape = CircleShape
                     ) {
                         val canPause = playing || arm?.motion == TonearmMotion.LOWERING || arm?.motion == TonearmMotion.CONTACT
@@ -997,6 +1014,7 @@ fun SoundprintNowPlayingScreen(
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PlayerAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f)) { equalizerOpen = true }
+                            PlayerAction("Player Styles", SoundprintIcons.Palette, Modifier.weight(1f)) { stylesOpen = true }
                         }
                     }
                 }
@@ -1546,6 +1564,8 @@ fun SoundprintNowPlayingScreen(
         onNavigateBack = onBack,
         onClose = ::closeAura
     )
+    if (stylesOpen) PlayerStylePicker(style, track) { stylesOpen = false }
+
     if (customizerOpen) {
         ArtworkCustomizerDialog(
             discStyle = discStyle,
@@ -2258,6 +2278,49 @@ private fun PlayerToggle(title: String, detail: String, checked: Boolean, proFea
                 Text(detail, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SoundprintSwitch(checked = checked, onCheckedChange = onChange)
+        }
+    }
+}
+
+@Composable
+internal fun PlayerDisc(
+    discStyle: PlayerDiscStyle, discFinish: PlayerDiscFinish, artwork: String?, title: String,
+    trackId: String, arm: VinylArm?, grooveAngle: Float, playing: Boolean, spin: Boolean, spinSpeed: Int,
+    illuminated: Boolean = false, previewArm: Boolean = false
+) {
+    if (discStyle == PlayerDiscStyle.NONE) {
+        TrackArtwork(artwork, title, Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)), seed = trackId)
+    } else if (discStyle == PlayerDiscStyle.VINYL) {
+        SoundprintVinylDeck(
+            artwork = artwork, title = title, trackId = trackId, finish = discFinish,
+            arm = arm, grooveAngle = grooveAngle,
+            playing = playing, spin = spin, spinSeconds = spinSpeed,
+            accent = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxSize(), illuminated = illuminated, previewArm = previewArm
+        )
+    } else {
+        val rotationTransition = rememberInfiniteTransition(label = "vinyl-rotation")
+        val rotation by rotationTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = tween(durationMillis = spinSpeed * 1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "vinyl-angle"
+        )
+        Box(Modifier.fillMaxWidth(.82f).aspectRatio(1f).clip(CircleShape)
+            .background(discBrush(discStyle, discFinish))
+            .then(if (spin && playing) Modifier.rotate(rotation) else Modifier),
+            contentAlignment = Alignment.Center) {
+            if (discStyle == PlayerDiscStyle.ARTWORK) TrackArtwork(artwork, title, Modifier.fillMaxSize().clip(CircleShape), seed = trackId)
+            else Box(Modifier.fillMaxWidth(.34f).aspectRatio(1f).clip(CircleShape)
+                ) {
+                TrackArtwork(artwork, title, Modifier.fillMaxSize().clip(CircleShape), seed = trackId)
+            }
+            if (discStyle == PlayerDiscStyle.CD) {
+                Box(Modifier.fillMaxSize())
+            }
         }
     }
 }

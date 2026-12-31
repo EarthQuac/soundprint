@@ -61,7 +61,7 @@ private val CLAP_LEGACY_MOOD_LABELS = mapOf(
     "instrumental" to setOf("instrumental")
 )
 
-private val CLAP_VIBE_ENERGY = mapOf(
+internal val CLAP_VIBE_ENERGY = mapOf(
     "work_out" to .96, "feel_good" to .75, "energize" to .95,
     "romantic" to .35, "focus" to .28, "sleep" to .05,
     "morning_run" to .84, "after_work" to .38, "rainy_night_drive" to .24,

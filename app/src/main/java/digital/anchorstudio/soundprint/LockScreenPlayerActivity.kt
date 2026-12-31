@@ -49,6 +49,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -258,18 +262,24 @@ private fun LockScreenPlayerThemedContent(
 }
 
 @Composable
-private fun WaveformSeekBar(seed: String, progress: Float, playedStart: Color, playedEnd: Color, unplayed: Color, onSeek: (Float) -> Unit) {
+internal fun WaveformSeekBar(
+    seed: String, progress: Float, playedStart: Color, playedEnd: Color, unplayed: Color,
+    measured: List<Float>? = null, onSeek: ((Float) -> Unit)?
+) {
     val seek by rememberUpdatedState(onSeek)
-    val heights = remember(seed) { lockScreenWaveformHeights(seed) }
-    Box(
-        Modifier.fillMaxWidth().height(48.dp)
-            .pointerInput(seed) { detectTapGestures { seek((it.x / size.width).coerceIn(0f, 1f)) } }
-            .pointerInput(seed) { detectDragGestures { change, _ -> seek((change.position.x / size.width).coerceIn(0f, 1f)) } }
-    ) {
+    val heights = measured ?: remember(seed) { lockScreenWaveformHeights(seed) }
+    val input = if (onSeek == null) Modifier else Modifier
+        .semantics {
+            progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+            setProgress { seek?.invoke(it.coerceIn(0f, 1f)); true }
+        }
+        .pointerInput(seed) { detectTapGestures { seek?.invoke((it.x / size.width).coerceIn(0f, 1f)) } }
+        .pointerInput(seed) { detectDragGestures { change, _ -> seek?.invoke((change.position.x / size.width).coerceIn(0f, 1f)) } }
+    Box(Modifier.fillMaxWidth().height(48.dp).then(input)) {
         Canvas(Modifier.fillMaxSize()) {
             val count = heights.size
-            val barWidth = 3.dp.toPx()
-            val gap = 2.dp.toPx()
+            val barWidth = if (measured == null) 3.dp.toPx() else size.width * .6f / count
+            val gap = if (measured == null) 2.dp.toPx() else size.width * .4f / count
             val start = (size.width - (count * barWidth + (count - 1) * gap)) / 2f
             heights.forEachIndexed { index, normalized ->
                 val x = start + index * (barWidth + gap) + barWidth / 2

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,23 +46,24 @@ import kotlinx.coroutines.withContext
 
 private data class BlenderMoodSelection(val id: String, val weight: Float = 1f)
 
-/** Compact top-right Discover action, matching the TwinSense entry-point treatment. */
+/** Shared Discover header action for Radio and Vibe Blender. */
 @Composable
-internal fun VibeBlenderEntry(onClick: () -> Unit) {
+internal fun DiscoverAction(
+    title: String, icon: Int, modifier: Modifier = Modifier, pro: Boolean = false, onClick: () -> Unit
+) {
     Surface(
-        modifier = Modifier.size(width = 148.dp, height = 40.dp).clip(CircleShape).clickable(onClick = onClick),
+        modifier = modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(onClick = onClick),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
-            SoundprintIcon(SoundprintIcons.SlidersHorizontal, "Vibe Blender", Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+            SoundprintIcon(icon, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.size(7.dp))
-            Text("Vibe Blender", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
-            Spacer(Modifier.size(4.dp))
-            ProFeatureBadge()
+            Text(title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (pro) ProFeatureBadge()
         }
     }
 }

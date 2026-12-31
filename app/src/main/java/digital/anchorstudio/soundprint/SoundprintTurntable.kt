@@ -126,7 +126,9 @@ internal fun SoundprintVinylDeck(
     spin: Boolean,
     spinSeconds: Int,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    illuminated: Boolean = false,
+    previewArm: Boolean = false
 ) {
     DisposableEffect(arm) { onDispose { arm?.release(cancelled = true) } }
     val seconds = spinSeconds.coerceAtLeast(1)
@@ -155,7 +157,31 @@ internal fun SoundprintVinylDeck(
         val labelSize = side * 0.25f
         val spindleSize = side * 0.03f
         Box(Modifier.size(side).align(Alignment.Center)) {
-            Canvas(Modifier.fillMaxSize()) { drawDeck() }
+            Canvas(Modifier.fillMaxSize()) {
+                drawDeck()
+                if (illuminated) {
+                    val s = size.minDimension
+                    val platter = Offset(s * .44f, s * .56f)
+                    drawCircle(
+                        Brush.radialGradient(
+                            .75f to Color.Transparent, .93f to accent.copy(alpha = .4f),
+                            1f to Color.Transparent, center = platter, radius = s * .44f
+                        ), s * .44f, platter
+                    )
+                    drawCircle(accent.copy(alpha = if (playing) .94f else .38f), s * .407f,
+                        platter, style = Stroke(width = s * .005f))
+                    drawCircle(accent, s * .009f, Offset(.06f * s, .078f * s))
+                }
+            }
+            if (illuminated) {
+                val labelSizeSp = with(androidx.compose.ui.platform.LocalDensity.current) { (side * .035f).toSp() }
+                androidx.compose.material3.Text(
+                    "${60f / seconds} RPM",
+                    modifier = Modifier.offset(x = side * .09f, y = side * .052f),
+                    fontSize = labelSizeSp, lineHeight = labelSizeSp * 1.2f,
+                    color = accent
+                )
+            }
             Box(
                 Modifier
                     .offset(x = side * 0.44f - recordSize / 2, y = side * 0.56f - recordSize / 2)
@@ -211,7 +237,7 @@ internal fun SoundprintVinylDeck(
                 if (arm != null) {
                     val degrees = if (arm.motion == TonearmMotion.CONTACT) grooveAngle else arm.degrees
                     drawTonearm(degrees, arm.height, accent)
-                }
+                } else if (previewArm) drawTonearm(grooveAngle, 0f, accent)
             }
         }
     }

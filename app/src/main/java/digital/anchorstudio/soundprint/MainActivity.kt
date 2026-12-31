@@ -2082,6 +2082,7 @@ private fun SoundprintApp(
                             resetToSignInKey = accountReturnToSignInKey
                         )
                         "settings" -> SettingsScreen(
+                            previewTrackId = playbackConnection.controller?.currentMediaItem?.mediaId,
                             reviewListening = reviewListening,
                             onListeningReviewOpened = { reviewListening = false },
                             onManageData = { manageDataOpen = true },
@@ -3953,6 +3954,7 @@ private fun ListeningOptionsPrompt(onDismiss: () -> Unit, onReview: () -> Unit) 
 
 @Composable
 private fun SettingsScreen(
+    previewTrackId: String?,
     reviewListening: Boolean,
     onListeningReviewOpened: () -> Unit,
     onManageData: () -> Unit,
@@ -4005,6 +4007,16 @@ private fun SettingsScreen(
     }
     var query by remember { mutableStateOf("") }
     val settingsContext = LocalContext.current
+    val playerStyle = rememberPlayerStyle()
+    var stylesOpen by rememberSaveable { mutableStateOf(false) }
+    if (stylesOpen) {
+        val preview by androidx.compose.runtime.produceState<MusicTrack?>(null, previewTrackId) {
+            value = withContext(Dispatchers.IO) {
+                previewTrackId?.let { libraryManager.song(it) } ?: libraryManager.trackPage(null, 1).firstOrNull()
+            }
+        }
+        PlayerStylePicker(playerStyle, preview) { stylesOpen = false }
+    }
     val lockScreenPrefs by SoundprintPreferences.themeSettings(settingsContext).collectAsState(
         initial = SoundprintThemeSettings(lockScreenPlayerEnabled = false)
     )
@@ -4077,6 +4089,7 @@ private fun SettingsScreen(
             "auto-add", "folder-watch", "custom-artwork")
     }
     val settingSearchEntries = remember { listOf(
+        Triple("Player Styles", "player-styles", PLAYER_STYLE_SEARCH),
         Triple("Theme", "theme", "appearance light dark system"),
         Triple("Colour palette", "palette", "appearance colors colours amber blue emerald mono lavender purple aurora teal turquoise sakura rose pink cherry blossom vesper aubergine citron lime"),
         Triple("Lock screen player", "lock-screen-player", "lockscreen display notification preview artwork sleep"),
@@ -4231,7 +4244,7 @@ private fun SettingsScreen(
                                 if (key in paidSettings) ProFeatureBadge(Modifier.padding(end = 4.dp))
                                 Text(
                                     when (key) {
-                                        "theme", "palette", "lock-screen-player" -> "Appearance"
+                                        "theme", "palette", "lock-screen-player", "player-styles" -> "Appearance"
                                         "manage-data", "delete-account" -> "Sensitive"
                                         "telemetry" -> "Diagnostics"
                                         "gapless", "fade", "loudness", "crossfade" -> "Audio"
@@ -4254,7 +4267,7 @@ private fun SettingsScreen(
                     }
                 }
             }
-            if (matches("appearance theme colour palette amber blue emerald mono lavender purple aurora sakura vesper citron lime lock screen player")) {
+            if (matches("appearance theme colour palette amber blue emerald mono lavender purple aurora sakura vesper citron lime lock screen player", PLAYER_STYLE_SEARCH)) {
                 SettingsSection("APPEARANCE") {
                     Column(Modifier.fillMaxWidth().bringIntoViewRequester(settingRequesters.getValue("theme")).padding(horizontal = 16.dp, vertical = 14.dp)) {
                         Text("Theme", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
@@ -4287,6 +4300,10 @@ private fun SettingsScreen(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
+                        SettingsActionRow(
+                            "Player Styles", "Now Playing · ${playerStyle.label}", "Preview",
+                            modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("player-styles"))
+                        ) { stylesOpen = true }
                         SettingsToggleRow(
                             "Lock screen player",
                             "Tap the playback notification to open Soundprint's themed player while music plays",

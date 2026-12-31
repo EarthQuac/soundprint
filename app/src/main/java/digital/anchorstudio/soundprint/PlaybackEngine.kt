@@ -718,6 +718,7 @@ class SoundprintPlaybackService : MediaSessionService() {
         applyAudioLabEqualizer()
         serviceScope.launch(Dispatchers.Main.immediate) {
             androidx.compose.runtime.snapshotFlow { SoundprintProGate.state }.collect {
+                SoundprintRadio.validate(applicationContext)
                 applyGaplessPreloading()
                 lockScreenArtworkCache.evictAll()
                 refreshMediaSessionArtwork(player.currentMediaItem)
@@ -727,6 +728,9 @@ class SoundprintPlaybackService : MediaSessionService() {
         handler.post(maintenance)
         servicePlayerListener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
+                    (crossfadeActive || crossfadePending)) cancelCrossfade(restoreVolume = true)
+                observeRadio()
                 if (mediaItem == null) playbackOptions.endAuraSession()
                 refreshMediaSessionArtwork(mediaItem)
                 // A new item starts a fresh spatial pass, including gapless transitions.
@@ -864,7 +868,14 @@ class SoundprintPlaybackService : MediaSessionService() {
         super.onTaskRemoved(rootIntent)
     }
 
+    private fun observeRadio() {
+        SoundprintRadio.observe(applicationContext, library, player) {
+            if (crossfadeActive || crossfadePending) cancelCrossfade(restoreVolume = true)
+        }
+    }
+
     override fun onDestroy() {
+        SoundprintRadio.clear()
         if (screenOffReceiverRegistered) {
             runCatching { unregisterReceiver(screenOffReceiver) }
             screenOffReceiverRegistered = false
@@ -1248,6 +1259,7 @@ class SoundprintPlaybackService : MediaSessionService() {
             lastSampleElapsedMs = SystemClock.elapsedRealtime()
             recordCurrentPlayIfNeeded()
             refreshMediaSessionArtwork(player.currentMediaItem)
+            observeRadio()
             persistQueue()
         }.onFailure {
             Log.e("SoundprintPlayback", "Crossfade handover failed.", it)
@@ -1863,7 +1875,8 @@ class SoundprintPlaybackConnection(
         val startIndex: Int,
         val shuffle: Boolean,
         val replaceQueue: Boolean?,
-        val shuffleContextKey: String?
+        val shuffleContextKey: String?,
+        val radioToken: String?
     )
     private data class PendingEnqueue(val tracks: List<MusicTrack>, val next: Boolean)
     @Volatile private var pendingPlay: PendingPlay? = null
@@ -1917,7 +1930,8 @@ class SoundprintPlaybackConnection(
         randomStart: Boolean = false,
         replaceQueue: Boolean? = null,
         shuffleContextKey: String? = null,
-        openNowPlayingIfSameTrackIsPlaying: Boolean = false
+        openNowPlayingIfSameTrackIsPlaying: Boolean = false,
+        radioToken: String? = null
     ) {
         val telemetrySpan = SoundprintTelemetry.startSpan("playback.start")
         try {
@@ -1976,7 +1990,8 @@ class SoundprintPlaybackConnection(
         } else {
             playbackTracks.indexOfFirst { it.id == selectedTrackId }.coerceAtLeast(0)
         }
-        val request = PendingPlay(playbackTracks, playbackStartIndex, effectiveShuffle, replaceQueue, shuffleContextKey)
+        if (radioToken == null) SoundprintRadio.otherPlaybackRequested()
+        val request = PendingPlay(playbackTracks, playbackStartIndex, effectiveShuffle, replaceQueue, shuffleContextKey, radioToken)
         val player = controller
         if (player == null) {
             synchronized(this) {
@@ -2000,6 +2015,7 @@ class SoundprintPlaybackConnection(
 
     private fun startPlayback(player: MediaController, request: PendingPlay) {
         if (closed || request.tracks.isEmpty()) return
+        if (request.radioToken != null && !SoundprintRadio.canStart(appContext, request.radioToken)) return
         runCatching {
             queueStore.clearPendingResumePrompt()
             queueStore.setShuffleContextKey(request.shuffleContextKey)
@@ -2018,7 +2034,8 @@ class SoundprintPlaybackConnection(
             }
             val mediaItems = request.tracks.map { track ->
                 require(track.uri.isNotBlank()) { "The selected song has no playable file location: ${track.title}" }
-                track.toSoundprintMediaItem()
+                val item = track.toSoundprintMediaItem()
+                if (request.radioToken == null) item else item.inStation(request.radioToken)
             }
             if (shouldAppendToExistingQueue(request.replaceQueue, pausePreferences.getBoolean("replace_queue_on_play", false), player.mediaItemCount)) {
                 val targetTrackId = request.tracks[request.startIndex.coerceIn(request.tracks.indices)].id
@@ -2038,6 +2055,7 @@ class SoundprintPlaybackConnection(
                     player.seekTo(firstAddedIndex + request.startIndex.coerceIn(request.tracks.indices), 0L)
                 }
             } else {
+                if (request.radioToken != null) player.repeatMode = Player.REPEAT_MODE_OFF
                 if (request.shuffle) player.shuffleModeEnabled = false
                 player.setMediaItems(mediaItems, request.startIndex.coerceIn(request.tracks.indices), 0L)
                 player.shuffleModeEnabled = request.shuffle

@@ -197,3 +197,12 @@ Android may stop ordinary app processes while WorkManager and a foreground media
 
 - `app/src/main/java/digital/anchorstudio/soundprint/SoundprintManageDataScreen.kt` owns the selection, review and confirmation flow for Privacy and data. Device-only selections work signed out and offline. Require a fresh email code only when a selection includes account data. Both Settings and Account use the same screen. Account deletion remains separate.
 - `app/src/main/java/digital/anchorstudio/soundprint/SoundprintDataPrivacy.kt` owns the data category keys, authenticated manage-data calls and account-scoped reset markers. History and routine sync must reconcile these markers before uploading. Reuse MusicLibraryManager and ClapLibraryScanner for local cleanup.
+
+## Player Styles and SoundPrint Radio
+
+All source paths below are relative to `app/src/main/java/digital/anchorstudio/soundprint/`.
+
+- `PlayerStyle.kt` resolves the saved style against current entitlement and owns reel geometry and waveform sampling. Use `PlayerStylePicker` and `rememberPlayerStyle` in `SoundprintPlayerStyles.kt` from Settings and Now Playing. Keep Signature's original artwork choices. Apply a style without changing playback, queue, lyrics, Audio Lab or Aura.
+- `SoundprintNowPlayingScreen.kt` shares `PlayerDisc` with previews. `SoundprintTurntable.kt` owns both vinyl decks. Preview arms never control playback. `WaveformSeekBar` in `LockScreenPlayerActivity.kt` accepts measured levels for Wave. Sample through `ClapPcmDecoder` in `ClapOnnxEngine.kt` with the existing permits, without starting model analysis.
+- `DiscoverAction` in `VibeBlenderUi.kt` renders compact Discover header actions for Radio and Vibe Blender. `SoundprintRadioUi.kt` owns the station builder, active station feedback and saved station controls inside SoundprintTab. Keep single-artist radio accessible without a Pro grant.
+- `SoundprintRadioEngine.kt` ranks the local library, using corrected Discover scores and the smart playlist energy scale. `SoundprintRadio.kt` owns account-scoped station recipes, queue export and session checks. Only the existing Media3 service in `PlaybackEngine.kt` supplies the live player for retunes and replenishment. Recheck access and session identity before updating the queue. Do not replace the playing item when tuning.

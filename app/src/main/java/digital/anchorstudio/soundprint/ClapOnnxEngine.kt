@@ -306,7 +306,7 @@ internal object ClapMoodScoring {
 }
 
 /** Decode sequentially through codec EOS, even if the library duration is stale or unknown. */
-private class ClapPcmDecoder(private val context: Context) {
+internal class ClapPcmDecoder(private val context: Context) {
     suspend fun decode(track: MusicTrack, afterBuffer: suspend () -> Unit, consume: (FloatArray) -> Unit) {
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
