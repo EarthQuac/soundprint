@@ -130,8 +130,9 @@ fun SoundprintNowPlayingScreen(
     var genre by remember(trackId) { mutableStateOf("") }
     var year by remember(trackId) { mutableIntStateOf(0) }
     var artwork by remember(trackId) { mutableStateOf<String?>(null) }
-    var duration by remember { mutableLongStateOf(0L) }
-    var position by remember { mutableLongStateOf(0L) }
+    // Seed the first frame from the live session, including when the Activity was recreated.
+    var duration by remember(controller) { mutableLongStateOf(controller?.duration?.coerceAtLeast(0L) ?: 0L) }
+    var position by remember(controller) { mutableLongStateOf(controller?.currentPosition?.coerceAtLeast(0L) ?: 0L) }
     var playing by remember(controller) { mutableStateOf(controller?.isPlaying == true) }
     var shuffle by remember { mutableStateOf(false) }
     var originalQueueIds by remember { mutableStateOf(emptyList<String>()) }

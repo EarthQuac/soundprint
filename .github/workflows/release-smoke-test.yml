@@ -99,7 +99,7 @@ jobs:
           retention-days: 14
 
   link-import:
-    name: Verify direct audio import on Android
+    name: Verify audio import and player recreation on Android
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -131,3 +131,5 @@ jobs:
             adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -e class digital.anchorstudio.soundprint.LinkAudioDeviceTest com.anchorstudios.soundprint.test/androidx.test.runner.AndroidJUnitRunner | tee link-test.log
             grep -Fq 'OK (1 test)' link-test.log
+            adb shell am instrument -w -e class digital.anchorstudio.soundprint.PlayerRecreationDeviceTest com.anchorstudios.soundprint.test/androidx.test.runner.AndroidJUnitRunner | tee player-recreation.log
+            grep -Fq 'OK (1 test)' player-recreation.log

@@ -8,6 +8,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.AnimatedVisibility
 import android.os.Bundle
 import android.app.Activity
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.lifecycle.lifecycleScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -303,7 +306,34 @@ internal fun shouldOfferCustomArtwork(
     trackCount: Int, importing: Boolean, enabled: Boolean, answered: Boolean
 ): Boolean = trackCount > 0 && !importing && !enabled && !answered
 
+/** Keep a single binding even when Android replaces the Activity while the player is paused. */
+internal class SoundprintPlayerViewModel(application: Application) : AndroidViewModel(application) {
+    val nowPlayingOpen = mutableStateOf(false)
+    val miniPlayerExpanded = mutableStateOf(false)
+    val resumeWindowClosed = mutableStateOf(false)
+    val connection = SoundprintPlaybackConnection(application, onPlayRequested = {
+        miniPlayerExpanded.value = false
+        nowPlayingOpen.value = true
+    })
+
+    override fun onCleared() {
+        connection.close()
+    }
+}
+
 class MainActivity : ComponentActivity() {
+    private companion object {
+        // Process-local only. A restored task also consumes the first entry without replaying it.
+        val firstEntry = AtomicBoolean(true)
+    }
+
+    internal var isColdLaunch = false
+        private set
+
+    internal val playerSession by lazy {
+        ViewModelProvider(this)[SoundprintPlayerViewModel::class.java]
+    }
+
     private fun cleanupRetiredAudioSeparationData() {
         val app = applicationContext
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
@@ -371,6 +401,7 @@ class MainActivity : ComponentActivity() {
         val systemSplash = installSplashScreen()
         systemSplash.setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
+        isColdLaunch = firstEntry.getAndSet(false) && savedInstanceState == null
         // Telemetry is strictly opt-in and its exporter runs on the SDK batch worker, never the audio thread.
         SoundprintTelemetry.setEnabled(applicationContext, SoundprintTelemetry.isEnabled(applicationContext))
         // Restore the last server-verified account-bound Pro grant before Compose evaluates gates.
@@ -383,7 +414,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val activityWindow = window
         setContent {
-            var showSplash by remember { mutableStateOf(true) }
+            var showSplash by remember { mutableStateOf(isColdLaunch) }
             Box(Modifier.fillMaxSize().clearOutsideInputFocus()) {
             val preferences = remember { getSharedPreferences("soundprint_native_preferences", MODE_PRIVATE) }
             var backgroundActivityEnabled by remember {
@@ -963,6 +994,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                 Box(Modifier.fillMaxSize()) {
                 SoundprintApp(
+                    playerSession = playerSession,
                     libraryManager = libraryManager,
                     accountReturnRequestCount = accountReturnRequestCount.intValue,
                     resultRequest = resultRequest,
@@ -1331,6 +1363,7 @@ private val tabs = listOf(
 
 @Composable
 private fun SoundprintApp(
+    playerSession: SoundprintPlayerViewModel,
     libraryManager: MusicLibraryManager,
     accountReturnRequestCount: Int,
     resultRequest: NotificationResultRequest?,
@@ -1374,32 +1407,21 @@ private fun SoundprintApp(
 ) {
     val appContext = LocalContext.current
     val libraryTrackCount = indexedTrackCount ?: 0
-    var nowPlayingOpen by remember { mutableStateOf(false) }
-    var miniPlayerExpanded by remember { mutableStateOf(false) }
-    var playbackHasMedia by remember { mutableStateOf(false) }
+    var nowPlayingOpen by playerSession.nowPlayingOpen
+    var miniPlayerExpanded by playerSession.miniPlayerExpanded
+    val playbackConnection = playerSession.connection
+    var playbackHasMedia by remember { mutableStateOf(playbackConnection.controller?.currentMediaItem != null) }
     // Where the floating player currently sits (fractions of the content area). The full player grows
     // from / shrinks back to this point. A plain array, so updating it never recomposes anything.
     var miniPlayerInset by remember { mutableStateOf(0.dp) }
     val miniAnchor = remember { floatArrayOf(0.9f, 0.92f) }
     val clapScanner = remember { ClapLibraryScanner(appContext, libraryManager) }
-    val playbackConnection = remember {
-        SoundprintPlaybackConnection(
-            appContext,
-            onPlayRequested = {
-                miniPlayerExpanded = false
-                nowPlayingOpen = true
-            }
-        )
-    }
     // Root composition scope: survives switching between tabs, Settings and Discover.
     // Long-running app-wide actions must use this, never a page-local rememberCoroutineScope.
     val appScope = rememberCoroutineScope()
     val twinSenseController = remember { TwinSenseScanController(appContext, libraryManager, appScope) }
-    DisposableEffect(clapScanner, playbackConnection) {
-        onDispose {
-            clapScanner.close()
-            playbackConnection.close()
-        }
+    DisposableEffect(clapScanner) {
+        onDispose { clapScanner.close() }
     }
     LaunchedEffect(enteredLibrary, libraryTrackCount, SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
         if (enteredLibrary && libraryTrackCount > 0 &&
@@ -1633,7 +1655,7 @@ private fun SoundprintApp(
     var proReturnDestination by remember { mutableStateOf<String?>(null) }
     var resumePrompt by remember { mutableStateOf<PlaybackResumePrompt?>(null) }
     val playbackQueueStore = remember { PlaybackQueueStore(appContext) }
-    var resumeWindowClosed by remember(playbackConnection) { mutableStateOf(false) }
+    var resumeWindowClosed by playerSession.resumeWindowClosed
     fun dismissResumePrompt() {
         resumeWindowClosed = true
         resumePrompt = null
