@@ -21,16 +21,17 @@ class ListeningSettingsTest {
         compose.setContent {
             SettingsToggleRow(
                 "Learn my listening routines", "Learn when you listen", checked = true,
-                disabledReason = if (history.value) null else "Requires listening history"
+                enabled = history.value
             ) { changes.add(it) }
         }
         val toggle = compose.onNode(isToggleable())
-        compose.onNodeWithText("Requires listening history").assertExists()
+        compose.onNodeWithText("Learn when you listen").assertExists()
         toggle.assertIsNotEnabled().assertIsOff().performTouchInput { click() }
         compose.runOnIdle {
             assertEquals(0, changes.size)
             history.value = true
         }
+        compose.onNodeWithText("Learn when you listen").assertExists()
         toggle.assertIsEnabled().assertIsOn().performClick()
         compose.runOnIdle { assertEquals(listOf(false), changes) }
     }

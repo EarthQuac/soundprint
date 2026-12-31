@@ -4194,6 +4194,8 @@ private fun SettingsScreen(
     var pendingSettingNavigation by remember { mutableStateOf<String?>(null) }
     val reviewTarget = "listening-review"
     val reviewing = pendingSettingNavigation == reviewTarget
+    var contentOrigin by remember(reviewing) { mutableStateOf<LayoutCoordinates?>(null) }
+    var historyBounds by remember(reviewing) { mutableStateOf<LayoutCoordinates?>(null) }
     var sectionBounds by remember(reviewing) { mutableStateOf<LayoutCoordinates?>(null) }
     var cloudBounds by remember(reviewing) { mutableStateOf<LayoutCoordinates?>(null) }
     val reviewPulse = remember { Animatable(0f) }
@@ -4207,7 +4209,6 @@ private fun SettingsScreen(
             focusManager.clearFocus()
             query = ""
             pendingSettingNavigation = reviewTarget
-            onListeningReviewOpened()
         }
     }
     LaunchedEffect(pendingSettingNavigation) {
@@ -4225,13 +4226,22 @@ private fun SettingsScreen(
             val destination = snapshotFlow {
                 val section = sectionBounds?.takeIf { it.isAttached } ?: return@snapshotFlow null
                 val cloud = cloudBounds?.takeIf { it.isAttached } ?: return@snapshotFlow null
-                val content = section.parentLayoutCoordinates ?: return@snapshotFlow null
+                val history = historyBounds?.takeIf { it.isAttached } ?: return@snapshotFlow null
+                val content = contentOrigin?.takeIf { it.isAttached } ?: return@snapshotFlow null
+                val viewport = scrollState.viewportSize.takeIf { it > 0 } ?: return@snapshotFlow null
+                val historyTop = content.localPositionOf(history, Offset.Zero).y.toInt()
+                val cloudTop = content.localPositionOf(cloud, Offset.Zero).y.toInt()
                 val top = content.localPositionOf(section, Offset.Zero).y.toInt()
-                val bottom = content.localPositionOf(cloud, Offset.Zero).y.toInt() + cloud.size.height
+                val bottom = cloudTop + cloud.size.height
                 // Prefer the heading, but keep Cloud sync visible above the mini player on short screens.
-                maxOf(top, bottom - scrollState.viewportSize)
+                when {
+                    bottom - historyTop <= viewport -> maxOf(top, bottom - viewport)
+                    !historyEnabled -> historyTop
+                    else -> cloudTop
+                }
             }.filterNotNull().first()
             scrollState.scrollTo(destination)
+            onListeningReviewOpened()
             repeat(3) {
                 reviewPulse.animateTo(0.18f, tween(320))
                 reviewPulse.animateTo(0f, tween(480))
@@ -4254,6 +4264,8 @@ private fun SettingsScreen(
         PageTitle("Settings", "", onBack, showDivider = false)
         // Keep bringIntoView's viewport above the floating playback controls.
         Column(modifier = Modifier.fillMaxSize().padding(bottom = playerInset).verticalScroll(scrollState).padding(bottom = 24.dp)) {
+            // A sibling at the start of the content gives a stable origin even after restoring scroll.
+            if (reviewing) Spacer(Modifier.height(0.dp).onGloballyPositioned { contentOrigin = it })
             SettingsSearchBox(query, { query = it }, { searchFocused = it }, { commitSearch(query) })
             if (showSuggestions || needle.isNotBlank()) {
                 Column(
@@ -4493,6 +4505,7 @@ private fun SettingsScreen(
                         "Record recently played songs, play counts, listening time and streaks. Turning this off stops new history; it does not erase existing history.",
                         historyEnabled,
                         modifier = reviewHighlight.bringIntoViewRequester(settingRequesters.getValue("history-enabled"))
+                            .then(if (reviewing) Modifier.onGloballyPositioned { historyBounds = it } else Modifier)
                     ) { enabled ->
                         historyEnabled = enabled
                         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
@@ -4506,11 +4519,7 @@ private fun SettingsScreen(
                         "Learn my listening routines",
                         "Learn when you listen for routine suggestions. Turning this off forgets learned routines.",
                         routineLearningEnabled,
-                        disabledReason = when {
-                            historyEnabled -> null
-                            routineLearningEnabled -> "Paused. Turn on Listening history to resume learning."
-                            else -> "Turn on Listening history to learn routines."
-                        },
+                        enabled = historyEnabled,
                         modifier = reviewHighlight.bringIntoViewRequester(settingRequesters.getValue("routine-learning"))
                     ) { enabled ->
                         synchronized(SoundprintTimeAwareIntelligence.deliveryLock) {
@@ -4531,11 +4540,7 @@ private fun SettingsScreen(
                         "Cloud sync",
                         "With history on, sync plays and learned routines in the background with your account via Supabase in London, UK.",
                         cloudSyncEnabled,
-                        disabledReason = when {
-                            historyEnabled -> null
-                            cloudSyncEnabled -> "Paused. Turning on Listening history resumes sync with Supabase in London, UK."
-                            else -> "Turn on Listening history to enable cloud sync."
-                        },
+                        enabled = historyEnabled,
                         modifier = reviewHighlight.bringIntoViewRequester(settingRequesters.getValue("cloud-sync"))
                             .then(if (reviewing) Modifier.onGloballyPositioned { cloudBounds = it } else Modifier)
                     ) { enabled ->
@@ -4610,8 +4615,7 @@ private fun SettingsScreen(
                         "Routine recommendations",
                         "Use the routines SoundPrint has learned to recommend music that fits your usual moments, such as a morning run or evening wind-down.",
                         SoundprintProGate.hasPro && routineRecommendationsEnabled,
-                        disabledReason = if (historyEnabled && routineLearningEnabled) null
-                            else "Requires Listening history and Learn my listening routines.",
+                        enabled = historyEnabled && routineLearningEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("routine-recommendations")),
                         proFeature = true
                     ) { enabled ->
@@ -4978,10 +4982,9 @@ internal fun SettingsToggleRow(
     checked: Boolean,
     modifier: Modifier = Modifier,
     proFeature: Boolean = false,
-    disabledReason: String? = null,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    val enabled = disabledReason == null
     ProFeatureGate(modifier = modifier, enabled = proFeature, featureKey = "settings:$label") {
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -4990,7 +4993,7 @@ internal fun SettingsToggleRow(
                         Text(label, Modifier.weight(1f, fill = false), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, lineHeight = 18.sp)
                         if (proFeature) ProFeatureBadge()
                     }
-                    Text(disabledReason ?: description, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(description, modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 SoundprintSwitch(
                     checked = enabled && checked,
