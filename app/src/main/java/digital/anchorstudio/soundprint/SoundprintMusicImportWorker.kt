@@ -1,13 +1,8 @@
 package digital.anchorstudio.soundprint
 
 import android.content.Context
-import android.content.ContentValues
 import android.net.Uri
-import android.os.Build
 import android.provider.MediaStore
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.Locale
 import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.Data
@@ -18,10 +13,8 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import io.github.jan.supabase.auth.auth
@@ -184,125 +177,6 @@ class SoundprintMusicImportWorker(
     parameters: WorkerParameters
 ) : CoroutineWorker(context, parameters) {
 
-    private class RetryableDownload : java.io.IOException("Music download was interrupted.")
-
-    private suspend fun downloadAudioToMediaStore(rawUrl: String, checkpoint: ImportMediaCheckpoint, report: (Long, Long) -> Unit): Uri {
-        val job = currentCoroutineContext()
-        val resolver = applicationContext.contentResolver
-        fun publish(uri: Uri) {
-            job.ensureActive()
-            if (Build.VERSION.SDK_INT >= 29) {
-                val values = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
-                check(resolver.update(uri, values, null, null) == 1) { "Android could not publish this music file." }
-            }
-        }
-        checkpoint.read()?.let { ready ->
-            val existing = ready.uris.single()
-            publish(existing)
-            return existing
-        }
-        val parsed = Uri.parse(rawUrl.trim())
-        require(parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank() && parsed.userInfo == null) {
-            "Use a direct HTTPS link to a supported audio file."
-        }
-        val initialUrl = URL(rawUrl.trim())
-        require(initialUrl.protocol.equals("https", ignoreCase = true) && initialUrl.userInfo == null) {
-            "Use a direct HTTPS link to a supported audio file."
-        }
-        val name = parsed.lastPathSegment?.takeIf { it.contains('.') } ?: "SoundPrint-audio.mp3"
-        val safeName = name.replace(Regex("[\\\\/:*?\\\"<>|]+"), "_").take(120)
-        val extension = safeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        val supported = setOf("mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "opus", "wma", "aiff", "aif", "ape", "alac", "mka", "ac3", "eac3", "caf", "3gp", "3gpp", "3g2", "amr", "au", "snd", "mp2", "mpa", "mpeg", "mpg", "tta", "wv", "tak", "dsf", "dff")
-        require(extension in supported) { "Use a direct link to a supported audio file (MP3, M4A, FLAC, WAV, OGG and more)." }
-        val values = ContentValues().apply {
-            put(MediaStore.Audio.Media.DISPLAY_NAME, safeName)
-            put(MediaStore.Audio.Media.MIME_TYPE, if (extension == "mp3") "audio/mpeg" else "audio/$extension")
-            if (Build.VERSION.SDK_INT >= 29) {
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/SoundPrint")
-                put(MediaStore.Audio.Media.IS_PENDING, 1)
-            }
-        }
-        val destination = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("Android could not create the imported audio file.")
-        try {
-            var currentUrl = initialUrl
-            var downloaded = false
-            for (redirectCount in 0..5) {
-                job.ensureActive()
-                val connection = currentUrl.openConnection() as HttpURLConnection
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 30_000
-                connection.instanceFollowRedirects = false
-                connection.setRequestProperty("User-Agent", "SoundPrint Android")
-                try {
-                    val responseCode = runInterruptible {
-                        connection.connect()
-                        connection.responseCode
-                    }
-                    if (responseCode == 408 || responseCode == 429 || responseCode in 500..599) throw RetryableDownload()
-                    if (responseCode in 300..399) {
-                        require(redirectCount < 5) { "The audio link redirected too many times." }
-                        val location = connection.getHeaderField("Location")
-                            ?: throw IllegalArgumentException("The audio link returned an invalid redirect.")
-                        val redirectedUrl = URL(currentUrl, location)
-                        require(
-                            redirectedUrl.protocol.equals("https", ignoreCase = true) &&
-                                !redirectedUrl.host.isNullOrBlank() &&
-                                redirectedUrl.userInfo == null
-                        ) { "Audio links must stay on HTTPS." }
-                        currentUrl = redirectedUrl
-                        continue
-                    }
-                    require(responseCode == HttpURLConnection.HTTP_OK) { "The audio link returned HTTP $responseCode." }
-                    val contentType = connection.contentType?.substringBefore(';')?.lowercase(Locale.ROOT).orEmpty()
-                    require(contentType.startsWith("audio/") || (extension == "ogg" && contentType == "application/ogg") || contentType in setOf("application/octet-stream", "binary/octet-stream")) {
-                        "That link does not appear to point directly to an audio file."
-                    }
-                    val expected = connection.contentLengthLong
-                    require(expected <= BoundedZipReader.MAX_ENTRY_BYTES) { "Audio files must be 250 MiB or smaller." }
-                    var total = 0L
-                    runInterruptible {
-                        connection.inputStream.use { input ->
-                            val output = resolver.openOutputStream(destination, "w")
-                                ?: throw IllegalStateException("Android could not open the imported audio file.")
-                            output.use { out ->
-                                val buffer = ByteArray(64 * 1024)
-                                while (true) {
-                                    job.ensureActive()
-                                    if (isStopped) throw CancellationException("Import cancelled.")
-                                    val read = input.read(buffer)
-                                    if (read < 0) break
-                                    total += read
-                                    require(total <= BoundedZipReader.MAX_ENTRY_BYTES) { "Audio files must be 250 MiB or smaller." }
-                                    out.write(buffer, 0, read)
-                                    report(total, expected)
-                                }
-                            }
-                        }
-                    }
-                    if (expected >= 0L && expected != total) throw RetryableDownload()
-                    require(total > 0L) { "The audio link returned an empty file." }
-                    downloaded = true
-                    break
-                } finally {
-                    connection.disconnect()
-                }
-            }
-            require(downloaded) { "The audio link could not be downloaded." }
-            checkpoint.save(ImportMediaCheckpoint.Output(listOf(destination), 0))
-            publish(destination)
-            return destination
-        } catch (error: Exception) {
-            checkpoint.clear()
-            try {
-                resolver.delete(destination, null, null)
-            } catch (cleanup: Exception) {
-                error.addSuppressed(cleanup)
-            }
-            throw error
-        }
-    }
-
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) { runImport() }
 
     private suspend fun runImport(): Result {
@@ -319,6 +193,7 @@ class SoundprintMusicImportWorker(
             checkpointDir.deleteRecursively()
         }
         val notifications = SoundprintImportNotifications(applicationContext)
+        var link: LinkAudioImport? = null
         val telemetrySpan = SoundprintTelemetry.startSpan("library.import")
 
         return try {
@@ -389,7 +264,7 @@ class SoundprintMusicImportWorker(
 
             setProgress(workDataOf(
                 SoundprintMusicImportQueue.PROGRESS_STAGE to "Preparing",
-                SoundprintMusicImportQueue.PROGRESS_TITLE to "Getting your music ready",
+                SoundprintMusicImportQueue.PROGRESS_TITLE to if (type == "url") "Connecting to audio link" else "Getting your music ready",
                 SoundprintMusicImportQueue.PROGRESS_TOTAL to 0,
                 SoundprintMusicImportQueue.PROGRESS_VISITED to 0,
                 SoundprintMusicImportQueue.PROGRESS_IMPORTED to 0,
@@ -418,36 +293,33 @@ class SoundprintMusicImportWorker(
                 "folder" -> repository.importTree(uris.single(), useCustomArtwork, cutoffSeconds, publishProgress)
                 "files" -> repository.importQueuedFiles(uris, useCustomArtwork, checkpointDir, cutoffSeconds, publishProgress)
                 "url" -> {
-                    val downloaded = try {
-                        SoundprintLimits.withNetwork(timeoutMillis = 600_000L) {
-                            var lastReport = -500L
-                            downloadAudioToMediaStore(requireNotNull(sourceUrl), ImportMediaCheckpoint(checkpointDir, 0)) { bytes, size ->
-                                val now = android.os.SystemClock.elapsedRealtime()
-                                if (now - lastReport >= 350L || bytes == size) {
-                                    lastReport = now
-                                    val known = size > 0
-                                    val percent = if (known) (100L * bytes / size).coerceIn(0L, 100L).toInt() else 0
-                                    val detail = android.text.format.Formatter.formatShortFileSize(applicationContext, bytes)
-                                    notifications.linkProgress(detail, percent, known)
-                                    setProgressAsync(workDataOf(
-                                        SoundprintMusicImportQueue.PROGRESS_STAGE to "Downloading",
-                                        SoundprintMusicImportQueue.PROGRESS_TITLE to detail,
-                                        SoundprintMusicImportQueue.PROGRESS_TOTAL to if (known) 100 else 0,
-                                        SoundprintMusicImportQueue.PROGRESS_VISITED to percent
-                                    ))
-                                }
+                    val importer = LinkAudioImport(applicationContext, ImportMediaCheckpoint(checkpointDir, 0))
+                    link = importer
+                    var lastReport = -500L
+                    val (indexed, title) = importer.run(
+                        requireNotNull(sourceUrl), repository, useCustomArtwork, { isStopped },
+                        report = { bytes, size ->
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastReport >= 350L || bytes == size) {
+                                lastReport = now
+                                val known = size > 0
+                                val percent = if (known) (100L * bytes / size).coerceIn(0L, 100L).toInt() else 0
+                                val detail = android.text.format.Formatter.formatShortFileSize(applicationContext, bytes)
+                                notifications.linkProgress(detail, percent, known)
+                                setProgressAsync(workDataOf(
+                                    SoundprintMusicImportQueue.PROGRESS_STAGE to "Downloading",
+                                    SoundprintMusicImportQueue.PROGRESS_TITLE to detail,
+                                    SoundprintMusicImportQueue.PROGRESS_TOTAL to if (known) 100 else 0,
+                                    SoundprintMusicImportQueue.PROGRESS_VISITED to percent
+                                ))
                             }
+                        },
+                        indexing = {
+                            notifications.linkIndexing()
+                            setProgress(workDataOf(SoundprintMusicImportQueue.PROGRESS_STAGE to "Indexing link"))
                         }
-                    } catch (timeout: TimeoutCancellationException) {
-                        currentCoroutineContext().ensureActive()
-                        throw RetryableDownload()
-                    }
-                    notifications.linkIndexing()
-                    setProgress(workDataOf(SoundprintMusicImportQueue.PROGRESS_STAGE to "Indexing link"))
-                    // Explicitly requested audio may be shorter than the bulk scanner's cutoff.
-                    val indexed = repository.importFiles(listOf(downloaded), useCustomArtwork, 0) { }
-                    check(indexed.imported + indexed.updated > 0)
-                    linkTitle = repository.finishLinkImport(downloaded).take(150)
+                    )
+                    linkTitle = title.take(150)
                     indexed
                 }
                 else -> throw IllegalArgumentException("Unknown music import type.")
@@ -488,7 +360,8 @@ class SoundprintMusicImportWorker(
             } else {
                 finishRequest()
                 val reason = when {
-                    SoundprintMusicImportQueue.LINK_TAG in tags -> "Link import failed. Check the direct audio URL, connection and storage."
+                    SoundprintMusicImportQueue.LINK_TAG in tags -> linkFailure(error,
+                        link?.failure ?: "Could not start the link import. Reopen SoundPrint and try again.")
                     error is SecurityException -> "Music access was lost. Select the file or folder again."
                     transient -> "Download interrupted. Check your connection and try again."
                     else -> "Music import failed. Check the selected audio, archive limits and available space."

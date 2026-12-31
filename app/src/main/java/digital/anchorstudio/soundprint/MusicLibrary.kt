@@ -1411,6 +1411,41 @@ class MusicLibraryRepository(context:Context) {
     fun trackPage(afterId: String?, limit: Int) = db.trackPage(afterId, limit)
     fun trackByUri(uri:String) = db.findByUri(uri)
 
+    // MediaStore owns these rows. A picker grant / DocumentFile.canRead() cannot
+    // tell us whether the creating app can actually read a scoped-storage item.
+    internal suspend fun readLinkAudio(uri: Uri): MusicTrack = SoundprintLimits.withScanWorker {
+        require(uri.scheme == "content" && uri.authority == MediaStore.AUTHORITY)
+        val resolver = app.contentResolver
+        val size = checkNotNull(resolver.openFileDescriptor(uri, "r")).use { it.statSize }
+        check(size != 0L)
+        val columns = arrayOf(MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.MIME_TYPE,
+            MediaStore.Audio.Media.DATE_MODIFIED)
+        val info = checkNotNull(resolver.query(uri, columns, null, null, null)).use { row ->
+            check(row.moveToFirst())
+            AudioInfo(uri, row.getString(0).orEmpty(), row.getString(1), size.coerceAtLeast(0),
+                row.getLong(2) * 1000L, "SoundPrint")
+        }
+        val track = decodeMetadata(info, uri.toString(), db.findByUri(uri.toString()))
+        if (!track.encoding.startsWith("audio/") && track.durationMs <= 0L) {
+            throw LinkImportError("Android could not read audio from this file. Try a direct MP3, WAV or OGG link.")
+        }
+        track
+    }
+
+    internal fun commitLinkAudio(track: MusicTrack, useCustomArtwork: Boolean): Pair<LibraryScanResult, String> =
+        db.writableDatabase.transaction {
+            val added = saveImportedFile(track, useCustomArtwork)
+            val title = finishLinkImport(Uri.parse(track.uri))
+            LibraryScanResult(1, if (added) 1 else 0, if (added) 0 else 1, 0, 0, emptyList()) to title
+        }
+
+    private fun saveImportedFile(track: MusicTrack, useCustomArtwork: Boolean): Boolean {
+        val canonical = track.contentHash?.let { db.findCanonicalByHash(it, track.uri) }
+        val added = upsertImportedTrack(track.copy(duplicateOf = canonical), useCustomArtwork = useCustomArtwork)
+        db.saveFileSource(track.uri, track.fileName.ifBlank { "Audio file" })
+        return added
+    }
+
     // An Android media scan can index the download before our worker does. Treat
     // that update as a new addition on Home without changing playback history.
     internal fun finishLinkImport(uri: Uri): String {
@@ -1800,10 +1835,7 @@ class MusicLibraryRepository(context:Context) {
                                         return@withLock
                                     }
                                     val inserted = db.writableDatabase.transaction {
-                                        val canonical=track.contentHash?.let { db.findCanonicalByHash(it,track.uri) }
-                                        val added=upsertImportedTrack(track.copy(duplicateOf=canonical), useCustomArtwork=useCustomArtwork)
-                                        db.saveFileSource(uri.toString(),track.fileName.ifBlank { "Audio file" })
-                                        added
+                                        saveImportedFile(track, useCustomArtwork)
                                     }
                                     if(inserted) aImported.incrementAndGet() else aUpdated.incrementAndGet()
                                 }
@@ -2206,13 +2238,22 @@ class MusicLibraryRepository(context:Context) {
             decodeMetadata(file, sourceUri, db.findByUri(file.uri.toString()))
         }
 
+    private data class AudioInfo(
+        val uri: Uri, val name: String, val type: String?, val size: Long, val modified: Long, val folder: String
+    )
+
     private suspend fun decodeMetadata(
         file: DocumentFile, sourceUri: String?, old: MusicTrack?
+    ): MusicTrack = decodeMetadata(AudioInfo(file.uri, file.name.orEmpty(), file.type,
+        file.length(), file.lastModified(), file.parentFile?.name.orEmpty()), sourceUri, old)
+
+    private suspend fun decodeMetadata(
+        file: AudioInfo, sourceUri: String?, old: MusicTrack?
     ): MusicTrack = SoundprintLimits.withDecoder {
         val uri=file.uri
-        val fileSize=file.length().coerceAtLeast(0)
-        val fileModified=file.lastModified().coerceAtLeast(0)
-        var title=old?.title ?: file.name?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Unknown title"
+        val fileSize=file.size.coerceAtLeast(0)
+        val fileModified=file.modified.coerceAtLeast(0)
+        var title=old?.title ?: file.name.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: "Unknown title"
         var artist=old?.artist ?: "Unknown artist";var album=old?.album ?: "Unknown album"
         var albumArtist=old?.albumArtist ?: "";var genre=old?.genre ?: ""
         var duration=old?.durationMs ?: 0L;var trackNumber=old?.trackNumber ?: 0
@@ -2264,7 +2305,7 @@ class MusicLibraryRepository(context:Context) {
         } finally { runCatching { extractor.release() } }
 
         val mime=file.type ?: app.contentResolver.getType(uri)
-            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.name?.substringAfterLast('.')?.lowercase(Locale.ROOT).orEmpty())
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.name.substringAfterLast('.').lowercase(Locale.ROOT))
             ?: "application/octet-stream"
         val hash=if(old!=null && old.sizeBytes==fileSize && old.modifiedAt==fileModified) old.contentHash else hashContent(uri)
         val trackId=old?.id ?: UUID.nameUUIDFromBytes(uri.toString().toByteArray()).toString()
@@ -2278,11 +2319,11 @@ class MusicLibraryRepository(context:Context) {
             album=album.trim().ifBlank { "Unknown album" },albumArtist=albumArtist.trim(),genre=genre.trim(),
             durationMs=duration.coerceAtLeast(0),trackNumber=trackNumber.coerceAtLeast(0),year=year.coerceAtLeast(0),
             mimeType=mime,sizeBytes=fileSize,modifiedAt=fileModified,
-            folder=file.parentFile?.name.orEmpty(),artworkUri=artwork,addedAt=old?.addedAt ?: System.currentTimeMillis(),
+            folder=file.folder,artworkUri=artwork,addedAt=old?.addedAt ?: System.currentTimeMillis(),
             isFavorite=old?.isFavorite ?: false,playCount=old?.playCount ?: 0,lastPlayedAt=old?.lastPlayedAt,
             bitrate=bitrate.coerceAtLeast(0),sampleRate=sampleRate.coerceAtLeast(0),channelCount=channels.coerceAtLeast(0),
             encoding=encoding,discNumber=discNumber.coerceAtLeast(0),contentHash=hash,sourceUri=sourceUri ?: old?.sourceUri,isAvailable=true,
-            fileName=file.name.orEmpty()
+            fileName=file.name
         )
     }
 
@@ -2642,7 +2683,7 @@ class MusicLibraryRepository(context:Context) {
         private val holder = ContextScopedSingleton { MusicLibraryRepository(it) }
         fun getInstance(context: Context): MusicLibraryRepository = holder.get(context)
 
-        private val AUDIO_EXTENSIONS=setOf("mp3","m4a","m4b","aac","flac","wav","ogg","opus","wma","aiff","aif","alac","ape","mka","ac3","eac3","caf","3gp","3gpp","3g2","amr","au","snd","mp2","mpa","mpeg","mpg","tta","wv","tak","dsf","dff")
+        internal val AUDIO_EXTENSIONS=setOf("mp3","m4a","m4b","aac","flac","wav","ogg","opus","wma","aiff","aif","alac","ape","mka","ac3","eac3","caf","3gp","3gpp","3g2","amr","au","snd","mp2","mpa","mpeg","mpg","tta","wv","tak","dsf","dff")
     }
 }
 

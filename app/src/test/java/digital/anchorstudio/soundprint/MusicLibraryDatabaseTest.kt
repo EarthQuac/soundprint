@@ -42,6 +42,18 @@ class MusicLibraryDatabaseTest {
         contentHash = "sha256-test", sourceUri = source
     )
 
+    @Test fun shortLinkCommitsItsSourceAndReplaysAsAnUpdate() {
+        val repo = MusicLibraryRepository(context)
+        val uri = "content://media/external/audio/media/412"
+        val short = track(uri, uri).copy(durationMs = 1000, fileName = "clip.wav")
+        val (first, title) = repo.commitLinkAudio(short, false)
+        assertEquals(1, first.imported)
+        assertEquals(short.title, title)
+        assertEquals(1, repo.commitLinkAudio(short, false).first.updated)
+        assertEquals(short.id, repo.tracks(sort = TrackSort.DATE_ADDED, ascending = false).single().id)
+        assertEquals(uri to "clip.wav", MusicLibraryDatabase.getInstance(context).fileSources().single())
+    }
+
     @Test fun completedLinkAppearsFirstWithoutChangingPlayHistory() {
         val db = MusicLibraryDatabase.getInstance(context)
         val repository = MusicLibraryRepository(context)

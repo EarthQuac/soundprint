@@ -26,8 +26,8 @@ android {
         applicationId = "com.anchorstudios.soundprint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.1.5"
+        versionCode = 11
+        versionName = "0.1.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "CLAP_MODEL_SHA256", "\"$clapModelSha256\"")
     }
