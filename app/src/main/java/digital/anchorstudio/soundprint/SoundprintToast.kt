@@ -70,6 +70,8 @@ internal object SoundprintToast {
     val message = mutableMessage.asStateFlow()
 
     private val pendingMessages = java.util.ArrayDeque<SoundprintToastMessage>()
+    // Keep the ordinary queue paused while a changing selection owns the banner.
+    private var regularMessage: SoundprintToastMessage? = null
     private var nextId = 0L
     private var lastKey = ""
     private var lastShownAt = 0L
@@ -110,12 +112,22 @@ internal object SoundprintToast {
     fun loading(title: String, description: String? = null) =
         show(SoundprintToastKind.LOADING, title, description, durationMs = 0L)
 
+    fun showSelection(kind: SoundprintToastKind, title: String, description: String?) {
+        handler.post {
+            // Selection feedback never enters the FIFO or its duplicate suppression window.
+            display(SoundprintToastMessage(++nextId, kind, title, description))
+        }
+    }
+
+    fun clearSelection() {
+        handler.post {
+            if (mutableMessage.value !== regularMessage) advanceQueue()
+        }
+    }
+
     /** Dismiss the visible message and immediately show the next queued message, if any. */
     fun dismiss() {
-        handler.post {
-            handler.removeCallbacks(dismissRunnable)
-            activate(pendingMessages.pollFirst())
-        }
+        handler.post { advanceQueue() }
     }
 
     /** Consume an Undo/action toast and discard stale queued results from the operation. */
@@ -149,7 +161,7 @@ internal object SoundprintToast {
             lastShownAt = now
             val message = SoundprintToastMessage(++nextId, kind, readableTitle, readableDescription, actionLabel, onAction)
 
-            val active = mutableMessage.value
+            val active = regularMessage ?: mutableMessage.value
             when {
                 // A result supersedes its own indefinite loading state instead of waiting behind it.
                 active?.kind == SoundprintToastKind.LOADING && kind != SoundprintToastKind.LOADING -> {
@@ -169,10 +181,20 @@ internal object SoundprintToast {
     }
 
     private fun advanceQueue() {
-        activate(pendingMessages.pollFirst())
+        val paused = regularMessage
+        if (paused != null && mutableMessage.value !== paused) {
+            display(paused, if (paused.onAction != null) ACTION_DURATION_MS else -1L)
+        } else {
+            activate(pendingMessages.pollFirst())
+        }
     }
 
     private fun activate(message: SoundprintToastMessage?, requestedDurationMs: Long = -1L) {
+        regularMessage = message
+        display(message, requestedDurationMs)
+    }
+
+    private fun display(message: SoundprintToastMessage?, requestedDurationMs: Long = -1L) {
         handler.removeCallbacks(dismissRunnable)
         // Clearing the final item is essential: otherwise the last toast remains visible forever.
         mutableMessage.value = message
@@ -212,7 +234,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: Soundp
             enter = fadeIn() + slideInVertically(initialOffsetY = { -it / 2 }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { -it / 2 })
         ) {
-            displayedMessage?.let { toast ->
+            (message ?: displayedMessage)?.let { toast ->
                 val compact = toast.onDismiss != null
                 val scheme = MaterialTheme.colorScheme
                 val successColor = soundprintSuccessColor()

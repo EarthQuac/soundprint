@@ -156,6 +156,14 @@ internal object SoundprintNotificationCenter {
     fun info(title: String, description: String? = null) =
         SoundprintToast.info(title, description)
 
+    /** One replaceable result for the current Discover mood, Moment or filter. */
+    fun moodFeedback(title: String, description: String? = null, error: Boolean = false) =
+        SoundprintToast.showSelection(
+            if (error) SoundprintToastKind.ERROR else SoundprintToastKind.INFO, title, description
+        )
+
+    fun clearMoodFeedback() = SoundprintToast.clearSelection()
+
     fun infoWithAction(title: String, description: String?, actionLabel: String, action: () -> Unit) =
         SoundprintToast.infoWithAction(title, description, actionLabel, action)
 

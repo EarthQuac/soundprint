@@ -980,7 +980,10 @@ fun ClapDiscoverScreen(
             recommendationError = null
             try {
                 val profileSnapshot = profiles
-                val ranked = withContext(Dispatchers.Default) {
+                // A manual correction can match even before the first scan finishes.
+                val ranked = if (profileSnapshot.isEmpty() && correctionSnapshot.isEmpty()) {
+                    emptyList()
+                } else withContext(Dispatchers.Default) {
                     songSnapshot.mapNotNull { track ->
                         val profile = profileSnapshot[track.id]
                         val correction = correctionSnapshot[track.id]
@@ -990,15 +993,18 @@ fun ClapDiscoverScreen(
                         score?.let { track to it }
                     }.sortedByDescending { it.second }
                 }
+                // A tap can arrive before recomposition cancels the previous ranking job.
+                if (selectedId != choice?.id || instrumentalOnly != instrumental) return@LaunchedEffect
                 matchCount = ranked.size
                 allMatchedTracks = ranked.map { it.first }
                 rankedMatches = ranked
                 if (choice != null && pendingMoodPlayId == choice.id) {
                     if (ranked.isNotEmpty()) {
+                        SoundprintNotificationCenter.clearMoodFeedback()
                         if (SoundprintProGate.hasVerifiedProAccess()) playback.playTracks(ranked.map { it.first }, shuffleContextKey = activeShuffleContextKey)
                         else SoundprintProGate.require("Discover music for your mood")
                     } else {
-                        SoundprintNotificationCenter.info(
+                        SoundprintNotificationCenter.moodFeedback(
                             "No matches yet",
                             "No scanned songs currently match ${choice.title}."
                         )
@@ -1008,7 +1014,7 @@ fun ClapDiscoverScreen(
                 if (announceCount) {
                     announceCount = false
                     if (ranked.isNotEmpty()) {
-                        SoundprintNotificationCenter.info(
+                        SoundprintNotificationCenter.moodFeedback(
                             "${ranked.size} ${if (ranked.size == 1) "song matches" else "songs match"} ${choice?.title ?: "Instrumental only"}",
                             if (instrumental && choice != null) "Instrumental only" else null
                         )
@@ -1017,11 +1023,16 @@ fun ClapDiscoverScreen(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
+                if (selectedId != choice?.id || instrumentalOnly != instrumental) return@LaunchedEffect
                 rankedMatches = emptyList()
                 allMatchedTracks = emptyList()
                 if (choice != null && pendingMoodPlayId == choice.id) {
                     pendingMoodPlayId = null
-                    SoundprintNotificationCenter.error("Couldn't play this mood", error.message?.moodScanText() ?: "The selected vibe could not be matched.")
+                    SoundprintNotificationCenter.moodFeedback(
+                        "Couldn't play this mood",
+                        error.message?.moodScanText() ?: "The selected vibe could not be matched.",
+                        error = true
+                    )
                 }
                 recommendationError = error.message?.moodScanText() ?: "The selected vibe could not be matched."
             } finally {
@@ -1032,6 +1043,7 @@ fun ClapDiscoverScreen(
 
     val selectChoice: (String) -> Unit = { id ->
         announceCount = false
+        if (selectedId == id || moodTapAction != "play") SoundprintNotificationCenter.clearMoodFeedback()
         if (selectedId == id) {
             selectedId = null
             discoverPrefs.edit().putString("discover_selected", "").apply()
@@ -1193,6 +1205,7 @@ fun ClapDiscoverScreen(
             SoundprintSwitch(
                 checked = instrumentalOnly,
                 onCheckedChange = { value ->
+                    SoundprintNotificationCenter.clearMoodFeedback()
                     instrumentalOnly = value
                     announceCount = true
                     discoverPrefs.edit().putBoolean("discover_instrumental", value).apply()
