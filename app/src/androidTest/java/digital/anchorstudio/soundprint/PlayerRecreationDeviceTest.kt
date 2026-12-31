@@ -8,6 +8,8 @@ import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -45,7 +47,7 @@ class PlayerRecreationDeviceTest {
         val previous = prefs.getBoolean("has_seen_launch_landing", false)
         prefs.edit().putBoolean("has_seen_launch_landing", true).commit()
         val file = File.createTempFile("player-recreation", ".wav", context.cacheDir)
-        val bytes = 300 * 16000
+        val bytes = 120 * 16000
         file.writeBytes(ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray()).putInt(36 + bytes).put("WAVEfmt ".toByteArray()).putInt(16)
             putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
@@ -53,18 +55,38 @@ class PlayerRecreationDeviceTest {
         }.array())
         val track = MusicTrack(
             id = file.name, uri = Uri.fromFile(file).toString(), title = "Recreation test",
-            artist = "Test", album = "", albumArtist = "", genre = "", durationMs = 300_000L,
+            artist = "Test", album = "", albumArtist = "", genre = "", durationMs = 120_000L,
             trackNumber = 1, year = 0, mimeType = "audio/wav", sizeBytes = file.length(),
             modifiedAt = 0L, folder = "", artworkUri = null, addedAt = 0L,
             isFavorite = false, playCount = 0, lastPlayedAt = null
         )
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                lateinit var current: MainActivity
                 lateinit var session: SoundprintPlayerViewModel
                 scenario.onActivity {
                     assertTrue("First launch should show the animation", it.isColdLaunch)
+                    current = it
                     session = it.playerSession
                     session.connection.playTracks(listOf(track), replaceQueue = true)
+                }
+                // Wait for a different resumed instance, not an idle rendering loop.
+                fun recreatePlayer(check: (MainActivity) -> Unit) {
+                    val previousActivity = current
+                    instrumentation.runOnMainSync { previousActivity.recreate() }
+                    await("replacement MainActivity to resume") {
+                        instrumentation.runOnMainSync {
+                            ActivityLifecycleMonitorRegistry.getInstance()
+                                .getActivitiesInStage(Stage.RESUMED)
+                                .filterIsInstance<MainActivity>()
+                                .singleOrNull { it !== previousActivity }
+                                ?.let { current = it }
+                        }
+                        current !== previousActivity
+                    }
+                    val assertion = java.util.concurrent.FutureTask<Unit> { check(current) }
+                    instrumentation.runOnMainSync(assertion)
+                    assertion.get()
                 }
                 // ActivityScenario.onActivity waits for an idle UI on every call. The
                 // animated player can keep rendering throughout the polling window.
@@ -88,8 +110,7 @@ class PlayerRecreationDeviceTest {
                 waitForPlayer("seek and advance") { it.isPlaying && it.currentPosition >= 25_300L }
                 var before = 0L
                 instrumentation.runOnMainSync { before = session.connection.controller!!.currentPosition }
-                scenario.recreate()
-                scenario.onActivity {
+                recreatePlayer {
                     assertFalse("Splash replayed while playing", it.isColdLaunch)
                     assertSame(session, it.playerSession)
                     assertTrue(it.playerSession.nowPlayingOpen.value)
@@ -103,8 +124,7 @@ class PlayerRecreationDeviceTest {
                 waitForPlayer("pause") { !it.playWhenReady && !it.isPlaying }
                 SystemClock.sleep(500)
                 instrumentation.runOnMainSync { before = session.connection.controller!!.currentPosition }
-                scenario.recreate()
-                scenario.onActivity {
+                recreatePlayer {
                     assertFalse("Splash replayed while paused", it.isColdLaunch)
                     assertSame(session, it.playerSession)
                     assertTrue(it.playerSession.nowPlayingOpen.value)
@@ -113,7 +133,10 @@ class PlayerRecreationDeviceTest {
                 waitForPlayer("paused at the same position") {
                     !it.playWhenReady && abs(it.currentPosition - before) <= 250L
                 }
-                instrumentation.runOnMainSync { session.connection.clearQueue() }
+                instrumentation.runOnMainSync {
+                    session.connection.clearQueue()
+                    current.finish()
+                }
             }
             ActivityScenario.launch(MainActivity::class.java).use { warm ->
                 warm.onActivity { assertFalse("Splash replayed on warm re-entry", it.isColdLaunch) }
