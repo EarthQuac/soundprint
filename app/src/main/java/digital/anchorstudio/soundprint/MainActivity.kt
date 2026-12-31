@@ -1052,6 +1052,9 @@ class MainActivity : ComponentActivity() {
                     },
                     enteredLibrary = enteredLibrary,
                     appReady = !showSplash,
+                    updatePromptAllowed = !proCelebrationViewModel.showProCelebration &&
+                        !customArtworkOfferOpen && !linkImportDialogOpen && pendingBackupRestoreUri == null &&
+                        !importingMusic,
                     onEnterLibrary = {
                         enteredLibrary = true
                         preferences.edit().putBoolean("has_seen_launch_landing", true).apply()
@@ -1427,6 +1430,7 @@ private fun SoundprintApp(
     onPaletteChange: (String) -> Unit,
     enteredLibrary: Boolean,
     appReady: Boolean,
+    updatePromptAllowed: Boolean,
     onEnterLibrary: () -> Unit,
     indexedTrackCount: Int?,
     onRefreshLibraryIndex: suspend () -> Unit,
@@ -1965,10 +1969,11 @@ private fun SoundprintApp(
                     mutableStateOf(!signedInId.isNullOrBlank() &&
                         SoundprintListeningPreferences.shouldOfferListeningOptions(appContext))
                 }
-                if (offerListening && SoundprintListeningPreferences.shouldOfferListeningOptions(appContext) &&
+                val showListeningOptions = offerListening && SoundprintListeningPreferences.shouldOfferListeningOptions(appContext) &&
                     appReady && resumePrompt == null && !addMusicDialogOpen &&
                     (activeScreen == "account" || activeScreen == "tab-0") && resultRequest == null &&
-                    openedImportId == null && scanResultRequest == 0 && !twinSenseController.resultsRequested) {
+                    openedImportId == null && scanResultRequest == 0 && !twinSenseController.resultsRequested
+                if (showListeningOptions) {
                     ListeningOptionsPrompt(
                         onDismiss = {
                             SoundprintListeningPreferences.dismissListeningOptions(appContext)
@@ -1977,6 +1982,12 @@ private fun SoundprintApp(
                         onReview = { openListeningOptions() }
                     )
                 }
+                SoundprintAppUpdate(
+                    canPrompt = appReady && updatePromptAllowed && activeScreen == "tab-0" &&
+                        resultRequest == null && !showListeningOptions && resumePrompt == null &&
+                        !addMusicDialogOpen && !miniPlayerExpanded && SoundprintProGate.lockedFeature == null &&
+                        !SoundprintRediscoveryHomeState.mixOpen.value
+                )
                 val homeAccount = SoundprintProGate.cachedAccountId?.takeIf {
                     activeScreen == "tab-0" && resultRequest == null && !addMusicDialogOpen &&
                         !SoundprintRediscoveryHomeState.mixOpen.value && proEntitled &&

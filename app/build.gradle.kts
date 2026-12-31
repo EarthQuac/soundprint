@@ -108,6 +108,7 @@ android {
 
 dependencies {
     implementation("com.android.billingclient:billing:8.3.0")
+    implementation("com.google.android.play:app-update:2.1.0")
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
     implementation(composeBom)
 

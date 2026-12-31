@@ -88,6 +88,8 @@ Pro entitlement and feature enforcement remain part of Soundprint. **The only pe
 
 These are shared behavior owners rather than generic visual widgets. Inspect them before changing the corresponding behavior.
 
+The app-wide Google Play update check lives in `app/src/main/java/digital/anchorstudio/soundprint/SoundprintAppUpdate.kt`. Mount it once in the library shell. Let Home yield to startup dialogs and notification destinations. Only offer versions reported by Play and keep the 24-hour reminder specific to the offered version.
+
 | Master/owner | Source file | Governs |
 |---|---|---|
 | Main navigation and app-level screen state | `app/src/main/java/digital/anchorstudio/soundprint/MainActivity.kt` | Root navigation, screen state, composition locals, app-wide orchestration, and the root composition coroutine scope shared across tab/Settings/Discover navigation | Use `SoundprintPlayerViewModel` in `MainActivity.kt` to retain the Media3 connection and player navigation across Activity recreation. Only the first fresh MainActivity in a process may show the animated splash. Use the root `appScope` for app-wide settings, library mutations and their Undo actions so leaving a page cannot cancel them. Keep screen-local scopes for transient UI-only work. Work that must survive process death belongs in WorkManager, not either Compose scope. Use the active library index for Home. Loading must render neither the import card nor library shortcuts. |
