@@ -20,10 +20,10 @@ import org.junit.runner.RunWith
 class PlayerRecreationDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
-    private fun await(description: String, condition: () -> Boolean) {
+    private fun await(description: String, detail: () -> String = { "" }, condition: () -> Boolean) {
         val deadline = SystemClock.elapsedRealtime() + 30_000L
         while (!condition()) {
-            if (SystemClock.elapsedRealtime() >= deadline) fail("Timed out waiting for $description")
+            if (SystemClock.elapsedRealtime() >= deadline) fail("Timed out waiting for $description ${detail()}")
             SystemClock.sleep(100)
         }
     }
@@ -45,7 +45,7 @@ class PlayerRecreationDeviceTest {
         val previous = prefs.getBoolean("has_seen_launch_landing", false)
         prefs.edit().putBoolean("has_seen_launch_landing", true).commit()
         val file = File.createTempFile("player-recreation", ".wav", context.cacheDir)
-        val bytes = 120 * 16000
+        val bytes = 300 * 16000
         file.writeBytes(ByteBuffer.allocate(44 + bytes).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray()).putInt(36 + bytes).put("WAVEfmt ".toByteArray()).putInt(16)
             putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
@@ -53,7 +53,7 @@ class PlayerRecreationDeviceTest {
         }.array())
         val track = MusicTrack(
             id = file.name, uri = Uri.fromFile(file).toString(), title = "Recreation test",
-            artist = "Test", album = "", albumArtist = "", genre = "", durationMs = 120_000L,
+            artist = "Test", album = "", albumArtist = "", genre = "", durationMs = 300_000L,
             trackNumber = 1, year = 0, mimeType = "audio/wav", sizeBytes = file.length(),
             modifiedAt = 0L, folder = "", artworkUri = null, addedAt = 0L,
             isFavorite = false, playCount = 0, lastPlayedAt = null
@@ -66,10 +66,17 @@ class PlayerRecreationDeviceTest {
                     session = it.playerSession
                     session.connection.playTracks(listOf(track), replaceQueue = true)
                 }
-                fun waitForPlayer(description: String, check: (Player) -> Boolean) = await(description) {
+                // ActivityScenario.onActivity waits for an idle UI on every call. The
+                // animated player can keep rendering throughout the polling window.
+                var state = "waiting for controller"
+                fun waitForPlayer(description: String, check: (Player) -> Boolean) = await(description, { state }) {
                     var matched = false
-                    scenario.onActivity {
-                        val controller = it.playerSession.connection.controller
+                    instrumentation.runOnMainSync {
+                        val controller = session.connection.controller
+                        state = controller?.run {
+                            "id=${currentMediaItem?.mediaId} position=$currentPosition state=$playbackState " +
+                                "ready=$playWhenReady suppressed=$playbackSuppressionReason error=${playerError?.errorCodeName}"
+                        } ?: "controller unavailable"
                         matched = controller != null && controller.currentMediaItem?.mediaId == track.id &&
                             check(controller)
                     }
@@ -77,10 +84,10 @@ class PlayerRecreationDeviceTest {
                 }
                 waitForPlayer("playing") { it.isPlaying && it.currentPosition > 1_000L }
                 awaitPlayerScreen()
-                scenario.onActivity { session.connection.seekTo(25_000L) }
+                instrumentation.runOnMainSync { session.connection.seekTo(25_000L) }
                 waitForPlayer("seek and advance") { it.isPlaying && it.currentPosition >= 25_300L }
                 var before = 0L
-                scenario.onActivity { before = session.connection.controller!!.currentPosition }
+                instrumentation.runOnMainSync { before = session.connection.controller!!.currentPosition }
                 scenario.recreate()
                 scenario.onActivity {
                     assertFalse("Splash replayed while playing", it.isColdLaunch)
@@ -92,10 +99,10 @@ class PlayerRecreationDeviceTest {
                 waitForPlayer("same song advancing after recreation") {
                     it.isPlaying && it.currentPosition > before
                 }
-                scenario.onActivity { session.connection.controller!!.pause() }
+                instrumentation.runOnMainSync { session.connection.controller!!.pause() }
                 waitForPlayer("pause") { !it.playWhenReady && !it.isPlaying }
                 SystemClock.sleep(500)
-                scenario.onActivity { before = session.connection.controller!!.currentPosition }
+                instrumentation.runOnMainSync { before = session.connection.controller!!.currentPosition }
                 scenario.recreate()
                 scenario.onActivity {
                     assertFalse("Splash replayed while paused", it.isColdLaunch)
@@ -106,7 +113,7 @@ class PlayerRecreationDeviceTest {
                 waitForPlayer("paused at the same position") {
                     !it.playWhenReady && abs(it.currentPosition - before) <= 250L
                 }
-                scenario.onActivity { session.connection.clearQueue() }
+                instrumentation.runOnMainSync { session.connection.clearQueue() }
             }
             ActivityScenario.launch(MainActivity::class.java).use { warm ->
                 warm.onActivity { assertFalse("Splash replayed on warm re-entry", it.isColdLaunch) }
