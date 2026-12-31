@@ -49,6 +49,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -107,6 +108,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -4022,7 +4024,17 @@ internal fun ListeningReviewScreen(playerInset: androidx.compose.ui.unit.Dp, onB
         PageTitle("Settings", "", onBack, showDivider = false)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             SettingsSection("LISTENING & PERSONALIZATION") {
-                ListeningPreferenceRows(history, routines)
+                val pulse = remember { Animatable(0f) }
+                val accent = MaterialTheme.colorScheme.primary
+                LaunchedEffect(Unit) {
+                    repeat(3) {
+                        pulse.animateTo(0.18f, tween(320))
+                        pulse.animateTo(0f, tween(480))
+                    }
+                }
+                Column(Modifier.drawBehind { drawRect(accent.copy(alpha = pulse.value)) }) {
+                    ListeningPreferenceRows(history, routines)
+                }
             }
         }
     }
