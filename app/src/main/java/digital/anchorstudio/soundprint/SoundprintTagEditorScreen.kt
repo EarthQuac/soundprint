@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,10 +66,23 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
     var recoveryBackups by remember { mutableStateOf(emptyList<SoundprintAudioTagRecoveryBackup>()) }
     var pendingRecoveryBackup by remember { mutableStateOf<SoundprintAudioTagRecoveryBackup?>(null) }
 
-    suspend fun showSuccessAndClose(message: String) {
+    val editorScroll = rememberScrollState()
+    val songListState = rememberLazyListState()
+
+    fun returnToSongPicker() {
+        selectedId = null
+        query = ""
+        status = null
+        scope.launch {
+            editorScroll.scrollTo(0)
+            songListState.scrollToItem(0)
+        }
+    }
+
+    fun showSaveSuccess(message: String) {
         status = null
         SoundprintNotificationCenter.success(message)
-        onBack()
+        returnToSongPicker()
     }
 
     fun finishTaggedCopy(copyTrack: MusicTrack, addedToLibrary: Boolean) {
@@ -92,7 +106,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 }
             }
         }
-        onBack()
+        returnToSongPicker()
     }
 
     fun notifyResult(message: String, isError: Boolean = false) {
@@ -219,9 +233,9 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         }
                     }
                 }
-                onBack()
+                returnToSongPicker()
             } else {
-                showSuccessAndClose(successCopy)
+                showSaveSuccess(successCopy)
             }
         } finally { saving = false }
     }
@@ -395,7 +409,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         return (if (base.endsWith(" copy", true)) base else "$base Copy") + ext
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().verticalScroll(editorScroll)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             IconButton(onClick = onBack, enabled = !saving) {
                 SoundprintIcon(SoundprintIcons.X, "Close editor", Modifier.size(18.dp))
@@ -463,7 +477,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         if (emptyLibrary) "No tracks found. Import music first." else "No matching tracks. Try another search.",
                         Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp
                     )
-                } else LazyColumn {
+                } else LazyColumn(state = songListState) {
                     items(tracks, key = { it.id }) { track ->
                         Column(Modifier.fillMaxWidth()
                             .background(if (selectedId == track.id) MaterialTheme.colorScheme.primary.copy(alpha = .10f) else MaterialTheme.colorScheme.surface)
@@ -669,6 +683,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                             refresh++
                             finishTaggedCopy(copyTrack, addedToLibrary = true)
                         } else {
+                            returnToSongPicker()
                             notifyResult(addResult.exceptionOrNull()?.message ?: "The copy was saved, but could not be added to the library.", isError = true)
                         }
                     }
