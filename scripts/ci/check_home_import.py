@@ -23,8 +23,19 @@ def wait_for(label, *, permission=None, forbidden=None, allow_resume=False, by_d
     deadline = time.monotonic() + 60
     last = []
     swipes = 0
+    interrupted_reads = 0
     while time.monotonic() < deadline:
-        result = adb("shell", "uiautomator", "dump", "/sdcard/soundprint-ui.xml")
+        try:
+            result = adb("shell", "uiautomator", "dump", "/sdcard/soundprint-ui.xml")
+        except subprocess.CalledProcessError as exc:
+            # Android can kill the separate UI inspector during a screen change.
+            # Retry only the read, never a tap or a failed application assertion.
+            if exc.returncode != 137 or interrupted_reads >= 2:
+                raise
+            interrupted_reads += 1
+            print(f"UI dump interrupted while waiting for {label!r}, retry {interrupted_reads}/2", flush=True)
+            time.sleep(interrupted_reads)
+            continue
         if "dumped" not in result:
             continue
         xml = adb("exec-out", "cat", "/sdcard/soundprint-ui.xml")
@@ -47,7 +58,7 @@ def wait_for(label, *, permission=None, forbidden=None, allow_resume=False, by_d
                 matches = node.get("content-desc" if by_description else "text") == label
             if matches:
                 return node
-        # The populated Home list places Add music below the responsive shortcut
+        # On wider screens Home places Add music below the responsive shortcut
         # grid. Only scroll this list, never a permission prompt or another tab.
         if scroll_home and not dialog and ("YOUR LIBRARY" in last or swipes > 0) and swipes < 4:
             width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
