@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +20,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -156,36 +154,37 @@ internal fun SoundprintEditSongInfoPanel(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                             onClick = { if (!busy && SoundprintProGate.require("Custom artwork")) showArtworkPicker = true }
                         ) {
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        if (artworkUri.isNullOrBlank()) "Choose artwork" else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint artwork selected" else "Custom artwork selected",
-                                        modifier = Modifier.fillMaxWidth(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        "Choose from SoundPrint catalogue or your device",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                            SoundprintArtworkRow(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                cover = { NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12) },
+                                details = {
+                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            if (artworkUri.isNullOrBlank()) "Choose artwork" else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint artwork selected" else "Custom artwork selected",
+                                            modifier = Modifier.fillMaxWidth(),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            "Choose from SoundPrint catalogue or your device",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                action = {
+                                    OutlinedButton(
+                                        enabled = !busy,
+                                        onClick = { if (SoundprintProGate.require("Custom artwork")) showArtworkPicker = true },
+                                        shape = RoundedCornerShape(50),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        ProFeatureBadge()
+                                        Text("Change", fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
-                                OutlinedButton(
-                                    enabled = !busy,
-                                    onClick = { if (SoundprintProGate.require("Custom artwork")) showArtworkPicker = true },
-                                    shape = RoundedCornerShape(50),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                                ) {
-                                    ProFeatureBadge()
-                                    Text("Change", fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
+                            )
                         }
                     }
                     artworkError?.let {
@@ -194,28 +193,36 @@ internal fun SoundprintEditSongInfoPanel(
                 }
             }
         },
-        actions = listOf(
-            SoundprintTabAction("Cancel", onClick = onDismiss, enabled = !busy),
-            SoundprintTabAction(
-                if (busy) "Saving…" else "Save changes",
-                style = SoundprintTabActionStyle.PRIMARY,
-                icon = SoundprintIcons.Save,
-                enabled = !busy && hasChanges && title.isNotBlank() && validSongYear(year),
-                onClick = {
-                    onSave(
-                        track.copy(
-                            title = title.trim(),
-                            artist = artist.trim(),
-                            album = album.trim(),
-                            albumArtist = albumArtist.trim(),
-                            year = year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0,
-                            genre = genre.trim(),
-                            artworkUri = if (artworkAccess.entitled) artworkUri else track.artworkUri
-                        )
-                    )
-                }
-            )
-        )
+        actionsContent = {
+            SoundprintControlGroup(minCell = 112.dp, maxColumns = 2, gap = 9.dp) {
+                SoundprintTabActionButton(
+                    SoundprintTabAction("Cancel", onClick = onDismiss, enabled = !busy),
+                    Modifier.weight(1f)
+                )
+                SoundprintTabActionButton(
+                    SoundprintTabAction(
+                        if (busy) "Saving…" else "Save changes",
+                        style = SoundprintTabActionStyle.PRIMARY,
+                        icon = SoundprintIcons.Save,
+                        enabled = !busy && hasChanges && title.isNotBlank() && validSongYear(year),
+                        onClick = {
+                            onSave(
+                                track.copy(
+                                    title = title.trim(),
+                                    artist = artist.trim(),
+                                    album = album.trim(),
+                                    albumArtist = albumArtist.trim(),
+                                    year = year.toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0,
+                                    genre = genre.trim(),
+                                    artworkUri = if (artworkAccess.entitled) artworkUri else track.artworkUri
+                                )
+                            )
+                        }
+                    ),
+                    Modifier.weight(1f)
+                )
+            }
+        }
     )
 
     if (showArtworkPicker) {
