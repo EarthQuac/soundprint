@@ -19,6 +19,25 @@ import org.robolectric.annotation.Config
 class MoodSheetTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun assignmentShowsSavedTicksAndCommitsMultipleMoodsOnlyOnSave() {
+        var saved: Set<String>? = null
+        compose.setContent {
+            AssignMoodDialog("Test song", setOf("peaceful"), onDismiss = {}, onSave = { saved = it })
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Peaceful").assertIsOn()
+        val sad = compose.onNodeWithText("Sad")
+        sad.performScrollTo().assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("Peaceful").assertIsOn()
+        compose.runOnIdle { assertEquals(null, saved) }
+        sad.performClick().assertIsOff()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        sad.performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.runOnIdle { assertEquals(setOf("peaceful", "sad_melancholy"), saved) }
+    }
+
     @Test fun onlyDeliberateOutsideTapOrDownwardSwipeDismisses() {
         var dismissals = 0
         compose.setContent {

@@ -99,13 +99,12 @@ internal object SoundprintRadio {
         val pro = SoundprintProGate.hasVerifiedProAccess()
         if (pro && station.requiresPro) {
             val prefs = context.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
-            val corrections = runCatching { JSONObject(prefs.getString("mood_corrections", null) ?: "{}") }
-                .getOrDefault(JSONObject())
+            val corrections = MoodAssignments.read(prefs)
             library.forEachClapMoodProfile { track, profile ->
-                profiles[track.id] = radioProfile(profile, corrections.optString(track.id).ifBlank { null })
+                profiles[track.id] = radioProfile(profile, corrections[track.id])
             }
-            for (id in corrections.keys()) if (id !in profiles && id in byId) {
-                profiles[id] = radioProfile(null, corrections.getString(id))
+            for (id in corrections.keys) if (id !in profiles && id in byId) {
+                profiles[id] = radioProfile(null, corrections[id])
             }
         }
         val playlists = if (station.playlistIds.isEmpty()) emptyMap() else

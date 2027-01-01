@@ -116,7 +116,7 @@ class SoundprintRadioEngineTest {
         val profile = ClapMoodProfile("a", 100L, 1L, CLAP_PROFILE_VERSION, 2L,
             mapOf("hype" to .7f, "sleep" to .4f))
         val loud = radioProfile(profile, null)
-        val calm = radioProfile(profile, "sleep")
+        val calm = radioProfile(profile, setOf("sleep"))
         assertEquals(.98f, radioEnergy(loud)!!, .0001f)
         assertEquals(.05f, radioEnergy(calm)!!, .0001f)
         assertNull(radioEnergy(radioProfile(profile.copy(modelVersion = "old"), null)))

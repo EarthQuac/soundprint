@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -79,7 +80,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkInfo
 import androidx.work.workDataOf
-import org.json.JSONObject
 
 /**
  * One sequential scanner shared by Discover and Settings. Each completed track
@@ -817,8 +817,9 @@ class ClapLibraryScanner(
             ScanProfile.clear(app)
             checkpoint.clear()
             failures.clear()
+            MoodAssignments.clear(preferences)
         }
-        preferences.edit().remove(ClapScanPriorities.KEY).remove("mood_corrections").remove("failures").remove("last_scanned_track_id").remove("last_scan_at").remove("unfinished_scan_started_at").apply()
+        preferences.edit().remove(ClapScanPriorities.KEY).remove("failures").remove("last_scanned_track_id").remove("last_scan_at").remove("unfinished_scan_started_at").apply()
         mutableState.value = ClapLibraryScanState()
     }
 
@@ -830,34 +831,24 @@ class ClapLibraryScanner(
         )
     }
 
-    fun moodCorrections(): Map<String,String> = runCatching {
-        val raw = preferences.getString("mood_corrections", null) ?: return emptyMap()
-        val json = JSONObject(raw)
-        val stored = json.keys().asSequence().associateWith { json.getString(it) }
-        // Drop corrections that referenced retired catalogue entries. Only the 17 curated
-        // mood/moment IDs remain valid after the CLAP profile-version migration.
-        val current = stored.filterValues { moodId -> SoundprintMood.entries.any { it.id == moodId } }
-        if (current.size != stored.size) {
-            preferences.edit().putString("mood_corrections", JSONObject(current as Map<*, *>).toString()).apply()
+    fun moodCorrections(): Map<String, Set<String>> = MoodAssignments.read(preferences)
+
+    internal suspend fun replaceMoods(trackId: String, before: Set<String>, after: Set<String>): Boolean {
+        if (!SoundprintProGate.require("Discover music for your mood")) return false
+        val saved = try {
+            withContext(Dispatchers.IO) {
+                MoodAssignments.replace(preferences, trackId, before, after)
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            SoundprintNotificationCenter.error("Couldn’t save moods", "Try again.")
+            return false
         }
-        current
-    }.getOrDefault(emptyMap())
-
-    fun saveMoodCorrection(trackId: String, moodId: String) {
-        require(SoundprintMood.entries.any { it.id == moodId })
-        val updated = moodCorrections().toMutableMap()
-        updated[trackId] = moodId
-        preferences.edit().putString("mood_corrections", JSONObject(updated as Map<*, *>).toString()).apply()
-        mutableState.value = mutableState.value.copy(moodRevision = mutableState.value.moodRevision + 1)
-        refreshSummary()
-    }
-
-    fun removeMoodCorrection(trackId: String) {
-        val updated = moodCorrections().toMutableMap()
-        updated.remove(trackId)
-        preferences.edit().putString("mood_corrections", JSONObject(updated as Map<*, *>).toString()).apply()
-        mutableState.value = mutableState.value.copy(moodRevision = mutableState.value.moodRevision + 1)
-        refreshSummary()
+        // Manual edits change recommendations, never the scan queue or its forecast.
+        mutableState.update { it.copy(moodRevision = it.moodRevision + 1) }
+        if (!saved) SoundprintNotificationCenter.info("Moods have changed", "Reopen the song to see its latest moods.")
+        return saved
     }
 
     override fun close() {
@@ -1015,7 +1006,7 @@ fun ClapDiscoverScreen(
     LaunchedEffect(scanner, autoStarting) {
         if (autoStarting) scanner.startScanAutomatically()
     }
-    var corrections by remember { mutableStateOf(scanner.moodCorrections()) }
+    val corrections = remember(scanner, scan.moodRevision) { scanner.moodCorrections() }
     val discoverPrefs = remember(context) { context.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE) }
     val allChoices = remember { discoverMainMoods + discoverMoments }
     var selectedId by remember {
@@ -1049,8 +1040,14 @@ fun ClapDiscoverScreen(
     var recommendationsLoading by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val results = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    var showSaved by remember(scan.running, resultRequest) { mutableStateOf(resultRequest != 0 && !scan.running) }
-    val displayResults = scan.showDiscover || (profilesLoaded && !scan.running && showSaved && scan.completed > 0)
+    val hasManualMatches = remember(tracks, corrections) {
+        corrections.isNotEmpty() && tracks.any { it.id in corrections }
+    }
+    var showSaved by remember(scan.running, resultRequest, hasManualMatches) {
+        mutableStateOf(hasManualMatches || (resultRequest != 0 && !scan.running))
+    }
+    val displayResults = scan.showDiscover || (showSaved &&
+        (hasManualMatches || (profilesLoaded && !scan.running && scan.completed > 0)))
     var revealResults by remember { mutableStateOf(resultRequest != 0) }
     LaunchedEffect(resultRequest) {
         if (resultRequest != 0) {
@@ -1157,6 +1154,26 @@ fun ClapDiscoverScreen(
         }
     }
 
+    fun saveMoods(track: MusicTrack, before: Set<String>, after: Set<String>) {
+        appScope.launch {
+            if (!scanner.replaceMoods(track.id, before, after)) return@launch
+            if (after.isNotEmpty()) showSaved = true
+            val message = when (after.size) {
+                0 -> "Mood assignments cleared for ${track.title}"
+                1 -> "Mood assigned to ${track.title} · ${MoodAssignments.titles(after)}"
+                else -> "Moods assigned to ${track.title} · ${MoodAssignments.titles(after)}"
+            }
+            SoundprintNotificationCenter.clearMoodFeedback()
+            SoundprintNotificationCenter.successWithAction(message, "Undo") {
+                appScope.launch {
+                    if (scanner.replaceMoods(track.id, after, before)) {
+                        SoundprintNotificationCenter.success("Mood change undone", track.title)
+                    }
+                }
+            }
+        }
+    }
+
     val selectChoice: (String) -> Unit = { id ->
         announceCount = false
         if (selectedId == id || moodTapAction != "play") SoundprintNotificationCenter.clearMoodFeedback()
@@ -1193,9 +1210,13 @@ fun ClapDiscoverScreen(
         ClapScanProgress(
             scanner, scan, discover = true, autoStarting = autoStarting, onAddMusic = onAddMusic
         )
-        if (!scan.showDiscover && scan.completed > 0 && profilesLoaded && !scan.running) {
+        if (!scan.showDiscover && (hasManualMatches || scan.completed > 0) && profilesLoaded && !scan.running) {
             TextButton(onClick = { showSaved = !showSaved }) {
-                Text(if (showSaved) "Hide saved matches" else "View saved matches (${scan.completed})")
+                Text(when {
+                    showSaved -> "Hide saved matches"
+                    hasManualMatches -> "View saved matches"
+                    else -> "View saved matches (${scan.completed})"
+                })
             }
         }
         if (tracks.isNotEmpty()) {
@@ -1396,8 +1417,7 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
                                 }
                                 if (corrections.containsKey(track.id)) {
                                     SoundprintMenuItem("Reset correction", destructive = true) {
-                                        scanner.removeMoodCorrection(track.id)
-                                        corrections = scanner.moodCorrections()
+                                        saveMoods(track, corrections.getValue(track.id), emptySet())
                                         expanded = false
                                     }
                                 }
@@ -1412,11 +1432,15 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
                         val profile = profiles[track.id]
                         Column(Modifier.fillMaxWidth().padding(start = 33.dp, end = 8.dp, bottom = 10.dp)) {
                             Text("SONG INSIGHTS", fontSize = 9.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            val assigned = corrections[track.id]
+                            if (assigned != null) {
+                                Text("Assigned · ${MoodAssignments.titles(assigned)}", Modifier.padding(top = 4.dp),
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                            }
                             if (profile != null) {
-                                Text("Primary mood · ${profile.primaryMood?.title ?: "Unclassified"}", modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+                                val primaryLabel = if (assigned == null) "Primary mood" else "Detected mood"
+                                Text("$primaryLabel · ${profile.primaryMood?.title ?: "Unclassified"}", modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
                                 Text("Other vibes · " + profile.scores.entries.sortedByDescending { it.value }.drop(1).take(3).joinToString(" · ") { "${SoundprintMood.entries.firstOrNull { mood -> mood.id == it.key }?.title ?: it.key} ${(((it.value * 2f) - 1f).coerceIn(-1f, 1f) * 100f).toInt()}% similarity" }, modifier = Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                Text("This song has a manually selected mood.", modifier = Modifier.padding(top = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1438,11 +1462,13 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
                 TextButton(enabled = offset > 0, onClick = { failureOffset = offset - SoundprintLimits.BATCH_SIZE }) { Text("Previous failures") }
                 TextButton(enabled = offset + SoundprintLimits.BATCH_SIZE < scan.failed, onClick = { failureOffset = offset + SoundprintLimits.BATCH_SIZE }) { Text("Next failures") }
             }
-            Spacer(Modifier.height(22.dp))
-            Text("SONGS WITHOUT A MATCH", fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            page.forEach { (id, message) ->
-                val track = tracks.firstOrNull { it.id == id }
-                if (track != null) {
+            val unmatched = remember(page, corrections, tracks) {
+                unassignedSongIds(page.keys, corrections).mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+            }
+            if (unmatched.isNotEmpty()) {
+                Spacer(Modifier.height(22.dp))
+                Text("SONGS WITHOUT A MATCH", fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                unmatched.forEach { track ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(track.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
@@ -1458,23 +1484,16 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
         }
     }
 
-    if (editingTrack != null) {
-        SoundprintAlertTab(
-            context = SoundprintTabContext.LIBRARY,
-            onDismissRequest = { editingTrack = null },
-            title = { Text("Correct this song's mood") },
-            text = {
-                Column(Modifier.height(360.dp).verticalScroll(rememberScrollState())) {
-                    SoundprintMood.entries.forEach { mood ->
-                        TextButton(onClick = {
-                            editingTrack?.let { scanner.saveMoodCorrection(it.id, mood.id) }
-                            corrections = scanner.moodCorrections()
-                            editingTrack = null
-                        }, modifier = Modifier.fillMaxWidth()) { Text(mood.title, modifier = Modifier.fillMaxWidth()) }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { editingTrack = null }) { Text("Close") } }
+    editingTrack?.let { track ->
+        val before = corrections[track.id].orEmpty()
+        AssignMoodDialog(
+            songTitle = track.title,
+            initial = before,
+            onDismiss = { editingTrack = null },
+            onSave = { selected ->
+                editingTrack = null
+                saveMoods(track, before, selected)
+            }
         )
     }
 
@@ -1597,6 +1616,54 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
     }
 }
 
+
+@Composable
+internal fun AssignMoodDialog(
+    songTitle: String,
+    initial: Set<String>,
+    onDismiss: () -> Unit,
+    onSave: (Set<String>) -> Unit
+) {
+    var selected by remember(songTitle, initial) { mutableStateOf(initial) }
+    SoundprintTab(
+        title = "Assign mood",
+        subtitle = "Choose one or more moods",
+        context = SoundprintTabContext.LIBRARY,
+        onDismissRequest = onDismiss,
+        content = {
+            Text(songTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface)
+            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                for (choices in listOf(discoverMainMoods, discoverMoments)) {
+                    if (choices == discoverMoments) {
+                        Text("Moments", Modifier.padding(top = 8.dp), fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    choices.forEach { choice ->
+                        val checked = choice.id in selected
+                        SoundprintMomentRow(
+                            title = choice.title,
+                            description = "",
+                            icon = discoverChoiceIcon(choice.id),
+                            selected = checked,
+                            multiSelect = true,
+                            onClick = { selected = if (checked) selected - choice.id else selected + choice.id }
+                        )
+                    }
+                }
+            }
+        },
+        actions = listOf(
+            SoundprintTabAction("Cancel", onDismiss),
+            SoundprintTabAction(
+                label = if (selected.isEmpty() && initial.isNotEmpty()) "Clear moods" else "Save",
+                onClick = { onSave(selected) },
+                enabled = selected != initial,
+                style = SoundprintTabActionStyle.PRIMARY
+            )
+        )
+    )
+}
 
 @Composable
 private fun DiscoverHeader(onRadio: () -> Unit, onBlend: (() -> Unit)? = null) {

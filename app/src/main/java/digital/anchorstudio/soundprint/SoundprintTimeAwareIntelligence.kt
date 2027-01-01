@@ -592,9 +592,9 @@ class SoundprintIntelligenceWorker(
     private fun moodIdForTrack(
         trackId: String,
         profiles: Map<String, ClapMoodProfile>,
-        corrections: Map<String, String>
+        corrections: Map<String, Set<String>>
     ): String? {
-        corrections[trackId]?.let { id -> SoundprintMood.entries.firstOrNull { it.id == id }?.let { return it.id } }
+        corrections[trackId]?.firstOrNull()?.let { return it }
         val profile = profiles[trackId] ?: return null
         return SoundprintMood.entries
             .mapNotNull { candidate -> profile.similarity(candidate)?.let { candidate to it } }
@@ -612,7 +612,9 @@ class SoundprintIntelligenceWorker(
         now: Long
     ): Boolean {
         val since = ownerId?.let { SoundprintDataPrivacy.boundary(applicationContext, it, "routines") } ?: 0L
-        val corrections = readMoodCorrections(applicationContext)
+        val corrections = MoodAssignments.read(
+            applicationContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
+        )
         var afterId: String? = null
         var hasCandidates = false
         while (true) {
@@ -740,16 +742,6 @@ class SoundprintIntelligenceWorker(
         }
         return true
     }
-
-    private fun readMoodCorrections(context: Context): Map<String, String> = runCatching {
-        val raw = context.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
-            .getString("mood_corrections", null) ?: return emptyMap()
-        val json = JSONObject(raw)
-        json.keys().asSequence().mapNotNull { key ->
-            val moodId = json.optString(key)
-            if (SoundprintMood.entries.any { it.id == moodId }) key to moodId else null
-        }.toMap()
-    }.getOrDefault(emptyMap())
 
     private fun isAppForeground(context: Context): Boolean {
         val state = ActivityManager.RunningAppProcessInfo()

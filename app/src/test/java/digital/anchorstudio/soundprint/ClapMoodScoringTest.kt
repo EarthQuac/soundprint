@@ -83,15 +83,15 @@ class ClapMoodScoringTest {
         val profile = ClapMoodProfile("track", 1L, 2L, CLAP_PROFILE_VERSION, 3L,
             mapOf("focus" to 0.80f, "sleep" to 0.90f))
         assertEquals(null, clapMoodMatchScore(profile, null, "instrumental"))
-        assertEquals(null, clapMoodMatchScore(profile, "focus", "instrumental"))
-        assertEquals(null, clapMoodMatchScore(null, "studying", "instrumental"))
+        assertEquals(null, clapMoodMatchScore(profile, setOf("focus"), "instrumental"))
+        assertEquals(null, clapMoodMatchScore(null, setOf("studying"), "instrumental"))
     }
 
     @Test fun manualCorrectionsOverrideExactAndLegacyMoodMatching() {
         val profile = ClapMoodProfile("track", 1L, 2L, CLAP_PROFILE_VERSION, 3L,
             mapOf("work_out" to 0.95f))
-        assertEquals(1f, clapMoodMatchScore(profile, "focus", "focus")!!)
-        assertEquals(null, clapMoodMatchScore(profile, "focus", "workout"))
-        assertEquals(1f, clapMoodMatchScore(profile, "work_out", "work_out")!!)
+        assertEquals(1f, clapMoodMatchScore(profile, setOf("focus"), "focus")!!)
+        assertEquals(null, clapMoodMatchScore(profile, setOf("focus"), "workout"))
+        assertEquals(1f, clapMoodMatchScore(profile, setOf("work_out"), "work_out")!!)
     }
 }

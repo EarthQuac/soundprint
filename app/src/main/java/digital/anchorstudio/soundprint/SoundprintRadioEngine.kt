@@ -41,7 +41,7 @@ private const val RADIO_DAY_MS = 86_400_000L
 private const val RADIO_BATCH = 30
 
 /** Compact, in-memory Discover scores only. No stored audio embeddings or new analysis. */
-internal fun radioProfile(profile: ClapMoodProfile?, correction: String?): FloatArray {
+internal fun radioProfile(profile: ClapMoodProfile?, correction: Set<String>?): FloatArray {
     val current = profile?.takeIf { it.modelVersion == CLAP_PROFILE_VERSION }
     return FloatArray(SoundprintMood.entries.size) { index ->
         clapMoodMatchScore(current, correction, SoundprintMood.entries[index].id)

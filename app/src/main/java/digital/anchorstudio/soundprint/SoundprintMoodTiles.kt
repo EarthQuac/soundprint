@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -121,7 +122,8 @@ internal fun SoundprintMomentRow(
     icon: Int,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    multiSelect: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
     val container by animateColorAsState(if (selected) scheme.primaryContainer.copy(alpha = 0.78f) else scheme.surface, tween(180), label = "moment-row-container")
@@ -131,7 +133,10 @@ internal fun SoundprintMomentRow(
     Row(
         modifier.fillMaxWidth().clip(shape).background(container)
             .border(if (selected) 1.5.dp else 1.dp, outline, shape)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .then(
+                if (multiSelect) Modifier.toggleable(selected, role = Role.Checkbox) { onClick() }
+                else Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            )
             .padding(horizontal = 11.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -141,8 +146,8 @@ internal fun SoundprintMomentRow(
             SoundprintIcon(icon, null, Modifier.size(17.dp), tint = if (selected) scheme.primary else scheme.onSurfaceVariant)
         }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = content, maxLines = 1)
-            Text(
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = content, maxLines = if (multiSelect) Int.MAX_VALUE else 1)
+            if (description.isNotBlank()) Text(
                 description,
                 Modifier.padding(top = 2.dp),
                 fontSize = 10.sp,

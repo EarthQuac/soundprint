@@ -88,15 +88,15 @@ internal fun legacyMoodLabelsForClapVibe(vibeId: String): Set<String> =
  */
 internal fun clapMoodMatchScore(
     profile: ClapMoodProfile?,
-    correction: String?,
+    correction: Set<String>?,
     selectedMoodId: String
 ): Float? {
     if (selectedMoodId == "instrumental") return clapInstrumentalScore(profile)
-    if (correction != null) {
+    if (!correction.isNullOrEmpty()) {
         return when {
-            correction == selectedMoodId -> 1f
+            selectedMoodId in correction -> 1f
             SoundprintMood.entries.none { it.id == selectedMoodId } &&
-                legacyMoodLabelsForClapVibe(correction).contains(selectedMoodId) -> 1f
+                correction.any { selectedMoodId in legacyMoodLabelsForClapVibe(it) } -> 1f
             else -> null
         }
     }
@@ -867,16 +867,12 @@ class MusicLibraryManager(context:Context) {
     fun dismissRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.dismissRediscovery(id,now)
     fun startRediscovery(id:String,now:Long=System.currentTimeMillis()) = state.startRediscovery(id,now)
     fun rediscoveryMoodLabels(tracks:List<MusicTrack>):List<String> {
-        val corrections = runCatching {
-            val raw = clapPreferences.getString("mood_corrections",null) ?: return@runCatching emptyMap()
-            val json = JSONObject(raw)
-            json.keys().asSequence().associateWith { json.getString(it) }
-        }.getOrDefault(emptyMap())
+        val corrections = MoodAssignments.read(clapPreferences)
         return tracks.asSequence().chunked(SoundprintLimits.BATCH_SIZE).flatMap { batch ->
             val profiles = clapMoodProfiles(batch)
-            batch.mapNotNull { track ->
-                val moodId = corrections[track.id] ?: profiles[track.id]?.primaryMood?.id
-                SoundprintMood.entries.firstOrNull { it.id == moodId }?.title
+            batch.flatMap { track ->
+                val ids = corrections[track.id] ?: setOfNotNull(profiles[track.id]?.primaryMood?.id)
+                ids.mapNotNull { id -> SoundprintMood.entries.firstOrNull { it.id == id }?.title }
             }
         }.distinct().take(4).toList()
     }
@@ -948,20 +944,15 @@ class MusicLibraryManager(context:Context) {
             AudioRuleProfile(energy = energy, moodLabel = primaryLabel, moodLabels = labels, moodIds = moodIds)
         }.toMutableMap()
 
-        val corrections = runCatching {
-            val raw = clapPreferences.getString("mood_corrections", null) ?: return@runCatching emptyMap()
-            val json = JSONObject(raw)
-            json.keys().asSequence().associateWith { json.getString(it) }
-        }.getOrDefault(emptyMap())
-        corrections.forEach { (trackId, moodId) ->
-            val labels = CLAP_LEGACY_MOOD_LABELS[moodId] ?: setOf(moodId)
-            val energy = CLAP_VIBE_ENERGY[moodId] ?: LEGACY_MOOD_ENERGY[moodId]
+        MoodAssignments.read(clapPreferences).forEach { (trackId, ids) ->
+            val labels = ids.flatMapTo(linkedSetOf()) { CLAP_LEGACY_MOOD_LABELS[it] ?: setOf(it) }
+            val energies = ids.mapNotNull { CLAP_VIBE_ENERGY[it] ?: LEGACY_MOOD_ENERGY[it] }
             result[trackId] = AudioRuleProfile(
-                energy = energy?.times(100.0),
-                moodLabel = labels.firstOrNull() ?: moodId,
+                energy = energies.takeIf { it.isNotEmpty() }?.average()?.times(100.0),
+                moodLabel = labels.firstOrNull() ?: ids.first(),
                 moodLabels = if (result[trackId]?.moodLabels?.contains("instrumental") == true)
                     labels + "instrumental" else labels,
-                moodIds = setOf(moodId)
+                moodIds = ids
             )
         }
         return result
@@ -1198,7 +1189,7 @@ class MusicLibraryManager(context:Context) {
                     repository.eraseLibraryChoices(choices)
                 }
             }
-            if (PrivacyCategory.CORRECTIONS in choices) check(clapPreferences.edit().remove("mood_corrections").commit())
+            if (PrivacyCategory.CORRECTIONS in choices) MoodAssignments.clear(clapPreferences)
             if (PrivacyCategory.ANALYSIS in choices || PrivacyCategory.CORRECTIONS in choices) {
                 clapProfileRevisionState.update { it + 1 }
             }

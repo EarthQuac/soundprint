@@ -100,9 +100,9 @@ class ClapFullSongTest {
         val profile = ClapMoodProfile("song", 1, 2, CLAP_PROFILE_VERSION, 3,
             mapOf("party" to .84f), ClapTrackEvidence(-.03f, -.01f, .98f, true))
         assertTrue(clapSoundsInstrumental(profile))
-        assertNotNull(clapMoodMatchScore(profile, "sad_melancholy", "instrumental"))
-        assertNull(clapMoodMatchScore(profile, "sad_melancholy", "party"))
-        assertEquals(1f, clapMoodMatchScore(profile, "sad_melancholy", "sad_melancholy")!!)
+        assertNotNull(clapMoodMatchScore(profile, setOf("sad_melancholy"), "instrumental"))
+        assertNull(clapMoodMatchScore(profile, setOf("sad_melancholy"), "party"))
+        assertEquals(1f, clapMoodMatchScore(profile, setOf("sad_melancholy"), "sad_melancholy")!!)
         assertFalse(clapSoundsInstrumental(profile.copy(evidence = ClapTrackEvidence(0f, 0f, 1f, true))))
         assertFalse(clapSoundsInstrumental(profile.copy(evidence = ClapTrackEvidence(-.03f, .05f, .95f, true))))
         assertFalse(clapSoundsInstrumental(profile.copy(modelVersion = "old")))

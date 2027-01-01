@@ -10,7 +10,7 @@ internal data class DiscoverMood(
     val vibeIds: List<String>,
     val description: String = ""
 ) {
-    fun score(profile: ClapMoodProfile?, correction: String?): Float? =
+    fun score(profile: ClapMoodProfile?, correction: Set<String>?): Float? =
         vibeIds.mapNotNull { clapMoodMatchScore(profile, correction, it) }.maxOrNull()
 }
 
@@ -46,3 +46,7 @@ internal fun clapInstrumentalScore(profile: ClapMoodProfile?): Float? =
 
 internal fun clapSoundsInstrumental(profile: ClapMoodProfile?): Boolean =
     clapInstrumentalScore(profile) != null
+
+// A failed audio scan remains retryable even when the user has already classified the song.
+internal fun unassignedSongIds(failed: Set<String>, corrections: Map<String, Set<String>>) =
+    failed.filterNot { it in corrections }
