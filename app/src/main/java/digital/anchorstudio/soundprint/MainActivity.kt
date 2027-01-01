@@ -2736,13 +2736,15 @@ private fun HomeScreen(
             refreshHomeContent()
         }
     ) {
+    val window = androidx.compose.ui.platform.LocalConfiguration.current
+    val compactHome = window.screenWidthDp < 380 * window.fontScale || window.screenHeightDp < 680 * window.fontScale
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.soundprint_icon), "Soundprint", Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)))
                 Spacer(Modifier.width(10.dp))
                 Column {
@@ -2847,9 +2849,17 @@ private fun HomeScreen(
                     }
                 }
             } else {
+                val addMusic: @Composable () -> Unit = {
+                    AddMusicMenuButton(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(bottom = 4.dp),
+                        secondary = true,
+                        onClick = onAddMusic
+                    )
+                }
+                if (compactHome) item { addMusic() }
                 item {
                     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SoundprintControlGroup(149.dp, 2, gap = 10.dp) {
+                        SoundprintControlGroup(128.dp, 2, gap = 10.dp) {
                             shortcutTiles.forEach { tile ->
                                 Row(
                                     Modifier.weight(1f).heightIn(min = 56.dp)
@@ -2858,24 +2868,18 @@ private fun HomeScreen(
                                         .clickable {
                                             if (tile.third >= 0) onOpenTab(tile.third) else selectedShortcut = tile.first
                                         }
-                                        .padding(horizontal = 16.dp),
+                                        .padding(horizontal = if (compactHome) 8.dp else 16.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     SoundprintIcon(tile.second, null, Modifier.size(if (tile.first == "Songs") 22.dp else 18.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(12.dp))
+                                    Spacer(Modifier.width(if (compactHome) 7.dp else 12.dp))
                                     Text(tile.first, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                                 }
                             }
                         }
                     }
                 }
-                item {
-                    AddMusicMenuButton(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(bottom = 4.dp),
-                        secondary = true,
-                        onClick = onAddMusic
-                    )
-                }
+                if (!compactHome) item { addMusic() }
                 if (recentlyPlayedTracks.isNotEmpty()) item {
                     Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         HomeSectionHeader("Recently played")

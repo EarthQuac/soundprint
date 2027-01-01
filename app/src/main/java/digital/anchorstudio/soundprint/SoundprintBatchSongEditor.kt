@@ -287,7 +287,7 @@ internal fun SoundprintSongsLibraryScreen(
                         modifier = Modifier.fillMaxWidth(),
                         compact = true
                     )
-                    SoundprintControlGroup(143.dp, 2, gap = 8.dp) {
+                    SoundprintControlGroup(134.dp, 2, gap = 8.dp) {
                         Box(Modifier.weight(1f)) {
                             OutlinedButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(24.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
                                 SoundprintIcon(SoundprintIcons.ArrowDownUp, null, Modifier.size(16.dp))

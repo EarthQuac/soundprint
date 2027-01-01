@@ -286,7 +286,7 @@ internal fun TwinSenseDropdown(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SoundprintControlGroup(147.dp, 2, gap = 8.dp) {
+        SoundprintControlGroup(134.dp, 2, gap = 8.dp) {
             Surface(
                 modifier = Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape)
                     .clickable { manuallyOpened = true }
@@ -295,7 +295,7 @@ internal fun TwinSenseDropdown(
                 color = if (expanded) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
             ) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
                     if (completedScanId != null) SoundprintScanMark(completed = true)
                     else TwinSenseMark(Modifier.size(19.dp))
@@ -314,7 +314,7 @@ internal fun TwinSenseDropdown(
                 color = MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
             ) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
                     SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(17.dp),
                         tint = MaterialTheme.colorScheme.onSurface)
