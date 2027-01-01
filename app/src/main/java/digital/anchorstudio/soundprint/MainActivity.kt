@@ -508,7 +508,12 @@ class MainActivity : ComponentActivity() {
                 customArtworkOfferOpen = false
             }
             var queuingImports by remember { mutableIntStateOf(0) }
-            val importingMusic = queuingImports > 0 || importUiProgress?.finished == false ||
+            // Wait for a fresh WorkManager snapshot after enqueue and on Activity recreation.
+            // The worker may already be writing songs before its first progress event arrives.
+            var queueVersion by remember { mutableIntStateOf(0) }
+            var observedQueueVersion by remember { mutableIntStateOf(-1) }
+            val preparingImport = queuingImports > 0 || (queueVersion > 0 && queueVersion != observedQueueVersion)
+            val importingMusic = observedQueueVersion < 0 || preparingImport || importUiProgress?.finished == false ||
                 watchedProgress != null || recoveryProgress != null
             LaunchedEffect(homeProAccount, libraryTrackCount, importingMusic, artworkImportRevision) {
                 val userId = homeProAccount ?: return@LaunchedEffect
@@ -553,7 +558,10 @@ class MainActivity : ComponentActivity() {
                 scope.launch {
                     try {
                         runCatchingSuspend { withContext(Dispatchers.IO) { enqueue() } }
-                            .onSuccess { libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app." }
+                            .onSuccess {
+                                queueVersion++
+                                libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app."
+                            }
                             .onFailure { libraryStatus = "$label could not be queued. Check the selected file permissions and try again." }
                     } finally {
                         queuingImports--
@@ -767,10 +775,12 @@ class MainActivity : ComponentActivity() {
             val backupOpener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) pendingBackupRestoreUri = uri
             }
-            LaunchedEffect(Unit) {
+            LaunchedEffect(queueVersion) {
+                val version = queueVersion
                 WorkManager.getInstance(applicationContext)
-                    .getWorkInfosForUniqueWorkFlow("soundprint_music_import_queue")
+                    .getWorkInfosForUniqueWorkFlow(SoundprintMusicImportQueue.UNIQUE_WORK)
                     .collect { workInfos ->
+                        observedQueueVersion = version
                         if (workInfos.isNotEmpty()) {
                             val active = workInfos.lastOrNull { it.state == WorkInfo.State.RUNNING }
                                 ?: workInfos.firstOrNull { it.state == WorkInfo.State.ENQUEUED }
@@ -1031,6 +1041,7 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().putBoolean("has_seen_launch_landing", true).apply()
                     },
                     indexedTrackCount = indexedTrackCount,
+                    importingMusic = importingMusic,
                     onRefreshLibraryIndex = { refreshLibraryState() },
                     librarySources = librarySources,
                     libraryStatus = libraryStatus,
@@ -1216,7 +1227,7 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
-                    val visibleImport = importUiProgress ?: if (queuingImports > 0) preparingImportProgress() else null
+                    val visibleImport = importUiProgress ?: if (preparingImport) preparingImportProgress() else null
                     visibleImport?.takeUnless { it.finished && artworkProgress != null }?.let { progress ->
                         SoundprintImportProgressBanner(
                             progress = progress,
@@ -1404,6 +1415,7 @@ private fun SoundprintApp(
     updatePromptAllowed: Boolean,
     onEnterLibrary: () -> Unit,
     indexedTrackCount: Int?,
+    importingMusic: Boolean,
     onRefreshLibraryIndex: suspend () -> Unit,
     librarySources: List<MusicLibrarySource>,
     libraryStatus: String,
@@ -1441,7 +1453,8 @@ private fun SoundprintApp(
     // from / shrinks back to this point. A plain array, so updating it never recomposes anything.
     var miniPlayerInset by remember { mutableStateOf(0.dp) }
     val miniAnchor = remember { floatArrayOf(0.9f, 0.92f) }
-    val clapScanner = remember { ClapLibraryScanner(appContext, libraryManager) }
+    val clapScanner = remember { ClapLibraryScanner(appContext, libraryManager, initiallyImporting = importingMusic) }
+    androidx.compose.runtime.SideEffect { clapScanner.setImporting(importingMusic) }
     // Root composition scope: survives switching between tabs, Settings and Discover.
     // Long-running app-wide actions must use this, never a page-local rememberCoroutineScope.
     val appScope = rememberCoroutineScope()
@@ -1449,8 +1462,8 @@ private fun SoundprintApp(
     DisposableEffect(clapScanner) {
         onDispose { clapScanner.close() }
     }
-    LaunchedEffect(enteredLibrary, libraryTrackCount, SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
-        if (enteredLibrary && libraryTrackCount > 0 &&
+    LaunchedEffect(enteredLibrary, libraryTrackCount, importingMusic, SoundprintProGate.isResolved, SoundprintProGate.hasPro) {
+        if (enteredLibrary && !importingMusic && libraryTrackCount > 0 &&
             SoundprintProGate.isResolved && SoundprintProGate.hasPro &&
             clapScanner.autoScanEnabled()
         ) {
@@ -2238,6 +2251,8 @@ private fun SoundprintApp(
                             )
                             else -> ClapDiscoverScreen(
                                 libraryManager, clapScanner, playbackConnection, appScope,
+                                importingMusic = importingMusic,
+                                onAddMusic = { addMusicDialogOpen = true },
                                 resultRequest = scanResultRequest
                             ) { selectTab(0) }
                         }

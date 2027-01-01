@@ -88,7 +88,8 @@ import org.json.JSONObject
 class ClapLibraryScanner(
     context: Context,
     private val library: MusicLibraryManager,
-    private val notifyOnScanResults: Boolean = true
+    private val notifyOnScanResults: Boolean = true,
+    initiallyImporting: Boolean = false
 ) : AutoCloseable {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -119,6 +120,21 @@ class ClapLibraryScanner(
     }
 
     private var summaryJob: Job? = null
+    private var importingMusic = initiallyImporting
+    private var summaryRequested = false
+
+    @Synchronized
+    internal fun setImporting(active: Boolean) {
+        if (importingMusic == active) return
+        importingMusic = active
+        if (active) {
+            summaryRequested = summaryJob?.isActive == true
+            summaryJob?.cancel()
+            if (!state.value.running) mutableState.value = state.value.copy(preview = null)
+        } else if (summaryRequested) {
+            refreshSummary()
+        }
+    }
 
     private data class Plan(var total: Int = 0, var done: Int = 0, var failed: Int = 0,
                             var requested: Int = 0, val work: ScanWorkload = ScanWorkload(ScanMode.MOOD)) {
@@ -174,7 +190,8 @@ class ClapLibraryScanner(
 
     @Synchronized
     fun refreshSummary() {
-        if (mutableState.value.running) return
+        summaryRequested = importingMusic
+        if (importingMusic || mutableState.value.running) return
         summaryJob?.cancel()
         summaryJob = scope.launch {
             val state = mutableState.value
@@ -392,6 +409,10 @@ class ClapLibraryScanner(
         scanDevice: Boolean = false,
         chargingOnly: Boolean = resumeWhenCharging()
     ) {
+        if (importingMusic) {
+            SoundprintNotificationCenter.info("Wait for music import to finish.")
+            return
+        }
         if (state.value.running || !SoundprintProGate.require("Discover music for your mood")) return
         val wasPaused = isPausedByUser()
         ClapMoodScanLifecycle.resume(app)
@@ -401,7 +422,7 @@ class ClapLibraryScanner(
     /** Automatic triggers must never override a user's explicit pause. */
     @Synchronized
     fun startScanAutomatically() {
-        if (!SoundprintListeningPreferences.backgroundActivityEnabled(app) ||
+        if (importingMusic || !autoScanEnabled() || !SoundprintListeningPreferences.backgroundActivityEnabled(app) ||
             isPausedByUser() || state.value.running ||
             state.value.stage == "Error" || !SoundprintProGate.hasVerifiedProAccess()) return
         enqueueScan(retryFailedOnly = false, policy = ExistingWorkPolicy.KEEP)
@@ -887,6 +908,8 @@ fun ClapDiscoverScreen(
     scanner: ClapLibraryScanner,
     playback: SoundprintPlaybackConnection,
     appScope: CoroutineScope,
+    importingMusic: Boolean,
+    onAddMusic: () -> Unit,
     resultRequest: Int = 0,
     onBack: () -> Unit
 ) {
@@ -930,6 +953,14 @@ fun ClapDiscoverScreen(
         }
         return
     }
+    // The app shell owns the live import banner across all tabs. Never read a partial
+    // library for the queue, saved profiles or ETA while that import is in flight.
+    if (importingMusic) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
+            DiscoverHeader(onRadio = { radioOpen = true })
+        }
+        return
+    }
     val scan by scanner.state.collectAsState()
     var tracks by remember { mutableStateOf(emptyList<MusicTrack>()) }
     // SnapshotStateMap.toMap shares immutable storage with the current snapshot.
@@ -967,7 +998,7 @@ fun ClapDiscoverScreen(
         }
     }
     val autoStarting = libraryLoaded && tracks.isNotEmpty() && scan.preview != null && scan.canAutoStart &&
-        backgroundActivityEnabled && !scanner.isPausedByUser()
+        backgroundActivityEnabled && scanner.autoScanEnabled() && !scanner.isPausedByUser()
     LaunchedEffect(scanner, autoStarting) {
         if (autoStarting) scanner.startScanAutomatically()
     }
@@ -1141,10 +1172,13 @@ fun ClapDiscoverScreen(
                 if (SoundprintProGate.require("Vibe Blender")) vibeBlenderExpanded = true
             }) else null
         )
+        if (!scan.running && (!libraryLoaded || (scan.stage != "Error" &&
+                (scan.total != tracks.size || (tracks.isNotEmpty() && scan.preview == null))))) {
+            SoundprintLinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 10.dp))
+            return@Column
+        }
         ClapScanProgress(
-            scanner, scan, discover = true,
-            autoStarting = autoStarting || (!scan.running && scan.stage.isEmpty() &&
-                (!libraryLoaded || (tracks.isNotEmpty() && scan.total == 0)))
+            scanner, scan, discover = true, autoStarting = autoStarting, onAddMusic = onAddMusic
         )
         if (!scan.showDiscover && scan.completed > 0 && profilesLoaded && !scan.running) {
             TextButton(onClick = { showSaved = !showSaved }) {

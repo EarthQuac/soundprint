@@ -20,6 +20,46 @@ class ImportProgressBannerTest {
         SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info)
     )
 
+    @Test fun emptyDiscoverUsesAddMusicBeforeOfferingAnEstimateOrScan() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val scanner = ClapLibraryScanner(app, MusicLibraryManager.getInstance(app), notifyOnScanResults = false)
+        val state = mutableStateOf(ClapLibraryScanState())
+        var opened = false
+        try {
+            compose.setContent {
+                ClapScanProgress(scanner, state.value, discover = true, onAddMusic = { opened = true })
+            }
+            compose.onNodeWithText("Scan device").assertDoesNotExist()
+            compose.onNodeWithText("When charging").assertDoesNotExist()
+            compose.onNodeWithText("ETA:", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("Add music").performClick()
+            compose.runOnIdle {
+                check(opened && !scanner.state.value.running)
+                state.value = ClapLibraryScanState(total = 12, pending = 12,
+                    preview = ScanPreview(12, ScanEstimate(60_000, 0.1), ScanCondition.NORMAL))
+            }
+            compose.onNodeWithText("ETA:", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("Start Scan").assertIsDisplayed()
+        } finally {
+            scanner.close()
+        }
+    }
+
+    @Test fun folderDiscoveryThenImportUsesTheSameProgressBar() {
+        val progress = mutableStateOf(preparingImportProgress().copy(stage = "Scanning folders",
+            workId = java.util.UUID.randomUUID()))
+        compose.setContent { SoundprintImportProgressBanner(progress.value) }
+        compose.onNodeWithText("Finding your music").assertIsDisplayed()
+        progressBar(ProgressBarRangeInfo.Indeterminate).assertIsDisplayed()
+        compose.runOnIdle {
+            progress.value = progress.value.copy(stage = "Importing tracks", visited = 3, total = 12)
+        }
+        compose.onNodeWithText("25% · 3 of 12 songs").assertIsDisplayed()
+        progressBar(ProgressBarRangeInfo(0.25f, 0f..1f)).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Pause import").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cancel import").assertIsDisplayed()
+    }
+
     @Test fun deviceImportShowsRealFileProgressThenChecksSavedLocations() {
         val progress = mutableStateOf(preparingImportProgress())
         compose.setContent { SoundprintImportProgressBanner(progress.value) }

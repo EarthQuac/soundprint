@@ -33,7 +33,8 @@ internal fun ClapScanProgress(
     scanner: ClapLibraryScanner,
     state: ClapLibraryScanState,
     discover: Boolean = false,
-    autoStarting: Boolean = false
+    autoStarting: Boolean = false,
+    onAddMusic: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -47,15 +48,18 @@ internal fun ClapScanProgress(
         if (granted) scanner.startScan(scanDevice = true, chargingOnly = whenCharging)
         else SoundprintNotificationCenter.warning("Music access needed", "Allow music access or add files from your library.")
     }
-    val needsDevice = (state.total == 0 && state.stage != "Error") ||
-        (state.scanDevice && (state.canResume || state.stage == "Error"))
+    val addMusic = onAddMusic != null && state.total == 0 && !state.running
+    val needsDevice = onAddMusic == null && ((state.total == 0 && state.stage != "Error") ||
+        (state.scanDevice && (state.canResume || state.stage == "Error")))
     fun start(charging: Boolean) {
         whenCharging = charging
         when {
+            addMusic -> onAddMusic?.invoke()
             needsDevice && ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED ->
                 launcher.launch(permission)
             needsDevice -> scanner.startScan(scanDevice = true, chargingOnly = charging)
             state.ready || (state.stage == "Paused" && !state.canResume) -> scanner.startScan(chargingOnly = charging)
+            onAddMusic != null -> scanner.startScan(retryFailedOnly = state.retryOnContinue, chargingOnly = charging)
             else -> scanner.continueScan(charging)
         }
     }
@@ -129,16 +133,17 @@ internal fun ClapScanProgress(
             error || state.canResume -> state.message
             state.running && state.timing.condition.waiting -> ""
             state.running -> state.message
+            addMusic -> "Add music to your library to discover songs by mood."
             state.total == 0 -> "Scan this device or add songs to your library."
             else -> "${state.pending} waiting · ${state.failed} failed"
         }
         if (detail.isNotBlank()) Text(detail, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = if (error) colors.error else colors.onSurfaceVariant)
         val preview = state.preview
-        val offer = !state.running && !autoStarting && !state.ready && !dismissed && (preview?.count ?: 0) > 0
+        val offer = !addMusic && !state.running && !autoStarting && !state.ready && !dismissed && (preview?.count ?: 0) > 0
         if (offer) {
             ScanForecast(preview, whenCharging, { whenCharging = it }, ::start) { dismissed = true }
-        } else if (!state.running && !autoStarting && !dismissed) {
+        } else if (!addMusic && !state.running && !autoStarting && !dismissed) {
             ScanChargingCheckbox(whenCharging) { whenCharging = it }
         }
         if (state.running) {
@@ -156,6 +161,7 @@ internal fun ClapScanProgress(
                     Text(when {
                         state.waitingForCharge -> "Cancel"
                         state.running -> "Pause"
+                        addMusic -> "Add music"
                         state.canResume -> "Resume"
                         needsDevice -> "Scan device"
                         state.ready -> "Rescan"
