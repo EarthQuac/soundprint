@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -71,6 +73,8 @@ internal fun SoundprintButton(
             }
             Text(
                 text = action.label,
+                // Center the icon and label as a unit. Keep the paragraph inside its own bounds.
+                modifier = Modifier.width(IntrinsicSize.Max),
                 color = foreground.copy(alpha = if (enabled) 1f else 0.55f),
                 fontSize = if (tonal) 14.sp else 12.sp,
                 lineHeight = if (tonal) 19.sp else 15.sp,
