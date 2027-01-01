@@ -2,6 +2,7 @@ package digital.anchorstudio.soundprint
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -29,12 +30,18 @@ class MoodSheetTest {
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNodeWithText("Peaceful").assertIsOn()
         val sad = compose.onNodeWithText("Sad")
-        sad.performScrollTo().assertIsOff().performClick().assertIsOn()
+        // Exercise the checkbox action independently of touch coordinates in the scrollable dialog.
+        // The touch test below covers row hit targets and the Save button.
+        sad.performScrollTo().assertIsOff()
+        sad.performSemanticsAction(SemanticsActions.OnClick)
+        sad.assertIsOn()
         compose.onNodeWithText("Peaceful").assertIsOn()
         compose.runOnIdle { assertEquals(0, saves.size) }
-        sad.performClick().assertIsOff()
+        sad.performSemanticsAction(SemanticsActions.OnClick)
+        sad.assertIsOff()
         compose.onNodeWithText("Save").assertIsNotEnabled()
-        sad.performClick().assertIsOn()
+        sad.performSemanticsAction(SemanticsActions.OnClick)
+        sad.assertIsOn()
         compose.onNodeWithText("Peaceful").assertIsOn()
         val save = compose.onNodeWithText("Save").assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { assertEquals(0, saves.size) }
@@ -46,8 +53,14 @@ class MoodSheetTest {
     @Config(sdk = [35], qualifiers = "w360dp-h800dp")
     fun tappingSaveAssignsSadToAnUnmatchedSong() {
         val saves = mutableListOf<Set<String>>()
+        val open = mutableStateOf(true)
         compose.setContent {
-            AssignMoodDialog("Unmatched song", emptySet(), onDismiss = {}, onSave = { saves.add(it) })
+            if (open.value) {
+                AssignMoodDialog("Unmatched song", saves.lastOrNull().orEmpty(), onDismiss = {}, onSave = {
+                    saves.add(it)
+                    open.value = false
+                })
+            }
         }
         compose.mainClock.advanceTimeBy(500)
         val sad = compose.onNodeWithText("Sad").performScrollTo().assertIsOff()
@@ -55,7 +68,27 @@ class MoodSheetTest {
         sad.assertIsOn()
         compose.mainClock.advanceTimeBy(250)
         compose.onNodeWithText("Save").assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
-        compose.runOnIdle { assertEquals(listOf(setOf("sad_melancholy")), saves) }
+        compose.runOnIdle {
+            assertEquals(listOf(setOf("sad_melancholy")), saves)
+            open.value = true
+        }
+        compose.mainClock.advanceTimeBy(500)
+        sad.performScrollTo().assertIsOn()
+        val peaceful = compose.onNodeWithText("Peaceful").performScrollTo().assertIsOff()
+        peaceful.performTouchInput { click() }
+        peaceful.assertIsOn()
+        sad.assertIsOn()
+        compose.runOnIdle { assertEquals(1, saves.size) }
+        compose.mainClock.advanceTimeBy(250)
+        compose.onNodeWithText("Save").assertIsEnabled().performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(listOf(setOf("sad_melancholy"), setOf("sad_melancholy", "peaceful")), saves)
+            open.value = true
+        }
+        compose.mainClock.advanceTimeBy(500)
+        sad.assertIsOn()
+        peaceful.assertIsOn()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
     }
 
     @Test fun onlyDeliberateOutsideTapOrDownwardSwipeDismisses() {
