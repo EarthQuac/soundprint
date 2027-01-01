@@ -613,6 +613,53 @@ internal fun SoundprintAccountScreen(
         }
     }
 
+    var passkeysAvailable by remember { mutableStateOf(false) }
+    LaunchedEffect(hasValidatedNetwork) {
+        passkeysAvailable = false
+        if (hasValidatedNetwork && android.os.Build.VERSION.SDK_INT >= 28) {
+            try {
+                passkeysAvailable = SoundprintSupabase.passkeysEnabled()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Optional capability. Keep Google and email available.
+            }
+        }
+    }
+
+    fun usePasskey(register: Boolean) {
+        val owner = userId
+        if (register != (owner != null) || !passkeysAvailable) return
+        perform(sdkRequest = false) {
+            messageError = false
+            try {
+                val activity = checkNotNull(context.findActivity())
+                if (register) {
+                    SoundprintPasskeys.register(activity, checkNotNull(owner))
+                    message = "Passkey saved. You can use it next time you sign in."
+                } else {
+                    SoundprintPasskeys.signIn(activity)
+                    refreshAccount()
+                    rememberAuthMethod("passkey")
+                    message = "You're signed in with a passkey."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: androidx.credentials.exceptions.GetCredentialCancellationException) {
+                message = null
+            } catch (_: androidx.credentials.exceptions.CreateCredentialCancellationException) {
+                message = null
+            } catch (_: NoCredentialException) {
+                messageError = true
+                message = "No SoundPrint passkey found. Sign in with Google or email, then add one in Account."
+            } catch (_: Exception) {
+                messageError = true
+                message = if (register) "Couldn't add a passkey. Check your connection and screen lock, then try again."
+                    else "Couldn't sign in with a passkey. Try again or use Google or email."
+            }
+        }
+    }
+
     fun signInWithGoogle() {
         if (busy) return
         busy = true
@@ -807,6 +854,22 @@ internal fun SoundprintAccountScreen(
                     Text("Your music files and playback library stay on this device unless you choose to sync supported data.", fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (deletionStep == "idle") {
+                    if (passkeysAvailable) {
+                        AccountPanel {
+                            Text("Passkeys", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Sign in with your fingerprint, face or device PIN. You can still use Google or email.",
+                                fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            SoundprintButton(
+                                action = SoundprintTabAction(
+                                    label = "Add a passkey",
+                                    onClick = { usePasskey(true) },
+                                    enabled = !busy
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                                tonal = true
+                            )
+                        }
+                    }
                     AccountPanel {
                         Text("SENSITIVE", fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                         SoundprintButton(
@@ -1032,6 +1095,20 @@ internal fun SoundprintAccountScreen(
                     icon = if (mode == "forgot") SoundprintIcons.Mail else SoundprintIcons.UserRound
                 )
                 if (mode != "forgot") {
+                    if (passkeysAvailable && mode == "sign-in") {
+                        Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            SoundprintButton(
+                                action = SoundprintTabAction(
+                                    label = "Continue with a passkey",
+                                    onClick = { usePasskey(false) },
+                                    enabled = !busy
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                                tonal = true
+                            )
+                            if (lastUsedMethod == "passkey") LastUsedBadge(Modifier.align(Alignment.TopEnd))
+                        }
+                    }
                     val googleLastUsed = lastUsedMethod == "google"
                     Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         OutlinedButton(

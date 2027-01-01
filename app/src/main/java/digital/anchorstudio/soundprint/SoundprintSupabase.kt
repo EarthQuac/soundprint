@@ -11,6 +11,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
@@ -94,6 +95,38 @@ internal object SoundprintSupabase {
             }
         }
     }
+
+    suspend fun passkeysEnabled(): Boolean = SoundprintLimits.withNetwork {
+        edgeClient.prepareGet("$SUPABASE_URL/auth/v1/settings") {
+            header("apikey", PUBLISHABLE_KEY)
+        }.execute { response ->
+            response.status.value == 200 &&
+                org.json.JSONObject(readEdgeBody(response.bodyAsChannel())).optBoolean("passkeys_enabled")
+        }
+    }
+
+    suspend fun passkeyRequest(owner: String?, verification: String? = null): org.json.JSONObject =
+        SoundprintLimits.withNetwork {
+            val session = client.auth.currentSessionOrNull()
+            val token = if (owner != null) {
+                checkNotNull(session?.takeIf { it.user?.id == owner }?.accessToken)
+            } else {
+                check(session == null)
+                null
+            }
+            val flow = if (owner == null) "authentication" else "registration"
+            val step = if (verification == null) "options" else "verify"
+            edgeClient.preparePost("$SUPABASE_URL/auth/v1/passkeys/$flow/$step") {
+                if (token != null) header("Authorization", "Bearer $token")
+                header("apikey", PUBLISHABLE_KEY)
+                header("Content-Type", "application/json")
+                header("Cache-Control", "no-store")
+                setBody((verification ?: "{}").toByteArray(Charsets.UTF_8))
+            }.execute { response ->
+                check(response.status.value in 200..299)
+                org.json.JSONObject(readEdgeBody(response.bodyAsChannel()))
+            }
+        }
 
     // These three endpoints return a handful of scalar fields, never media or collections.
     // Stream even error bodies, avoid forwarding bearer credentials, and never replay POSTs.

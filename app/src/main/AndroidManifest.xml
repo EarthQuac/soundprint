@@ -22,6 +22,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Soundprint">
+        <meta-data android:name="asset_statements" android:resource="@string/soundprint_asset_statements" />
         <receiver android:name=".ImportActionReceiver" android:exported="false" />
         <receiver android:name=".ClapChargeReceiver" android:exported="false" />
         <receiver
