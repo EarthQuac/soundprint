@@ -1083,6 +1083,24 @@ class TwinSenseScanner(context: Context, private val library: MusicLibraryManage
                             val second = tracks.getValue(pair.second)
                             val a = prepared[first.id]
                             val b = prepared[second.id]
+                            if (a != null && b != null &&
+                                TwinSenseCandidates.possibleExtension(a.source.durationMs, b.source.durationMs) &&
+                                TwinSenseFingerprintComparator.coarseSimilarity(a, b) >= .85) {
+                                val score = runCatchingSuspend {
+                                    val left = more(first, a)
+                                    val right = more(second, b)
+                                    val short = if (left.source.durationMs < right.source.durationMs) left else right
+                                    val long = if (short === left) right else left
+                                    TwinSenseCandidates.extensionScore(short.starts, short.trajectory,
+                                        long.starts, long.trajectory, long.source.durationMs - short.source.durationMs)
+                                }.getOrNull() ?: 0.0
+                                if (score >= .80) {
+                                    record(TwinSenseMatch(first, second, TwinSenseMatchKind.ALTERNATIVE,
+                                        (score * 100).toInt().coerceAtMost(99),
+                                        listOf("Matching audio at multiple points with different track lengths"), true))
+                                    continue
+                                }
+                            }
                             val alignment = if (a != null && b != null) {
                                 val initial = TwinSenseFingerprintComparator.align(a, b)
                                 if (initial != null && initial.similarity in 0.82..0.94) {

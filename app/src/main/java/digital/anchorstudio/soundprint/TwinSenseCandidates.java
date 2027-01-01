@@ -30,11 +30,36 @@ final class TwinSenseCandidates {
             if (parent != null) keys.add("d" + parent);
             if (!title.isEmpty()) keys.add("n" + title);
             if (!file.isEmpty()) keys.add("n" + file);
+            // Only Advanced rows carry a fingerprint duration. Keep the extra
+            // keys separate so a suffix alone never becomes a metadata match.
+            if (duration > 0) {
+                versionKeys(title);
+                versionKeys(file);
+            }
+        }
+
+        private void versionKeys(String name) {
+            if (name.length() >= 5) keys.add("v" + name);
+            int space = name.indexOf(' ');
+            for (int i = 0; i < 3 && space >= 0; i++) {
+                String suffix = name.substring(space + 1);
+                if (suffix.length() < 5 || !suffix.contains(" ")) break;
+                if (suffix.equals("music video") || suffix.equals("official music video")) continue;
+                keys.add("v" + suffix);
+                space = name.indexOf(' ', space + 1);
+            }
         }
 
         private String owner(Row other) {
             for (String key : keys) {
                 if (key.charAt(0) == 'd' && !id.equals(other.parent) && !other.id.equals(parent)) continue;
+                if (key.charAt(0) == 'v') {
+                    if (!possibleExtension(duration, other.duration)) continue;
+                    // A suffix must be the other track's whole normalized name.
+                    String name = key.substring(1);
+                    if (!name.equals(title) && !name.equals(file) &&
+                        !name.equals(other.title) && !name.equals(other.file)) continue;
+                }
                 if (other.keys.contains(key)) return key;
             }
             return null;
@@ -100,6 +125,50 @@ final class TwinSenseCandidates {
     private static boolean compatible(Entry first, Entry second, boolean audio) {
         if (!audio) return first.key.equals(second.key);
         return compatibleDuration(first.row.duration, second.row.duration);
+    }
+
+    static boolean possibleExtension(long a, long b) {
+        long shorter = Math.min(a, b), difference = Math.abs(a - b);
+        return shorter >= 90_000 && difference <= Math.min(120_000L, shorter * 2 / 3)
+            && !compatibleDuration(a, b);
+    }
+
+    // Match at one consistent time shift, in 125 ms steps. Each trajectory
+    // contains independently smoothed 10-second sections of 40 unit vectors.
+    // Require evidence spread over the song, never just one shared hook.
+    static double extensionScore(long[] starts, float[] shortAudio, long[] longer,
+                                 float[] longAudio, long difference) {
+        double best = 0;
+        if (difference <= 0 || difference > 120_000 || starts.length < 3 || longer.length < 3) return best;
+        for (long offset = 0; offset <= difference; offset += 125) {
+            int frames = 0, supported = 0;
+            long first = Long.MAX_VALUE, last = 0;
+            double total = 0;
+            for (int i = 0; i < starts.length; i++) {
+                long target = starts[i] + offset;
+                int j = 0;
+                for (int k = 1; k < longer.length; k++) {
+                    if (Math.abs(target - longer[k]) < Math.abs(target - longer[j])) j = k;
+                }
+                int displacement = (int)Math.round((target - longer[j]) / 250.0);
+                int length = 40 - Math.abs(displacement);
+                if (length < 12) continue;
+                int a = (40 * i + Math.max(0, -displacement)) * 24;
+                int b = (40 * j + Math.max(0, displacement)) * 24;
+                double score = 0;
+                for (int k = 0; k < length * 24; k++) score += shortAudio[a + k] * longAudio[b + k];
+                if (score < length * .74) continue;
+                supported++;
+                first = Math.min(first, starts[i]);
+                last = Math.max(last, starts[i]);
+                frames += length;
+                total += score;
+            }
+            if (supported >= 3 && frames >= 60 && last - first >= 45_000) {
+                best = Math.max(best, total / frames);
+            }
+        }
+        return Math.min(1, best);
     }
 
     static final long MAX_INTRO_MS = 20_000L;

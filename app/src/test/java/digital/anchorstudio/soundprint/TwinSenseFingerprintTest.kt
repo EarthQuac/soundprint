@@ -102,6 +102,31 @@ class TwinSenseFingerprintTest {
         assertTrue((TwinSenseFingerprintComparator.compare(edited, original) ?: 0.0) >= 0.90)
     }
 
+    @Test fun extendedRecordingNeedsSharedTimingAndMultipleDistinctSections() {
+        val starts = longArrayOf(20_000, 65_000, 110_000, 155_000)
+        val shifted = starts.map { it + 35_750 }.toLongArray()
+        fun row(id: String, name: String, duration: Long) =
+            TwinSenseCandidates.Row(id, null, null, null, name, name, duration, null)
+        fun pairs(a: TwinSenseCandidates.Row, b: TwinSenseCandidates.Row): Long {
+            val entries = listOf(a, b).flatMap { r -> r.keys.map { TwinSenseCandidates.Entry(it, r) } }
+                .sortedBy { it.key }
+            return TwinSenseCandidates.walk({ audio, cursor ->
+                if (audio || cursor != null) emptyList() else entries
+            }, true, {}, null)
+        }
+        assertEquals(1L, pairs(row("a", "quiet streets", 195_000), row("b", "artist quiet streets", 292_000)))
+        assertEquals(0L, pairs(row("a", "quiet streets", 0), row("b", "artist quiet streets", 0)))
+        assertEquals(0L, pairs(row("a", "one quiet streets", 195_000), row("b", "two quiet streets", 292_000)))
+        val signal = FloatArray(4 * 40 * 24) { i -> if (i % 24 == (i / 24) % 23) 1f else 0f }
+        fun score(other: FloatArray) =
+            TwinSenseCandidates.extensionScore(starts, signal, shifted, other, 97_000)
+        assertTrue(score(signal.copyOf()) >= .99)
+        assertEquals(0.0, score(FloatArray(signal.size)), 0.0)
+        assertEquals(0.0, score(signal.copyOf().apply { fill(0f, 40 * 24) }), 0.0)
+        assertFalse(TwinSenseCleanupPlanner.eligible(TwinSenseMatch(track("a"), track("b"),
+            TwinSenseMatchKind.ALTERNATIVE, 97, listOf("Matching artist"), true)))
+    }
+
     @Test fun audioIndexIncludesIntroEditsOnlyInAdvancedMode() {
         val bands = doubleArrayOf(1.0, 2.0)
         fun entry(id: String, duration: Long) = TwinSenseCandidates.Entry(duration.toString(),
