@@ -19,9 +19,10 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=30, text=True)
 
 
-def wait_for(label, *, permission=None, forbidden=None, allow_resume=False, by_description=False):
+def wait_for(label, *, permission=None, forbidden=None, allow_resume=False, by_description=False, scroll_home=False):
     deadline = time.monotonic() + 60
     last = []
+    swipes = 0
     while time.monotonic() < deadline:
         result = adb("shell", "uiautomator", "dump", "/sdcard/soundprint-ui.xml")
         if "dumped" not in result:
@@ -46,6 +47,13 @@ def wait_for(label, *, permission=None, forbidden=None, allow_resume=False, by_d
                 matches = node.get("content-desc" if by_description else "text") == label
             if matches:
                 return node
+        # The populated Home list places Add music below the responsive shortcut
+        # grid. Only scroll this list, never a permission prompt or another tab.
+        if scroll_home and not dialog and ("YOUR LIBRARY" in last or swipes > 0) and swipes < 4:
+            width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+            adb("shell", "input", "swipe", str(width // 2), str(height * 2 // 3),
+                str(width // 2), str(height // 3), "450")
+            swipes += 1
     raise AssertionError(f"Waiting for {label!r}, last screen: {last}")
 
 
@@ -81,8 +89,8 @@ def add_fixture(title, frequency, seconds=2):
     raise AssertionError(f"MediaStore did not index {path.name}")
 
 
-def scan():
-    tap("Add music")
+def scan(*, populated=False):
+    tap("Add music", scroll_home=populated)
     tap("Find all music on device")
 
 
@@ -106,7 +114,7 @@ add_fixture("SoundprintSecond", 660, seconds=150)
 # Include exact duplicate audio for a real comparison and enough work to leave the app.
 for index in range(6):
     add_fixture(f"ZZTwin{index}", 440)
-scan()
+scan(populated=True)
 tap("Songs")
 wait_for("SoundprintFirst")
 wait_for("SoundprintSecond")
