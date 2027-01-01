@@ -67,6 +67,11 @@ create function private.check_signup(proof jsonb, address text) returns void
 language plpgsql set search_path='' as $$
 declare gate text:=proof->>'ageGate';
 begin
+  -- Missing fields can arrive as SQL NULL or as the JSON value null.
+  -- JSON key removal is only valid after confirming an object.
+  if jsonb_typeof(proof) is distinct from 'object' then
+    raise insufficient_privilege using message='Policies required';
+  end if;
   if proof-'ageGate' is distinct from jsonb_build_object('terms',true,'privacy',true,'revision',private.policy_revision())
     then raise insufficient_privilege using message='Policies required'; end if;
   if gate='adult' then return; end if;

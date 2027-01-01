@@ -35,7 +35,8 @@ declare
   bad jsonb;
   original timestamptz;
 begin
-  foreach bad in array array[null::jsonb,proof-'privacy',proof-'terms',
+  foreach bad in array array[null::jsonb,'null'::jsonb,'false'::jsonb,'42'::jsonb,
+      '"invalid"'::jsonb,'[]'::jsonb,proof,proof-'privacy',proof-'terms',
       proof||'{"unexpected":true}',proof||'{"privacy":false}',proof||'{"terms":false}',proof||'{"revision":"old"}'] loop
     begin
       insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
@@ -63,7 +64,11 @@ begin
   delete from auth.users where id=who;
   if public.account_consent_current(who) then raise exception 'orphan receipt'; end if;
   if public.google_account_check('abc',null) then raise exception 'unexpected Google approval'; end if;
-  perform public.google_account_check('abc',proof);
+  begin
+    perform public.google_signup_gate('abc','google@example.invalid','null'::jsonb);
+    raise exception 'invalid Google proof accepted';
+  exception when insufficient_privilege then null; end;
+  perform public.google_signup_gate('abc','google@example.invalid',proof||'{"ageGate":"adult"}'::jsonb);
   insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
     values(who,'{"provider":"google"}','{"sub":"abc"}');
   if not public.account_consent_current(who) then raise exception 'missing Google receipt'; end if;
