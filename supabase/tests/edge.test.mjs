@@ -433,7 +433,9 @@ test("both public pages carry the same account, lifetime and closure terms", asy
     assert.match(html, /at least 60 days/);
     assert.match(html, /reasonable notice where practical/);
     assert.match(html, /Your local music stays with you/);
-    assert.match(html, /outside Zimbabwe/);
+    assert.match(html, /Listening history, cloud sync and routine learning are optional and off by default\./);
+    assert.doesNotMatch(html, /earlier versions|in updated versions|consent to overseas processing|separately consent to processing|ask separately for your consent/i);
+    if (route === "privacy") assert.match(html, /Processing outside Zimbabwe/);
     assert.match(html, /Your statutory rights and refunds are unaffected/);
     if (route === "privacy") assert.match(html, /We aim to respond within 30 days/);
     else assert.match(html, /reasonable backups would have prevented the loss/);
