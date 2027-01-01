@@ -3,12 +3,12 @@ begin;
 do $$
 declare
   who uuid := gen_random_uuid();
-  proof jsonb := jsonb_build_object('revision',private.policy_revision(),'adult',true,'agreement',true,'transfer',true);
+  proof jsonb := jsonb_build_object('revision',private.policy_revision(),'agreement',true,'transfer',true);
   bad jsonb;
   original timestamptz;
 begin
-  foreach bad in array array[null::jsonb,proof-'adult',proof-'agreement',proof-'transfer',
-      proof||'{"adult":"true"}',proof||'{"agreement":false}',proof||'{"transfer":false}',proof||'{"revision":"old"}'] loop
+  foreach bad in array array[null::jsonb,proof-'agreement',proof-'transfer',
+      proof||'{"unexpected":true}',proof||'{"agreement":false}',proof||'{"transfer":false}',proof||'{"revision":"old"}'] loop
     begin
       insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
         values(who,'{"provider":"email"}',jsonb_build_object('soundprint_consent',bad));
@@ -18,6 +18,9 @@ begin
   insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
     values(who,'{"provider":"email"}',jsonb_build_object('soundprint_consent',proof));
   if not public.account_consent_current(who) then raise exception 'missing receipt'; end if;
+  if exists (select from private.account_consent where account_id=who and adult_confirmed_at is not null)
+    then raise exception 'unexpected age receipt'; end if;
+  perform private.validate_consent(proof || '{"adult":true}'::jsonb);
   delete from private.account_consent where account_id=who;
   if public.account_consent_current(who) then raise exception 'legacy account bypass'; end if;
   perform public.accept_account_consent(who,proof);
@@ -47,4 +50,4 @@ rollback;
 alter table auth.users alter column raw_app_meta_data set default '{"provider":"email"}';
 alter table auth.users alter column raw_user_meta_data set default
   jsonb_build_object('soundprint_consent', jsonb_build_object('revision',private.policy_revision(),
-    'adult',true,'agreement',true,'transfer',true));
+    'agreement',true,'transfer',true));

@@ -105,9 +105,7 @@ def scan(*, populated=False):
     tap("Find all music on device")
 
 
-# Fresh disposable emulator with the adult test profile.
-wait_for("What is your age range?")
-tap("18+")
+# A fresh install goes straight to onboarding.
 tap("Continue to Soundprint")
 wait_for("Make it yours.", forbidden="Artists")
 capture("empty-home")

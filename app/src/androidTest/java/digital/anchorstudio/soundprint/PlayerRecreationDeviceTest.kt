@@ -20,7 +20,6 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlayerRecreationDeviceTest {
-    @get:org.junit.Rule val age = ScanDeviceTestAge()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 

@@ -371,7 +371,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleAuthCallback(intent: Intent) {
-        if (!OnlineAccess.adult) return
         val code = SoundprintSupabase.pkceCode(intent) ?: return
         // Do not re-submit or keep the one-time code on Activity recreation.
         intent.setData(null)
@@ -406,10 +405,6 @@ class MainActivity : ComponentActivity() {
         window.prepareSoundprintWindow()
         val activityWindow = window
         setContent {
-            if (OnlineAccess.band.isEmpty() || OnlineAccess.band == "Under 13") {
-                MaterialTheme { AgeQuestion(applicationContext) { finish() } }
-                return@setContent
-            }
             LaunchedEffect(Unit) { handleAuthCallback(intent) }
             var showSplash by remember { mutableStateOf(isColdLaunch) }
             Box(Modifier.fillMaxSize().clearOutsideInputFocus()) {
@@ -1492,8 +1487,7 @@ private fun SoundprintApp(
     var founderAvailability by remember { mutableStateOf<FounderAvailability?>(null) }
     var founderClaimPending by remember { mutableStateOf(false) }
     var proMessage by remember { mutableStateOf<String?>(null) }
-    val rawSession = if (OnlineAccess.adult) SoundprintSupabase.client.auth.sessionStatus.collectAsState().value
-        else SessionStatus.Initializing
+    val rawSession = SoundprintSupabase.client.auth.sessionStatus.collectAsState().value
     val pendingOwner = (rawSession as? SessionStatus.Authenticated)?.session?.user?.id
     val approved = rememberAccountApproval(pendingOwner, accountOpen) {
         accountOpen = false
@@ -1509,8 +1503,7 @@ private fun SoundprintApp(
         onChooseFolder = { addMusicDialogOpen = false; onImportMusic() },
         onImportLink = {
             addMusicDialogOpen = false
-            if (OnlineAccess.adult) onImportLink()
-            else SoundprintNotificationCenter.info("Link imports are for ages 18 and over.")
+            onImportLink()
         },
         onRescan = { addMusicDialogOpen = false; onRescan() }
     )
@@ -1667,7 +1660,7 @@ private fun SoundprintApp(
     }
 
     LaunchedEffect(proOpen) {
-        if (proOpen && OnlineAccess.adult) {
+        if (proOpen) {
             proMessage = "Checking spots left..."
             runCatchingSuspend { SoundprintProAccess.refreshFounderAvailability() }
                 .onSuccess { availability ->
@@ -1971,7 +1964,7 @@ private fun SoundprintApp(
                         onReview = { openListeningOptions() }
                     )
                 }
-                if (OnlineAccess.adult) SoundprintAppUpdate(
+                SoundprintAppUpdate(
                     canPrompt = appReady && updatePromptAllowed && activeScreen == "tab-0" &&
                         resultRequest == null && !showListeningOptions && resumePrompt == null &&
                         !addMusicDialogOpen && !miniPlayerExpanded && SoundprintProGate.lockedFeature == null &&
@@ -2134,10 +2127,7 @@ private fun SoundprintApp(
                             onBack = { manageDataOpen = false },
                             onAccount = { manageDataOpen = false; settingsOpen = false; accountReturnToPro = false; accountOpen = true }
                         )
-                        "account" -> if (!OnlineAccess.adult) {
-                            SoundprintTab(title = "Local listening", onDismissRequest = { closeAccount() },
-                                content = { Text("Accounts and online features are for ages 18 and over. Your local music is available without an account.") })
-                        } else if (pendingOwner == null || approved) SoundprintAccountScreen(
+                        "account" -> if (pendingOwner == null || approved) SoundprintAccountScreen(
                             onManageData = { manageDataOpen = true },
                             onBack = { closeAccount() },
                             resetToSignInKey = accountReturnToSignInKey
@@ -4090,9 +4080,7 @@ private fun ListeningPreferenceRows(
         enabled = history.value,
         modifier = anchor("cloud-sync")
     ) { enabled ->
-        if (enabled && !OnlineAccess.adult) {
-            SoundprintNotificationCenter.info("Cloud sync is for ages 18 and over.")
-        } else if (listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()) {
+        if (listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_CLOUD_SYNC_ENABLED, enabled).commit()) {
             cloudSyncEnabled = enabled
             ListeningStatsSync.onCloudSyncPreferenceChanged(settingsContext, enabled)
         }
@@ -4812,12 +4800,8 @@ private fun SettingsScreen(
                         telemetryEnabled,
                         modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("telemetry"))
                     ) { enabled ->
-                        if (enabled && !OnlineAccess.adult) {
-                            SoundprintNotificationCenter.info("Online diagnostics are for ages 18 and over.")
-                        } else {
-                            telemetryEnabled = enabled
-                            SoundprintTelemetry.setEnabled(settingsContext, enabled)
-                        }
+                        telemetryEnabled = enabled
+                        SoundprintTelemetry.setEnabled(settingsContext, enabled)
                     }
                 }
             }

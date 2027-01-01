@@ -404,7 +404,7 @@ test("consent uses verified identities, not supplied account ids", async () => {
   assert.equal((await send(consent, { action: "accept" }, null)).status, 401);
   assert.equal((await send(consent, { action: "google", token: "invalid" }, null)).status, 401);
   assert.deepEqual(calls, []);
-  const proof = { revision: "2027-01-01", adult: true, agreement: true, transfer: true };
+  const proof = { revision: "2027-01-01", agreement: true, transfer: true };
   assert.equal((await send(consent, { action: "google", token: "verified", sub: "other", proof }, null)).status, 200);
   assert.deepEqual(calls.pop(), ["google_account_check", { p_subject: "real-sub", p_proof: proof }]);
   assert.equal((await send(consent, { action: "accept", owner: "other", proof })).status, 200);
@@ -423,11 +423,11 @@ test("Android, public pages and server consent share the release revision", () =
   execFileSync("python3", [check, "2027-01-01"]);
 });
 
-test("both public pages carry the same age, lifetime and closure terms", async () => {
+test("both public pages carry the same account, lifetime and closure terms", async () => {
   for (const route of ["privacy", "terms"]) {
     const html = await (await worker.fetch(new Request("https://soundprint.anchorstuds.com/" + route), {})).text();
-    assert.match(html, /13 to 17 can play local music without an account/);
-    assert.match(html, /18 or older to create or use an account/);
+    assert.doesNotMatch(html, /age range|adult confirmation/i);
+    assert.doesNotMatch(html, /18 or older to create or use an account/);
     assert.doesNotMatch(html, /parental consent|legal guardian/i);
     assert.match(html, /Lifetime means for as long as we offer SoundPrint Pro/);
     assert.match(html, /at least 60 days/);

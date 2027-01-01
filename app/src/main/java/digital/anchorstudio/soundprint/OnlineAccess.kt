@@ -1,7 +1,5 @@
 package digital.anchorstudio.soundprint
 
-import android.app.Application
-import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -16,68 +14,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONObject
 
-class SoundprintApplication : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        OnlineAccess.restore(this)
-    }
-}
-
-internal object OnlineAccess {
-    private const val PREFS = "online_age_v1"
-    var band by mutableStateOf("")
-        private set
-    val adult get() = band == "18+"
-
-    fun restore(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        band = prefs.getString("range", "").orEmpty()
-        if (!adult && System.currentTimeMillis() >= prefs.getLong("review", 0L)) band = ""
-    }
-
-    fun select(context: Context, range: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("range", range)
-            .putLong("review", System.currentTimeMillis() + 90L * 86400000L).apply()
-        band = range
-    }
-
-    fun requireAdult() {
-        if (!adult) throw java.io.IOException("Online features are for ages 18 and over.")
-    }
-}
-
-@Composable
-internal fun AgeQuestion(context: Context, exit: () -> Unit) {
-    val tooYoung = OnlineAccess.band == "Under 13"
-    SoundprintTab(
-        title = if (tooYoung) "SoundPrint is for ages 13 and over" else "What is your age range?",
-        onDismissRequest = exit,
-        content = {
-            if (tooYoung) {
-                SoundprintButton(SoundprintTabAction("Close", exit))
-            } else {
-                Text("We save only this age range on this device.")
-                for (range in listOf("Under 13", "13–17", "18+")) {
-                    SoundprintButton(SoundprintTabAction(range, { OnlineAccess.select(context, range) }),
-                        Modifier.fillMaxWidth().padding(top = 8.dp))
-                }
-            }
-        }
-    )
-}
-
 internal const val POLICY_REVISION = "2027-01-01"
 
 internal data class AccountChoices(
-    val adult: Boolean = false,
     val agreement: Boolean = false,
     val transfer: Boolean = false
 ) {
-    val complete get() = adult && agreement && transfer
+    val complete get() = agreement && transfer
     fun proof() = buildJsonObject {
-        check(complete && OnlineAccess.adult)
-        put("adult", adult)
+        check(complete)
         put("agreement", agreement)
         put("transfer", transfer)
         put("revision", POLICY_REVISION)
@@ -97,7 +42,6 @@ private fun ConsentRow(label: String, checked: Boolean, update: (Boolean) -> Uni
 @Composable
 internal fun AccountConfirmations(value: AccountChoices, update: (AccountChoices) -> Unit) {
     var document by remember { mutableStateOf<String?>(null) }
-    ConsentRow("I am 18 or older", value.adult) { update(value.copy(adult = it)) }
     ConsentRow("I agree to the Terms of Service and have read the Privacy Policy", value.agreement) {
         update(value.copy(agreement = it))
     }
@@ -118,7 +62,7 @@ internal fun AccountConsentTab(busy: Boolean, cancel: () -> Unit, accept: (Accou
         onDismissRequest = cancel,
         dismissEnabled = !busy,
         content = {
-            Text("All three choices are required for an account. You can listen locally without one.")
+            Text("Both choices are required for an account. You can listen locally without one.")
             AccountConfirmations(choices) { if (!busy) choices = it }
         },
         actions = listOf(
@@ -142,7 +86,7 @@ internal suspend fun consentRequest(action: String, owner: String? = null,
 // Only a server receipt for the active account enables account-backed features.
 @Composable
 internal fun rememberAccountApproval(owner: String?, accountOpen: Boolean, close: () -> Unit): Boolean {
-    if (owner == null || !OnlineAccess.adult) return false
+    if (owner == null) return false
     return key(owner) {
         var approved by remember { mutableStateOf(false) }
         var prompt by remember { mutableStateOf(false) }

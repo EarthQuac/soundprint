@@ -122,7 +122,7 @@ internal object SoundprintTelemetry {
 
     private class CloudflareSpanExporter : SpanExporter {
         override fun export(spans: MutableCollection<SpanData>): CompletableResultCode {
-            if (!OnlineAccess.adult || !collectionEnabled || spans.isEmpty()) return CompletableResultCode.ofSuccess()
+            if (!collectionEnabled || spans.isEmpty()) return CompletableResultCode.ofSuccess()
             var connection: HttpURLConnection? = null
             return try {
                 val payload = JSONObject().put("spans", JSONArray().apply {

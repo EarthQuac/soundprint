@@ -40,11 +40,6 @@ internal object SoundprintSupabase {
         ) {
             // Supabase 3.2.3 owns refresh-token rotation, retry on network/5xx failure,
             // and Android process stop/start. Never start a competing refresh timer.
-            httpConfig {
-                install(io.ktor.client.plugins.api.createClientPlugin("SoundprintAge") {
-                    onRequest { _, _ -> OnlineAccess.requireAdult() }
-                })
-            }
             defaultLogLevel = LogLevel.NONE
             requestTimeout = 10.seconds
             install(Auth) {
@@ -93,9 +88,6 @@ internal object SoundprintSupabase {
 
     private val edgeClient by lazy {
         HttpClient(Android) {
-            install(io.ktor.client.plugins.api.createClientPlugin("SoundprintEdgeAge") {
-                onRequest { _, _ -> OnlineAccess.requireAdult() }
-            })
             followRedirects = false
             install(HttpTimeout) {
                 connectTimeoutMillis = 15_000

@@ -7,6 +7,14 @@ import org.junit.Test
 
 class SoundprintLegalPoliciesTest {
     @Test
+    fun accountProofRequiresOnlyAgreementAndTransfer() {
+        assertFalse(AccountChoices(agreement = true).complete)
+        assertFalse(AccountChoices(transfer = true).complete)
+        val proof = AccountChoices(agreement = true, transfer = true).proof()
+        assertEquals(setOf("agreement", "transfer", "revision"), proof.keys)
+    }
+
+    @Test
     fun policyCenterContainsTheDocumentsAndCurrentAvailabilityFacts() {
         val documents = soundprintLegalDocuments.associateBy { it.id }
 
@@ -31,8 +39,8 @@ class SoundprintLegalPoliciesTest {
         assertFalse(privacyText.contains("parental consent"))
         for (id in listOf("terms", "privacy")) {
             val text = documentsText(id)
-            assertTrue(text.contains("13 to 17 can play local music"))
-            assertTrue(text.contains("18 or older to create or use an account"))
+            assertFalse(text.contains("age range"))
+            assertFalse(text.contains("18 or older to create or use an account"))
             assertTrue(text.contains("at least 60 days’ notice"))
             assertTrue(text.contains("Your local music stays with you"))
         }
