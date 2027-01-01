@@ -1185,6 +1185,10 @@ internal fun SoundprintAccountScreen(
                         colors = soundprintOutlinedFieldColors()
                     )
                 }
+                if (emailPasswordExpanded && mode != "forgot" && !otpRequested) {
+                    AccountConfirmations(emailChoices) { if (!busy) emailChoices = it }
+                }
+                val emailActionsEnabled = !busy && email.isNotBlank() && (mode == "forgot" || emailChoices.complete)
                 if (emailPasswordExpanded && usePassword && (mode == "sign-up" || (mode == "sign-in" && !otpRequested))) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (mode == "sign-up") "Create a SoundPrint password" else "SoundPrint password") }, leadingIcon = { SoundprintIcon(SoundprintIcons.ShieldCheck, null) }, visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { TextButton(onClick = { passwordVisible = !passwordVisible }) { Text(if (passwordVisible) "Hide" else "Show") } }, singleLine = true,
                     colors = soundprintOutlinedFieldColors()
                 )
@@ -1288,9 +1292,6 @@ internal fun SoundprintAccountScreen(
                             }
                         )
                     }
-                }
-                if (emailPasswordExpanded && mode == "sign-up" && !otpRequested) {
-                    AccountConfirmations(emailChoices) { if (!busy) emailChoices = it }
                 }
                 if (!otpRequested && (mode == "forgot" || emailPasswordExpanded)) Button(
                     onClick = {
@@ -1413,23 +1414,33 @@ internal fun SoundprintAccountScreen(
                             }
                         }
                     },
-                    enabled = !busy && email.isNotBlank() && (mode != "sign-up" || emailChoices.complete) &&
+                    enabled = emailActionsEnabled &&
                         (mode == "forgot" || if (usePassword) password.isNotBlank() else otpCooldownRemaining == 0),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Text(when (mode) { "sign-up" -> "Create account"; "forgot" -> "Send recovery code"; else -> if (usePassword) "Sign in" else if (otpCooldownRemaining > 0) "Email me a code · ${otpCooldownRemaining}s" else "Email me a code" })
+                    else Text(when (mode) { "sign-up" -> "Create account"; "forgot" -> "Send recovery code"; else -> if (usePassword) "Sign in" else if (otpCooldownRemaining > 0) "Email me a code · ${otpCooldownRemaining}s" else "Email me a one-time code" })
                 }
-                if (mode == "sign-in" && emailPasswordExpanded && !otpRequested) TextButton(
+                if (emailPasswordExpanded && mode != "forgot" && !otpRequested) OutlinedButton(
                     onClick = {
                         usePassword = !usePassword
                         password = ""
                         confirmPassword = ""
                         message = null
                     },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(if (usePassword) "Email me a code instead" else "Use a SoundPrint password instead") }
+                    enabled = emailActionsEnabled,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text(
+                        when {
+                            usePassword -> "Use a one-time code"
+                            mode == "sign-up" -> "Use a sign-up password"
+                            else -> "Use a password"
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 if (emailPasswordExpanded && usePassword && mode != "forgot" && !otpRequested) TextButton(onClick = { mode = "forgot"; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Forgot password?") }
                 if (emailPasswordExpanded && mode != "forgot" && !otpRequested) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Text(if (mode == "sign-up") "Already have an account?" else "New to SoundPrint?", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
