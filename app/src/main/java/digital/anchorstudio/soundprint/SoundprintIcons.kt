@@ -72,6 +72,7 @@ internal object SoundprintIcons {
     val ChevronDown = LucideR.drawable.lucide_ic_chevron_down
     val CircleCheckBig = LucideR.drawable.lucide_ic_circle_check_big
     val Mail = LucideR.drawable.lucide_ic_mail
+    val UserStar = R.drawable.soundprint_ic_user_star
     val UserRound = LucideR.drawable.lucide_ic_user_round
     val ArrowDown = LucideR.drawable.lucide_ic_arrow_down
     val ArrowUp = LucideR.drawable.lucide_ic_arrow_up
