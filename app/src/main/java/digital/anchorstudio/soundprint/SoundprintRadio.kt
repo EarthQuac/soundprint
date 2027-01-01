@@ -57,6 +57,7 @@ internal object SoundprintRadio {
     }.toMap().toSortedMap()
 
     fun save(context: Context, name: String, station: RadioStation): Boolean {
+        if (!BuildConfig.RADIO_BUILDER_ENABLED) return false
         if (station.requiresPro && !SoundprintProGate.require("Radio Builder")) return false
         if (name.isBlank() || !station.hasSeeds) {
             SoundprintNotificationCenter.error("Choose a station name and inspiration")
@@ -128,7 +129,7 @@ internal object SoundprintRadio {
         context: Context, library: MusicLibraryManager, playback: SoundprintPlaybackConnection,
         station: RadioStation, retune: Boolean = false
     ) {
-        if (working.value) return
+        if (!BuildConfig.RADIO_BUILDER_ENABLED || working.value) return
         if (station.requiresPro && !SoundprintProGate.require("Radio Builder")) return
         val app = context.applicationContext
         val original = session
@@ -178,7 +179,7 @@ internal object SoundprintRadio {
     }
 
     fun canStart(context: Context, token: String): Boolean =
-        pending?.let { it.token == token && it.allowed(context) } == true
+        BuildConfig.RADIO_BUILDER_ENABLED && pending?.let { it.token == token && it.allowed(context) } == true
 
     fun otherPlaybackRequested() {
         generation++
@@ -199,6 +200,7 @@ internal object SoundprintRadio {
 
     /** Called on Media3 transitions and explicit crossfade handovers, including with no Activity. */
     fun observe(context: Context, library: MusicLibraryManager, player: Player, cancelFade: () -> Unit) {
+        if (!BuildConfig.RADIO_BUILDER_ENABLED) return
         val token = player.stationToken
         pending?.takeIf { it.token == token }?.let {
             session = it

@@ -41,7 +41,7 @@ android {
         applicationId = "com.anchorstudios.soundprint"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
+        versionCode = 13
         versionName = "0.1.6"
         buildConfigField("String", "CLAP_SCORING_SHA", "\"$clapScoringSha\"")
         buildConfigField("String", "CLAP_VOCAL_SHA", "\"$clapVocalSha\"")
@@ -59,7 +59,13 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("boolean", "PLAYER_STYLES_ENABLED", "true")
+            buildConfigField("boolean", "RADIO_BUILDER_ENABLED", "true")
+        }
         getByName("release") {
+            buildConfigField("boolean", "PLAYER_STYLES_ENABLED", "false")
+            buildConfigField("boolean", "RADIO_BUILDER_ENABLED", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

@@ -1012,8 +1012,10 @@ fun SoundprintNowPlayingScreen(
                             PlayerAction("Playback options", SoundprintIcons.Settings2, Modifier.weight(1f)) { optionsOpen = true }
                             PlayerAction("Queue", SoundprintIcons.ListMusic, Modifier.weight(1f)) { queueOpen = true }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PlayerAction("Player Styles", SoundprintIcons.Palette, Modifier.weight(1f)) { stylesOpen = true }
+                        if (BuildConfig.PLAYER_STYLES_ENABLED) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PlayerAction("Player Styles", SoundprintIcons.Palette, Modifier.weight(1f)) { stylesOpen = true }
+                            }
                         }
                     }
                 }
@@ -1563,7 +1565,7 @@ fun SoundprintNowPlayingScreen(
         onNavigateBack = onBack,
         onClose = ::closeAura
     )
-    if (stylesOpen) PlayerStylePicker(style, track) { stylesOpen = false }
+    if (BuildConfig.PLAYER_STYLES_ENABLED && stylesOpen) PlayerStylePicker(style, track) { stylesOpen = false }
 
     if (customizerOpen) {
         ArtworkCustomizerDialog(

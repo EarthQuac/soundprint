@@ -4148,7 +4148,7 @@ private fun SettingsScreen(
     val settingsContext = LocalContext.current
     val playerStyle = rememberPlayerStyle()
     var stylesOpen by rememberSaveable { mutableStateOf(false) }
-    if (stylesOpen) {
+    if (BuildConfig.PLAYER_STYLES_ENABLED && stylesOpen) {
         val preview by androidx.compose.runtime.produceState<MusicTrack?>(null, previewTrackId) {
             value = withContext(Dispatchers.IO) {
                 previewTrackId?.let { libraryManager.song(it) } ?: libraryManager.trackPage(null, 1).firstOrNull()
@@ -4226,8 +4226,8 @@ private fun SettingsScreen(
             "routine-recommendations", "recommendation-notifications", "routine-lead-time",
             "auto-add", "folder-watch", "custom-artwork")
     }
-    val settingSearchEntries = remember { listOf(
-        Triple("Player Styles", "player-styles", PLAYER_STYLE_SEARCH),
+    val settingSearchEntries = remember { listOfNotNull(
+        if (BuildConfig.PLAYER_STYLES_ENABLED) Triple("Player Styles", "player-styles", PLAYER_STYLE_SEARCH) else null,
         Triple("Theme", "theme", "appearance light dark system"),
         Triple("Colour palette", "palette", "appearance colors colours amber blue emerald mono lavender purple aurora teal turquoise sakura rose pink cherry blossom vesper aubergine citron lime"),
         Triple("Lock screen player", "lock-screen-player", "lockscreen display notification preview artwork sleep"),
@@ -4364,7 +4364,7 @@ private fun SettingsScreen(
                     }
                 }
             }
-            if (matches("appearance theme colour palette amber blue emerald mono lavender purple aurora sakura vesper citron lime lock screen player", PLAYER_STYLE_SEARCH)) {
+            if (matches("appearance theme colour palette amber blue emerald mono lavender purple aurora sakura vesper citron lime lock screen player", if (BuildConfig.PLAYER_STYLES_ENABLED) PLAYER_STYLE_SEARCH else "")) {
                 SettingsSection("APPEARANCE") {
                     Column(Modifier.fillMaxWidth().bringIntoViewRequester(settingRequesters.getValue("theme")).padding(horizontal = 16.dp, vertical = 14.dp)) {
                         Text("Theme", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
@@ -4397,7 +4397,7 @@ private fun SettingsScreen(
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        SettingsActionRow(
+                        if (BuildConfig.PLAYER_STYLES_ENABLED) SettingsActionRow(
                             "Player Styles", "Now Playing · ${playerStyle.label}", "Preview",
                             modifier = Modifier.bringIntoViewRequester(settingRequesters.getValue("player-styles"))
                         ) { stylesOpen = true }

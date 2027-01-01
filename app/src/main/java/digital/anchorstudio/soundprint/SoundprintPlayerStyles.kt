@@ -44,6 +44,7 @@ private fun stylePrefs(): SharedPreferences {
 
 @Composable
 internal fun rememberPlayerStyle(): PlayerStyle {
+    if (!BuildConfig.PLAYER_STYLES_ENABLED) return PlayerStyle.SIGNATURE
     val prefs = stylePrefs()
     var saved by remember(prefs) { mutableStateOf(prefs.getString(STYLE_KEY, null)) }
     DisposableEffect(prefs) {

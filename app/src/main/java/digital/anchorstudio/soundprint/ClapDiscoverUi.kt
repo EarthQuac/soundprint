@@ -855,7 +855,7 @@ fun ClapDiscoverScreen(
         return
     }
     var radioOpen by remember(resultRequest) { mutableStateOf(false) }
-    if (radioOpen) SoundprintRadioPanel(libraryManager, playback) { radioOpen = false }
+    if (BuildConfig.RADIO_BUILDER_ENABLED && radioOpen) SoundprintRadioPanel(libraryManager, playback) { radioOpen = false }
     if (!SoundprintProGate.hasPro) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
@@ -1488,16 +1488,19 @@ if (track.isFavorite) Spacer(Modifier.width(6.dp))
 private fun DiscoverHeader(onRadio: () -> Unit, onBlend: (() -> Unit)? = null) {
     Text("Discover", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = MaterialTheme.colorScheme.onSurface)
     Text("Your library, in a different light", modifier = Modifier.padding(top = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!BuildConfig.RADIO_BUILDER_ENABLED && onBlend == null) return
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val station by SoundprintRadio.active.collectAsState()
-        DiscoverAction(
-            if (station != null) "My radio" else "Radio", SoundprintIcons.Waves,
-            modifier = Modifier.weight(1f), onClick = onRadio
-        )
+        if (BuildConfig.RADIO_BUILDER_ENABLED) {
+            val station by SoundprintRadio.active.collectAsState()
+            DiscoverAction(
+                if (station != null) "My radio" else "Radio", SoundprintIcons.Waves,
+                modifier = Modifier.weight(1f), onClick = onRadio
+            )
+        }
         if (onBlend != null) ProFeatureGate(modifier = Modifier.weight(1f), featureKey = "discover.vibe_blender") {
             DiscoverAction("Vibe Blender", SoundprintIcons.SlidersHorizontal, Modifier.fillMaxWidth(), pro = true, onClick = onBlend)
         }
