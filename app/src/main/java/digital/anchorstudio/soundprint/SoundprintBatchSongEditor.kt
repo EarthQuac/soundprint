@@ -1,5 +1,6 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.toggleable
@@ -244,183 +245,188 @@ internal fun SoundprintSongsLibraryScreen(
             onEmpty = { confirmEmptyBin = true },
             actionsEnabled = !recycleActionBusy
         )
-    } else Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.IconButton(onClick = { if (selectionMode) selection = SoundprintSongSelection() else onBack() }, enabled = !actions.busy, modifier = Modifier.size(38.dp)) {
-                    SoundprintIcon(if (selectionMode) SoundprintIcons.X else SoundprintIcons.ArrowLeft, if (selectionMode) "Exit selection" else "Back")
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(if (selectionMode) "${selectedIds.size} selected" else "Songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                    Text(if (selectionMode) "Select songs to edit or organize" else if (tracks.size == 1) "1 song" else "${tracks.size} songs", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (!selectionMode) TextButton(enabled = tracks.isNotEmpty() && !actions.busy, onClick = { selection = selection.clear() }) { Text("Select") }
-            }
-            if (selectionMode) {
-                SoundprintSelectionControls(selection, shown, !actions.busy) { selection = it }
-            } else Button(
-                onClick = onImport,
-                modifier = Modifier.padding(start = 12.dp, top = 10.dp).height(42.dp),
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
-            ) {
-                SoundprintIcon(SoundprintIcons.AddMusic, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Add music", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SoundprintSearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = "Search songs, artists, albums",
-                modifier = Modifier.fillMaxWidth(),
-                compact = true
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    OutlinedButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(24.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
-                        SoundprintIcon(SoundprintIcons.ArrowDownUp, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Sort: $sortBy", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, softWrap = false)
-                    }
-                    SoundprintDropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
-                        listOf("Title", "Artist", "Album", "Date added", "Duration").forEach { option ->
-                            SoundprintMenuItem(label = if (sortBy == option) "✓ $option" else option) { sortBy = option; sortMenuExpanded = false }
+    } else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val toolbarLimit = maxHeight * .65f
+        Column(Modifier.fillMaxSize()) {
+            // Keep part of the list reachable when a keyboard or large type crowds the toolbar.
+            Column(Modifier.fillMaxWidth().heightIn(max = toolbarLimit).verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.IconButton(onClick = { if (selectionMode) selection = SoundprintSongSelection() else onBack() }, enabled = !actions.busy, modifier = Modifier.size(38.dp)) {
+                            SoundprintIcon(if (selectionMode) SoundprintIcons.X else SoundprintIcons.ArrowLeft, if (selectionMode) "Exit selection" else "Back")
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(if (selectionMode) "${selectedIds.size} selected" else "Songs", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+                            Text(if (selectionMode) "Select songs to edit or organize" else if (tracks.size == 1) "1 song" else "${tracks.size} songs", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!selectionMode) TextButton(enabled = tracks.isNotEmpty() && !actions.busy, onClick = { selection = selection.clear() }) { Text("Select") }
                     }
-                }
-                OutlinedButton(onClick = {
-                    pendingScrollAnchorId = songsListState.layoutInfo.visibleItemsInfo.firstOrNull()
-                        ?.let { visibleTracks.getOrNull(it.index)?.id }
-                    descending = !descending
-                }, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(24.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
-                    SoundprintIcon(SoundprintIcons.ArrowDownUp, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (descending) "Descending" else "Ascending", fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (!selectionMode || twinSenseController.resultsRequested) TwinSenseDropdown(
-                library = library,
-                controller = twinSenseController,
-                onLibraryChanged = { scope.launch { refreshLibrary() } },
-                onOpenRecycleBin = {
-                    recycleOpen = true
-                    scope.launch { recycleItems = withContext(Dispatchers.IO) { library.recycleBin() } }
-                }
-            )
-            if (selectionMode) {
-                val ready = selectedTracks.isNotEmpty() && !actions.busy
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val inset = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
-                    Button(enabled = ready, onClick = { editTargets = selectedTracks; batchEditOpen = true },
-                        modifier = Modifier.weight(1f), contentPadding = inset) { Text("Edit") }
-                    OutlinedButton(enabled = ready, onClick = { choosePlaylist(selectedTracks) },
-                        modifier = Modifier.weight(1.6f), contentPadding = inset) { Text("Add to playlist", fontSize = 12.sp) }
-                    OutlinedButton(enabled = ready, onClick = { confirmBatchDelete = selectedTracks.map { it.id } },
-                        modifier = Modifier.weight(1f), contentPadding = inset) {
-                        Text("Delete", color = if (ready) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks) },
-                    enabled = visibleTracks.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(28.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
-                ) {
-                    SoundprintIcon(SoundprintIcons.Play, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Play all", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-                Button(
-                    onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks, shuffle = true, randomStart = true) },
-                    enabled = visibleTracks.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(28.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
-                ) {
-                    SoundprintIcon(SoundprintIcons.Shuffle, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Shuffle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (status.isNotBlank()) Text(status, Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-            if (query.isNotBlank()) Text(if (visibleTracks.size == 1) "1 match" else "${visibleTracks.size} matches", Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        if (loading) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
-        } else if (visibleTracks.isEmpty()) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SoundprintIcon(SoundprintIcons.Music2, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
-                Text(if (query.isBlank()) "No music found" else "No matches", fontWeight = FontWeight.SemiBold)
-                Text(if (query.isBlank()) "Add music to your device to see your songs here." else "Try another title, artist or album.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            LazyColumn(
-                state = songsListState,
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                items(visibleTracks, key = { it.id }) { track ->
-                    var menuExpanded by remember(track.id) { mutableStateOf(false) }
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(androidx.compose.ui.graphics.Color.Transparent)
-                            .then(if (selectionMode) Modifier.toggleable(
-                                value = track.id in selectedIds, enabled = !actions.busy, role = Role.Checkbox,
-                                onValueChange = { toggleSelection(track) }
-                            ) else Modifier.combinedClickable(
-                                enabled = !actions.busy,
-                                onClick = { playback.playTracks(visibleTracks, visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0), openNowPlayingIfSameTrackIsPlaying = true) },
-                                onLongClickLabel = "Select song", onLongClick = { toggleSelection(track) }
-                            ))
-                            .background(if (track.id in selectedIds) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    if (selectionMode) {
+                        SoundprintSelectionControls(selection, shown, !actions.busy) { selection = it }
+                    } else Button(
+                        onClick = onImport,
+                        modifier = Modifier.padding(start = 12.dp, top = 10.dp).heightIn(min = 42.dp),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
                     ) {
-                        if (selectionMode) {
-                            Checkbox(checked = track.id in selectedIds, onCheckedChange = null)
+                        SoundprintIcon(SoundprintIcons.AddMusic, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add music", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SoundprintSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = "Search songs, artists, albums",
+                        modifier = Modifier.fillMaxWidth(),
+                        compact = true
+                    )
+                    SoundprintControlGroup(143.dp, 2, gap = 8.dp) {
+                        Box(Modifier.weight(1f)) {
+                            OutlinedButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), shape = RoundedCornerShape(24.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
+                                SoundprintIcon(SoundprintIcons.ArrowDownUp, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Sort: $sortBy", fontSize = 12.sp)
+                            }
+                            SoundprintDropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                                listOf("Title", "Artist", "Album", "Date added", "Duration").forEach { option ->
+                                    SoundprintMenuItem(label = if (sortBy == option) "✓ $option" else option) { sortBy = option; sortMenuExpanded = false }
+                                }
+                            }
+                        }
+                        OutlinedButton(onClick = {
+                            pendingScrollAnchorId = songsListState.layoutInfo.visibleItemsInfo.firstOrNull()
+                                ?.let { visibleTracks.getOrNull(it.index)?.id }
+                            descending = !descending
+                        }, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(24.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
+                            SoundprintIcon(SoundprintIcons.ArrowDownUp, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
+                            Text(if (descending) "Descending" else "Ascending", fontSize = 12.sp)
                         }
-                        NativeArtwork(track.artworkUri, track.id, Modifier.size(48.dp), 10)
-                        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                            Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (query.isNotBlank() && soundprintSearchMatches(query, track.title)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(track.artist.ifBlank { "Unknown artist" } + if (track.album.isNotBlank() && track.album != "Unknown album") " · ${track.album}" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (!selectionMode || twinSenseController.resultsRequested) TwinSenseDropdown(
+                        library = library,
+                        controller = twinSenseController,
+                        onLibraryChanged = { scope.launch { refreshLibrary() } },
+                        onOpenRecycleBin = {
+                            recycleOpen = true
+                            scope.launch { recycleItems = withContext(Dispatchers.IO) { library.recycleBin() } }
                         }
-                        SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
-if (track.isFavorite) Spacer(Modifier.width(8.dp))
-                        run {
-                            Text(formatBatchDuration(track.durationMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (!selectionMode) SoundprintThreeDotMenu(track = track) { action ->
-                                when (action) {
-                                    "Play next" -> playback.enqueue(listOf(track), next = true)
-                                    "Add to queue" -> playback.enqueue(listOf(track))
-                                    "Favorite" -> scope.launch {
-                                        withContext(Dispatchers.IO) { library.toggleFavorite(track.id) }
-                                        refreshLibrary()
-                                    }
-                                    "Playlist" -> choosePlaylist(listOf(track))
-                                    "Edit" -> {
-                                        editTitle = track.title
-                                        editArtist = track.artist
-                                        editAlbum = track.album
-                                        editGenre = track.genre
-                                        editTrack = track
-                                    }
-                                    "Artist" -> scope.launch {
-                                        artistTracks = withContext(Dispatchers.IO) {
-                                            library.allSongs().filter { it.artist.equals(track.artist, ignoreCase = true) }
+                    )
+                    if (selectionMode) {
+                        val ready = selectedTracks.isNotEmpty() && !actions.busy
+                        SoundprintControlGroup(99.dp, 3, gap = 6.dp) {
+                            val inset = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
+                            Button(enabled = ready, onClick = { editTargets = selectedTracks; batchEditOpen = true },
+                                modifier = Modifier.weight(1f), contentPadding = inset) { Text("Edit") }
+                            OutlinedButton(enabled = ready, onClick = { choosePlaylist(selectedTracks) },
+                                modifier = Modifier.weight(1.6f), contentPadding = inset) { Text("Add to playlist", fontSize = 12.sp) }
+                            OutlinedButton(enabled = ready, onClick = { confirmBatchDelete = selectedTracks.map { it.id } },
+                                modifier = Modifier.weight(1f), contentPadding = inset) {
+                                Text("Delete", color = if (ready) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    } else SoundprintControlGroup(113.dp, 2, gap = 8.dp) {
+                        Button(
+                            onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks) },
+                            enabled = visibleTracks.isNotEmpty(), modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(28.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
+                        ) {
+                            SoundprintIcon(SoundprintIcons.Play, null, Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Play all", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                        Button(
+                            onClick = { if (visibleTracks.isNotEmpty()) playback.playTracks(visibleTracks, shuffle = true, randomStart = true) },
+                            enabled = visibleTracks.isNotEmpty(), modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(28.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)
+                        ) {
+                            SoundprintIcon(SoundprintIcons.Shuffle, null, Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Shuffle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (status.isNotBlank()) Text(status, Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    if (query.isNotBlank()) Text(if (visibleTracks.size == 1) "1 match" else "${visibleTracks.size} matches", Modifier.padding(start = 3.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (loading) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
+            } else if (visibleTracks.isEmpty()) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoundprintIcon(SoundprintIcons.Music2, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(32.dp))
+                    Text(if (query.isBlank()) "No music found" else "No matches", fontWeight = FontWeight.SemiBold)
+                    Text(if (query.isBlank()) "Add music to your device to see your songs here." else "Try another title, artist or album.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                LazyColumn(
+                    state = songsListState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    items(visibleTracks, key = { it.id }) { track ->
+                        var menuExpanded by remember(track.id) { mutableStateOf(false) }
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(androidx.compose.ui.graphics.Color.Transparent)
+                                .then(if (selectionMode) Modifier.toggleable(
+                                    value = track.id in selectedIds, enabled = !actions.busy, role = Role.Checkbox,
+                                    onValueChange = { toggleSelection(track) }
+                                ) else Modifier.combinedClickable(
+                                    enabled = !actions.busy,
+                                    onClick = { playback.playTracks(visibleTracks, visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0), openNowPlayingIfSameTrackIsPlaying = true) },
+                                    onLongClickLabel = "Select song", onLongClick = { toggleSelection(track) }
+                                ))
+                                .background(if (track.id in selectedIds) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (selectionMode) {
+                                Checkbox(checked = track.id in selectedIds, onCheckedChange = null)
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            NativeArtwork(track.artworkUri, track.id, Modifier.size(48.dp), 10)
+                            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                                Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (query.isNotBlank() && soundprintSearchMatches(query, track.title)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist.ifBlank { "Unknown artist" } + if (track.album.isNotBlank() && track.album != "Unknown album") " · ${track.album}" else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            SoundprintFavoriteIcon(filled = track.isFavorite, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary, hideWhenEmpty = true)
+    if (track.isFavorite) Spacer(Modifier.width(8.dp))
+                            run {
+                                Text(formatBatchDuration(track.durationMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (!selectionMode) SoundprintThreeDotMenu(track = track) { action ->
+                                    when (action) {
+                                        "Play next" -> playback.enqueue(listOf(track), next = true)
+                                        "Add to queue" -> playback.enqueue(listOf(track))
+                                        "Favorite" -> scope.launch {
+                                            withContext(Dispatchers.IO) { library.toggleFavorite(track.id) }
+                                            refreshLibrary()
                                         }
-                                        artistTrack = track
+                                        "Playlist" -> choosePlaylist(listOf(track))
+                                        "Edit" -> {
+                                            editTitle = track.title
+                                            editArtist = track.artist
+                                            editAlbum = track.album
+                                            editGenre = track.genre
+                                            editTrack = track
+                                        }
+                                        "Artist" -> scope.launch {
+                                            artistTracks = withContext(Dispatchers.IO) {
+                                                library.allSongs().filter { it.artist.equals(track.artist, ignoreCase = true) }
+                                            }
+                                            artistTrack = track
+                                        }
+                                        "Recycle" -> recycleTrackToConfirm = track
                                     }
-                                    "Recycle" -> recycleTrackToConfirm = track
                                 }
                             }
                         }
@@ -966,7 +972,7 @@ private fun SoundprintRecycleBinPage(
                 OutlinedButton(
                     onClick = onRestoreAll,
                     enabled = actionsEnabled,
-                    modifier = Modifier.weight(1f).height(44.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
                 ) {
@@ -977,7 +983,7 @@ private fun SoundprintRecycleBinPage(
                 Button(
                     onClick = onEmpty,
                     enabled = actionsEnabled,
-                    modifier = Modifier.weight(1f).height(44.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     shape = RoundedCornerShape(24.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -1012,7 +1018,7 @@ private fun SoundprintRecycleBinPage(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Button(
                     onClick = onBack,
-                    modifier = Modifier.padding(top = 20.dp).height(46.dp),
+                    modifier = Modifier.padding(top = 20.dp).heightIn(min = 46.dp),
                     shape = RoundedCornerShape(16.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp)
                 ) {

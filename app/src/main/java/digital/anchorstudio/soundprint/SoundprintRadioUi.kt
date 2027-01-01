@@ -426,13 +426,11 @@ private fun <T> RadioChoiceMenu(
 private fun RadioMoods(station: RadioStation, update: (RadioStation) -> Unit) {
     RadioCaption("Choose any moods, then adjust how strongly each shapes your station. Only analysed or corrected songs have mood matches.")
     val weights = station.moods
-    discoverMainMoods.chunked(3).forEach { group ->
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            group.forEach { mood ->
-                SoundprintMoodTile(mood.title, discoverChoiceIcon(mood.id), mood.id in weights, {
-                    update(station.copy(moods = if (mood.id in weights) weights - mood.id else weights + (mood.id to .5f)))
-                }, Modifier.weight(1f))
-            }
+    SoundprintControlGroup(92.dp, 3, Modifier.padding(top = 8.dp), gap = 6.dp) {
+        discoverMainMoods.forEach { mood ->
+            SoundprintMoodTile(mood.title, discoverChoiceIcon(mood.id), mood.id in weights, {
+                update(station.copy(moods = if (mood.id in weights) weights - mood.id else weights + (mood.id to .5f)))
+            }, Modifier.weight(1f))
         }
     }
     discoverMainMoods.forEach { mood ->

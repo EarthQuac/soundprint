@@ -1583,7 +1583,7 @@ internal fun EmailOtpCodeEntry(code: String, onCodeChange: (String) -> Unit) {
                 ) {
                     repeat(6) { index ->
                         Box(
-                            modifier = Modifier.weight(1f).height(58.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 58.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(colors.surface)
                                 .border(

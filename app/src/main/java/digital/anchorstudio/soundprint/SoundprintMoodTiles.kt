@@ -1,5 +1,6 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -56,7 +57,7 @@ internal fun SoundprintMoodTile(
     Column(
         modifier
             // Keep all nine main moods compact and scannable on the Discover page.
-            .height(72.dp)
+            .heightIn(min = 72.dp)
             .clip(shape)
             .background(container)
             .border(if (selected) 2.dp else 1.dp, outline, shape)
@@ -67,7 +68,8 @@ internal fun SoundprintMoodTile(
         SoundprintIcon(icon, null, Modifier.size(24.dp), tint = content)
         Text(
             title,
-            modifier = Modifier.padding(top = 5.dp),
+            modifier = Modifier.padding(top = 5.dp, bottom = 4.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = content

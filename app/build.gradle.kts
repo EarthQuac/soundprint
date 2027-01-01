@@ -123,6 +123,7 @@ dependencies {
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 
     // OpenTelemetry SDK; telemetry is initialized only after explicit user opt-in.
     implementation(platform("io.opentelemetry:opentelemetry-bom:1.69.1"))

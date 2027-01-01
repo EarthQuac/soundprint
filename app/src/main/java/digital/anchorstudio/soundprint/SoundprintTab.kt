@@ -16,6 +16,11 @@ import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -72,6 +77,7 @@ internal data class SoundprintTabAction(
  * Page context adjusts width and vertical breathing room; the visual language,
  * entrance motion, scroll treatment and action layout remain shared.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SoundprintTab(
     title: String? = null,
@@ -95,7 +101,7 @@ internal fun SoundprintTab(
         SoundprintTabContext.SETTINGS, SoundprintTabContext.NOW_PLAYING -> 20.dp
         else -> 20.dp
     }
-    val maxWidth = when (context) {
+    val panelWidth = when (context) {
         SoundprintTabContext.AUDIO_EDITOR -> 480.dp
         SoundprintTabContext.SETTINGS -> 430.dp
         SoundprintTabContext.PLAYLIST, SoundprintTabContext.LIBRARY -> 460.dp
@@ -130,12 +136,34 @@ internal fun SoundprintTab(
         onDismissRequest = { if (dismissEnabled) onDismissRequest() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
-        androidx.compose.foundation.layout.Box(
+        BoxWithConstraints(
             Modifier.fillMaxWidth().clearOutsideInputFocus().then(
                 if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) Modifier.fillMaxSize() else Modifier
             ),
             contentAlignment = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) Alignment.BottomCenter else Alignment.Center
         ) {
+            val scaleFactor = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val inset = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.dp else horizontalInset
+            val width = minOf(maxWidth - inset * 2, maxWidthOverride ?: panelWidth)
+            val compact = width < 320.dp * scaleFactor
+            val padding = if (compact) 12.dp else 20.dp
+            val innerWidth = width - padding * 2
+            val measureDensity = LocalDensity.current
+            val measure = rememberTextMeasurer()
+            val labelStyle = androidx.compose.material3.LocalTextStyle.current.copy(
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+            )
+            val totalWeight = actions.sumOf { it.weight.coerceAtLeast(.1f).toDouble() }.toFloat()
+            val stack = actions.size > 1 && actions.any { action ->
+                val slot = (innerWidth - 9.dp * (actions.size - 1)) * (action.weight.coerceAtLeast(.1f) / totalWeight)
+                val label = measure.measure(action.label, style = labelStyle, softWrap = false)
+                val chrome = if (action.icon == null) 22.dp else 52.dp
+                with(measureDensity) { label.size.width.toDp() } + chrome > slot
+            }
+            // A keyboard, landscape window or large header can consume the entire body.
+            // Switch scroll ownership without moving the content to a new composition.
+            val scrollAll = compact || stack || maxHeight < 540.dp * scaleFactor ||
+                scaleFactor >= 1.3f || actions.size > 2
             if (gestures) {
                 // A separate layer behind the sheet cannot receive a tap that began on the card.
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -160,9 +188,9 @@ internal fun SoundprintTab(
             }
             Column(
                 Modifier
+                    .padding(horizontal = inset)
+                    .widthIn(max = maxWidthOverride ?: panelWidth)
                     .fillMaxWidth()
-                    .padding(horizontal = if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.dp else horizontalInset)
-                    .widthIn(max = maxWidthOverride ?: maxWidth)
                     .heightIn(max = screenHeight * (if (presentation == SoundprintTabPresentation.BOTTOM_SHEET) 0.82f else maxHeightFraction))
                     .then(if (!gestures) Modifier else Modifier.pointerInput(Unit) {
                         val threshold = 64.dp.toPx()
@@ -207,7 +235,8 @@ internal fun SoundprintTab(
                         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.62f)),
                         modalShape
                     )
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .then(if (scrollAll) Modifier.verticalScroll(bodyScroll) else Modifier)
+                    .padding(horizontal = padding, vertical = 18.dp)
             ) {
                 if (titleContent != null) {
                     titleContent()
@@ -217,7 +246,7 @@ internal fun SoundprintTab(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (icon != null) {
+                        if (icon != null && !compact) {
                             androidx.compose.foundation.layout.Box(
                                 Modifier
                                     .size(44.dp)
@@ -255,19 +284,21 @@ internal fun SoundprintTab(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(max = screenHeight * 0.64f)
-                        .verticalScroll(bodyScroll)
+                        .then(if (scrollAll) Modifier else Modifier.weight(1f, fill = false)
+                            .heightIn(max = screenHeight * 0.64f)
+                            .verticalScroll(bodyScroll))
                         .padding(top = if (titleContent != null || !title.isNullOrBlank()) 14.dp else 0.dp),
                     content = content
                 )
                 if (actionsContent != null || actions.isNotEmpty()) {
-                    Row(
+                    FlowRow(
                         Modifier.fillMaxWidth().padding(top = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                        maxItemsInEachRow = if (stack) 1 else Int.MAX_VALUE
                     ) {
-                        if (actionsContent != null) actionsContent()
+                        if (actionsContent != null) actionsContent(this)
                         else actions.forEach { action ->
                             SoundprintButton(
                                 action = action,

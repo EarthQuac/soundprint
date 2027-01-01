@@ -286,9 +286,9 @@ internal fun TwinSenseDropdown(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SoundprintControlGroup(147.dp, 2, gap = 8.dp) {
             Surface(
-                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape)
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape)
                     .clickable { manuallyOpened = true }
                     .semantics { if (completedScanId != null) stateDescription = "Scan complete" },
                 shape = CircleShape,
@@ -309,7 +309,7 @@ internal fun TwinSenseDropdown(
                 }
             }
             Surface(
-                modifier = Modifier.weight(1f).height(40.dp).clip(CircleShape).clickable(onClick = onOpenRecycleBin),
+                modifier = Modifier.weight(1f).heightIn(min = 40.dp).clip(CircleShape).clickable(onClick = onOpenRecycleBin),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
@@ -361,7 +361,7 @@ internal fun TwinSenseDropdown(
                             Text("Add 2 or more songs to your library to use TwinSense.", fontSize = 11.sp,
                                 lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SoundprintControlGroup(150.dp, 2, gap = 10.dp) {
                             if (!pro.entitled) {
                                 TwinSenseScanButton(
                                     title = "Basic scan",
@@ -409,7 +409,7 @@ internal fun TwinSenseDropdown(
                                     onClick = { confirmCleanup = true },
                                     enabled = cleanupCount > 0 && !busy,
                                     contentPadding = PaddingValues(horizontal = 13.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(38.dp),
+                                    modifier = Modifier.heightIn(min = 38.dp),
                                     shape = CircleShape
                                 ) {
                                     Text(
@@ -542,7 +542,7 @@ private fun TwinSenseScanButton(
 
     Surface(
         modifier = modifier
-             .height(38.dp)
+             .heightIn(min = 38.dp)
             .clip(shape)
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         shape = shape,
@@ -566,8 +566,7 @@ private fun TwinSenseScanButton(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = content,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (proFeature) ProFeatureBadge()
             }
@@ -629,7 +628,7 @@ private fun TwinSenseComparedTrack(track: MusicTrack, index: Int, onRemove: (Mus
             if (track.bitrate > 0) Text("${track.bitrate / 1000} kbps", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (track.sampleRate > 0) Text("${track.sampleRate} Hz", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TextButton(onClick = { onRemove(track) }, modifier = Modifier.padding(start = 32.dp).height(29.dp),
+        TextButton(onClick = { onRemove(track) }, modifier = Modifier.padding(start = 32.dp).heightIn(min = 29.dp),
             contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
             SoundprintIcon(SoundprintIcons.Trash2, null, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(5.dp))

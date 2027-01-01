@@ -298,45 +298,40 @@ fun SoundprintNowPlayingMoodSection(
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    allPlayerMoodChoices.filter { it.category == selectedMoodCategory }.chunked(2).forEach { pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            pair.forEach { mood ->
-                                val active = selectedMood?.id == mood.id
-                                Row(
-                                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                                        .background(MaterialTheme.colorScheme.background)
-                                        .clickable {
-                                            if (!SoundprintProGate.require("Discover music for your mood")) return@clickable
-                                            if (selectedMood != mood) {
-                                                loadedMoodId = null
-                                                recommendations = emptyList()
-                                            }
-                                            selectedMood = mood
-                                            if (loadedMoodId != mood.id) moodStatus = "Checking saved matches…"
-                                            requestScan = !scan.running
+                    SoundprintControlGroup(155.dp, 2) {
+                        allPlayerMoodChoices.filter { it.category == selectedMoodCategory }.forEach { mood ->
+                            val active = selectedMood?.id == mood.id
+                            Row(
+                                Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.background)
+                                    .clickable {
+                                        if (!SoundprintProGate.require("Discover music for your mood")) return@clickable
+                                        if (selectedMood != mood) {
+                                            loadedMoodId = null
+                                            recommendations = emptyList()
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    SoundprintIcon(discoverChoiceIcon(mood.id), null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(9.dp))
-                                    Text(
-                                        mood.label,
-                                        modifier = Modifier.weight(1f),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (active && scan.analysing) {
-                                        CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.8.dp)
-                                    } else if (active) {
-                                        SoundprintIcon(SoundprintIcons.Check, null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                                        selectedMood = mood
+                                        if (loadedMoodId != mood.id) moodStatus = "Checking saved matches…"
+                                        requestScan = !scan.running
                                     }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SoundprintIcon(discoverChoiceIcon(mood.id), null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(9.dp))
+                                Text(
+                                    mood.label,
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (active && scan.analysing) {
+                                    CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.8.dp)
+                                } else if (active) {
+                                    SoundprintIcon(SoundprintIcons.Check, null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }

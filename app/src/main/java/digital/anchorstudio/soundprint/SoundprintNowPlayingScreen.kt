@@ -939,7 +939,7 @@ fun SoundprintNowPlayingScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoundprintControlGroup(94.dp, 3, gap = 8.dp) {
                         PlayerQuickAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f), selected = equalizerOpen) { equalizerOpen = true }
                         PlayerQuickAction("Aura Mode", SoundprintIcons.Waves, Modifier.weight(1f), proFeature = true) {
                             if (!SoundprintProGate.require("Aura Mode") || controller?.currentMediaItem == null) return@PlayerQuickAction
@@ -968,7 +968,7 @@ fun SoundprintNowPlayingScreen(
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoundprintControlGroup(94.dp, 3, gap = 8.dp) {
                         PlayerQuickAction("Song info", SoundprintIcons.Info, Modifier.weight(1f), selected = infoOpen) { infoOpen = !infoOpen }
                         PlayerQuickAction("Lyrics", SoundprintIcons.BookOpenText, Modifier.weight(1f)) { lyricsExpanded = true; scope.launch { delay(80); lyricsPanelRequester.bringIntoView() } }
                         PlayerQuickAction(displaySleep, if (sleepRemaining > 0L) SoundprintIcons.TimerReset else SoundprintIcons.Moon, Modifier.weight(1f), selected = sleepOpen) {
@@ -1004,11 +1004,11 @@ fun SoundprintNowPlayingScreen(
                         slideOutVertically(animationSpec = tween(180)) { -it / 16 }
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SoundprintControlGroup(114.dp, 2, gap = 10.dp) {
                             PlayerAction("Share track", SoundprintIcons.Share2, Modifier.weight(1f)) { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Listening to “$title” by $artist on Soundprint."), "Share track")) }
                             PlayerAction("Restart track", SoundprintIcons.RotateCcw, Modifier.weight(1f)) { controller?.seekTo(0L) }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SoundprintControlGroup(114.dp, 2, gap = 10.dp) {
                             PlayerAction("Playback options", SoundprintIcons.Settings2, Modifier.weight(1f)) { optionsOpen = true }
                             PlayerAction("Queue", SoundprintIcons.ListMusic, Modifier.weight(1f)) { queueOpen = true }
                         }
@@ -1657,15 +1657,15 @@ fun SoundprintNowPlayingScreen(
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
+            SoundprintControlGroup(46.dp, 4,
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                gap = 4.dp
             ) {
                 listOf(15, 30, 45, 60).forEach { minutes ->
                     val selected = sleepMinutes == minutes.toString()
                     Box(
-                        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp))
+                        Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
                             .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                             .clickable { sleepMinutes = minutes.toString() },
                         contentAlignment = Alignment.Center
@@ -2209,7 +2209,7 @@ private fun PlayerQuickAction(
 ) {
     ProFeatureGate(modifier = modifier, enabled = proFeature, featureKey = "quick_action:$icon") {
         Column(
-            Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(18.dp))
+            Modifier.fillMaxWidth().heightIn(min = 88.dp).clip(RoundedCornerShape(18.dp))
                 .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -2221,7 +2221,7 @@ private fun PlayerQuickAction(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                Text(label, modifier = Modifier.weight(1f, fill = false), fontSize = 11.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
                 if (proFeature) {
                     Spacer(Modifier.width(4.dp))
                     ProFeatureBadge()
@@ -2233,7 +2233,7 @@ private fun PlayerQuickAction(
 @Composable
 private fun PlayerAction(label: String, icon: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        modifier.height(76.dp).clip(RoundedCornerShape(16.dp))
+        modifier.heightIn(min = 76.dp).clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .78f))
             .clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -2243,7 +2243,7 @@ private fun PlayerAction(label: String, icon: Int, modifier: Modifier = Modifier
             SoundprintIcon(icon, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(5.dp))
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, lineHeight = 12.sp, overflow = TextOverflow.Ellipsis)
+        Text(label, fontSize = 10.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, lineHeight = 12.sp)
     }
 }
 @OptIn(ExperimentalLayoutApi::class)

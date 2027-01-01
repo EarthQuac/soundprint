@@ -99,54 +99,60 @@ internal fun SoundprintArtworkPickerDialog(
                     shape = RoundedCornerShape(17.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
                 ) {
-                    Row(
-                        Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(13.dp)
-                    ) {
-                        Box(
-                            Modifier.size(58.dp).clip(RoundedCornerShape(13.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            NativeArtwork(
-                                SoundprintArtwork.uri(context, "soundprint-artwork-picker"),
-                                "soundprint-artwork-picker",
-                                Modifier.fillMaxWidth().aspectRatio(1f),
-                                12
-                            )
+                    SoundprintArtworkRow(
+                        modifier = Modifier.padding(14.dp),
+                        cover = {
+                            Box(
+                                Modifier.size(58.dp).clip(RoundedCornerShape(13.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                NativeArtwork(
+                                    SoundprintArtwork.uri(context, "soundprint-artwork-picker"),
+                                    "soundprint-artwork-picker",
+                                    Modifier.fillMaxWidth().aspectRatio(1f),
+                                    12
+                                )
+                            }
+                        },
+                        details = {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("SoundPrint catalogue", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Browse all ${catalogue.size} built-in covers", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        action = {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)) { Text("Browse", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                         }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("SoundPrint catalogue", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Browse all ${catalogue.size} built-in covers", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)) { Text("Browse", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
-                    }
+                    )
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth().clickable(onClick = onChooseFromDevice),
                     shape = RoundedCornerShape(17.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
                 ) {
-                    Row(
-                        Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(13.dp)
-                    ) {
-                        Surface(
-                            modifier = Modifier.size(58.dp),
-                            shape = RoundedCornerShape(13.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text("＋", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
+                    SoundprintArtworkRow(
+                        modifier = Modifier.padding(14.dp),
+                        cover = {
+                            Surface(
+                                modifier = Modifier.size(58.dp),
+                                shape = RoundedCornerShape(13.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("＋", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
+                                }
                             }
+                        },
+                        details = {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("Choose from device", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Open your gallery or file manager", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        action = {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)) { Text("Open", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
                         }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Choose from device", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Open your gallery or file manager", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)) { Text("Open", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
-                    }
+                    )
                 }
             }
         },

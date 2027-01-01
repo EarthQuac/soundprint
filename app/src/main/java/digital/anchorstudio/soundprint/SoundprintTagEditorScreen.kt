@@ -395,17 +395,17 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
         return (if (base.endsWith(" copy", true)) base else "$base Copy") + ext
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = onBack, enabled = !saving) {
+            IconButton(onClick = onBack, enabled = !saving) {
                 SoundprintIcon(SoundprintIcons.X, "Close editor", Modifier.size(18.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text("Audio Tag Editor", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                Text("Edit information stored inside your audio files", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Edit tags stored in the audio file", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (recoveryBackups.isNotEmpty()) {
                 Card(
                     Modifier.fillMaxWidth(),
@@ -497,32 +497,38 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (access.canWriteSoundprintArtworkToFile) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            NativeArtwork(artworkUri, selected.id, Modifier.size(54.dp), 11)
-                            Column(Modifier.weight(1f)) {
-                                Text("Artwork to embed", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                Text(
-                                    if (artworkUri.isNullOrBlank()) "Choose a SoundPrint cover or an image from your device"
-                                    else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint catalogue cover selected"
-                                    else "Your device artwork selected",
-                                    fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        SoundprintArtworkRow(
+                            cover = {
+                                NativeArtwork(artworkUri, selected.id, Modifier.size(54.dp), 11)
+                            },
+                            details = {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text("Artwork to embed", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(
+                                        if (artworkUri.isNullOrBlank()) "Choose from the catalogue or your device"
+                                        else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint cover selected"
+                                        else "Device image selected",
+                                        fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            action = {
+                                OutlinedButton(
+                                    enabled = !saving,
+                                    onClick = { showArtworkPicker = true },
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
+                                ) { Text("Choose", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                             }
-                            OutlinedButton(
-                                enabled = !saving,
-                                onClick = { showArtworkPicker = true },
-                                shape = RoundedCornerShape(50),
-                                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
-                            ) { Text("Choose", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
-                        }
+                        )
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Embed artwork in audio file", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Replaces the existing embedded cover when saved", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Replaces the current cover on save", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             SoundprintSwitch(checked = embedArt, onCheckedChange = { embedArt = it }, enabled = !saving && !artworkUri.isNullOrBlank())
                         }
-                        } else {
+                    } else {
                         Text(
                             "Embedding artwork into the audio file requires verified Founder or Lifetime access. Existing embedded artwork will be preserved.",
                             fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -532,11 +538,12 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         onClick = { exportFormatMenuExpanded = true },
                         enabled = !saving,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                        shape = RoundedCornerShape(50)
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         SoundprintIcon(SoundprintIcons.FileMusic, null, Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Format: " + pendingExportFormat.label, modifier = Modifier.weight(1f))
+                        Text(pendingExportFormat.label, modifier = Modifier.weight(1f), fontSize = 13.sp)
                         SoundprintDropdownArrow(exportFormatMenuExpanded)
                     }
                     SoundprintDropdownMenu(
@@ -580,14 +587,15 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         },
                         enabled = !saving,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                        shape = RoundedCornerShape(50)
+                        shape = RoundedCornerShape(18.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         SoundprintIcon(SoundprintIcons.FileMusic, null, Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Export " + pendingExportFormat.extension.uppercase() + " copy")
                     }
                     Text(
-                        "The original is never modified. Converting a lossy source to WAV or FLAC cannot restore audio information that was already removed.",
+                        "Export keeps the original. WAV and FLAC can’t restore lost audio detail.",
                         fontSize = 10.sp,
                         lineHeight = 15.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -599,8 +607,9 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                         shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
                     ) {
-                        SoundprintIcon(SoundprintIcons.Save, null)
-                        Text(if (saving) "Writing…" else "Save audio tag changes")
+                        SoundprintIcon(SoundprintIcons.Save, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (saving) "Writing…" else "Save tags")
                     }
                 }
             } else Text("Choose a song to edit the metadata stored inside its audio file. Soundprint's separate Edit Song Info screen changes only the information shown in the app.",
@@ -682,45 +691,23 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 lineHeight = 19.sp
             )
         },
-        actionsContent = {
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    SoundprintTabActionButton(
-                        SoundprintTabAction("Cancel", onClick = { chooseSave = false }),
-                        Modifier.weight(1f)
-                    )
-                    SoundprintTabActionButton(
-                        SoundprintTabAction(
-                            "Save original",
-                            onClick = {
-                                chooseSave = false
-                                confirmOverwrite = true
-                            }
-                        ),
-                        Modifier.weight(1f)
-                    )
+        actions = listOf(
+            SoundprintTabAction("Cancel", onClick = { chooseSave = false }),
+            SoundprintTabAction("Save original", onClick = {
+                chooseSave = false
+                confirmOverwrite = true
+            }),
+            SoundprintTabAction(
+                "Save as copy",
+                style = SoundprintTabActionStyle.PRIMARY,
+                icon = SoundprintIcons.Copy,
+                onClick = {
+                    chooseSave = false
+                    pendingCopy = request(selected)
+                    confirmSaveCopy = true
                 }
-                SoundprintTabActionButton(
-                    SoundprintTabAction(
-                        "Save as copy",
-                        style = SoundprintTabActionStyle.PRIMARY,
-                        icon = SoundprintIcons.Copy,
-                        onClick = {
-                            chooseSave = false
-                            pendingCopy = request(selected)
-                            confirmSaveCopy = true
-                        }
-                    ),
-                    Modifier.fillMaxWidth()
-                )
-            }
-        }
+            )
+        )
     )
 
     if (confirmOverwrite && selected != null) SoundprintConfirmationDialog(

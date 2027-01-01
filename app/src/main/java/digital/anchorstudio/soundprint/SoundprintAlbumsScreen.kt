@@ -1,5 +1,6 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -214,13 +215,9 @@ private fun AlbumDetailNative(
             Text(selected.artist.ifBlank { "Unknown artist" }, Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(tracks.map { it.year }.filter { it in 1000..2100 }.minOrNull()?.toString(), "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}", albumDuration(selected.durationMs)).joinToString("  ·  "),
                 Modifier.fillMaxWidth().padding(top = 5.dp), textAlign = TextAlign.Center, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(
-                Modifier.fillMaxWidth().padding(top = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            SoundprintControlGroup(92.dp, 3, Modifier.padding(top = 18.dp)) {
                 Row(
-                    Modifier.weight(1f).height(38.dp).clip(CircleShape)
+                    Modifier.weight(1f).heightIn(min = 38.dp).clip(CircleShape)
                         .background(if (tracks.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(enabled = tracks.isNotEmpty()) { playback.playTracks(tracks) },
                     horizontalArrangement = Arrangement.Center,
@@ -231,7 +228,7 @@ private fun AlbumDetailNative(
                     Text("Play all", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (tracks.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(
-                    Modifier.weight(1f).height(38.dp).clip(CircleShape)
+                    Modifier.weight(1f).heightIn(min = 38.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(enabled = tracks.isNotEmpty()) { playback.playTracks(tracks, shuffle = true, randomStart = true) },
                     horizontalArrangement = Arrangement.Center,
@@ -242,7 +239,7 @@ private fun AlbumDetailNative(
                     Text("Shuffle", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 }
                 Row(
-                    Modifier.weight(0.82f).height(38.dp).clip(CircleShape)
+                    Modifier.weight(0.82f).heightIn(min = 38.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(enabled = tracks.isNotEmpty()) { playback.enqueue(tracks); SoundprintNotificationCenter.success("Album added to queue") },
                     horizontalArrangement = Arrangement.Center,
