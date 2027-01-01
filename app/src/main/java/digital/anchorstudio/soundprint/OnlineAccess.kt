@@ -17,38 +17,49 @@ import org.json.JSONObject
 internal const val POLICY_REVISION = "2027-01-01"
 
 internal data class AccountChoices(
-    val agreement: Boolean = false,
-    val transfer: Boolean = false
+    val privacy: Boolean = false,
+    val terms: Boolean = false
 ) {
-    val complete get() = agreement && transfer
+    val complete get() = privacy && terms
     fun proof() = buildJsonObject {
         check(complete)
-        put("agreement", agreement)
-        put("transfer", transfer)
+        put("privacy", privacy)
+        put("terms", terms)
         put("revision", POLICY_REVISION)
     }
 }
 
 @Composable
-private fun ConsentRow(label: String, checked: Boolean, update: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(checked, role = Role.Checkbox, onValueChange = update),
-        verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked, onCheckedChange = null)
-        Text(label, Modifier.padding(12.dp))
+private fun ConsentRow(
+    label: String, link: String, checked: Boolean, open: () -> Unit, update: (Boolean) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(checked, role = Role.Checkbox, onValueChange = update),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Checkbox(checked, onCheckedChange = null, modifier = Modifier.size(24.dp))
+            Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+        }
+        TextButton(onClick = open, modifier = Modifier.padding(start = 36.dp), contentPadding = PaddingValues(0.dp)) {
+            Text(link, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 
 @Composable
 internal fun AccountConfirmations(value: AccountChoices, update: (AccountChoices) -> Unit) {
     var document by remember { mutableStateOf<String?>(null) }
-    ConsentRow("I agree to the Terms of Service and have read the Privacy Policy", value.agreement) {
-        update(value.copy(agreement = it))
-    }
-    TextButton(onClick = { document = "terms" }) { Text("Terms of Service") }
-    TextButton(onClick = { document = "privacy" }) { Text("Privacy Policy") }
-    ConsentRow("I consent to processing my account data outside Zimbabwe, including in the United Kingdom.", value.transfer) {
-        update(value.copy(transfer = it))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ConsentRow("I have read and agree to the Privacy Policy", "Privacy Policy", value.privacy, { document = "privacy" }) {
+            update(value.copy(privacy = it))
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        ConsentRow("I agree to the Terms of Service", "Terms of Service", value.terms, { document = "terms" }) {
+            update(value.copy(terms = it))
+        }
     }
     document?.let { id -> SoundprintPolicyCenter(initialId = id, onDismissRequest = { document = null }) }
 }
@@ -62,7 +73,12 @@ internal fun AccountConsentTab(busy: Boolean, cancel: () -> Unit, accept: (Accou
         onDismissRequest = cancel,
         dismissEnabled = !busy,
         content = {
-            Text("Both choices are required for an account. You can listen locally without one.")
+            Text(
+                "Both choices are required for an account. You can listen locally without one.",
+                modifier = Modifier.padding(bottom = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
             AccountConfirmations(choices) { if (!busy) choices = it }
         },
         actions = listOf(

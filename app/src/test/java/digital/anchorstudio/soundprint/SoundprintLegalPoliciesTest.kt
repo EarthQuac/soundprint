@@ -7,11 +7,11 @@ import org.junit.Test
 
 class SoundprintLegalPoliciesTest {
     @Test
-    fun accountProofRequiresOnlyAgreementAndTransfer() {
-        assertFalse(AccountChoices(agreement = true).complete)
-        assertFalse(AccountChoices(transfer = true).complete)
-        val proof = AccountChoices(agreement = true, transfer = true).proof()
-        assertEquals(setOf("agreement", "transfer", "revision"), proof.keys)
+    fun accountProofRequiresOnlyPrivacyAndTerms() {
+        assertFalse(AccountChoices(privacy = true).complete)
+        assertFalse(AccountChoices(terms = true).complete)
+        val proof = AccountChoices(privacy = true, terms = true).proof()
+        assertEquals(setOf("privacy", "terms", "revision"), proof.keys)
     }
 
     @Test

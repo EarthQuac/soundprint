@@ -404,7 +404,7 @@ test("consent uses verified identities, not supplied account ids", async () => {
   assert.equal((await send(consent, { action: "accept" }, null)).status, 401);
   assert.equal((await send(consent, { action: "google", token: "invalid" }, null)).status, 401);
   assert.deepEqual(calls, []);
-  const proof = { revision: "2027-01-01", agreement: true, transfer: true };
+  const proof = { revision: "2027-01-01", privacy: true, terms: true };
   assert.equal((await send(consent, { action: "google", token: "verified", sub: "other", proof }, null)).status, 200);
   assert.deepEqual(calls.pop(), ["google_account_check", { p_subject: "real-sub", p_proof: proof }]);
   assert.equal((await send(consent, { action: "accept", owner: "other", proof })).status, 200);
