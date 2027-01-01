@@ -698,9 +698,8 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                 confirmOverwrite = true
             }),
             SoundprintTabAction(
-                "Save as copy",
+                "Save Copy",
                 style = SoundprintTabActionStyle.PRIMARY,
-                icon = SoundprintIcons.Copy,
                 onClick = {
                     chooseSave = false
                     pendingCopy = request(selected)
