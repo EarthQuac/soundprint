@@ -64,23 +64,72 @@ internal class TwinSenseStore(private val context: Context, private val library:
     }
 
     // The published run key travels with every page and undo snapshot. Older runs used bare UUIDs.
-    fun beginRun(advanced: Boolean?): String {
+    fun beginRun(advanced: Boolean?, session: String? = null): String {
         val prefix = when (advanced) {
             true -> ADVANCED
             false -> BASIC
             null -> "" // Importing a legacy scan with no recorded mode.
         }
-        val run = prefix + UUID.randomUUID()
+        val run = prefix + (session ?: UUID.randomUUID().toString())
+        if (session != null && db.rawQuery("SELECT 1 FROM ts_state WHERE run=? AND slot IN (1,2)",
+                arrayOf(run)).use { it.moveToFirst() }) return run
         transaction { database ->
             for (table in listOf("ts_nodes", "ts_matches")) {
                 database.delete(table, "run NOT IN (SELECT run FROM ts_state WHERE slot=1)", null)
             }
+            database.delete("ts_state", "slot=3", null)
             database.delete("ts_keys", null, null)
             database.delete("ts_input", null, null)
             database.delete("ts_samples", "id NOT IN (SELECT id FROM tracks)", null)
             database.execSQL("INSERT OR REPLACE INTO ts_state(slot,run) VALUES(2,?)", arrayOf(run))
         }
         return run
+    }
+
+    // Slot 2 commits indexed tracks and comparison offset with the rows they describe.
+    // Slot 3 holds the exact immutable candidate count. Only slot 1 is visible to readers.
+    data class Resume(val done: Int, val reused: Int, val failed: Int, val compared: Long,
+                      val pairs: Long?, val matches: Long, val published: Boolean)
+
+    fun resume(run: String) = db.rawQuery("""SELECT scanned,reused,failed,completed,
+        (SELECT scanned FROM ts_state WHERE slot=3 AND run=s.run),
+        (SELECT COUNT(*) FROM ts_matches WHERE run=s.run),slot
+        FROM ts_state s WHERE run=? AND slot IN (1,2)""", arrayOf(run)).use { c ->
+        check(c.moveToFirst())
+        Resume(c.getInt(0), c.getInt(1), c.getInt(2), c.getLong(3),
+            if (c.isNull(4)) null else c.getLong(4), c.getLong(5), c.getInt(6) == 1)
+    }
+
+    fun indexRows(): Long = db.rawQuery("""SELECT (SELECT COUNT(*) FROM ts_keys) +
+        (SELECT COUNT(*) FROM ts_input WHERE duration>0 AND bands IS NOT NULL)""", null)
+        .use { it.moveToFirst(); it.getLong(0) }
+
+    fun counted(run: String, pairs: Long) = transaction { database ->
+        requireSlot(run, 2)
+        database.execSQL("INSERT OR REPLACE INTO ts_state(slot,run,scanned) VALUES(3,?,?)", arrayOf<Any>(run, pairs))
+    }
+
+    fun hasStaging() = db.rawQuery("SELECT 1 FROM ts_state WHERE slot=2", null).use { it.moveToFirst() }
+
+    fun staged(tracks: List<MusicTrack>): Set<String> {
+        if (tracks.isEmpty()) return emptySet()
+        val ids = tracks.map { it.id }.toTypedArray()
+        return db.rawQuery("SELECT id FROM ts_input WHERE id IN (${ids.joinToString(",") { "?" }})", ids)
+            .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+    }
+
+    /** Previews never decompress or materialise the fingerprint collection. */
+    fun fingerprintIds(tracks: List<MusicTrack>): Set<String> {
+        if (tracks.isEmpty()) return emptySet()
+        val ids = tracks.map { it.id }
+        return db.rawQuery("""SELECT f.track_id FROM soundprint_fingerprints f JOIN tracks t ON t.id=f.track_id
+            WHERE f.track_id IN (${ids.joinToString(",") { "?" }}) AND f.fingerprint_version=?
+              AND f.source_size=t.size_bytes AND f.source_modified_at=t.modified_at
+              AND f.frame_count BETWEEN 8 AND $MAX_TWINSENSE_FRAMES AND f.feature_bands=24
+              AND length(f.compressed_features) BETWEEN 1 AND $MAX_TWINSENSE_COMPRESSED_BYTES""",
+            (ids + TwinSenseFingerprint.CURRENT_VERSION.toString()).toTypedArray()).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        }
     }
 
     private fun requireSlot(run: String, slot: Int) {
@@ -104,9 +153,12 @@ internal class TwinSenseStore(private val context: Context, private val library:
         }
     }
 
-    fun index(run: String, rows: List<Pair<MusicTrack, TwinSenseCandidates.Row>>) = transaction { database ->
+    fun index(run: String, rows: List<Pair<MusicTrack, TwinSenseCandidates.Row>>,
+              reused: Int = 0, failed: Int = 0) = transaction { database ->
         requireSlot(run, 2)
         require(rows.size <= BATCH)
+        database.execSQL("UPDATE ts_state SET scanned=coalesce(scanned,0)+?,reused=?,failed=? WHERE slot=2",
+            arrayOf(rows.size, reused, failed))
         for ((track, row) in rows) {
             val bands = row.bands?.let { values ->
                 ByteBuffer.allocate(values.size * 8).apply { values.forEach { putDouble(it) } }.array()
@@ -143,11 +195,12 @@ internal class TwinSenseStore(private val context: Context, private val library:
         }
     }
 
-    fun append(run: String, matches: List<TwinSenseMatch>) {
-        if (matches.isEmpty()) return
+    fun append(run: String, matches: List<TwinSenseMatch>, compared: Long? = null) {
+        if (matches.isEmpty() && compared == null) return
         require(matches.size <= BATCH)
         transaction { database ->
             requireSlot(run, 2)
+            if (compared != null) database.execSQL("UPDATE ts_state SET completed=? WHERE slot=2", arrayOf(compared))
             val tracks = matches.flatMap { listOf(it.first, it.second) }.distinctBy { it.id }
             for (track in tracks) {
                 database.execSQL("INSERT OR IGNORE INTO ts_nodes(run,id,size,modified,quality,added) VALUES(?,?,?,?,?,?)",
@@ -229,7 +282,7 @@ internal class TwinSenseStore(private val context: Context, private val library:
         checkpoint()
         database.execSQL("INSERT OR REPLACE INTO ts_state VALUES(1,?,?,?,?,?)",
             arrayOf(run, summary.tracksScanned, summary.fingerprintsReused, summary.failed, summary.completedAt))
-        database.delete("ts_state", "slot=2", null)
+        database.delete("ts_state", "slot IN (2,3)", null)
         database.delete("ts_input", null, null)
         database.delete("ts_keys", null, null)
         checkpoint()

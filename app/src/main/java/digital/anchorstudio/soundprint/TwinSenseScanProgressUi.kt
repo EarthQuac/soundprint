@@ -147,6 +147,18 @@ internal fun TwinSenseScanProgressCard(
                 )
             }
 
+            if (!progress.comparisonFinished) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val summary = buildString {
+                    append(context.scanCounts(progress.scanCompleted, progress.scanTotal, progress.percent))
+                    if (progress.grouping) append(" · ").append(context.getString(R.string.scan_grouping))
+                    else if (progress.comparisonStarted && progress.comparisonTotal > 0) {
+                        append(" · ${progress.pairPercent}%")
+                    }
+                }
+                Text(summary, fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                LiveScanTiming(progress.timing)
+            }
             if (progress.failed > 0 || progress.fingerprintsReused > 0) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Text(

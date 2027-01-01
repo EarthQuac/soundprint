@@ -36,6 +36,8 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import java.util.UUID
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -58,6 +60,18 @@ internal class TwinSenseScanController(
     private val app = context.applicationContext
     private val manager = WorkManager.getInstance(app)
     private val completion = TwinSenseScanCompletion(app)
+    private val settings = app.getSharedPreferences(TwinSenseScanWork.NAME, android.content.Context.MODE_PRIVATE)
+    private val checkpoint = ScanCheckpoint(app, TwinSenseScanWork.NAME)
+    private var session = settings.getString("paused_session", null)
+    private var chargingOnly = settings.getBoolean("paused_charging", false)
+    var paused by mutableStateOf(session != null)
+        private set
+
+    suspend fun preview(advanced: Boolean): ScanPreview? {
+        if (advanced && !SoundprintProGate.hasVerifiedProAccess()) return null
+        return runCatchingSuspend { scanner.preview(advanced) }.getOrNull()
+    }
+
     var completedScanId by mutableStateOf<UUID?>(null)
         private set
     private var activeId: UUID? = null
@@ -70,15 +84,41 @@ internal class TwinSenseScanController(
     init {
         // Reattach after navigation or process recreation. Never replay terminal notifications here.
         scope.launch {
-            manager.getWorkInfosForUniqueWorkFlow(TwinSenseScanWork.NAME).collect { jobs ->
+            if (paused) {
+                val saved = checkpoint.restore(requireNotNull(session))
+                progress = TwinSenseScanWork.decode(saved).copy(
+                    advanced = settings.getBoolean("paused_advanced", false),
+                    scanTotal = settings.getInt("paused_total", 0),
+                    timing = ScanProgressTime(ScanCondition.PAUSED))
+                advancedScanning = progress.advanced
+                scanning = true
+            }
+            manager.getWorkInfosForUniqueWorkFlow(TwinSenseScanWork.NAME)
+                .combine(scanPowerFlow(app)) { jobs, power -> jobs to power.plugged }
+                .collect { (jobs, plugged) ->
                 val active = jobs.firstOrNull { !it.state.isFinished }
                 if (active != null) {
+                    if (paused) {
+                        manager.cancelWorkById(active.id)
+                        return@collect
+                    }
                     completedScanId = null
                     scanning = true
                     activeId = active.id
                     advancedScanning = TwinSenseScanWork.ADVANCED in active.tags
-                    if (active.progress.keyValueMap.isNotEmpty()) {
-                        progress = TwinSenseScanWork.decode(active.progress)
+                    val key = active.tags.firstOrNull { it.startsWith(TwinSenseScanWork.SESSION_TAG) }
+                        ?.removePrefix(TwinSenseScanWork.SESSION_TAG) ?: active.id.toString()
+                    session = key
+                    chargingOnly = TwinSenseScanWork.CHARGING in active.tags
+                    val live = active.state == WorkInfo.State.RUNNING && active.progress.keyValueMap.isNotEmpty()
+                    val data = if (live) active.progress else checkpoint.restore(key)
+                    val saved = if (data.keyValueMap.isNotEmpty()) TwinSenseScanWork.decode(data)
+                        else progress.copy(advanced = advancedScanning)
+                    progress = when {
+                        chargingOnly && !plugged -> saved.copy(timing = ScanProgressTime(ScanCondition.CHARGE))
+                        live -> saved
+                        saved.timing.condition.waiting && saved.timing.condition != ScanCondition.CHARGE -> saved
+                        else -> saved.copy(timing = ScanProgressTime(ScanCondition.QUEUED))
                     }
                     return@collect
                 }
@@ -86,6 +126,8 @@ internal class TwinSenseScanController(
                 completedScanId = jobs.firstOrNull { completion.pending(it.id, it.state) }?.id
                 val terminal = jobs.firstOrNull { it.id == activeId } ?: return@collect
                 activeId = null
+                if (terminal.state == WorkInfo.State.CANCELLED && paused) return@collect
+                clearPause()
                 scanning = false
                 advancedScanning = false
                 when (terminal.state) {
@@ -167,14 +209,47 @@ internal class TwinSenseScanController(
 
     fun clearError() { error = "" }
 
-    fun cancel() { manager.cancelUniqueWork(TwinSenseScanWork.NAME) }
+    private fun clearPause() {
+        paused = false
+        settings.edit().remove("paused_session").remove("paused_charging").remove("paused_advanced")
+            .remove("paused_total").apply()
+    }
+
+    fun pause() {
+        val key = session ?: return
+        val id = activeId ?: return
+        if (!scanning || paused || progress.comparisonFinished) return
+        progress = progress.copy(timing = ScanProgressTime(ScanCondition.PAUSED))
+        paused = true
+        settings.edit().putString("paused_session", key).putBoolean("paused_charging", chargingOnly)
+            .putBoolean("paused_advanced", advancedScanning).putInt("paused_total", progress.scanTotal).apply()
+        checkpoint.save(key, TwinSenseScanWork.encode(progress))
+        manager.cancelWorkById(id)
+    }
+
+    fun resume() {
+        if (!paused) return
+        startScan(advancedScanning, progress.scanTotal, chargingOnly, session)
+    }
+
+    fun cancel() {
+        if (paused) {
+            clearPause()
+            activeId = null
+            scanning = false
+            advancedScanning = false
+            progress = TwinSenseScanProgress()
+            checkpoint.clear()
+        }
+        manager.cancelUniqueWork(TwinSenseScanWork.NAME)
+    }
 
     fun cancelForEntitlementLoss() {
         if (advancedScanning) cancel()
     }
 
-    fun startScan(advanced: Boolean, totalTracks: Int) {
-        if (scanning || cleaning || loading || totalTracks < 2) return
+    fun startScan(advanced: Boolean, totalTracks: Int, requireCharging: Boolean = false, resume: String? = null) {
+        if ((scanning && resume == null) || cleaning || loading || totalTracks < 2) return
         // Enforce entitlement at the controller boundary too; UI locking alone is not an access check.
         if (advanced && !SoundprintProGate.hasVerifiedProAccess()) {
             SoundprintProGate.require("TwinSense Advanced Scan")
@@ -184,18 +259,33 @@ internal class TwinSenseScanController(
         completedScanId = null
         scanning = true
         advancedScanning = advanced
-        progress = TwinSenseScanProgress(scanTotal = totalTracks, advanced = advanced)
+        val key = resume ?: UUID.randomUUID().toString()
+        session = key
+        chargingOnly = requireCharging
+        clearPause()
+        progress = (if (resume == null) TwinSenseScanProgress(scanTotal = totalTracks, advanced = advanced) else progress)
+            .copy(timing = ScanProgressTime(if (requireCharging) ScanCondition.CHARGE else ScanCondition.QUEUED))
+        checkpoint.save(key, TwinSenseScanWork.encode(progress))
         val request = OneTimeWorkRequestBuilder<TwinSenseScanWorker>()
+            .addTag(TwinSenseScanWork.SESSION_TAG + key)
+            .setBackoffCriteria(androidx.work.BackoffPolicy.LINEAR, 30, java.util.concurrent.TimeUnit.SECONDS)
+            .setConstraints(androidx.work.Constraints.Builder().setRequiresCharging(requireCharging).build())
             .setInputData(workDataOf(
+                TwinSenseScanWork.SESSION to key,
+                TwinSenseScanWork.CHARGING to requireCharging,
                 TwinSenseScanWork.ADVANCED to advanced,
                 TwinSenseScanWork.TOTAL to totalTracks,
                 TwinSenseScanWork.ACCOUNT to if (advanced) SoundprintProGate.cachedAccountId else null
             ))
-            .apply { if (advanced) addTag(TwinSenseScanWork.ADVANCED) }
+            .apply {
+                if (advanced) addTag(TwinSenseScanWork.ADVANCED)
+                if (requireCharging) addTag(TwinSenseScanWork.CHARGING)
+            }
             .build()
         activeId = request.id
         SoundprintNotificationCenter.cancel(app, TwinSenseScanNotifications.RESULT_ID)
-        val enqueue = manager.enqueueUniqueWork(TwinSenseScanWork.NAME, ExistingWorkPolicy.KEEP, request)
+        val enqueue = manager.enqueueUniqueWork(TwinSenseScanWork.NAME,
+            if (resume != null) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { enqueue.result.get() }
@@ -275,14 +365,23 @@ internal fun TwinSenseDropdown(
     val matches = remember(result) { result?.groups?.flatMap { it.matches }.orEmpty() }
     val cleanupCount = result?.cleanupCount ?: 0
 
-    fun startScan(advanced: Boolean) {
+    val revision by library.metadataRevision.collectAsState()
+    var preview by remember(expanded, scanning, pro.entitled, revision) { mutableStateOf<ScanPreview?>(null) }
+    var estimating by remember(expanded, scanning, pro.entitled, revision, songsCount) { mutableStateOf(true) }
+    LaunchedEffect(expanded, scanning, songsCount, pro.entitled, revision) {
+        if (expanded && !scanning && songsCount >= 2) {
+            preview = controller.preview(pro.entitled)
+            estimating = false
+        }
+    }
+    fun startScan(advanced: Boolean, chargingOnly: Boolean = false) {
         if (busy || songsCount < 2) return
         if (advanced && !pro.entitled) {
             SoundprintProGate.require("TwinSense Advanced Scan")
             return
         }
         controller.clearError()
-        controller.startScan(advanced, songsCount)
+        controller.startScan(advanced, songsCount, chargingOnly)
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -341,7 +440,11 @@ internal fun TwinSenseDropdown(
                     }
                 } else null,
                 actions = when {
-                    scanning -> listOf(SoundprintTabAction("Cancel scan", controller::cancel))
+                    scanning -> listOf(
+                        if (controller.paused) SoundprintTabAction(stringResource(R.string.scan_resume), controller::resume)
+                        else SoundprintTabAction(stringResource(R.string.scan_pause), controller::pause),
+                        SoundprintTabAction("Cancel scan", controller::cancel)
+                    )
                     result != null && result.matchCount > TwinSenseStore.PAGE_SIZE -> listOf(
                         SoundprintTabAction("Previous", { controller.restore(result.offset - TwinSenseStore.PAGE_SIZE) },
                             enabled = !busy && result.offset > 0),
@@ -361,12 +464,16 @@ internal fun TwinSenseDropdown(
                             Text("Add 2 or more songs to your library to use TwinSense.", fontSize = 11.sp,
                                 lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        val lengthy = preview?.lengthy == true
+                        if (!scanning && songsCount >= 2 && !(lengthy && pro.entitled)) {
+                            ScanForecast(preview, false, { startScan(pro.entitled, it) }, ::closeResults)
+                        }
                         SoundprintControlGroup(150.dp, 2, gap = 10.dp) {
-                            if (!pro.entitled) {
+                            if (!pro.entitled && !lengthy) {
                                 TwinSenseScanButton(
                                     title = "Basic scan",
                                     modifier = Modifier.weight(1f),
-                                    enabled = !busy && songsCount >= 2,
+                                    enabled = !busy && !estimating && songsCount >= 2,
                                     onClick = { startScan(false) }
                                 )
                             }
@@ -375,10 +482,18 @@ internal fun TwinSenseDropdown(
                                 featureKey = "twinsense_advanced_scan",
                                 openedFromNotification = controller.resultsRequested,
                             ) {
-                                TwinSenseScanButton(
+                                if (lengthy && pro.entitled) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            ProFeatureBadge()
+                                            Text("Advanced scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        ScanForecast(preview, false, { startScan(true, it) }, ::closeResults)
+                                    }
+                                } else TwinSenseScanButton(
                                     title = "Advanced scan",
                                     modifier = Modifier.fillMaxWidth(),
-                                    enabled = !busy && songsCount >= 2,
+                                    enabled = !busy && !estimating && songsCount >= 2,
                                     proFeature = true,
                                     onClick = {
                                         if (pro.entitled) startScan(true)
@@ -386,6 +501,9 @@ internal fun TwinSenseDropdown(
                                     }
                                 )
                             }
+                        }
+                        if (!busy && !estimating && songsCount >= 2 && preview?.lengthy != true) {
+                            TextButton(onClick = { startScan(pro.entitled, true) }) { Text(stringResource(R.string.scan_charging)) }
                         }
                         if (scanning || progress.comparisonFinished) {
                             TwinSenseScanProgressCard(progress = progress)

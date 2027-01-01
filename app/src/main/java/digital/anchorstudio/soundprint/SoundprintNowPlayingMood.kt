@@ -186,11 +186,11 @@ fun SoundprintNowPlayingMoodSection(
 
     // The library summary can finish after a tap. Consume the request only once,
     // so later progress, failures and explicit pauses cannot restart the worker.
-    LaunchedEffect(requestScan, entitled, scan.pending, scan.total, scan.running, scan.ready) {
+    LaunchedEffect(requestScan, entitled, scan.pending, scan.total, scan.running, scan.ready, scan.preview) {
         if (!requestScan || !entitled) return@LaunchedEffect
-        if (scan.running || scan.ready || scan.total > 0) {
+        if (scan.running || scan.ready || (scan.total > 0 && scan.preview != null)) {
             requestScan = false
-            if (!scan.running && scan.pending > 0 && !scanner.isPausedByUser()) scanner.startScan()
+            if (!scan.running && scan.pending > 0 && scan.preview?.lengthy != true && !scanner.isPausedByUser()) scanner.startScan()
         }
     }
 

@@ -32,6 +32,7 @@ internal fun <T> orderClapTracks(
  * repopulate it. Removing the ID before decoding also protects in-flight and failed retries.
  */
 internal class ClapAnalysisQueue {
+    var calibration: List<String> = emptyList()
     private val pending = linkedSetOf<String>()
     private var order: List<ClapAssignment>? = null
     private var iterator = emptyList<String>().iterator()
@@ -44,7 +45,11 @@ internal class ClapAnalysisQueue {
     fun next(assignments: List<ClapAssignment>): String? {
         if (assignments != order) {
             order = assignments
-            iterator = orderClapTracks(pending, assignments) { it }.iterator()
+            // Calibrate only among untouched tracks. Manual choices always take precedence.
+            val reserved = assignments.mapTo(hashSetOf()) { it.id }
+            val probes = calibration.filter { it in pending && it !in reserved }
+                .map { ClapAssignment(it, ClapPriority.NORMAL) }
+            iterator = orderClapTracks(pending, assignments + probes) { it }.iterator()
         }
         if (!iterator.hasNext()) return null
         return iterator.next().also { pending.remove(it) }

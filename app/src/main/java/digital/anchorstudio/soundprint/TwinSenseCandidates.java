@@ -80,12 +80,21 @@ final class TwinSenseCandidates {
     interface Sink { void accept(String first, String second, boolean sameSample); }
 
     static long walk(Pages source, boolean advanced, Runnable checkpoint, Sink sink) {
-        long count = walkIndex(source, false, checkpoint, sink);
-        if (advanced) count += walkIndex(source, true, checkpoint, sink);
+        return walkAfter(source, advanced, checkpoint, sink, 0, null);
+    }
+
+    interface PageProgress { void accept(int rows); }
+
+    // A restart walks the same immutable keys, but never repeats a committed comparison.
+    static long walkAfter(Pages source, boolean advanced, Runnable checkpoint, Sink sink,
+                          long skip, PageProgress progress) {
+        long count = walkIndex(source, false, checkpoint, sink, skip, progress);
+        if (advanced) count += walkIndex(source, true, checkpoint, sink, skip - count, progress);
         return count;
     }
 
-    private static long walkIndex(Pages source, boolean audio, Runnable checkpoint, Sink sink) {
+    private static long walkIndex(Pages source, boolean audio, Runnable checkpoint, Sink sink,
+                                  long skip, PageProgress progress) {
         long count = 0L;
         Entry after = null;
         while (true) {
@@ -108,7 +117,7 @@ final class TwinSenseCandidates {
                         if (audio) {
                             if (owner != null || coarseSimilarity(first.bands, second.bands) < 0.72) continue;
                         } else if (!a.key.equals(owner)) continue;
-                        if (sink != null) {
+                        if (sink != null && count >= skip) {
                             sink.accept(first.id, second.id, first.sample != null && first.sample.equals(second.sample));
                         }
                         count++;
@@ -119,6 +128,7 @@ final class TwinSenseCandidates {
                 right = source.read(audio, last);
                 if (right.isEmpty() || !compatible(after, right.get(0), audio)) break;
             }
+            if (progress != null) progress.accept(left.size());
         }
     }
 

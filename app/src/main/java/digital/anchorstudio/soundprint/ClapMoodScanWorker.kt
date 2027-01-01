@@ -19,6 +19,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.coroutines.coroutineContext
@@ -47,7 +49,12 @@ internal object ClapMoodScanWork {
     fun isLegacyModelStep(data: Data): Boolean =
         data.getString(PROGRESS_STEP) == ClapScanStep.MODEL.name && "model_download_required" in data.keyValueMap
 
-    fun progressData(state: ClapLibraryScanState): Data = workDataOf(
+    fun counters(state: ClapLibraryScanState) = workDataOf(
+        PROGRESS_STEP to state.step.name, PROGRESS_COMPLETED to state.completed, PROGRESS_TOTAL to state.total,
+        PROGRESS_FAILED to state.failed, PROGRESS_PENDING to state.pending, PROGRESS_SCAN_STARTED_AT to state.scanStartedAt
+    )
+
+    fun progressData(state: ClapLibraryScanState): Data = state.timing.encode(workDataOf(
         PROGRESS_STEP to state.step.name,
         INPUT_SCAN_DEVICE to state.scanDevice,
         INPUT_RETRY_FAILED_ONLY to state.retryFailedOnly,
@@ -64,7 +71,7 @@ internal object ClapMoodScanWork {
         PROGRESS_RUNNING to state.running,
         PROGRESS_LAST_COMPLETED_TRACK_ID to state.lastCompletedTrackId,
         PROGRESS_SCAN_STARTED_AT to state.scanStartedAt
-    )
+    ))
 }
 
 internal fun shouldNotifyClapScanResult(state: WorkInfo.State, scanStartedAt: Long): Boolean =
@@ -157,9 +164,14 @@ internal class ClapMoodScanNotifications(context: Context) {
     }
 
     fun foregroundInfo(
-        state: ClapLibraryScanState, workId: String, power: ClapPower, minutes: Long?
+        state: ClapLibraryScanState, workId: String, power: ClapPower, timing: ScanProgressTime? = null
     ): ForegroundInfo {
         val preparing = state.step == ClapScanStep.MODEL
+        val summary = listOfNotNull(
+            state.currentTitle.ifBlank { state.stage }.takeIf { it.isNotBlank() },
+            if (state.total > 0) app.scanCounts(state.completed, state.total, state.percent) else null,
+            if (state.waitingForCharge) state.message else app.scanTimingLabel(timing ?: state.timing)
+        ).joinToString("\n")
         val notification = NotificationCompat.Builder(app, CHANNEL_ID)
             .setContentIntent(SoundprintNotificationCenter.resultIntent(app, ResultDestination.MOOD_SCAN, NOTIFICATION_ID))
             .setSmallIcon(R.drawable.ic_stat_notification)
@@ -169,18 +181,11 @@ internal class ClapMoodScanNotifications(context: Context) {
                 ClapScanStep.ANALYSIS -> "Scanning your music"
                 else -> "Preparing your library"
             })
-            .setContentText(if (state.waitingForCharge) state.message else
-                state.currentTitle.ifBlank { state.stage.ifBlank { "Preparing your library" } })
-            .setSubText(when {
-                state.waitingForCharge -> state.stage
-                minutes != null -> "About $minutes min remaining"
-                else -> state.message.ifBlank { "Analysis stays on this device" }
-            })
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
             .apply {
                 addAction(0, power.action(workId), scanAction(workId, power.canCancel(workId)))
-                if (state.waitingForCharge) {
-                    setStyle(NotificationCompat.BigTextStyle().bigText(state.message))
-                } else {
+                if (!state.waitingForCharge) {
                     setProgress(
                         100,
                         if (preparing) state.modelPercent.coerceIn(0, 100) else state.percent,
@@ -248,18 +253,26 @@ class ClapMoodScanWorker(
         val prefs = applicationContext.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
         prefs.edit().putString(ClapChargeReceiver.ACTIVE, workId).apply()
         SoundprintNotificationCenter.cancel(applicationContext, ClapMoodScanNotifications.WAITING_ID)
+        val checkpoint = ScanCheckpoint(applicationContext, ClapMoodScanWork.WORK_NAME)
+        val previous = checkpoint.restore(workId)
         val powerFlow = scanPowerFlow(applicationContext)
         val reporterScope = CoroutineScope(coroutineContext)
         val reporter = reporterScope.launch {
-            scanner.state.combine(powerFlow) { state, power -> state to power }.collect { (state, power) ->
-                if (isStopped || ClapMoodScanLifecycle.isPaused(applicationContext)) return@collect
+            scanner.state.combine(powerFlow) { state, power ->
                 if (power.waiting(workId)) resources.chargeReady = false
+                state to power
+            }.conflate().collect { (state, power) ->
+                if (isStopped || ClapMoodScanLifecycle.isPaused(applicationContext)) return@collect
                 if (!state.running) return@collect
-                val visible = if (power.waiting(workId)) state.waitForCharge(power) else state
+                val current = if (state.total == 0) state.restoreCounts(previous) else state
+                val visible = if (power.waiting(workId)) current.waitForCharge(power) else current
+                if (visible.total > 0) checkpoint.save(workId, ClapMoodScanWork.counters(visible))
                 setProgress(ClapMoodScanWork.progressData(visible))
                 if (!isStopped) setForeground(notifications.foregroundInfo(
-                    visible, workId, power, scanner.etaMinutes
+                    visible, workId, power
                 ))
+                // Coalesce model verification and short tracks without dropping the final update.
+                delay(500)
             }
         }
 
@@ -270,7 +283,7 @@ class ClapMoodScanWorker(
                 // any audio or model resources. Unplugging resets the shared monotonic timer.
                 val power = powerFlow.first { current ->
                     if (!current.plugged || !current.waiting(workId)) return@first true
-                    val waiting = ClapLibraryScanState().waitForCharge(current)
+                    val waiting = ClapLibraryScanState().restoreCounts(checkpoint.restore(workId)).waitForCharge(current)
                     setProgress(ClapMoodScanWork.progressData(waiting))
                     setForeground(notifications.foregroundInfo(waiting, workId, current, null))
                     false
@@ -283,8 +296,14 @@ class ClapMoodScanWorker(
                 retryFailedOnly = inputData.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false)
             )
             scanner.awaitScanCompletion()
-            val state = scanner.state.value
+            val latest = scanner.state.value
+            val state = if (scanner.deferred && latest.total == 0) latest.restoreCounts(previous) else latest
             if (scanner.deferred) {
+                reporter.cancelAndJoin()
+                checkpoint.save(workId, state.timing.encode(ClapMoodScanWork.counters(state)))
+                setProgress(ClapMoodScanWork.progressData(state))
+                setForeground(notifications.foregroundInfo(state, workId,
+                    powerFlow.replayCache.lastOrNull() ?: ClapPower(false, null)))
                 // Release the codec, ONNX session and foreground service while waiting.
                 // Updating the same request keeps its retry mode, tags and explicit pause semantics.
                 if (resources.chargingOnly) withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -298,6 +317,8 @@ class ClapMoodScanWorker(
                 }
                 return Result.retry()
             }
+            reporter.cancelAndJoin()
+            checkpoint.clear()
             val output = ClapMoodScanWork.progressData(state)
             if (state.scanStartedAt > 0L && state.stage !in setOf("Paused", "New music")) {
                 if (state.stage == "Error") notifications.failed(state.message, id.toString())

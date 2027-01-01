@@ -17,16 +17,19 @@ internal object ClapMoodScanLifecycle {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_USER_PAUSED, false)
 
-    fun pause(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_USER_PAUSED, true)
+    const val RESUME_CHARGING = "resume_charging_only"
+
+    fun pause(context: Context, cancel: Boolean = false) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val keep = !cancel && (prefs.contains(ClapChargeReceiver.KEY) || prefs.getBoolean(RESUME_CHARGING, false))
+        prefs.edit().putBoolean(KEY_USER_PAUSED, true).putBoolean(RESUME_CHARGING, keep)
             .remove(ClapChargeReceiver.KEY).remove(ClapChargeReceiver.ACTIVE).commit()
         SoundprintNotificationCenter.cancel(context, ClapMoodScanNotifications.WAITING_ID)
     }
 
     fun resume(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_USER_PAUSED, false).commit()
+            .edit().putBoolean(KEY_USER_PAUSED, false).remove(RESUME_CHARGING).commit()
     }
 }
 

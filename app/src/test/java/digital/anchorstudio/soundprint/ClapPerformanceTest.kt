@@ -38,13 +38,20 @@ class ClapPerformanceTest {
     }
 
     @Test fun estimatesNeedObservationsAndExcludeAlreadyCompletedSongs() {
-        val eta = ClapScanEta()
-        repeat(2) { eta.record(12_000) }
-        assertNull(eta.minutes(720))
-        eta.record(12_000)
-        assertEquals(144L, eta.minutes(717))
-        assertEquals(1L, eta.minutes(1))
-        assertNull(eta.minutes(0))
+        val profile = ScanProfile(ScanMode.MOOD)
+        val work = ScanWorkload(ScanMode.MOOD)
+        val cost = TrackCost("mp3", 80_000, false)
+        repeat(720) { work.change(cost) }
+        repeat(5) {
+            assertNull(profile.estimate(work, idle, false))
+            profile.track(cost, ScanTiming(), 12_000_000_000L, idle)
+            work.change(cost, -1)
+        }
+        assertEquals(715 * 12_000L, profile.estimate(work, idle, false)!!.millis)
+        repeat(714) { work.change(cost, -1) }
+        assertEquals(12_000L, profile.estimate(work, idle, false)!!.millis)
+        work.change(cost, -1)
+        assertNull(profile.estimate(work, idle, false))
     }
 
     @Test fun advancedAndClapSerializeAndCancelledWaitersReleasePermits() = runBlocking {

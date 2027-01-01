@@ -18,10 +18,11 @@ internal class ScanAudioReader private constructor(
     private val originUs: Long,
     val durationMs: Long,
     private var outputRate: Int,
-    private var outputChannels: Int
+    private var outputChannels: Int,
+    private val timing: ScanTiming?
 ) {
     companion object {
-        suspend fun <T> useTrack(context: Context, track: MusicTrack, read: suspend (ScanAudioReader) -> T): T {
+        suspend fun <T> useTrack(context: Context, track: MusicTrack, timing: ScanTiming? = null, read: suspend (ScanAudioReader) -> T): T {
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(context, Uri.parse(track.uri), null)
@@ -39,7 +40,7 @@ internal class ScanAudioReader private constructor(
                     decoder.configure(format, null, null, 0)
                     decoder.start()
                     return read(ScanAudioReader(extractor, decoder, extractor.sampleTime.coerceAtLeast(0), length,
-                        format.getInteger(MediaFormat.KEY_SAMPLE_RATE), format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)))
+                        format.getInteger(MediaFormat.KEY_SAMPLE_RATE), format.getInteger(MediaFormat.KEY_CHANNEL_COUNT), timing))
                 } finally {
                     runCatching { decoder.stop() }
                     decoder.release()
@@ -60,6 +61,11 @@ internal class ScanAudioReader private constructor(
         consume: (FloatArray, Int, Int) -> Boolean
     ) {
         coroutineContext.ensureActive()
+        val start = System.nanoTime()
+        val meter = timing
+        val previous = if (meter == null) 0L else meter.readNs + meter.signalNs
+        fun accept(count: Int) = if (meter == null) consume(samples, count, outputRate)
+            else meter.signal { consume(samples, count, outputRate) }
         val startUs = originUs + (section?.start ?: 0L) * 1000L
         if (used) decoder.flush()
         if (used || startUs > originUs) {
@@ -86,7 +92,7 @@ internal class ScanAudioReader private constructor(
                 if (inputIndex >= 0) {
                     val input = decoder.getInputBuffer(inputIndex) ?: error("Audio decoder input buffer is unavailable.")
                     input.clear()
-                    val size = extractor.readSampleData(input, 0)
+                    val size = meter?.read { extractor.readSampleData(input, 0) } ?: extractor.readSampleData(input, 0)
                     if (size < 0) {
                         decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         inputEnded = true
@@ -129,7 +135,7 @@ internal class ScanAudioReader private constructor(
                                 samples[count++] = value
                                 if (count == samples.size || taken == target) {
                                     coroutineContext.ensureActive()
-                                    if (!consume(samples, count, outputRate) || taken == target) {
+                                    if (!accept(count) || taken == target) {
                                         outputEnded = true
                                         false
                                     } else {
@@ -139,7 +145,7 @@ internal class ScanAudioReader private constructor(
                                 } else true
                             }
                             if (count > 0 && !outputEnded) {
-                                outputEnded = !consume(samples, count, outputRate)
+                                outputEnded = !accept(count)
                             }
                             lastOutput = System.nanoTime()
                             if (durationMs > 0L && info.presentationTimeUs >= 0L) {
@@ -159,6 +165,10 @@ internal class ScanAudioReader private constructor(
             check(taken >= expected * 95 / 100) { "Incomplete audio section." }
         }
         require(taken > 0)
+        if (meter != null) {
+            meter.sampledMs += taken * 1000 / outputRate
+            meter.decodeNs += System.nanoTime() - start - (meter.readNs + meter.signalNs - previous)
+        }
         onProgress(100)
     }
 

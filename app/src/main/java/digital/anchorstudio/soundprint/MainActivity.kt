@@ -4543,7 +4543,7 @@ private fun SettingsScreen(
                         if (!enabled) {
                             scanner.pause()
                         } else {
-                            if (backgroundActivityEnabled && scanner.autoScanEnabled()) scanner.startScan()
+                            if (backgroundActivityEnabled && scanner.autoScanEnabled()) scanner.startScanAutomatically()
                         }
                     }
                     SettingsToggleRow(
@@ -4584,7 +4584,7 @@ private fun SettingsScreen(
                         backgroundActivityEnabled = enabled
                         listeningPreferences.edit().putBoolean(SoundprintListeningPreferences.KEY_BACKGROUND_ACTIVITY_ENABLED, enabled).apply()
                         if (!enabled) scanner.pause()
-                        else if (musicRecommendationsEnabled && scanner.autoScanEnabled()) scanner.startScan()
+                        else if (musicRecommendationsEnabled && scanner.autoScanEnabled()) scanner.startScanAutomatically()
                     }
                 }
             }

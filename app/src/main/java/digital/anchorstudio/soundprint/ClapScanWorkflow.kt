@@ -30,6 +30,8 @@ data class ClapLibraryScanState(
     val message: String = "",
     val failureMessages: Map<String,String> = emptyMap(),
     val lastScanAt: Long = 0L,
+    val timing: ScanProgressTime = ScanProgressTime(),
+    val preview: ScanPreview? = null,
     val scanStartedAt: Long = 0L
 ) {
     val percent: Int get() = if (total <= 0) 0 else
@@ -47,9 +49,9 @@ data class ClapLibraryScanState(
 
     // The request stays active in WorkManager, but no song is being analysed during this wait.
     val waitingForCharge: Boolean get() = stage == "Paused until charging" || stage == "Charger connected"
-    val analysing: Boolean get() = running && !waitingForCharge && step == ClapScanStep.ANALYSIS
+    val analysing: Boolean get() = running && !waitingForCharge && !timing.condition.waiting && step == ClapScanStep.ANALYSIS
 
-    val canAutoStart: Boolean get() = !running && pending > 0 &&
+    val canAutoStart: Boolean get() = !running && pending > 0 && preview?.lengthy != true &&
         stage !in setOf("Error", "Queued", "Paused")
 
     // Checksum verification alone does not mean the ONNX session can analyse audio.
@@ -78,6 +80,15 @@ internal fun ClapLibraryScanState.waitForCharge(power: ClapPower) = copy(
     running = true,
     stage = if (power.plugged) "Charger connected" else "Paused until charging",
     message = power.detail,
+    timing = ScanProgressTime(ScanCondition.CHARGE),
     currentTrackId = null,
     currentTitle = ""
+)
+
+internal fun ClapLibraryScanState.restoreCounts(data: androidx.work.Data) = copy(
+    completed = data.getInt(ClapMoodScanWork.PROGRESS_COMPLETED, completed),
+    total = data.getInt(ClapMoodScanWork.PROGRESS_TOTAL, total),
+    failed = data.getInt(ClapMoodScanWork.PROGRESS_FAILED, failed),
+    pending = data.getInt(ClapMoodScanWork.PROGRESS_PENDING, pending),
+    scanStartedAt = data.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, scanStartedAt)
 )

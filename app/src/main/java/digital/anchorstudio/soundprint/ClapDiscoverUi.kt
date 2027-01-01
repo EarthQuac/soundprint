@@ -103,8 +103,7 @@ class ClapLibraryScanner(
     private var scanJob: Job? = null
     private var pendingScanMode: Boolean? = null
     internal var resources: ClapScanResources? = null
-    @Volatile internal var etaMinutes: Long? = null
-        private set
+    private val checkpoint = ScanCheckpoint(app, ClapMoodScanWork.WORK_NAME)
     @Volatile internal var deferred = false
         private set
 
@@ -122,7 +121,9 @@ class ClapLibraryScanner(
     private var summaryJob: Job? = null
 
     private data class Plan(var total: Int = 0, var done: Int = 0, var failed: Int = 0,
-                            var requested: Int = 0, var needsAudio: Boolean = false)
+                            var requested: Int = 0, val work: ScanWorkload = ScanWorkload(ScanMode.MOOD)) {
+        val needsAudio get() = work.audio > 0
+    }
 
     // Only the worker needs title order. Summaries keep their stable ID cursor.
     private suspend fun visitPages(retry: Boolean, queue: ClapAnalysisQueue?, visit: suspend (List<MusicTrack>, Int, Int, Int) -> Unit) {
@@ -143,7 +144,7 @@ class ClapLibraryScanner(
         }
     }
 
-    private suspend fun plan(retry: Boolean, queue: ClapAnalysisQueue? = null): Plan {
+    private suspend fun plan(retry: Boolean, queue: ClapAnalysisQueue? = null, forecast: Boolean = false): Plan {
         failures.migrate(preferences)
         val plan = Plan()
         visitPages(retry, queue) { requested, total, done, failed ->
@@ -151,10 +152,16 @@ class ClapLibraryScanner(
             plan.done += done
             plan.failed += failed
             plan.requested += requested.size
-            if (queue != null && !plan.needsAudio && requested.isNotEmpty()) {
-                plan.needsAudio = library.cachedClapAudio(requested).size < requested.size
+            if ((queue != null || forecast) && requested.isNotEmpty()) {
+                val reusable = library.cachedClapAudio(requested)
+                requested.forEach { track ->
+                    val audio = track.id !in reusable
+                    plan.work.change(TrackCost.of(track, ScanMode.MOOD, audio))
+                    if (queue != null && audio) plan.work.calibration.offer(track)
+                }
             }
         }
+        plan.work.librarySize = plan.total
         return plan
     }
 
@@ -170,8 +177,18 @@ class ClapLibraryScanner(
         if (mutableState.value.running) return
         summaryJob?.cancel()
         summaryJob = scope.launch {
-            val (summary, page) = try {
-                SoundprintLimits.withScanWorker { plan(false) to failures.page(0) }
+            val state = mutableState.value
+            val (summary, page, preview) = try {
+                SoundprintLimits.withScanWorker {
+                    val summary = plan(false, forecast = true)
+                    val retry = summary.failed > 0 && (summary.requested == 0 ||
+                        (state.retryFailedOnly && state.stage in setOf("Paused", "Error")))
+                    val work = if (retry) plan(true, forecast = true).work else summary.work
+                    val device = DevicePerformanceManager.get(app)
+                    val load = device.read()
+                    val estimate = device.profile(ScanMode.MOOD).estimate(work, load, true)
+                    Triple(summary, failures.page(0), ScanPreview(work.tracks, estimate, load.status))
+                }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
@@ -182,9 +199,10 @@ class ClapLibraryScanner(
                 return@launch
             }
             ensureActive()
-            val state = mutableState.value
-            if (!state.running) mutableState.compareAndSet(state, state.copy(
-                stage = if (summary.requested > 0 && isPausedByUser() && state.stage != "Error") "Paused" else state.stage,
+            val latest = mutableState.value
+            if (!latest.running) mutableState.compareAndSet(latest, latest.copy(
+                preview = preview,
+                stage = if (summary.requested > 0 && isPausedByUser() && latest.stage != "Error") "Paused" else latest.stage,
                 completed = summary.done, total = summary.total, failed = summary.failed,
                 pending = summary.requested,
                 lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
@@ -220,20 +238,23 @@ class ClapLibraryScanner(
                     // ENQUEUED retries can have empty progress. Retain the last completed counts
                     // and never turn an automatic charging wait into a manual pause.
                     val previous = mutableState.value
-                    mutableState.value = previous.waitForCharge(power).copy(
+                    mutableState.value = previous.restoreCounts(checkpoint.restore(active.id.toString())).waitForCharge(power).copy(
                         scanStartedAt = preferences.getLong("unfinished_scan_started_at", previous.scanStartedAt),
                         retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in active.tags,
                         scanDevice = ClapMoodScanWork.INPUT_SCAN_DEVICE in active.tags &&
                             preferences.getString("imported_work_id", null) != active.id.toString()
                     )
                 } else if (active != null) {
-                    val data = active.progress.takeUnless(ClapMoodScanWork::isLegacyModelStep)
-                        ?: androidx.work.Data.EMPTY
+                    val queued = active.state != WorkInfo.State.RUNNING || active.progress.keyValueMap.isEmpty()
+                    val data = if (queued) checkpoint.restore(active.id.toString())
+                        else active.progress.takeUnless(ClapMoodScanWork::isLegacyModelStep) ?: androidx.work.Data.EMPTY
+                    val clock = ScanProgressTime.decode(data)
+                    val timing = if (queued && !clock.condition.waiting) ScanProgressTime(ScanCondition.QUEUED) else clock
                     val stage = data.getString(ClapMoodScanWork.PROGRESS_STAGE)?.moodScanText()
                         ?: if (active.state == WorkInfo.State.ENQUEUED) "Queued" else "Preparing"
                     mutableState.value = mutableState.value.copy(
                         running = true,
-                        step = restoreStep(data),
+                        step = restoreStep(data), timing = timing, preview = null,
                         scanDevice = data.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, ClapMoodScanWork.INPUT_SCAN_DEVICE in active.tags),
                         retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in active.tags,
                         libraryPercent = data.getInt(ClapMoodScanWork.PROGRESS_LIBRARY_PERCENT, -1).takeIf { it >= 0 },
@@ -264,7 +285,7 @@ class ClapLibraryScanner(
                         return@collect
                     }
                     val terminal = mutableState.value.copy(
-                        step = restoreStep(output),
+                        step = restoreStep(output), timing = ScanProgressTime(), preview = null,
                         retryFailedOnly = output.getBoolean(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY, false),
                         scanDevice = output.getBoolean(ClapMoodScanWork.INPUT_SCAN_DEVICE, false),
                         libraryPercent = null,
@@ -297,14 +318,18 @@ class ClapLibraryScanner(
                             )
                             notifyScanResultOnce(latest, mutableState.value)
                         }
-                        WorkInfo.State.CANCELLED -> mutableState.value = mutableState.value.copy(
-                            retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in latest.tags,
-                            scanDevice = ClapMoodScanWork.INPUT_SCAN_DEVICE in latest.tags && mutableState.value.step == ClapScanStep.LIBRARY,
-                            running = false, currentTitle = "", currentTrackId = null,
-                            scanStartedAt = latest.progress.getLong(ClapMoodScanWork.PROGRESS_SCAN_STARTED_AT, mutableState.value.scanStartedAt),
-                            stage = "Paused",
-                            message = "Scan paused. Completed profiles are saved and will be reused next time."
-                        )
+                        WorkInfo.State.CANCELLED -> {
+                            mutableState.value = mutableState.value.restoreCounts(checkpoint.restore(latest.id.toString())).copy(
+                                retryFailedOnly = ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY in latest.tags,
+                                scanDevice = ClapMoodScanWork.INPUT_SCAN_DEVICE in latest.tags &&
+                                    preferences.getString("imported_work_id", null) != latest.id.toString(),
+                                running = false, currentTitle = "", currentTrackId = null,
+                                timing = ScanProgressTime(ScanCondition.PAUSED),
+                                stage = "Paused",
+                                message = "Scan paused. Completed profiles are saved and will be reused next time."
+                            )
+                            refreshSummary()
+                        }
                         else -> Unit
                     }
                 }
@@ -361,12 +386,14 @@ class ClapLibraryScanner(
     @Synchronized
     fun startScan(
         retryFailedOnly: Boolean = false,
-        scanDevice: Boolean = false
+        scanDevice: Boolean = false,
+        chargingOnly: Boolean = false
     ) {
         if (state.value.running || !SoundprintProGate.require("Discover music for your mood")) return
         val wasPaused = isPausedByUser()
+        val requireCharge = chargingOnly || (wasPaused && preferences.getBoolean(ClapMoodScanLifecycle.RESUME_CHARGING, false))
         ClapMoodScanLifecycle.resume(app)
-        enqueueScan(retryFailedOnly, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice)
+        enqueueScan(retryFailedOnly, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice, requireCharge)
     }
 
     /** Automatic triggers must never override a user's explicit pause. */
@@ -381,7 +408,8 @@ class ClapLibraryScanner(
     private fun enqueueScan(
         retryFailedOnly: Boolean,
         policy: ExistingWorkPolicy,
-        scanDevice: Boolean = false
+        scanDevice: Boolean = false,
+        chargingOnly: Boolean = false
     ) {
         if (!SoundprintListeningPreferences.musicRecommendationsEnabled(app)) {
             mutableState.value = mutableState.value.copy(stage = "Error", message = "Music recommendations are disabled in Settings.")
@@ -395,18 +423,25 @@ class ClapLibraryScanner(
                 ClapMoodScanWork.INPUT_SCAN_DEVICE to scanDevice
             ))
             .apply {
+                if (chargingOnly) {
+                    setConstraints(androidx.work.Constraints.Builder().setRequiresCharging(true).build())
+                    addTag(ClapChargeReceiver.KEY)
+                }
                 if (retryFailedOnly) addTag(ClapMoodScanWork.INPUT_RETRY_FAILED_ONLY)
                 if (scanDevice) addTag(ClapMoodScanWork.INPUT_SCAN_DEVICE)
             }
             .addTag(ClapMoodScanWork.WORK_NAME)
             .build()
+        if (chargingOnly) preferences.edit().putString(ClapChargeReceiver.KEY, request.id.toString()).apply()
         mutableState.value = mutableState.value.copy(
+            preview = null, timing = ScanProgressTime(if (chargingOnly) ScanCondition.CHARGE else ScanCondition.QUEUED),
             running = true, step = ClapScanStep.LIBRARY, retryFailedOnly = retryFailedOnly,
             scanDevice = scanDevice, scanStartedAt = 0L,
             modelPercent = -1, libraryPercent = null,
             stage = "Queued", message = "Checking local music…"
         )
         val queued = mutableState.value
+        checkpoint.save(request.id.toString(), ClapMoodScanWork.counters(queued))
         val operation = WorkManager.getInstance(app).enqueueUniqueWork(ClapMoodScanWork.WORK_NAME, policy, request)
         operation.result.addListener({
             try {
@@ -434,9 +469,10 @@ class ClapLibraryScanner(
         }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var engine: ClapOnnxEngine? = null
-            val eta = ClapScanEta()
+            val device = DevicePerformanceManager.get(app)
+            val profile = device.profile(ScanMode.MOOD)
+            val clock = ScanClock()
             deferred = false
-            etaMinutes = null
             try {
                 resources?.allowed()
                 mutableState.value = ClapLibraryScanState(
@@ -450,6 +486,7 @@ class ClapLibraryScanner(
                 if (scanDevice && (workId == null || preferences.getString("imported_work_id", null) != workId)) {
                     val result = SoundprintLimits.withScanWorker {
                         MusicLibraryRepository.getInstance(app).scanDeviceAudio { progress ->
+                            resources?.allowed()
                             val percent = if (progress.total > 0) (progress.visited * 100L / progress.total).toInt() else null
                             if (percent != state.value.libraryPercent) {
                                 mutableState.value = state.value.copy(
@@ -464,8 +501,14 @@ class ClapLibraryScanner(
                     if (workId != null) preferences.edit().putString("imported_work_id", workId).apply()
                     mutableState.value = state.value.copy(scanDevice = false, message = "Checking saved profiles…")
                 }
+                val began = System.nanoTime()
                 val queue = ClapAnalysisQueue()
                 val plan = SoundprintLimits.withScanWorker { plan(retryFailedOnly, queue) }
+                val work = plan.work
+                if (!profile.calibrated) queue.calibration = work.calibration.selected()
+                val load = resources?.allowed() ?: device.read()
+                if (work.tracks > 0) profile.record("plan", (System.nanoTime() - began) / 1e6 / plan.total)
+                val predicted = profile.estimate(work, load, true)
                 var done = plan.done
                 var pending = plan.requested
                 var failed = plan.failed
@@ -497,6 +540,7 @@ class ClapLibraryScanner(
                     step = if (preparing) ClapScanStep.MODEL else ClapScanStep.ANALYSIS,
                     retryFailedOnly = retryFailedOnly,
                     running = true, completed = done, total = total, failed = failed,
+                    timing = clock.update(predicted, load.status),
                     lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
                     lastScanAt = preferences.getLong("last_scan_at", 0L),
                     pending = pending, failureMessages = errors,
@@ -509,7 +553,9 @@ class ClapLibraryScanner(
                 engine = activeEngine
                 activeEngine.resources = resources
                 if (preparing) SoundprintLimits.withHeavyScanWorker {
+                    val modelStart = System.nanoTime()
                     activeEngine.prepare { progress ->
+                        resources?.allowed()
                         mutableState.value = mutableState.value.copy(
                             modelPercent = progress.percent, stage = when (progress.phase) {
                                 "Verifying offline model" -> "Checking mood scanner"
@@ -522,8 +568,10 @@ class ClapLibraryScanner(
                             }
                         )
                     }
+                    profile.record("model", (System.nanoTime() - modelStart) / 1e6)
                 }
                 mutableState.value = mutableState.value.copy(
+                    timing = clock.update(profile.estimate(work, load, false), load.status),
                     step = ClapScanStep.ANALYSIS, stage = "Scanning your library",
                     modelPercent = 100,
                     message = if (!plan.needsAudio) "Refreshing vibe matches from saved audio profiles."
@@ -536,8 +584,9 @@ class ClapLibraryScanner(
                     ensureActive()
                     val id = queue.next(priorities.read()) ?: break
                     SoundprintLimits.withHeavyScanWorker {
-                        resources?.allowed()
+                        val currentLoad = resources?.allowed() ?: device.read()
                         if (preparing) activeEngine.adapt()
+                        val trackStart = System.nanoTime()
                         val ids = listOf(id)
                         val track = library.activeTracksByIds(ids)[id] ?: return@withHeavyScanWorker
                         if (id in library.clapMoodProfiles(listOf(track)) ||
@@ -551,7 +600,8 @@ class ClapLibraryScanner(
                             currentTitle = track.title, currentTrackId = track.id,
                             stage = "Decoding audio", message = "Analysing " + track.title
                         )
-                        val trackStart = android.os.SystemClock.elapsedRealtime()
+                        val cost = TrackCost.of(track, ScanMode.MOOD, cachedAudio == null)
+                        val timing = ScanTiming()
                         try {
                             val analysis = if (cachedAudio != null) {
                                 mutableState.value = mutableState.value.copy(
@@ -560,7 +610,7 @@ class ClapLibraryScanner(
                                 )
                                 activeEngine.classify(cachedAudio.first, cachedAudio.second)
                             } else {
-                                SoundprintLimits.withDecoder { activeEngine.analyse(track) {
+                                SoundprintLimits.withDecoder { activeEngine.analyseTimed(track, timing) {
                                     mutableState.value = mutableState.value.copy(
                                         stage = "Analysing mood",
                                         message = "Analysing the mood of " + track.title
@@ -579,7 +629,8 @@ class ClapLibraryScanner(
                                 errors = errors - track.id
                             }
                             done++
-                            eta.record(android.os.SystemClock.elapsedRealtime() - trackStart)
+                            profile.track(cost, timing, System.nanoTime() - trackStart, currentLoad)
+                            profile.save(force = done - plan.done == 5)
                         } catch (hold: ClapDeferred) {
                             throw hold
                         } catch (cancel: CancellationException) {
@@ -591,10 +642,13 @@ class ClapLibraryScanner(
                             if (errors.size < SoundprintLimits.BATCH_SIZE || track.id in errors) errors = errors + (track.id to detail)
                         }
                         pending = (pending - 1).coerceAtLeast(0)
-                        etaMinutes = eta.minutes(pending)
+                        work.change(cost, -1)
+                        val latest = resources?.read() ?: device.read()
+                        val estimate = profile.estimate(work, latest, false)
                         preferences.edit().putString("last_scanned_track_id", track.id).apply()
                         mutableState.value = mutableState.value.copy(
                             completed = done, total = total, failed = failed, pending = pending,
+                            timing = clock.update(estimate, latest.status),
                             failureMessages = errors, currentTitle = track.title,
                             currentTrackId = null, lastCompletedTrackId = track.id,
                             stage = "Scanning your library",
@@ -603,7 +657,10 @@ class ClapLibraryScanner(
                     }
                 }
                 // Reconcile with SQLite, including songs added or corrected while this run was active.
+                val settling = System.nanoTime()
                 val finalPlan = SoundprintLimits.withScanWorker { this@ClapLibraryScanner.plan(false) }
+                if (total > 0) profile.record("reconcile", (System.nanoTime() - settling) / 1e6 / total)
+                if (pending == 0 && failed == 0) profile.finished(predicted, (System.nanoTime() - began) / 1e6)
                 done = finalPlan.done
                 failed = finalPlan.failed
                 errors = failures.page(0)
@@ -623,7 +680,8 @@ class ClapLibraryScanner(
                 deferred = true
                 mutableState.value = mutableState.value.copy(
                     running = false, currentTitle = "", currentTrackId = null,
-                    stage = "Queued", message = hold.reason
+                    stage = "Queued", message = app.scanCondition(hold.condition),
+                    timing = ScanProgressTime(hold.condition)
                 )
             } catch (cancel: CancellationException) {
                 mutableState.value = mutableState.value.copy(
@@ -641,6 +699,7 @@ class ClapLibraryScanner(
                 )
             } finally {
                 engine?.close()
+                profile.save(force = true)
                 val nextScan = synchronized(this@ClapLibraryScanner) {
                     scanJob = null
                     val queued = pendingScanMode
@@ -670,13 +729,13 @@ class ClapLibraryScanner(
     }
 
     @Synchronized
-    fun pause() {
+    fun pause(cancel: Boolean = false) {
         pendingScanMode = null
-        ClapMoodScanLifecycle.pause(app)
+        ClapMoodScanLifecycle.pause(app, cancel)
         scanJob?.cancel()
         WorkManager.getInstance(app).cancelUniqueWork(ClapMoodScanWork.WORK_NAME)
         mutableState.value = mutableState.value.copy(
-            running = false,
+            running = false, timing = ScanProgressTime(ScanCondition.PAUSED),
             currentTitle = "",
             currentTrackId = null,
             stage = "Paused",
@@ -696,6 +755,8 @@ class ClapLibraryScanner(
             if (PrivacyCategory.ANALYSIS in choices) {
                 withContext(Dispatchers.IO) {
                     SoundprintLimits.withHeavyAudio { ClapWindowCache.directory(app.cacheDir).deleteRecursively() }
+                    ScanProfile.clear(app)
+                    checkpoint.clear()
                 }
                 check(preferences.edit().remove("last_scanned_track_id").remove("last_scan_at")
                     .remove("unfinished_scan_started_at").remove("failures").commit())
@@ -717,17 +778,19 @@ class ClapLibraryScanner(
         activeJob?.cancelAndJoin()
         withContext(Dispatchers.IO) {
             SoundprintLimits.withHeavyAudio { ClapWindowCache.directory(app.cacheDir).deleteRecursively() }
+            ScanProfile.clear(app)
+            checkpoint.clear()
             failures.clear()
         }
         preferences.edit().remove(ClapScanPriorities.KEY).remove("mood_corrections").remove("failures").remove("last_scanned_track_id").remove("last_scan_at").remove("unfinished_scan_started_at").apply()
         mutableState.value = ClapLibraryScanState()
     }
 
-    fun continueScan() {
+    fun continueScan(chargingOnly: Boolean = false) {
         val current = state.value
         startScan(
             retryFailedOnly = current.retryOnContinue,
-            scanDevice = current.scanDevice
+            scanDevice = current.scanDevice, chargingOnly = chargingOnly
         )
     }
 
@@ -901,7 +964,7 @@ fun ClapDiscoverScreen(
             }
         }
     }
-    val autoStarting = libraryLoaded && tracks.isNotEmpty() && scan.canAutoStart &&
+    val autoStarting = libraryLoaded && tracks.isNotEmpty() && scan.preview != null && scan.canAutoStart &&
         backgroundActivityEnabled && !scanner.isPausedByUser()
     LaunchedEffect(scanner, autoStarting) {
         if (autoStarting) scanner.startScanAutomatically()

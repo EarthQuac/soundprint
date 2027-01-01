@@ -96,13 +96,16 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
     }
 
     suspend fun analyse(track: MusicTrack, onInferenceStart: () -> Unit = {}): ClapAnalysisResult =
+        analyseTimed(track, ScanTiming(), onInferenceStart)
+
+    internal suspend fun analyseTimed(track: MusicTrack, timing: ScanTiming, onInferenceStart: () -> Unit): ClapAnalysisResult =
         withContext(dispatcher) {
             val cache = ClapWindowCache(ClapWindowCache.directory(app.cacheDir), listOf(
                 CLAP_MODEL_VERSION, BuildConfig.CLAP_MODEL_SHA256, track.id, track.uri,
                 track.sizeBytes.toString(), track.modifiedAt.toString(), track.contentHash.orEmpty(), track.mimeType
             ), moodEmbeddings.values.first().size)
             cache.use {
-                val result = analyseWindows(track, cache, onInferenceStart)
+                val result = analyseWindows(track, cache, timing, onInferenceStart)
                 coroutineContext.ensureActive()
                 cache.discard()
                 result
@@ -110,7 +113,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         }
 
     private suspend fun analyseWindows(
-        track: MusicTrack, cache: ClapWindowCache, onInferenceStart: () -> Unit
+        track: MusicTrack, cache: ClapWindowCache, timing: ScanTiming, onInferenceStart: () -> Unit
     ): ClapAnalysisResult {
         check(audioSession != null && moodEmbeddings.size == SoundprintMood.entries.size) {
             "The CLAP2 model has not been prepared."
@@ -129,7 +132,7 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
             return classify(aggregate.embedding(), aggregate.evidence())
         }
         var started = false
-        return ScanAudioReader.useTrack(app, track) { reader ->
+        return ScanAudioReader.useTrack(app, track, timing) { reader ->
             val plan = ScanSampling.mood(reader.durationMs)
             suspend fun analyze(index: Int, section: ScanSection) {
                 coroutineContext.ensureActive()
@@ -153,7 +156,9 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
                             onInferenceStart()
                             started = true
                         }
+                        val inference = System.nanoTime()
                         encode(if (window.size < CLAP_SAMPLE_RATE) window.copyOf(CLAP_SAMPLE_RATE) else window)
+                            .also { timing.inferenceNs += System.nanoTime() - inference }
                     }
                     coroutineContext.ensureActive()
                     val edge = section.start <= plan.initial.first().start || section.end >= plan.initial.last().end
@@ -162,7 +167,11 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
                     passages += Passage(vector, window.size, ClapSectionWeight(edge, window, music, noise))
                 }
                 val rest = load?.restMillis(SystemClock.elapsedRealtime() - start) ?: 0L
-                if (rest > 0) delay(rest)
+                if (rest > 0) {
+                    val before = System.nanoTime()
+                    delay(rest)
+                    timing.restNs += System.nanoTime() - before
+                }
             }
             plan.initial.forEachIndexed { i, section -> analyze(i, section) }
             val provisional = if (passages.isEmpty()) null else pooled()

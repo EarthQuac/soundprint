@@ -17,6 +17,8 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LinkAudioDeviceTest {
+    @get:org.junit.Rule val age = ScanDeviceTestAge()
+
     @Test fun shortDownloadSurvivesReplayAndAppearsAtTopOfHome() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val repo = MusicLibraryRepository.getInstance(app)

@@ -27,14 +27,17 @@ internal object TwinSenseScanWork {
     const val ACCOUNT = "account"
     const val TOTAL = "total"
     const val ERROR = "error"
+    const val CHARGING = "charging"
+    const val SESSION = "scan_session"
+    const val SESSION_TAG = "session:"
 
-    fun encode(p: TwinSenseScanProgress) = workDataOf(
+    fun encode(p: TwinSenseScanProgress) = p.timing.encode(workDataOf(
         ADVANCED to p.advanced, TOTAL to p.scanTotal, "completed" to p.scanCompleted,
         "progress" to p.scanProgress, "scanned" to p.scanFinished, "comparing" to p.comparisonStarted,
         "preparing" to p.comparisonPreparing, "compared" to p.comparisonCompleted,
         "pairs" to p.comparisonTotal, "finished" to p.comparisonFinished,
-        "reused" to p.fingerprintsReused, "failed" to p.failed
-    )
+        "reused" to p.fingerprintsReused, "failed" to p.failed, "grouping" to p.grouping
+    ))
 
     fun decode(data: Data) = TwinSenseScanProgress(
         advanced = data.getBoolean(ADVANCED, false), scanTotal = data.getInt(TOTAL, 0),
@@ -42,7 +45,8 @@ internal object TwinSenseScanWork {
         scanFinished = data.getBoolean("scanned", false), comparisonStarted = data.getBoolean("comparing", false),
         comparisonPreparing = data.getBoolean("preparing", false), comparisonCompleted = data.getLong("compared", 0L),
         comparisonTotal = data.getLong("pairs", 0L), comparisonFinished = data.getBoolean("finished", false),
-        fingerprintsReused = data.getInt("reused", 0), failed = data.getInt("failed", 0)
+        fingerprintsReused = data.getInt("reused", 0), failed = data.getInt("failed", 0),
+        grouping = data.getBoolean("grouping", false), timing = ScanProgressTime.decode(data)
     )
 }
 
@@ -90,14 +94,24 @@ internal class TwinSenseScanNotifications(private val app: Context) {
         val total = if (comparing) p.comparisonTotal else p.scanTotal.toLong()
         val done = if (comparing) p.comparisonCompleted else p.scanCompleted.toLong()
         val label = when {
+            p.grouping -> app.getString(R.string.scan_grouping)
             p.comparisonPreparing -> "Preparing comparisons"
             comparing -> "Comparing tracks"
             else -> "Scanning songs"
         }
+        val detail = buildString {
+            append(app.scanCounts(p.scanCompleted, p.scanTotal, p.percent))
+            if (comparing) {
+                append("\n$label")
+                if (total > 0 && !p.grouping) append(" · $done / $total · ${p.pairPercent}%")
+            }
+            append("\n").append(app.scanTimingLabel(p.timing))
+        }
         val notification = builder(PROGRESS_CHANNEL, PROGRESS_ID)
             .setContentTitle(if (p.advanced) "TwinSense advanced scan" else "TwinSense basic scan")
-            .setContentText(if (total > 0) "$label · $done of $total" else label)
-            .setProgress(100, if (total > 0) (100.0 * done / total).toInt().coerceIn(0, 100) else 0, total <= 0)
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setProgress(100, if (comparing) p.pairPercent else p.percent, total <= 0 || p.grouping)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setOngoing(true).build()
         return SoundprintNotificationCenter.foregroundInfo(PROGRESS_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -135,7 +149,17 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
     override suspend fun doWork(): Result {
         val app = applicationContext
         val notifications = TwinSenseScanNotifications(app)
-        val initial = TwinSenseScanWork.decode(inputData)
+        val session = inputData.getString(TwinSenseScanWork.SESSION) ?: id.toString()
+        val preferences = app.getSharedPreferences(TwinSenseScanWork.NAME, Context.MODE_PRIVATE)
+        if (preferences.getString("paused_session", null) == session) return Result.retry()
+        val chargingOnly = inputData.getBoolean(TwinSenseScanWork.CHARGING, false)
+        val checkpoint = ScanCheckpoint(app, TwinSenseScanWork.NAME)
+        val initial = TwinSenseScanWork.decode(checkpoint.restore(session).takeIf {
+            it.keyValueMap.isNotEmpty()
+        } ?: inputData).copy(
+            advanced = inputData.getBoolean(TwinSenseScanWork.ADVANCED, false),
+            timing = ScanProgressTime(ScanCondition.QUEUED)
+        )
         val latest = AtomicReference(initial)
         return try {
             setForeground(notifications.foreground(initial))
@@ -157,10 +181,13 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
                     var lastNotification = SystemClock.elapsedRealtime()
                     while (isActive) {
                         val snapshot = latest.get()
-                        if (snapshot != previous) {
-                            setProgress(TwinSenseScanWork.encode(snapshot))
-                            val now = SystemClock.elapsedRealtime()
-                            if (now - lastNotification >= 1000 || previous?.scanFinished != snapshot.scanFinished) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (snapshot != previous || now - lastNotification >= 30_000) {
+                            val data = TwinSenseScanWork.encode(snapshot)
+                            if (snapshot != previous) setProgress(data)
+                            if (now - lastNotification >= 1000 || previous?.scanFinished != snapshot.scanFinished ||
+                                previous?.timing?.condition != snapshot.timing.condition || previous?.grouping != snapshot.grouping) {
+                                checkpoint.save(session, data)
                                 setForeground(notifications.foreground(snapshot))
                                 lastNotification = now
                             }
@@ -170,8 +197,9 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
                     }
                 }
                 try {
-                    if (initial.advanced) SoundprintLimits.withHeavyAudio { scanner.scan(true, latest::set) }
-                    else scanner.scan(false, latest::set)
+                    if (initial.advanced) SoundprintLimits.withHeavyAudio {
+                        scanner.scan(true, session, chargingOnly, latest::set)
+                    } else scanner.scan(false, session, chargingOnly, latest::set)
                 } finally {
                     reporter.cancelAndJoin()
                 }
@@ -179,10 +207,27 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
             currentCoroutineContext().ensureActive()
             // A tap on the notification can open the results before WorkManager emits SUCCEEDED.
             TwinSenseScanCompletion(app).publish(id)
+            checkpoint.clear()
             notifications.complete(result)
             Result.success(TwinSenseScanWork.encode(latest.get()))
         } catch (cancel: CancellationException) {
+            checkpoint.save(session, TwinSenseScanWork.encode(latest.get().copy(timing = ScanProgressTime(ScanCondition.QUEUED))))
             throw cancel
+        } catch (hold: ClapDeferred) {
+            currentCoroutineContext().ensureActive()
+            val waiting = latest.get().copy(timing = ScanProgressTime(hold.condition))
+            val data = TwinSenseScanWork.encode(waiting)
+            checkpoint.save(session, data)
+            setProgress(data)
+            setForeground(notifications.foreground(waiting))
+            Result.retry()
+        } catch (_: java.io.IOException) {
+            currentCoroutineContext().ensureActive()
+            if (runAttemptCount < 3) Result.retry() else {
+                val message = "Check storage and music access, then try again."
+                notifications.failed(message)
+                Result.failure(workDataOf(TwinSenseScanWork.ERROR to message))
+            }
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
             val message = "Check storage and music access, then try again."
