@@ -17,9 +17,7 @@ import io.github.jan.supabase.auth.status.SessionStatus
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.view.WindowCompat
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutoutPadding
 import android.net.Uri
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -62,7 +60,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.FlowRow
@@ -121,7 +118,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.onFocusChanged
@@ -406,7 +402,7 @@ class MainActivity : ComponentActivity() {
         handleAccountReturnIntent(intent)
         handleAuthCallback(intent)
         handleResultIntent(intent)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.prepareSoundprintWindow()
         val activityWindow = window
         setContent {
             var showSplash by remember { mutableStateOf(isColdLaunch) }
@@ -991,28 +987,7 @@ class MainActivity : ComponentActivity() {
                 else -> true
             }
             val colors = palette(selectedPalette, darkTheme)
-            DisposableEffect(colors.background, darkTheme) {
-                val decorView = activityWindow.decorView
-                decorView.setBackgroundColor(colors.background.toArgb())
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                    // Android 15 enforces edge-to-edge for targetSdk 35+. The bars
-                    // must be transparent; the window background supplies the color
-                    // visible behind the system-bar insets.
-                    activityWindow.statusBarColor = android.graphics.Color.TRANSPARENT
-                    activityWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
-                } else {
-                    activityWindow.statusBarColor = colors.background.toArgb()
-                    activityWindow.navigationBarColor = colors.background.toArgb()
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    activityWindow.isNavigationBarContrastEnforced = false
-                }
-                WindowCompat.getInsetsController(activityWindow, decorView).apply {
-                    isAppearanceLightStatusBars = !darkTheme
-                    isAppearanceLightNavigationBars = !darkTheme
-                }
-                onDispose { }
-            }
+            SoundprintSystemBars(activityWindow, colors.background, darkTheme)
 
             MaterialTheme(
                 colorScheme = soundprintColorScheme(colors, darkTheme, selectedPalette),
@@ -1175,7 +1150,7 @@ class MainActivity : ComponentActivity() {
                 )
                 // Toast and import progress share one column so they stack instead of overlapping.
                 Column(
-                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().displayCutoutPadding().padding(top = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SoundprintNotificationHost(showMix = enteredLibrary && proEntitlementLoaded && proEntitled)
@@ -1938,7 +1913,7 @@ private fun SoundprintApp(
             dismissResumePrompt()
         }
     } else Modifier
-    Surface(modifier = Modifier.fillMaxSize().then(resumeInput).windowInsetsPadding(WindowInsets.systemBars), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize().then(resumeInput).soundprintBarPadding(), color = MaterialTheme.colorScheme.background) {
         if (!enteredLibrary) {
             PublicHomeScreen(onContinue = onEnterLibrary)
         } else Column(modifier = Modifier.fillMaxSize()) {

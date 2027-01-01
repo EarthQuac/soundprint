@@ -3,8 +3,9 @@
     <style name="Theme.Soundprint" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">@color/soundprint_window_background</item>
-        <item name="android:statusBarColor">@color/soundprint_window_background</item>
-        <item name="android:navigationBarColor">@color/soundprint_window_background</item>
+        <!-- Android 14 and earlier draw the activity background through these bars. -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>

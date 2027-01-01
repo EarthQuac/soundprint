@@ -20,7 +20,11 @@ concurrency:
 
 jobs:
   smoke:
-    name: Minified release launches and runs background work
+    name: Minified release launches and runs background work (API ${{ matrix.api }})
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35]
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -74,7 +78,7 @@ jobs:
       - name: Launch on emulator and run background work
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           disable-animations: true
           emulator-boot-timeout: 900
@@ -84,7 +88,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: soundprint-release-smoke-output
+          name: soundprint-release-smoke-output${{ matrix.api == 35 && '-api35' || '' }}
           path: smoke-output/
           if-no-files-found: ignore
           retention-days: 14
@@ -93,7 +97,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: soundprint-release-smoke-mapping
+          name: soundprint-release-smoke-mapping${{ matrix.api == 35 && '-api35' || '' }}
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: ignore
           retention-days: 14

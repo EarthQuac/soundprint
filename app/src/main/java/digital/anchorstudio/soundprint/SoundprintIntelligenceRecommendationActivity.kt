@@ -42,6 +42,7 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.prepareSoundprintWindow()
         library = MusicLibraryManager.getInstance(applicationContext)
         playback = SoundprintPlaybackConnection(applicationContext,
             onPlayRequested = { if (playing == requestedId && !isFinishing) finish() },
@@ -59,6 +60,7 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
                 else -> true
             }
             val colors = palette(theme.palette, dark)
+            SoundprintSystemBars(window, colors.background, dark)
             MaterialTheme(colorScheme = soundprintColorScheme(colors, dark, theme.palette), shapes = SoundprintShapes) {
                 CompositionLocalProvider(
                     LocalSoundprintDarkTheme provides dark,

@@ -57,7 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -109,6 +109,7 @@ class LockScreenPlayerActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
@@ -117,7 +118,7 @@ class LockScreenPlayerActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         }
         androidx.core.content.ContextCompat.registerReceiver(this, userPresentReceiver, IntentFilter(Intent.ACTION_USER_PRESENT), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.prepareSoundprintWindow()
         playbackConnection = SoundprintPlaybackConnection(this, onConnected = { connected ->
             controller = connected
             connected.addListener(playerListener)
@@ -149,10 +150,11 @@ class LockScreenPlayerActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LockScreenPlayerContent(controller: MediaController?, library: MusicLibraryManager, onDismiss: () -> Unit, revision: Int) {
+private fun LockScreenPlayerActivity.LockScreenPlayerContent(controller: MediaController?, library: MusicLibraryManager, onDismiss: () -> Unit, revision: Int) {
     val context = LocalContext.current
     val settings by SoundprintPreferences.themeSettings(context).collectAsState(initial = SoundprintThemeSettings())
     SoundprintTheme(settings.themeMode, settings.palette) {
+        SoundprintSystemBars(window, LocalSoundprintThemeTokens.current.background, LocalSoundprintDarkTheme.current)
         LockScreenPlayerThemedContent(controller, library, onDismiss, LocalSoundprintThemeTokens.current, revision)
     }
 }
@@ -206,7 +208,7 @@ private fun LockScreenPlayerThemedContent(
     val highlightTarget = if (colors.background.luminance() < 0.5f) colors.foreground else colors.surface
     val accentEnd = androidx.compose.ui.graphics.lerp(colors.primary, highlightTarget, 0.28f)
     val favoriteScope = androidx.compose.runtime.rememberCoroutineScope()
-    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).systemBarsPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).soundprintBarPadding()) {
         val edge = minOf(maxWidth * .68f, maxHeight * .34f, 300.dp)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
