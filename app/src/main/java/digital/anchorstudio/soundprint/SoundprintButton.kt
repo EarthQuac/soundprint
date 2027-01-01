@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.sp
 internal fun SoundprintButton(
     action: SoundprintTabAction,
     modifier: Modifier = Modifier,
-    tonal: Boolean = false
+    tonal: Boolean = false,
+    adaptive: Boolean = false
 ) {
     val shape = RoundedCornerShape(18.dp)
     val enabled = action.enabled
@@ -55,7 +56,7 @@ internal fun SoundprintButton(
 
     Box(
         modifier = modifier
-            .then(if (tonal) Modifier.heightIn(min = 52.dp) else Modifier.height(52.dp))
+            .then(if (tonal || adaptive) Modifier.heightIn(min = 52.dp) else Modifier.height(52.dp))
             .clip(shape)
             .background(fill.copy(alpha = fillAlpha))
             .border(1.dp, outline.copy(alpha = outlineAlpha), shape)
@@ -80,12 +81,12 @@ internal fun SoundprintButton(
                 text = action.label,
                 // Center the icon and label as a unit. Keep the paragraph inside its own bounds.
                 modifier = Modifier.width(IntrinsicSize.Max),
-                color = foreground.copy(alpha = if (enabled) 1f else 0.55f),
-                fontSize = if (tonal) 14.sp else 12.sp,
-                lineHeight = if (tonal) 19.sp else 15.sp,
+                color = if (adaptive && !enabled) scheme.onSurface else foreground.copy(alpha = if (enabled) 1f else 0.55f),
+                fontSize = if (adaptive) 16.sp else if (tonal) 14.sp else 12.sp,
+                lineHeight = if (adaptive) 22.sp else if (tonal) 19.sp else 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                maxLines = if (tonal) Int.MAX_VALUE else 2
+                maxLines = if (tonal || adaptive) Int.MAX_VALUE else 2
             )
         }
     }

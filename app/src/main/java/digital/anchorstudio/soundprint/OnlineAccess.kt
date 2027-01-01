@@ -20,14 +20,16 @@ internal const val POLICY_REVISION = "2027-01-01"
 
 internal data class AccountChoices(
     val privacy: Boolean = false,
-    val terms: Boolean = false
+    val terms: Boolean = false,
+    val approval: String? = null
 ) {
     val complete get() = privacy && terms
-    fun proof() = buildJsonObject {
+    fun proof(signup: Boolean = false) = buildJsonObject {
         check(complete)
         put("privacy", privacy)
         put("terms", terms)
         put("revision", POLICY_REVISION)
+        if (signup) put("ageGate", approval ?: "adult")
     }
 }
 
@@ -45,7 +47,7 @@ private fun ConsentRow(
             Checkbox(checked, onCheckedChange = null, modifier = Modifier.size(24.dp))
             Text(label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
         }
-        TextButton(onClick = open, modifier = Modifier.padding(start = 36.dp), contentPadding = PaddingValues(0.dp)) {
+        TextButton(onClick = open, modifier = Modifier.heightIn(min = 48.dp).padding(start = 36.dp), contentPadding = PaddingValues(0.dp)) {
             Text(link, color = MaterialTheme.colorScheme.primary)
         }
     }
@@ -95,7 +97,7 @@ internal suspend fun consentRequest(action: String, owner: String? = null,
     googleToken: String? = null, choices: AccountChoices? = null): Boolean {
     val body = JSONObject().put("action", action)
     googleToken?.let { body.put("token", it) }
-    choices?.let { body.put("proof", JSONObject(it.proof().toString())) }
+    choices?.let { body.put("proof", JSONObject(it.proof(action == "google").toString())) }
     val (code, result) = SoundprintSupabase.postFunction("account-consent", body.toString(), owner)
     check(code == 200)
     return JSONObject(result).getBoolean("ready")

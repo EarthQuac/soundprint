@@ -220,3 +220,8 @@ Paths below are relative to `app/src/main/java/digital/anchorstudio/soundprint/`
 - `ScanPerformance.kt` owns the bounded calibration sample, measured rates, workload projections and private local profiles. `TwinSensePerformance.kt` validates the input generation. `ScanAudioReader.kt` times the actual decoder path. Never share analysis results or timing profiles between engines.
 - `ScanProgress.kt` owns inline forecasts, local duration and finish-time formatting, waiting conditions and elapsed-realtime deadlines for both cards and Android notifications. Reuse `ScanForecast` in the existing surfaces. Keep notification delivery and navigation in SoundprintNotificationCenter.
 - `ScanCheckpoint.kt` retains worker counters across rescheduling. `TwinSenseStore.kt` alone commits staged index and comparison offsets with their data. Only the final transaction can publish a run. See [scan timing and recovery](SCAN_PERFORMANCE.md).
+
+## Account onboarding
+
+- `app/src/main/java/digital/anchorstudio/soundprint/AccountAgeGate.kt` owns the full-screen new-account journey for email and Google, including the device-only date picker, guardian request, local exit and cancellation. Reuse `AccountAgeGate` before creating a new account. Existing account sign-in and recovery keep their current flows.
+- `app/src/main/java/digital/anchorstudio/soundprint/SoundprintButton.kt` accepts `adaptive = true` for full-width onboarding actions that need larger labels and flexible height. Keep the existing sizing for other consumers.

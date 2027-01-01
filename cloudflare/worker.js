@@ -595,6 +595,36 @@ function redirect(location) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/guardian") {
+      if (request.method !== "GET") return new Response(null,{status:405});
+      const nonce = crypto.randomUUID();
+      return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SoundPrint · Account request</title>
+<style nonce="${nonce}">:root{color-scheme:light dark}body{max-width:32rem;margin:12vh auto;padding:24px;font:18px/1.5 system-ui}button{font:inherit;padding:14px 22px;border:none;border-radius:16px;margin:6px}#yes{background:#765cb8;color:white}</style>
+<main><strong>SoundPrint</strong><h1>Account request</h1>
+<p>A teen asked you to approve their SoundPrint account. Only approve if you are their parent or guardian and recognize the address in the email.</p>
+<p>An account enables online features like optional cloud sync. Music on the device can be played without one. Review the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</p>
+<div id="actions"><button id="yes">Approve account</button><button id="no">Decline</button></div><p id="result" role="status"></p></main>
+<script nonce="${nonce}">
+const token=location.hash.slice(1);
+history.replaceState(null,"","/guardian");
+const actions=document.getElementById("actions"), result=document.getElementById("result");
+async function decide(action){
+ actions.hidden=true;
+ try{
+ const response=await fetch(${JSON.stringify(env.SUPABASE_URL + "/functions/v1/guardian")},{method:"POST",headers:{"Content-Type":"application/json",apikey:${JSON.stringify(env.SUPABASE_PUBLISHABLE_KEY)}},body:JSON.stringify({action,token})});
+ if(!response.ok)throw Error();
+ const {state}=await response.json();
+ result.textContent=state==="approved"?"Approved. They can finish signing up in SoundPrint.":state==="declined"?"Request declined.":"This link is no longer active.";
+ }catch{result.textContent="Couldn’t save your choice. Please try again.";actions.hidden=false}
+}
+if(!token){actions.hidden=true;result.textContent="Open the link in your email to review this request."}
+document.getElementById("yes").onclick=()=>decide("approve");
+document.getElementById("no").onclick=()=>decide("decline");
+</script></html>`,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer",
+      "Content-Security-Policy":`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src ${new URL(env.SUPABASE_URL).origin}; frame-ancestors 'none'; base-uri 'none'`}});
+    }
 
     if (url.pathname === "/.well-known/assetlinks.json") {
       if (!["GET", "HEAD"].includes(request.method)) {

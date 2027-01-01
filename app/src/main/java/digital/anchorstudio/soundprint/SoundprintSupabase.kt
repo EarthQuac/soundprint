@@ -136,7 +136,7 @@ internal object SoundprintSupabase {
         payload: String,
         expectedUserId: String? = null
     ): Pair<Int, String> = SoundprintLimits.withNetwork {
-        require(function in setOf("account-consent", "manage-data", "delete-account", "request-password-reset", "soundprint-pro", "play-billing"))
+        require(function in setOf("guardian", "account-consent", "manage-data", "delete-account", "request-password-reset", "soundprint-pro", "play-billing"))
         require((function != "delete-account" && function != "manage-data" && function != "play-billing") || !expectedUserId.isNullOrBlank())
         val token = expectedUserId?.let { id ->
             client.auth.currentSessionOrNull()?.takeIf { it.user?.id == id }?.accessToken

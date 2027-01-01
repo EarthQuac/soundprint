@@ -661,8 +661,51 @@ internal fun SoundprintAccountScreen(
     }
 
     var googlePrompt by remember { mutableStateOf<kotlinx.coroutines.CompletableDeferred<AccountChoices?>?>(null) }
+    var googleAddress by remember { mutableStateOf("") }
+    var emailGate by remember { mutableStateOf(false) }
     googlePrompt?.let { pending ->
-        AccountConsentTab(false, { pending.complete(null) }) { pending.complete(it) }
+        AccountAgeGate(googleAddress, cancel = { pending.complete(null) },
+            local = { pending.complete(null); onBack() }, finish = { pending.complete(it) })
+        return
+    }
+    if (emailGate) {
+        AccountAgeGate(email, cancel = { emailGate = false }, local = onBack) { approved ->
+            emailGate = false
+            if (!usePassword) perform {
+                supabase.auth.signInWith(OTP) {
+                    this.email = email.trim()
+                    createUser = true
+                    data = kotlinx.serialization.json.buildJsonObject {
+                        put("soundprint_consent", approved.proof(signup = true))
+                    }
+                }
+                startOtpCooldown(email)
+                otpIsSignup = false
+                otpIsRecovery = false
+                otpRequested = true
+                otpCode = ""
+                message = "Check your email to continue."
+                messageError = false
+            } else perform {
+                try {
+                    supabase.auth.signUpWith(Email, redirectUrl = SoundprintSupabase.AUTH_REDIRECT) {
+                        this.email = email.trim()
+                        this.password = password
+                        data = kotlinx.serialization.json.buildJsonObject {
+                            put("soundprint_consent", approved.proof(signup = true))
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException || !registrationAcknowledgement(e)) throw e
+                }
+                otpIsSignup = true
+                otpRequested = true
+                otpCode = ""
+                message = "Check your email to continue."
+                messageError = false
+            }
+        }
+        return
     }
     var emailChoices by remember(mode, email) { mutableStateOf(AccountChoices()) }
 
@@ -694,16 +737,26 @@ internal fun SoundprintAccountScreen(
                 if (result.credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     error("Google returned an unsupported sign-in credential. Try the Google account picker again.")
                 }
-                val googleCredential = GoogleIdTokenCredential.createFrom(result.credential.data)
+                var googleCredential = GoogleIdTokenCredential.createFrom(result.credential.data)
+                val pickedAt = android.os.SystemClock.elapsedRealtime()
 
                 if (!consentRequest("google", googleToken = googleCredential.idToken)) {
                     message = null
                     val pending = kotlinx.coroutines.CompletableDeferred<AccountChoices?>()
+                    googleAddress = googleCredential.id
                     googlePrompt = pending
                     val choices = try { pending.await() } finally { googlePrompt = null }
                     if (choices == null) {
                         message = GOOGLE_POLICY_CANCELED
                         return@launch
+                    }
+                    // A parent may take longer than the five-minute Google proof window.
+                    if (android.os.SystemClock.elapsedRealtime() - pickedAt > 240_000L) {
+                        val refreshed = credentialManager.getCredential(context = activity, request = request)
+                        check(refreshed.credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+                        val next = GoogleIdTokenCredential.createFrom(refreshed.credential.data)
+                        check(next.id.equals(googleAddress, true))
+                        googleCredential = next
                     }
                     check(consentRequest("google", googleToken = googleCredential.idToken, choices = choices))
                 }
@@ -1185,10 +1238,10 @@ internal fun SoundprintAccountScreen(
                         colors = soundprintOutlinedFieldColors()
                     )
                 }
-                if (emailPasswordExpanded && mode != "forgot" && !otpRequested) {
+                if (emailPasswordExpanded && mode == "sign-in" && !otpRequested) {
                     AccountConfirmations(emailChoices) { if (!busy) emailChoices = it }
                 }
-                val emailActionsEnabled = !busy && email.isNotBlank() && (mode == "forgot" || emailChoices.complete)
+                val emailActionsEnabled = !busy && email.isNotBlank() && (mode != "sign-in" || emailChoices.complete)
                 if (emailPasswordExpanded && usePassword && (mode == "sign-up" || (mode == "sign-in" && !otpRequested))) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (mode == "sign-up") "Create a SoundPrint password" else "SoundPrint password") }, leadingIcon = { SoundprintIcon(SoundprintIcons.ShieldCheck, null) }, visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { TextButton(onClick = { passwordVisible = !passwordVisible }) { Text(if (passwordVisible) "Hide" else "Show") } }, singleLine = true,
                     colors = soundprintOutlinedFieldColors()
                 )
@@ -1330,45 +1383,11 @@ internal fun SoundprintAccountScreen(
                                         message = emailError
                                         messageError = true
                                     }
-                                    !emailChoices.complete -> Unit
-                                    !usePassword -> perform {
-                                        supabase.auth.signInWith(OTP) {
-                                            this.email = email.trim()
-                                            createUser = true
-                                            data = kotlinx.serialization.json.buildJsonObject {
-                                                put("soundprint_consent", emailChoices.proof())
-                                            }
-                                        }
-                                        startOtpCooldown(email)
-                                        otpIsSignup = false
-                                        otpIsRecovery = false
-                                        otpRequested = true
-                                        otpCode = ""
-                                        message = "Check your email to continue."
-                                        messageError = false
-                                    }
-                                    password.length < 8 || password != confirmPassword -> {
+                                    usePassword && (password.length < 8 || password != confirmPassword) -> {
                                         message = "Use matching passwords with at least 8 characters."
                                         messageError = true
                                     }
-                                    else -> perform {
-                                        try {
-                                            supabase.auth.signUpWith(Email, redirectUrl = SoundprintSupabase.AUTH_REDIRECT) {
-                                                this.email = email.trim()
-                                                this.password = password
-                                                data = kotlinx.serialization.json.buildJsonObject {
-                                                    put("soundprint_consent", emailChoices.proof())
-                                                }
-                                            }
-                                        } catch (e: Exception) {
-                                            if (e is CancellationException || !registrationAcknowledgement(e)) throw e
-                                        }
-                                        otpIsSignup = true
-                                        otpRequested = true
-                                        otpCode = ""
-                                        message = "Check your email to continue."
-                                        messageError = false
-                                    }
+                                    else -> emailGate = true
                                 }
                             }
                             else -> {
@@ -1419,7 +1438,7 @@ internal fun SoundprintAccountScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Text(when (mode) { "sign-up" -> "Create account"; "forgot" -> "Send recovery code"; else -> if (usePassword) "Sign in" else if (otpCooldownRemaining > 0) "Email me a code · ${otpCooldownRemaining}s" else "Email me a one-time code" })
+                    else Text(when (mode) { "sign-up" -> "Continue"; "forgot" -> "Send recovery code"; else -> if (usePassword) "Sign in" else if (otpCooldownRemaining > 0) "Email me a code · ${otpCooldownRemaining}s" else "Email me a one-time code" })
                 }
                 if (emailPasswordExpanded && mode != "forgot" && !otpRequested) OutlinedButton(
                     onClick = {

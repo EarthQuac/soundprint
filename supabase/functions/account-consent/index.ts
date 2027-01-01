@@ -16,9 +16,9 @@ Deno.serve(guarded(async (req, body, signal) => {
       audience: "7349252000-0goptimqt4c6o65b9fhht19fm4s7d3me.apps.googleusercontent.com",
       requiredClaims: ["sub", "exp", "iat"], maxTokenAge: "5m",
     }).catch(() => null);
-    if (!verified?.payload.sub || verified.payload.email_verified !== true) return denied();
-    const { data, error } = await admin.rpc("google_account_check", {
-      p_subject: verified.payload.sub, p_proof: body.proof ?? null,
+    if (!verified?.payload.sub || typeof verified.payload.email !== "string" || verified.payload.email_verified !== true) return denied();
+    const { data, error } = await admin.rpc("google_signup_gate", {
+      p_subject: verified.payload.sub, p_email: verified.payload.email, p_proof: body.proof ?? null,
     });
     if (error) return reply(403, { error: "confirmation_required" });
     return reply(200, { ready: data === true });

@@ -30,7 +30,7 @@ globalThis.createMockClient = (_url, _key, opts) => {
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === "npm:jose@6.1.3") {
-      return { shortCircuit: true, url: "data:text/javascript,export const createRemoteJWKSet=()=>({}),jwtVerify=async t=>t==='verified'?{payload:{sub:'real-sub',email_verified:true}}:null" };
+      return { shortCircuit: true, url: "data:text/javascript,export const createRemoteJWKSet=()=>({}),jwtVerify=async t=>t==='verified'?{payload:{sub:'real-sub',email:'test@example.invalid',email_verified:true}}:null" };
     }
     if (specifier === "npm:@supabase/supabase-js@2.120.1") {
       return { shortCircuit: true, url: "data:text/javascript,export const createClient = globalThis.createMockClient" };
@@ -406,7 +406,7 @@ test("consent uses verified identities, not supplied account ids", async () => {
   assert.deepEqual(calls, []);
   const proof = { revision: "2027-01-01", privacy: true, terms: true };
   assert.equal((await send(consent, { action: "google", token: "verified", sub: "other", proof }, null)).status, 200);
-  assert.deepEqual(calls.pop(), ["google_account_check", { p_subject: "real-sub", p_proof: proof }]);
+  assert.deepEqual(calls.pop(), ["google_signup_gate", { p_subject: "real-sub", p_email: user.email, p_proof: proof }]);
   assert.equal((await send(consent, { action: "accept", owner: "other", proof })).status, 200);
   assert.deepEqual(calls.pop(), ["accept_account_consent", { p_owner: account, p_proof: proof }]);
 });
@@ -440,4 +440,57 @@ test("both public pages carry the same account, lifetime and closure terms", asy
     if (route === "privacy") assert.match(html, /We aim to respond within 30 days/);
     else assert.match(html, /reasonable backups would have prevented the loss/);
   }
+});
+
+await import("../functions/guardian/index.ts");
+const guardianHandler = handler;
+test("guardian mail waits for an explicit decision and uses a separate link", async () => {
+  const request = crypto.randomUUID();
+  const body = { action:"send", request, child:"child@example.invalid",guardian:"guardian@example.invalid" };
+  const originalFetch = globalThis.fetch;
+  let mailed, link;
+  sdk.rpc = async (fn,args) => {
+    assert.equal(fn,"guardian_action");
+    if (args.op==="send") {
+      assert.equal(args.handle,request);
+      link=args.link;
+      return {data:"waiting"};
+    }
+    assert.equal(args.op,"approve");
+    assert.equal(args.handle,link);
+    return {data:"approved"};
+  };
+  globalThis.fetch = async (_url, options) => {
+    mailed = JSON.parse(options.body);
+    return new Response("{}");
+  };
+  try {
+    assert.equal((await send(guardianHandler,{...body,guardian:body.child},null)).status,400);
+    assert.equal((await send(guardianHandler,{...body,request:"invalid"},null)).status,400);
+    assert.deepEqual(await (await send(guardianHandler,body,null)).json(),{state:"waiting"});
+    assert.deepEqual(mailed.to,[body.guardian]);
+    assert.ok(mailed.text.includes("/guardian#"+link));
+    assert.ok(!mailed.text.includes(request));
+    assert.equal((await send(guardianHandler,{action:"approve",request},null)).status,400);
+    assert.deepEqual(await (await send(guardianHandler,{action:"approve",token:link},null)).json(),{state:"approved"});
+  } finally {globalThis.fetch=originalFetch;}
+});
+test("status and back cancellation never send mail",async()=>{
+  const request=crypto.randomUUID();
+  sdk.rpc=async (fn,args)=>{
+    assert.equal(args.handle,request);
+    return {data:args.op==="status"?"waiting":"canceled"};
+  };
+  for(const [action,state] of [["status","waiting"],["cancel","canceled"]])
+    assert.deepEqual(await (await send(guardianHandler,{action,request},null)).json(),{state});
+});
+test("guardian landing page is private and requires a deliberate decision",async()=>{
+  const r=await worker.fetch(new Request("https://soundprint.anchorstuds.com/guardian"),
+    {SUPABASE_URL:"https://unit.invalid",SUPABASE_PUBLISHABLE_KEY:"test"});
+  assert.equal(r.headers.get("Cache-Control"),"no-store");
+  assert.equal(r.headers.get("Referrer-Policy"),"no-referrer");
+  const html=await r.text();
+  assert.match(html,/Approve account/);
+  assert.match(html,/Decline/);
+  assert.match(html,/onclick=.*decide\("approve"\)/);
 });
