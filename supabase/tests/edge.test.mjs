@@ -2,6 +2,8 @@
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import worker from "../../cloudflare/worker.js";
 
 const account = "10000000-0000-4000-8000-000000000001";
@@ -416,13 +418,22 @@ test("legacy accounts cannot use Pro until confirmed", async () => {
   }
 });
 
+test("Android, public pages and server consent share the release revision", () => {
+  const check = fileURLToPath(new URL("../../scripts/check_policy_release.py", import.meta.url));
+  execFileSync("python3", [check, "2027-01-01"]);
+});
+
 test("both public pages carry the same age, lifetime and closure terms", async () => {
   for (const route of ["privacy", "terms"]) {
     const html = await (await worker.fetch(new Request("https://soundprint.anchorstuds.com/" + route), {})).text();
     assert.match(html, /13 to 17 can play local music without an account/);
     assert.match(html, /18 or older to create or use an account/);
     assert.doesNotMatch(html, /parental consent|legal guardian/i);
+    assert.match(html, /Lifetime means for as long as we offer SoundPrint Pro/);
     assert.match(html, /at least 60 days/);
+    assert.match(html, /reasonable notice where practical/);
+    assert.match(html, /Your local music stays with you/);
+    assert.match(html, /outside Zimbabwe/);
     assert.match(html, /Your statutory rights and refunds are unaffected/);
     if (route === "privacy") assert.match(html, /We aim to respond within 30 days/);
     else assert.match(html, /reasonable backups would have prevented the loss/);

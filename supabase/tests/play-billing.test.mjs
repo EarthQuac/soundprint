@@ -9,12 +9,15 @@ const jwt = "a." + Buffer.from(JSON.stringify({ sub: user, session_id: session }
 const productId = "soundprint_pro_lifetime";
 const packageName = "com.anchorstudios.soundprint";
 const purchaseToken = "unit_purchase_token";
-let handler, order, purchase, grant, active, pushAllowed;
+let consent, handler, order, purchase, grant, active, pushAllowed;
 globalThis.Deno = { env: { get: () => "test" }, serve: fn => { handler = fn; } };
 globalThis.mockSdk = () => ({
   auth: { getUser: async () => ({ data: { user: { id: user } } }) },
   rpc: async (name, args) => {
-    if (name === "account_consent_current") return { data: true };
+    if (name === "account_consent_current") {
+      assert.deepEqual(args, { p_owner: user });
+      return consent;
+    }
     if (name === "soundprint_play_account") {
       assert.deepEqual(args, { p_user: user, p_session: session });
       return { data: playId };
@@ -46,6 +49,7 @@ registerHooks({ resolve(specifier, context, next) {
 }});
 await import("../functions/play-billing/index.ts");
 beforeEach(() => {
+  consent = { data: true };
   order = []; grant = "recorded"; active = false; pushAllowed = false;
   purchase = { productLineItem: [{ productId }], obfuscatedExternalAccountId: playId,
     purchaseStateContext: { purchaseState: "PURCHASED" }, acknowledgementState: "ACKNOWLEDGEMENT_STATE_PENDING" };
@@ -54,6 +58,13 @@ function send(body = { action: "verify", purchaseToken }, token = jwt) {
   return handler(new Request("https://test.invalid", { method: "POST", body: JSON.stringify(body),
     headers: { authorization: "Bearer " + token, "content-type": "application/json" } }));
 }
+test("checkout and verification require current consent before contacting Play", async () => {
+  for (consent of [{ data: false }, { error: { message: "unavailable" } }]) {
+    assert.equal((await send({ action: "prepare" })).status, 403);
+    assert.equal((await send()).status, 403);
+    assert.deepEqual(order, []);
+  }
+});
 test("requires sign-in and binds checkout to the verified session", async () => {
   assert.equal((await send(undefined, "")).status, 401);
   assert.deepEqual(await (await send({ action: "prepare", user: "other" })).json(), { ok: true, playId });
