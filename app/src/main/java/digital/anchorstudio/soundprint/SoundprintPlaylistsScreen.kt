@@ -691,7 +691,7 @@ fun SoundprintPlaylistsScreen(
                     playlistPresetStore.delete(createdId)
                     libraryManager.deletePlaylist(createdId)
                 }.onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Playlist creation undone") }
-                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the playlist.") }
+                    .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not remove the playlist.") }
             }
         }
     )
@@ -717,7 +717,7 @@ fun SoundprintPlaylistsScreen(
                         libraryManager.restorePlaylist(playlistToRestore)
                         if (previousPreset != null) playlistPresetStore.set(id, previousPreset)
                     }.onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Playlist restored") }
-                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playlist.") }
+                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the playlist.") }
                 }
             }
         )
@@ -744,7 +744,7 @@ fun SoundprintPlaylistsScreen(
                         libraryManager.saveSmartPlaylist(smartPlaylistToRestore)
                         if (previousPreset != null) playlistPresetStore.set(id, previousPreset)
                     }.onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Smart playlist restored") }
-                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the smart playlist.") }
+                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the smart playlist.") }
                 }
             }
         )
@@ -775,13 +775,13 @@ fun SoundprintPlaylistsScreen(
                     SoundprintNotificationCenter.successWithAction("Smart playlist updated", "Undo") {
                         runCatching { libraryManager.saveSmartPlaylist(previous) }
                             .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Previous smart playlist restored") }
-                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous rules.") }
+                            .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the previous rules.") }
                     }
                 } else {
                     SoundprintNotificationCenter.successWithAction("Smart playlist saved", "Undo") {
                         runCatching { libraryManager.deleteSmartPlaylist(updated.id) }
                             .onSuccess { refreshVersion++; SoundprintNotificationCenter.success("Smart playlist save undone") }
-                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the saved playlist.") }
+                            .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not undo the saved playlist.") }
                     }
                 }
             }
@@ -1008,7 +1008,7 @@ private fun PlaylistDetailNative(
                                             "Recycle" -> recycleTrack = track
                                         }
                                     } catch (error: Exception) {
-                                        actionError = error.message ?: "Could not complete that song action."
+                                        actionError = "Could not complete that song action."
                                     }
                                 }
                             }
@@ -1101,7 +1101,7 @@ private fun PlaylistDetailNative(
                     libraryManager.restorePlaylist(playlistToRestore)
                     if (previousPreset != null) presetStore.set(selected.id, previousPreset)
                 }.onSuccess { onChanged(); SoundprintNotificationCenter.success("Playlist restored") }
-                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playlist.") }
+                    .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the playlist.") }
             }
         }
     )
@@ -1128,7 +1128,7 @@ private fun PlaylistDetailNative(
             SoundprintNotificationCenter.successWithAction("Playlist renamed", "Undo") {
                 runCatching { libraryManager.renamePlaylist(playlistId, previousName) }
                     .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous playlist name restored") }
-                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playlist name.") }
+                    .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the playlist name.") }
             }
         }
     )
@@ -1200,14 +1200,14 @@ private fun PlaylistDetailNative(
                                 appScope.launch {
                                     runCatching { withContext(Dispatchers.IO) { added.forEach { libraryManager.removeFromPlaylist(playlistId, it) } } }
                                         .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Playlist additions undone") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message.orEmpty()) }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Please try again.") }
                                 }
                             }
                         } catch (error: Exception) {
                             if (error is kotlinx.coroutines.CancellationException) throw error
                             refresh++
                             addOpen = true
-                            SoundprintNotificationCenter.error("Could not add songs", error.message.orEmpty())
+                            SoundprintNotificationCenter.error("Could not add songs", "Please try again.")
                         } finally {
                             busy = false
                         }
@@ -1232,10 +1232,10 @@ private fun PlaylistDetailNative(
                         SoundprintNotificationCenter.successWithAction("Added to " + albumChoice.name, "Undo") {
                             runCatching { libraryManager.updateSongMetadata(target) }
                                 .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous album restored") }
-                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous album.") }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the previous album.") }
                         }
                     }
-                    .onFailure { actionError = it.message ?: "Could not add song to album." }
+                    .onFailure { actionError = "Could not add song to album." }
             }
         )
     }
@@ -1256,10 +1256,10 @@ private fun PlaylistDetailNative(
                         SoundprintNotificationCenter.successWithAction("Song information updated", "Undo") {
                             runCatching { libraryManager.updateSongMetadata(previous) }
                                 .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous song information restored") }
-                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore song information.") }
                         }
                     }
-                    .onFailure { actionError = it.message ?: "Could not save song information." }
+                    .onFailure { actionError = "Could not save song information." }
                 busy = false
             }
         )
@@ -1290,11 +1290,11 @@ private fun PlaylistDetailNative(
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { libraryManager.restorePlaylistMemberships(target.id, previousMemberships) } }
                                         .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Previous playlist memberships restored") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous playlists.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the previous playlists.") }
                                 }
                             }
                         }
-                        .onFailure { actionError = it.message ?: "Could not move song to this playlist." }
+                        .onFailure { actionError = "Could not move song to this playlist." }
                 }
             }
         )
@@ -1318,11 +1318,11 @@ private fun PlaylistDetailNative(
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { libraryManager.restorePlaylistMemberships(target.id, previousMemberships) } }
                                         .onSuccess { refresh++; onChanged(); SoundprintNotificationCenter.success("Song restored to playlist") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the song.") }
                                 }
                             }
                         }
-                        .onFailure { actionError = it.message ?: "Could not remove song from playlist." }
+                        .onFailure { actionError = "Could not remove song from playlist." }
                 }
             }
         )
@@ -1362,12 +1362,12 @@ private fun PlaylistDetailNative(
                                         onChanged()
                                         SoundprintNotificationCenter.success("Song restored to playlist")
                                     }.onFailure {
-                                        SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.")
+                                        SoundprintNotificationCenter.error("Undo failed", "Could not restore the song.")
                                     }
                             }
                         }
                     }.onFailure {
-                        actionError = it.message ?: "Could not move song to Recycle Bin."
+                        actionError = "Could not move song to Recycle Bin."
                     }
                     busy = false
                 }

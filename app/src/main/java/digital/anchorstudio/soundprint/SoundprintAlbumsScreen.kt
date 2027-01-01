@@ -169,8 +169,8 @@ private fun AlbumDetailNative(
     var actionError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun reloadAlbum() { scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } } }.onSuccess { updated -> if (updated == null) onBack() else album = updated }.onFailure { actionError = it.message ?: "Could not refresh album." } } }
-    fun openPlaylistPicker(target: List<MusicTrack>) { scope.launch { busy = true; runCatching { withContext(Dispatchers.IO) { libraryManager.playlists() } }.onSuccess { playlistChoices = it; playlistTarget = target; newPlaylistName = "" }.onFailure { actionError = it.message ?: "Could not load playlists." }; busy = false } }
+    fun reloadAlbum() { scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } } }.onSuccess { updated -> if (updated == null) onBack() else album = updated }.onFailure { actionError = "Could not refresh album." } } }
+    fun openPlaylistPicker(target: List<MusicTrack>) { scope.launch { busy = true; runCatching { withContext(Dispatchers.IO) { libraryManager.playlists() } }.onSuccess { playlistChoices = it; playlistTarget = target; newPlaylistName = "" }.onFailure { actionError = "Could not load playlists." }; busy = false } }
     LaunchedEffect(albumId) {
         album = withContext(Dispatchers.IO) { libraryManager.albums().firstOrNull { it.id == albumId } }
         loaded = true
@@ -271,7 +271,7 @@ if (track.isFavorite) Spacer(Modifier.width(7.dp))
                         when (action) {
                             "Play next" -> playback.enqueue(listOf(track), next = true)
                             "Add to queue" -> playback.enqueue(listOf(track))
-                            "Favorite" -> scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) } }.onSuccess { reloadAlbum() }.onFailure { actionError = it.message ?: "Could not update favorite." } }
+                            "Favorite" -> scope.launch { runCatching { withContext(Dispatchers.IO) { libraryManager.toggleFavorite(track.id) } }.onSuccess { reloadAlbum() }.onFailure { actionError = "Could not update favorite." } }
                             "Playlist" -> openPlaylistPicker(listOf(track))
                             "Remove from album" -> removeFromAlbumTrack = track
                             "Move to this album" -> moveToAlbumTrack = track
@@ -347,12 +347,12 @@ if (track.isFavorite) Spacer(Modifier.width(7.dp))
                                         runCatching {
                                             withContext(Dispatchers.IO) { newlyAddedIds.forEach { libraryManager.removeFromPlaylist(playlist.id, it) } }
                                         }.onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Playlist additions undone") }
-                                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the added songs.") }
+                                            .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not remove the added songs.") }
                                     }
                                 }
                             } else SoundprintNotificationCenter.info("Those songs are already in this playlist")
                         }
-                        .onFailure { actionError = it.message ?: "Could not add songs to playlist." }
+                        .onFailure { actionError = "Could not add songs to playlist." }
                     busy = false
                 }
             }
@@ -376,11 +376,11 @@ if (track.isFavorite) Spacer(Modifier.width(7.dp))
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { libraryManager.deletePlaylist(createdId) } }
                                         .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Playlist creation undone") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the playlist.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not remove the playlist.") }
                                 }
                             }
                         }
-                        .onFailure { actionError = it.message ?: "Could not create playlist." }
+                        .onFailure { actionError = "Could not create playlist." }
                     busy = false
                 }
             }
@@ -404,11 +404,11 @@ if (track.isFavorite) Spacer(Modifier.width(7.dp))
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(previous) } }
                                         .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Previous song information restored") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore song information.") }
                                 }
                             }
                         }
-                        .onFailure { actionError = it.message ?: "Could not save song information." }
+                        .onFailure { actionError = "Could not save song information." }
                     busy = false
                 }
             }
@@ -439,11 +439,11 @@ if (track.isFavorite) Spacer(Modifier.width(7.dp))
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track) } }
                                         .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Song restored to album") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the album tags.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the album tags.") }
                                 }
                             }
                         }
-                        .onFailure { actionError = it.message ?: "Could not remove song from album." }
+                        .onFailure { actionError = "Could not remove song from album." }
                     busy = false
                 }
             }
@@ -466,11 +466,11 @@ if (track.isFavorite) Spacer(Modifier.width(7.dp))
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { libraryManager.updateSongMetadata(track) } }
                                         .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Album change undone") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the previous album.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the previous album.") }
                                 }
                             }
                         }
-                        .onFailure { actionError = it.message ?: "Could not move song to this album." }
+                        .onFailure { actionError = "Could not move song to this album." }
                     busy = false
                 }
             }
@@ -496,11 +496,11 @@ if (track.isFavorite) Spacer(Modifier.width(7.dp))
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { libraryManager.restoreFromRecycleBin(track.id) } }
                                         .onSuccess { reloadAlbum(); SoundprintNotificationCenter.success("Song restored") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the song.") }
                                 }
                             }
                         }
-                        .onFailure { actionError = it.message ?: "Could not move song to Recycle Bin." }
+                        .onFailure { actionError = "Could not move song to Recycle Bin." }
                     busy = false
                 }
             }

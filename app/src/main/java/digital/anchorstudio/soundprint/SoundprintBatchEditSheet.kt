@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import org.jaudiotagger.tag.FieldKey
+import kotlinx.coroutines.CancellationException
 
 internal data class SoundprintBatchChanges(
     val title: String? = null, val artist: String? = null, val album: String? = null,
@@ -83,35 +85,87 @@ internal fun SoundprintBatchEditSheet(tracks: List<MusicTrack>, onDismiss: () ->
     ))
 }
 
-internal suspend fun applySoundprintBatchMetadata(context: Context, library: MusicLibraryManager, tracks: List<MusicTrack>, changes: SoundprintBatchChanges, progress: (Int, Int) -> Unit): Pair<List<MusicTrack>, List<Pair<MusicTrack, String>>> = withContext(Dispatchers.IO) {
-    val succeeded = mutableListOf<MusicTrack>()
-    val failed = mutableListOf<Pair<MusicTrack, String>>()
-    tracks.forEachIndexed { index, original ->
-        try {
-            val next = changes.apply(original, index)
-            require(next.title.isNotBlank()) { "Title cannot be blank." }
-            val request = SoundprintTagWriteRequest(original, next.title, next.artist, next.album, next.albumArtist, next.year, next.genre, false, if (changes.autoNumber) next.trackNumber else null)
-            overwriteOriginalAudioTags(context.applicationContext, request, false)
-            library.updateSongMetadata(next, updateTrackNumber = changes.autoNumber)
-            succeeded.add(original)
-        } catch (error: Exception) {
-            failed.add(original to (error.message ?: "Android could not write this file."))
-        }
-        progress(index + 1, tracks.size)
-    }
-    succeeded to failed
+internal fun SoundprintBatchChanges.fieldsFor(original: MusicTrack, next: MusicTrack): Map<FieldKey, String> = buildMap {
+    if (title != null || capitalize || next.title != original.title) put(FieldKey.TITLE, next.title)
+    if (artist != null) put(FieldKey.ARTIST, next.artist)
+    if (album != null) put(FieldKey.ALBUM, next.album)
+    if (albumArtist != null) put(FieldKey.ALBUM_ARTIST, next.albumArtist)
+    if (genre != null) put(FieldKey.GENRE, next.genre)
+    if (year != null) put(FieldKey.YEAR, next.year.takeIf { it > 0 }?.toString().orEmpty())
+    if (autoNumber) put(FieldKey.TRACK, next.trackNumber.toString())
 }
 
-internal suspend fun restoreSoundprintBatchMetadata(context: Context, library: MusicLibraryManager, originals: List<MusicTrack>): List<Pair<MusicTrack, String>> = withContext(Dispatchers.IO) {
-    val failures = mutableListOf<Pair<MusicTrack, String>>()
-    originals.forEach { original ->
+internal data class BatchUndo(val original: MusicTrack, val fileFields: Map<FieldKey, String>?)
+internal data class BatchResult(
+    val saved: List<BatchUndo>,
+    val failed: Int,
+    val needsRefresh: Boolean,
+    val recoveryNeeded: Boolean
+)
+
+private suspend fun writeBatchFields(context: Context, track: MusicTrack, fields: Map<FieldKey, String>) =
+    overwriteOriginalAudioTags(
+        context.applicationContext,
+        SoundprintTagWriteRequest(track, track.title, track.artist, track.album, track.albumArtist,
+            track.year, track.genre, batchFields = fields),
+        canEmbedArtwork = false
+    )
+
+// A null field map means library only, including when undoing a previous edit.
+internal suspend fun applySoundprintBatchMetadata(
+    context: Context,
+    library: MusicLibraryManager,
+    targets: List<BatchUndo>,
+    changes: SoundprintBatchChanges,
+    overwrite: Boolean,
+    undo: Boolean,
+    progress: (Int, Int) -> Unit
+): BatchResult = withContext(Dispatchers.IO) {
+    val saved = mutableListOf<BatchUndo>()
+    var failed = 0
+    var needsRefresh = false
+    var recoveryNeeded = false
+    targets.forEachIndexed { index, target ->
         try {
-            val request = SoundprintTagWriteRequest(original, original.title, original.artist, original.album, original.albumArtist, original.year, original.genre, false, original.trackNumber)
-            overwriteOriginalAudioTags(context.applicationContext, request, false)
-            library.updateSongMetadata(original, updateTrackNumber = true)
+            val current = requireNotNull(library.song(target.original.id))
+            require(current.uri == target.original.uri)
+            val next = if (undo) {
+                val old = target.original
+                current.copy(
+                    title = if (changes.title != null || changes.capitalize || changes.findText.isNotEmpty()) old.title else current.title,
+                    artist = if (changes.artist != null) old.artist else current.artist,
+                    album = if (changes.album != null) old.album else current.album,
+                    albumArtist = if (changes.albumArtist != null) old.albumArtist else current.albumArtist,
+                    genre = if (changes.genre != null) old.genre else current.genre,
+                    year = if (changes.year != null) old.year else current.year,
+                    trackNumber = if (changes.autoNumber) old.trackNumber else current.trackNumber
+                )
+            } else changes.apply(current, index)
+            require(next.title.isNotBlank())
+            val fields = when {
+                !overwrite -> null
+                undo -> requireNotNull(target.fileFields)
+                else -> changes.fieldsFor(current, next)
+            }
+            if (fields?.isEmpty() == true || (fields == null && next == current)) return@forEachIndexed
+            val written = fields?.let { writeBatchFields(context, next, it) }
+            try {
+                library.updateSongMetadata(next, updateTrackNumber = changes.autoNumber)
+                if (written != null) library.updateAudioTagFileStats(current.id, written.bytesWritten)
+            } catch (error: Exception) {
+                if (written == null || error is CancellationException) throw error
+                // The verified file write succeeded. Keep Undo available even if the DB failed.
+                needsRefresh = true
+            }
+            saved += BatchUndo(current, written?.previousFields)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
-            failures += original to (error.message ?: "Could not undo this file.")
+            failed++
+            if (error.message?.contains("recovery backup", ignoreCase = true) == true) recoveryNeeded = true
+        } finally {
+            progress(index + 1, targets.size)
         }
     }
-    failures
+    BatchResult(saved, failed, needsRefresh, recoveryNeeded)
 }

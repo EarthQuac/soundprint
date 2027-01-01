@@ -27,13 +27,16 @@ data class SoundprintTagWriteRequest(
     val year: Int,
     val genre: String,
     val embedArtwork: Boolean = false,
-    val trackNumber: Int? = null
+    val trackNumber: Int? = null,
+    // Batch edits must never copy unrelated library-only overrides into the file.
+    val batchFields: Map<FieldKey, String>? = null
 )
 
 internal data class SoundprintTagWriteResult(
     val bytesWritten: Long,
     val embeddedArtwork: Boolean,
-    val recoveryBackup: SoundprintAudioTagRecoveryBackup? = null
+    val recoveryBackup: SoundprintAudioTagRecoveryBackup? = null,
+    val previousFields: Map<FieldKey, String>? = null
 )
 
 internal data class SoundprintAudioTagRecoveryBackup(
@@ -225,7 +228,7 @@ private fun verifyWrittenTags(
     preservedArtwork: List<ByteArray>? = null
 ) {
     val tag = AudioFileIO.read(file).tag
-    val expectedFields = listOf(
+    val expectedFields = request.batchFields ?: mapOf(
         FieldKey.TITLE to request.title.trim(),
         FieldKey.ARTIST to request.artist.trim(),
         FieldKey.ALBUM to request.album.trim(),
@@ -235,7 +238,7 @@ private fun verifyWrittenTags(
     )
     expectedFields.forEach { (key, expected) ->
         val actual = tag?.getFirst(key)?.trim().orEmpty()
-        check(actual == expected) {
+        check(actual == expected.trim()) {
             "The updated ${key.name.lowercase(Locale.ROOT).replace('_', ' ')} tag could not be verified. The original file has not been changed."
         }
     }
@@ -286,15 +289,19 @@ private fun applyTagsToStagedFile(
         if (value.isNotBlank()) tag.setField(key, value.trim())
     }
 
-    replaceField(FieldKey.TITLE, request.title)
-    replaceField(FieldKey.ARTIST, request.artist)
-    replaceField(FieldKey.ALBUM, request.album)
-    replaceField(FieldKey.ALBUM_ARTIST, request.albumArtist)
-    replaceField(FieldKey.YEAR, request.year.takeIf { it in 1000..2100 }?.toString().orEmpty())
-    replaceField(FieldKey.GENRE, request.genre)
-    request.trackNumber?.let { number ->
-        tag.deleteField(FieldKey.TRACK)
-        if (number > 0) tag.setField(FieldKey.TRACK, number.toString())
+    if (request.batchFields != null) {
+        request.batchFields.forEach { (key, value) -> replaceField(key, value) }
+    } else {
+        replaceField(FieldKey.TITLE, request.title)
+        replaceField(FieldKey.ARTIST, request.artist)
+        replaceField(FieldKey.ALBUM, request.album)
+        replaceField(FieldKey.ALBUM_ARTIST, request.albumArtist)
+        replaceField(FieldKey.YEAR, request.year.takeIf { it in 1000..2100 }?.toString().orEmpty())
+        replaceField(FieldKey.GENRE, request.genre)
+        request.trackNumber?.let { number ->
+            tag.deleteField(FieldKey.TRACK)
+            if (number > 0) tag.setField(FieldKey.TRACK, number.toString())
+        }
     }
 
     // This second, process-wide check prevents a stale UI entitlement or a forged
@@ -425,6 +432,10 @@ internal suspend fun overwriteOriginalAudioTags(
                 .toString(),
             Charsets.UTF_8
         )
+        val previousFields = request.batchFields?.let { fields ->
+            val tag = AudioFileIO.read(backup).tag
+            fields.keys.associateWith { key -> tag?.getFirst(key).orEmpty() }
+        }
         val originalArtwork = readArtworkBytes(backup)
         backup.copyTo(staged, overwrite = true)
         val embedded = applyTagsToStagedFile(context, staged, request, canEmbedArtwork)
@@ -448,7 +459,7 @@ internal suspend fun overwriteOriginalAudioTags(
                 originalUri = source.toString()
             )
         } else null
-        return SoundprintTagWriteResult(staged.length(), embedded, recovery)
+        return SoundprintTagWriteResult(staged.length(), embedded, recovery, previousFields)
     } catch (error: Exception) {
         if (destinationMayHaveChanged && backup.exists()) {
             try {

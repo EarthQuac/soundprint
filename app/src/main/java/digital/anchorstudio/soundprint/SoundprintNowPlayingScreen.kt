@@ -962,7 +962,7 @@ fun SoundprintNowPlayingScreen(
                                         throw cancelled
                                     } catch (failure: Exception) {
                                         playlistOpen = false
-                                        SoundprintNotificationCenter.error(failure.message ?: "Could not load your playlists.")
+                                        SoundprintNotificationCenter.error("Could not load your playlists.")
                                     }
                                 }
                             }
@@ -1013,7 +1013,6 @@ fun SoundprintNowPlayingScreen(
                             PlayerAction("Queue", SoundprintIcons.ListMusic, Modifier.weight(1f)) { queueOpen = true }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PlayerAction("Equalizer", SoundprintIcons.SlidersHorizontal, Modifier.weight(1f)) { equalizerOpen = true }
                             PlayerAction("Player Styles", SoundprintIcons.Palette, Modifier.weight(1f)) { stylesOpen = true }
                         }
                     }
@@ -1134,7 +1133,7 @@ fun SoundprintNowPlayingScreen(
                                                 }.onFailure { failure ->
                                                     SoundprintNotificationCenter.error(
                                                         "Couldn't undo song details",
-                                                        failure.message ?: "Please try again."
+                                                        "Please try again."
                                                     )
                                                 }
                                             }
@@ -1144,7 +1143,7 @@ fun SoundprintNowPlayingScreen(
                                         onFailure = { failure ->
                                             SoundprintNotificationCenter.error(
                                                 "Couldn't autofill song details",
-                                                failure.message ?: "Please try again."
+                                                "Please try again."
                                             )
                                             false
                                         }
@@ -1472,11 +1471,11 @@ fun SoundprintNowPlayingScreen(
                             scope.launch {
                                 runCatching { withContext(Dispatchers.IO) { library.removeFromPlaylist(playlist.id, selectedTrackId) } }
                                     .onSuccess { SoundprintNotificationCenter.success("Song removed from playlist") }
-                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo the playlist addition.") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not undo the playlist addition.") }
                             }
                         }
                     }.onFailure {
-                        SoundprintNotificationCenter.error(it.message ?: "Could not add this song to the playlist.")
+                        SoundprintNotificationCenter.error("Could not add this song to the playlist.")
                     }
                     playlistBusy = false
                 }
@@ -1515,7 +1514,7 @@ fun SoundprintNowPlayingScreen(
                         }.onSuccess {
                             SoundprintNotificationCenter.success("Playback queue restored")
                         }.onFailure {
-                            SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the playback queue.")
+                            SoundprintNotificationCenter.error("Undo failed", "Could not restore the playback queue.")
                         }
                     }
                 }
@@ -1623,13 +1622,13 @@ fun SoundprintNowPlayingScreen(
                                         artwork = previous.artworkUri
                                         SoundprintNotificationCenter.success("Previous song information restored")
                                     }
-                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore song information.") }
                             }
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        SoundprintNotificationCenter.error(failure.message ?: "Could not save song information.")
+                        SoundprintNotificationCenter.error("Could not save song information.")
                     } finally {
                         editSaving = false
                     }

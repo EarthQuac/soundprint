@@ -109,7 +109,7 @@ internal fun SoundprintSongsLibraryScreen(
     var pendingBatchChanges by remember { mutableStateOf<SoundprintBatchChanges?>(null) }
     var batchBusy by remember { mutableStateOf(false) }
     var batchProgress by remember { mutableStateOf(0f) }
-    var batchFailures by remember { mutableStateOf(emptyList<Pair<MusicTrack, String>>()) }
+    var confirmFileEdit by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val artworkRevision by library.artworkRevision.collectAsState()
     val metadataRevision by library.metadataRevision.collectAsState()
@@ -128,7 +128,7 @@ internal fun SoundprintSongsLibraryScreen(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                SoundprintNotificationCenter.error("Song action failed", error.message.orEmpty())
+                SoundprintNotificationCenter.error("Song action failed", "Please try again.")
             } finally {
                 batchBusy = false
                 actions.busy = false
@@ -431,48 +431,114 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
     }
     }
 
-    if (batchEditOpen) SoundprintBatchEditSheet(editTargets, onDismiss = { if (!batchBusy) batchEditOpen = false }) { changes ->
-        pendingBatchChanges = changes
-        batchEditOpen = false
-    }
-    pendingBatchChanges?.let { changes ->
-        SoundprintConfirmationDialog(
-            action = SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA_BATCH,
-            itemCount = editTargets.size,
-            context = SoundprintTabContext.LIBRARY,
-            onDismiss = { pendingBatchChanges = null },
-            onConfirm = {
-                pendingBatchChanges = null
+    val requestWriteAccess = rememberBatchWriteAccess()
+    fun saveBatch(
+        targets: List<BatchUndo>,
+        changes: SoundprintBatchChanges,
+        overwrite: Boolean,
+        undo: Boolean = false
+    ) {
+        if (actions.busy) {
+            SoundprintNotificationCenter.info("Wait for the current action to finish")
+            return
+        }
+        // Undo can outlive this screen. The original grant belongs to the activity.
+        val launchScope = if (undo) actions.scope else scope
+        launchScope.launch {
+            if (overwrite && !undo) {
+                val allowed = try {
+                    requestWriteAccess(targets.map { it.original })
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    SoundprintNotificationCenter.error("Couldn’t request file access", "Check access to the selected songs.")
+                    return@launch
+                }
+                if (!allowed) {
+                    SoundprintNotificationCenter.info("File access declined", "No changes made.")
+                    return@launch
+                }
+            }
+            runBatch {
+                batchEditOpen = false
                 batchBusy = true
                 batchProgress = 0f
-                SoundprintNotificationCenter.loading("Updating songs", "Writing metadata safely…")
-                runBatch {
-                    val result = applySoundprintBatchMetadata(context, library, editTargets, changes) { done, total -> batchProgress = done.toFloat() / total.coerceAtLeast(1) }
-                    batchFailures = result.second
-                    val undoTracks = result.first
-                    selection = selection.completed(undoTracks.mapTo(hashSetOf()) { it.id })
-                    refreshLibrary()
-                    if (result.first.isNotEmpty()) SoundprintNotificationCenter.successWithAction(result.first.size.toString() + " songs updated", "Undo") {
-                        actions.scope.launch {
-                            SoundprintNotificationCenter.loading("Undoing batch edit")
-                            val undoFailures = restoreSoundprintBatchMetadata(context, library, undoTracks)
-                            refreshLibrary()
-                            if (undoFailures.isEmpty()) SoundprintNotificationCenter.success("Batch edit undone")
-                            else SoundprintNotificationCenter.error("Undo incomplete", undoFailures.joinToString { it.first.title + ": " + it.second })
-                        }
+                val result = applySoundprintBatchMetadata(context, library, targets, changes, overwrite, undo) { done, total ->
+                    batchProgress = done.toFloat() / total.coerceAtLeast(1)
+                }
+                val saved = result.saved
+                if (!undo) selection = selection.completed(saved.mapTo(hashSetOf()) { it.original.id })
+                val note = when {
+                    result.recoveryNeeded -> "Check recovery backups in Audio Tag Editor."
+                    result.needsRefresh -> "Rescan to refresh the library."
+                    result.failed > 0 && overwrite -> "Check file access and format."
+                    result.failed > 0 -> "Check the song details and try again."
+                    else -> null
+                }
+                val summary = "${saved.size} updated" + if (result.failed > 0) " · ${result.failed} failed" else ""
+                when {
+                    saved.isEmpty() && result.failed == 0 -> SoundprintNotificationCenter.info("No matching changes")
+                    saved.isEmpty() -> SoundprintNotificationCenter.warning(summary, note)
+                    undo && note != null -> SoundprintNotificationCenter.warning("Undo · $summary", note)
+                    undo -> SoundprintNotificationCenter.success("Batch edit undone")
+                    else -> {
+                        val undoAction = { saveBatch(saved, changes, overwrite, undo = true) }
+                        if (note != null) SoundprintNotificationCenter.infoWithAction(summary, note, "Undo", undoAction)
+                        else SoundprintNotificationCenter.successWithAction(
+                            if (overwrite) "${saved.size} files updated" else "$summary in Soundprint", "Undo", undoAction
+                        )
                     }
-                    if (undoTracks.isEmpty()) SoundprintNotificationCenter.warning(result.first.size.toString() + " updated · " + result.second.size + " failed", result.second.take(6).joinToString { it.first.title + ": " + it.second })
+                }
+            }
+        }
+    }
+
+    if (batchEditOpen) SoundprintBatchEditSheet(editTargets, onDismiss = { batchEditOpen = false }) { changes ->
+        pendingBatchChanges = changes
+    }
+    pendingBatchChanges?.let { changes ->
+        val targets = editTargets.map { BatchUndo(it, null) }
+        if (confirmFileEdit) SoundprintConfirmationDialog(
+            action = SoundprintConfirmationAction.OVERWRITE_AUDIO_METADATA_BATCH,
+            itemCount = targets.size,
+            context = SoundprintTabContext.LIBRARY,
+            onDismiss = { confirmFileEdit = false },
+            onConfirm = {
+                confirmFileEdit = false
+                pendingBatchChanges = null
+                saveBatch(targets, changes, overwrite = true)
+            }
+        ) else SoundprintTab(
+            title = "Where should we save your edits?",
+            context = SoundprintTabContext.AUDIO_EDITOR,
+            onDismissRequest = { pendingBatchChanges = null },
+            content = {
+                Text("Soundprint only leaves your files untouched. Overwriting changes the tags other players can read.")
+            },
+            actionsContent = {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    SoundprintTabActionButton(
+                        SoundprintTabAction("Soundprint only", {
+                            pendingBatchChanges = null
+                            saveBatch(targets, changes, overwrite = false)
+                        }, SoundprintTabActionStyle.PRIMARY), Modifier.fillMaxWidth()
+                    )
+                    SoundprintTabActionButton(
+                        SoundprintTabAction("Overwrite file metadata", { confirmFileEdit = true }),
+                        Modifier.fillMaxWidth()
+                    )
                 }
             }
         )
     }
-    if (batchBusy) SoundprintTab(title = "Updating songs", subtitle = "Please keep Soundprint open while files are being written.", context = SoundprintTabContext.LIBRARY, onDismissRequest = {}, dismissEnabled = false, content = {
-        SoundprintLinearProgressIndicator(progress = { batchProgress }, modifier = Modifier.fillMaxWidth())
-        Text((batchProgress * 100).toInt().toString() + "%", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    })
-    if (batchFailures.isNotEmpty()) SoundprintTab(title = "Some songs could not be updated", subtitle = batchFailures.size.toString() + " file(s) failed", context = SoundprintTabContext.LIBRARY, onDismissRequest = { batchFailures = emptyList() }, content = {
-        batchFailures.forEach { (track, reason) -> Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) { Text(track.title, fontWeight = FontWeight.SemiBold); Text(reason, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) } }
-    }, actions = listOf(SoundprintTabAction("Done", { batchFailures = emptyList() }, SoundprintTabActionStyle.PRIMARY)))
+    if (batchBusy) SoundprintTab(
+        title = "Updating songs", subtitle = "Please keep Soundprint open.",
+        context = SoundprintTabContext.LIBRARY, onDismissRequest = {}, dismissEnabled = false,
+        content = {
+            SoundprintLinearProgressIndicator(progress = { batchProgress }, modifier = Modifier.fillMaxWidth())
+            Text((batchProgress * 100).toInt().toString() + "%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    )
 
     pendingSongInfoSave?.let { (previous, updated) ->
         SoundprintConfirmationDialog(
@@ -492,11 +558,11 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                                 scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { library.updateSongMetadata(previous) } }
                                         .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Previous song information restored") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore song information.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore song information.") }
                                 }
                             }
                         }
-                        .onFailure { status = it.message ?: "Could not save song information." }
+                        .onFailure { status = "Could not save song information." }
                     saving = false
                 }
             }
@@ -579,12 +645,12 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                                     actions.scope.launch {
                                         runCatching { withContext(Dispatchers.IO) { newlyAddedIds.forEach { id -> library.removeFromPlaylist(playlist.id, id) } } }
                                             .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Playlist additions undone") }
-                                            .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not undo playlist additions.") }
+                                            .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not undo playlist additions.") }
                                     }
                                 }
                             } else SoundprintNotificationCenter.info("Those songs are already in this playlist")
                         }
-                        .onFailure { status = it.message ?: "Could not add songs to playlist." }
+                        .onFailure { status = "Could not add songs to playlist." }
                 }
             }
         )
@@ -607,11 +673,11 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                                 actions.scope.launch {
                                     runCatching { withContext(Dispatchers.IO) { library.deletePlaylist(createdId) } }
                                         .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Playlist creation undone") }
-                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not remove the created playlist.") }
+                                        .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not remove the created playlist.") }
                                 }
                             }
                         }
-                        .onFailure { status = it.message ?: "Could not create playlist." }
+                        .onFailure { status = "Could not create playlist." }
                 }
             }
         )
@@ -656,7 +722,7 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                         scope.launch {
                             runCatching { withContext(Dispatchers.IO) { library.restoreFromRecycleBin(track.id) } }
                                 .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Song restored") }
-                                .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the song.") }
+                                .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the song.") }
                         }
                     }
                 }
@@ -735,7 +801,7 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                             }.onSuccess {
                                 SoundprintNotificationCenter.success("Song restored", "${entry.track.title} is back in your Soundprint library.")
                             }.onFailure { error ->
-                                SoundprintNotificationCenter.error("Could not restore song", error.message ?: "Please try again.")
+                                SoundprintNotificationCenter.error("Could not restore song", "Please try again.")
                             }
                             recycleActionBusy = false
                         }
@@ -782,7 +848,7 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                                 if (refreshResult.isFailure) {
                                     SoundprintNotificationCenter.error(
                                         "Songs restored, but library refresh failed",
-                                        refreshResult.exceptionOrNull()?.message ?: "Reopen the Recycle Bin to refresh its contents."
+                                        "Reopen the Recycle Bin to refresh its contents."
                                     )
                                 } else {
                                     val restored = results.count { it.second.isSuccess }
@@ -794,7 +860,7 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                                     }
                                 }
                             } catch (error: Exception) {
-                                SoundprintNotificationCenter.error("Could not restore all songs", error.message ?: "Please try again.")
+                                SoundprintNotificationCenter.error("Could not restore all songs", "Please try again.")
                             } finally {
                                 recycleActionBusy = false
                             }
@@ -839,11 +905,11 @@ if (track.isFavorite) Spacer(Modifier.width(8.dp))
                                     }
                                 }
                                     .onSuccess { refreshLibrary(); SoundprintNotificationCenter.success("Recycle Bin restored") }
-                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", it.message ?: "Could not restore the Recycle Bin.") }
+                                    .onFailure { SoundprintNotificationCenter.error("Undo failed", "Could not restore the Recycle Bin.") }
                             }
                         }
                     }.onFailure { error ->
-                        SoundprintNotificationCenter.error("Could not empty Recycle Bin", error.message ?: "Please try again.")
+                        SoundprintNotificationCenter.error("Could not empty Recycle Bin", "Please try again.")
                     }
                     recycleActionBusy = false
                 }

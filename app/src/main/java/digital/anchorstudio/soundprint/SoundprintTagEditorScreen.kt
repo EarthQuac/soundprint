@@ -97,7 +97,10 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
 
     fun notifyResult(message: String, isError: Boolean = false) {
         status = message // Also refreshes recovery-backup state when a recovery warning is reported.
-        if (isError) SoundprintNotificationCenter.error(message)
+        if (isError) SoundprintNotificationCenter.error(
+            if (message.contains("recovery backup", ignoreCase = true)) "Update failed. Check recovery backups."
+            else readableFeedback(message)
+        )
         else SoundprintNotificationCenter.info(message)
     }
 

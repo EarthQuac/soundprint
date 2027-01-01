@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,11 +40,26 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+private val technicalDetail = Regex(
+    """content://|file:/|/storage/|/data/(?:user|data)/|/sdcard/|com\.anchorstudios\.soundprint|digital\.anchorstudio\.soundprint|(?:java|android|kotlin)\.[\w.]+|\b\w+(?:Exception|Error):|\bat [\w.]+\(""",
+    RegexOption.IGNORE_CASE
+)
+private val fileAccessDetail = Regex(
+    """no access to|permission (?:denied|denial)|securityexception|eacces|requires android\.permission""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun readableFeedback(value: String): String = when {
+    fileAccessDetail.containsMatchIn(value) -> "Access denied. Check permissions and try again."
+    technicalDetail.containsMatchIn(value) -> "Couldn’t complete this action. Please try again."
+    else -> value.trim()
+}
 
 internal enum class SoundprintToastKind { SUCCESS, ERROR, WARNING, INFO, LOADING }
 
@@ -115,7 +128,7 @@ internal object SoundprintToast {
     fun showSelection(kind: SoundprintToastKind, title: String, description: String?) {
         handler.post {
             // Selection feedback never enters the FIFO or its duplicate suppression window.
-            display(SoundprintToastMessage(++nextId, kind, title, description))
+            display(SoundprintToastMessage(++nextId, kind, readableFeedback(title), description?.let(::readableFeedback)))
         }
     }
 
@@ -148,8 +161,8 @@ internal object SoundprintToast {
         actionLabel: String? = null,
         onAction: (() -> Unit)? = null
     ) {
-        val readableTitle = title.trim().ifBlank { "Something happened" }
-        val readableDescription = description?.trim()?.takeIf { it.isNotBlank() }
+        val readableTitle = readableFeedback(title).ifBlank { "Something happened" }
+        val readableDescription = description?.let(::readableFeedback)?.takeIf { it.isNotBlank() }
         val hasAction = actionLabel != null && onAction != null
         val key = "${kind.name}:$readableTitle:${readableDescription.orEmpty()}:$actionLabel"
         val now = android.os.SystemClock.elapsedRealtime()
@@ -222,7 +235,6 @@ private fun soundprintWarningColor(): Color =
 internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: SoundprintToastMessage? = null) {
     val transient by SoundprintToast.message.collectAsState()
     val message = transient ?: fallback
-    val maxToastHeight = (LocalConfiguration.current.screenHeightDp * 0.45f).dp
     var displayedMessage by remember { mutableStateOf<SoundprintToastMessage?>(null) }
     LaunchedEffect(message) {
         if (message != null) displayedMessage = message
@@ -254,7 +266,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: Soundp
                         .clip(shape)
                         .background(scheme.surface)
                         .border(1.dp, accent.copy(alpha = 0.28f), shape)
-                        .heightIn(min = if (compact) 48.dp else 60.dp, max = maxToastHeight)
+                        .heightIn(min = if (compact) 48.dp else 60.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -287,7 +299,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: Soundp
                             }
                         }
                         androidx.compose.foundation.layout.Column(
-                            Modifier.weight(1f).heightIn(max = maxToastHeight - 24.dp).verticalScroll(rememberScrollState())
+                            Modifier.weight(1f)
                         ) {
                             Text(
                                 toast.title,
@@ -295,7 +307,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: Soundp
                                 fontSize = if (compact) 12.sp else 14.sp,
                                 lineHeight = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = Int.MAX_VALUE
+                                maxLines = 2, overflow = TextOverflow.Ellipsis
                             )
                             toast.description?.let {
                                 Text(
@@ -304,7 +316,7 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: Soundp
                                     color = scheme.onSurfaceVariant,
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
-                                    maxLines = Int.MAX_VALUE
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
