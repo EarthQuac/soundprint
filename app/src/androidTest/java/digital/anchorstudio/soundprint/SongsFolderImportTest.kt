@@ -51,31 +51,45 @@ class SongsFolderImportTest {
         return uri
     }
 
-    private fun pickerButton(label: String) {
+    private fun pickerButton(label: String, folder: String? = null) {
         val deadline = SystemClock.elapsedRealtime() + 15_000L
         val labels = mutableListOf<String>()
-        fun click(node: AccessibilityNodeInfo?): Boolean {
-            if (node == null) return false
-            val text = node.text?.toString()
-            if (text != null) labels.add(text)
-            if (node.isEnabled && text.equals(label, ignoreCase = true) &&
-                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
-            return (0 until node.childCount).any { click(node.getChild(it)) }
+        fun collect(node: AccessibilityNodeInfo?, nodes: MutableList<AccessibilityNodeInfo>) {
+            if (node == null) return
+            node.text?.let { labels.add(it.toString()) }
+            nodes.add(node)
+            for (index in 0 until node.childCount) collect(node.getChild(index), nodes)
         }
         while (SystemClock.elapsedRealtime() < deadline) {
+            val nodes = mutableListOf<AccessibilityNodeInfo>()
             labels.clear()
-            if (click(instrumentation.uiAutomation.rootInActiveWindow)) return
+            collect(instrumentation.uiAutomation.rootInActiveWindow, nodes)
+            // Only confirm the fixture directory, never an unrelated picker default.
+            if (folder == null || folder in labels || "test-0.wav" in labels) {
+                val button = nodes.firstOrNull { it.isEnabled && it.text?.toString().equals(label, true) }
+                if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
+            }
             SystemClock.sleep(100)
         }
         fail("Missing picker action $label, saw $labels")
     }
 
+    private fun waitForText(label: String) {
+        try {
+            compose.waitUntil(30_000) {
+                compose.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (error: AssertionError) {
+            val roots = compose.onAllNodes(isRoot(), useUnmergedTree = true)
+                .fetchSemanticsNodes().joinToString { it.config.toString() }
+            throw AssertionError("Waiting for $label in $roots", error)
+        }
+    }
+
     private fun snapshot(id: UUID, paused: Boolean, visited: Int) {
         val command = if (paused) "Resume import" else "Pause import"
         val label = "${visited * 25}% · $visited of 4 songs"
-        compose.waitUntil(20_000) {
-            compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText(label)
         compose.onNodeWithText(label).assertIsDisplayed()
         compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
             ProgressBarRangeInfo(visited / 4f, 0f..1f))).assertIsDisplayed()
@@ -108,11 +122,16 @@ class SongsFolderImportTest {
                 compose.waitUntil(20_000) {
                     compose.onAllNodesWithContentDescription("Songs").fetchSemanticsNodes().isNotEmpty()
                 }
-                compose.onNodeWithContentDescription("Songs").performClick()
-                compose.onNodeWithText("Select").assertExists()
-                compose.onNodeWithText("Add music").performClick()
+                compose.mainClock.advanceTimeBy(5_000)
+                compose.onNodeWithContentDescription("Songs").assertIsDisplayed().performClick()
+                waitForText("Select")
+                compose.onNodeWithText("Add music").assertIsDisplayed().performClick()
+                // The chooser is a separate Android dialog window. Wait for it to attach.
+                waitForText("Scan a music folder")
                 listOf("Browse device & Google Drive", "Choose one audio file", "Import from link",
-                    "Find all music on device").forEach { compose.onNodeWithText(it).assertExists() }
+                    "Find all music on device").forEach {
+                    compose.onNodeWithText(it, useUnmergedTree = true).assertExists()
+                }
                 val release = CompletableDeferred<Unit>()
                 // Hold the first metadata read so even a fast emulator cannot finish before Pause.
                 runBlocking {
@@ -123,14 +142,12 @@ class SongsFolderImportTest {
                     }
                     try {
                         compose.onNodeWithText("Scan a music folder").performScrollTo().performClick()
-                        pickerButton("Use this folder")
+                        pickerButton("Use this folder", folder)
                         pickerButton("Allow")
                         compose.waitUntil(15_000) {
                             instrumentation.uiAutomation.rootInActiveWindow?.packageName == app.packageName
                         }
-                        compose.waitUntil(30_000) {
-                            compose.onAllNodesWithText("0% · 0 of 4 songs").fetchSemanticsNodes().isNotEmpty()
-                        }
+                        waitForText("0% · 0 of 4 songs")
                         val id = work.getWorkInfosForUniqueWork(SoundprintMusicImportQueue.UNIQUE_WORK).get()
                             .single { it.state == WorkInfo.State.RUNNING }.id
                         snapshot(id, false, 0)
@@ -139,10 +156,10 @@ class SongsFolderImportTest {
                         held.joinAll()
                         snapshot(id, true, 1)
                         compose.onNodeWithContentDescription("Home").performClick()
-                        compose.onNodeWithText("YOUR LIBRARY").assertExists()
+                        waitForText("YOUR LIBRARY")
                         snapshot(id, true, 1)
                         compose.onNodeWithContentDescription("Discover").performClick()
-                        compose.onNodeWithText("Your library, in a different light").assertExists()
+                        waitForText("Your library, in a different light")
                         snapshot(id, true, 1)
                         compose.onNodeWithText("Start Scan").assertDoesNotExist()
                         compose.onNodeWithText("ETA:", substring = true).assertDoesNotExist()

@@ -334,7 +334,6 @@ internal class SoundprintImportViewModel(private val app: Application) : Android
                     libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app."
                 }.onFailure {
                     libraryStatus = "$label could not be queued. Check the selected file permissions and try again."
-                    SoundprintNotificationCenter.error("Could not queue import", libraryStatus)
                 }
             } finally {
                 pending--
@@ -554,7 +553,7 @@ class MainActivity : ComponentActivity() {
             // The worker may already be writing songs before its first progress event arrives.
             val queueVersion = imports.version
             var observedQueueVersion by remember { mutableIntStateOf(-1) }
-            val preparingImport = imports.pending > 0 || (queueVersion > 0 && queueVersion != observedQueueVersion)
+            val preparingImport = imports.pending > 0 || (observedQueueVersion >= 0 && queueVersion != observedQueueVersion)
             val importingMusic = observedQueueVersion < 0 || preparingImport || importUiProgress?.finished == false ||
                 watchedProgress != null || recoveryProgress != null
             LaunchedEffect(homeProAccount, libraryTrackCount, importingMusic, artworkImportRevision) {
@@ -1926,12 +1925,14 @@ private fun SoundprintApp(
     ) {
     // Once the user starts browsing, a slow restore must not interrupt them.
     // Observe the first touch without consuming it or delaying the underlying control.
-    val resumeInput = if (appReady && enteredLibrary && !resumeWindowClosed) {
-        Modifier.pointerInput(Unit) {
+    // Keep the modifier attached through UP. Removing a parent pointer handler on
+    // DOWN can cancel the first click (including Add music after a cold reopen).
+    val resumeInput = Modifier.pointerInput(appReady, enteredLibrary, playerSession) {
+        if (appReady && enteredLibrary && !resumeWindowClosed) {
             awaitPointerEventScope { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial) }
             dismissResumePrompt()
         }
-    } else Modifier
+    }
     Surface(modifier = Modifier.fillMaxSize().then(resumeInput).soundprintBarPadding(), color = MaterialTheme.colorScheme.background) {
         if (!enteredLibrary) {
             PublicHomeScreen(onContinue = onEnterLibrary)
