@@ -4,6 +4,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClapFullSongTest {
+    @Test fun onlySuspectEdgesAgainstEstablishedMusicLoseWeight() {
+        fun section(edge: Boolean, level: Float, music: Float, noise: Float) =
+            ClapSectionWeight(edge, floatArrayOf(-level, level), music, noise)
+        val body = section(false, .4f, .26f, .13f)
+        val weak = section(true, .04f, .17f, .16f)
+        fun count(window: ClapSectionWeight, interior: List<ClapSectionWeight> = listOf(body, body)) =
+            window.effectiveSamples(640000, ClapSectionWeight.reference(interior + window,
+                CLAP_MOOD_CONFIDENCE_THRESHOLD), CLAP_MOOD_CONFIDENCE_THRESHOLD)
+        assertEquals(64000, count(weak))
+        assertEquals(64000, count(section(true, .4f, .17f, .24f)))
+        assertEquals(640000, count(section(true, .04f, .24f, .12f)))
+        assertEquals(640000, count(section(false, .01f, .14f, .24f)))
+        assertEquals(640000, count(section(true, .4f, .17f, .16f)))
+        assertEquals(640000, count(weak, listOf(body)))
+        assertEquals(640000, count(weak, emptyList()))
+        assertNotEquals(ClapCacheVersions(audioRevision = 2).audio, CLAP_MODEL_VERSION)
+        assertEquals(.20f, CLAP_MOOD_CONFIDENCE_THRESHOLD, 0f)
+    }
+
+    @Test fun reducedMoodWeightNeverReducesVocalEvidence() {
+        val pool = ClapTrackAccumulator()
+        pool.add(floatArrayOf(1f, 0f), 640000, -.05f)
+        pool.add(floatArrayOf(0f, 1f), 640000, .03f, 64000)
+        assertEquals(.1f, pool.embedding()[1] / pool.embedding()[0], .000001f)
+        assertEquals(-.01f, pool.evidence().meanVocals, .000001f)
+        assertEquals(.03f, pool.evidence().peakVocals, .000001f)
+        assertNull(pool.evidence().copy(instrumentalMatch = true).instrumentalScore())
+    }
+
     @Test fun streamKeepsResamplingPhaseAndFinalFractionAcrossWindows() {
         for (rate in listOf(8_000, 44_100, 48_000)) {
             val lengths = mutableListOf<Int>()

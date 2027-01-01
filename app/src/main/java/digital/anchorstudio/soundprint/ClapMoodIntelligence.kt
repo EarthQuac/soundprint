@@ -21,12 +21,13 @@ internal class ClapCacheVersions(
     modelSha: String = BuildConfig.CLAP_MODEL_SHA256,
     vocalSha: String = BuildConfig.CLAP_VOCAL_SHA,
     scoringSha: String = BuildConfig.CLAP_SCORING_SHA,
-    audioRevision: Int = 2,
+    audioRevision: Int = 3,
     evidenceRevision: Int = 1,
     scoringRevision: Int = 1
 ) {
     val audio = if (modelSha == V11_MODEL_SHA && audioRevision == 1) V11_AUDIO
-        else "clap2-small-audioxl-s1b-int8-sampled-a$audioRevision-$modelSha"
+        else "clap2-small-audioxl-s1b-int8-sampled-a$audioRevision-$modelSha" +
+            (if (audioRevision >= 3) "-edge-$scoringSha" else "")
     val evidence = if (audio == V11_AUDIO && vocalSha == V11_VOCAL_SHA && evidenceRevision == 1)
         CLAP_FULL_SONG_PROFILE else "$audio-e$evidenceRevision-$vocalSha"
     val scoring = "s$scoringRevision-$scoringSha"

@@ -115,8 +115,19 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         check(audioSession != null && moodEmbeddings.size == SoundprintMood.entries.size) {
             "The CLAP2 model has not been prepared."
         }
-        val aggregate = ClapTrackAccumulator()
-        var analyzed = 0
+        data class Passage(val vector: FloatArray, val samples: Int, val evidence: ClapSectionWeight)
+        val passages = mutableListOf<Passage>()
+        var reduced = false
+        fun pooled(): ClapAnalysisResult {
+            val aggregate = ClapTrackAccumulator()
+            val reference = ClapSectionWeight.reference(passages.map { it.evidence }, CLAP_MOOD_CONFIDENCE_THRESHOLD)
+            for ((vector, size, evidence) in passages) {
+                val weight = evidence.effectiveSamples(size, reference, CLAP_MOOD_CONFIDENCE_THRESHOLD)
+                if (weight < size) reduced = true
+                aggregate.add(vector, size, vibeCatalog.vocalContrast(vector), weight)
+            }
+            return classify(aggregate.embedding(), aggregate.evidence())
+        }
         var started = false
         return ScanAudioReader.useTrack(app, track) { reader ->
             val plan = ScanSampling.mood(reader.durationMs)
@@ -145,18 +156,20 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
                         encode(if (window.size < CLAP_SAMPLE_RATE) window.copyOf(CLAP_SAMPLE_RATE) else window)
                     }
                     coroutineContext.ensureActive()
-                    aggregate.add(vector, window.size, vibeCatalog.vocalContrast(vector))
-                    analyzed++
+                    val edge = section.start <= plan.initial.first().start || section.end >= plan.initial.last().end
+                    val music = moodEmbeddings.values.maxOf { requireNotNull(ClapVibeMath.cosineSimilarity(vector, it)) }
+                    val noise = vibeCatalog.nonMusic.maxOf { requireNotNull(ClapVibeMath.cosineSimilarity(vector, it)) }
+                    passages += Passage(vector, window.size, ClapSectionWeight(edge, window, music, noise))
                 }
                 val rest = load?.restMillis(SystemClock.elapsedRealtime() - start) ?: 0L
                 if (rest > 0) delay(rest)
             }
             plan.initial.forEachIndexed { i, section -> analyze(i, section) }
-            val provisional = if (analyzed == 0) null else classify(aggregate.embedding(), aggregate.evidence())
-            if (plan.extra.isNotEmpty() && (provisional == null ||
-                    ScanSampling.uncertainMood(provisional, analyzed < plan.initial.size))) {
+            val provisional = if (passages.isEmpty()) null else pooled()
+            if (plan.extra.isNotEmpty() && (provisional == null || reduced ||
+                    ScanSampling.uncertainMood(provisional, passages.size < plan.initial.size))) {
                 plan.extra.forEachIndexed { i, section -> analyze(plan.initial.size + i, section) }
-                classify(aggregate.embedding(), aggregate.evidence())
+                pooled()
             } else requireNotNull(provisional) { "The sampled sections contain no varying audio." }
         }
     }

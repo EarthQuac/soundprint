@@ -27,15 +27,19 @@ data class ClapTrackEvidence(
 internal class ClapTrackAccumulator {
     private var sum: DoubleArray? = null
     private var weight = 0L
+    private var vocalWeight = 0L
     private var weightedVocals = 0.0
     private var peak = Float.NEGATIVE_INFINITY
 
-    fun add(unitVector: FloatArray, samples: Int, vocalContrast: Float) {
+    fun add(unitVector: FloatArray, samples: Int, vocalContrast: Float, moodSamples: Int = samples) {
         require(samples in 1..CLAP_WINDOW_SIZE && vocalContrast in -2f..2f)
+        require(moodSamples in 1..samples)
         val values = sum ?: DoubleArray(unitVector.size).also { sum = it }
         require(unitVector.size == values.size)
-        for (i in values.indices) values[i] += unitVector[i].toDouble() * samples
-        weight += samples
+        for (i in values.indices) values[i] += unitVector[i].toDouble() * moodSamples
+        weight += moodSamples
+        // A quiet spoken intro must still veto an instrumental result.
+        vocalWeight += samples
         weightedVocals += vocalContrast.toDouble() * samples
         peak = maxOf(peak, vocalContrast)
     }
@@ -48,6 +52,6 @@ internal class ClapTrackAccumulator {
     fun evidence(): ClapTrackEvidence {
         val values = requireNotNull(sum)
         val meanNorm = (sqrt(values.sumOf { it * it }) / weight).toFloat().coerceAtMost(1f)
-        return ClapTrackEvidence((weightedVocals / weight).toFloat(), peak, meanNorm)
+        return ClapTrackEvidence((weightedVocals / vocalWeight).toFloat(), peak, meanNorm)
     }
 }
