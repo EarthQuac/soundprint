@@ -100,40 +100,40 @@ class SoundprintIntelligenceRecommendationActivity : ComponentActivity() {
         val songs = current.songs
         val cutoffSeconds = SoundprintImportPreferences.playbackCutoffSeconds(applicationContext)
         val canPlay = songs.any { !isShortTrack(it.durationMs, cutoffSeconds) }
-        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-            Text(item.title, Modifier.padding(top = 20.dp, end = 44.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(if (songs.size == 1) "1 matching song" else "${songs.size} matching songs",
-                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(enabled = canPlay && playing == null, modifier = Modifier.weight(1f).height(48.dp), onClick = {
-                    if (SoundprintIntelligenceStore.get(applicationContext, item.id) == item) {
-                        playing = item.id
-                        playback.playTracks(songs, replaceQueue = true)
-                    } else loadRecommendation(item.id)
-                }) {
-                    SoundprintIcon(SoundprintIcons.Play, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Play")
-                }
-                OutlinedButton(enabled = !current.saved && saving == null, modifier = Modifier.weight(1f).height(48.dp),
-                    onClick = { confirmSave = true }) {
-                    SoundprintIcon(if (current.saved) SoundprintIcons.Check else SoundprintIcons.Save, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(when { current.saved -> "Saved"; saving == item.id -> "Saving…"; else -> "Save" })
-                }
-            }
-            if (!canPlay) Text("Short tracks are excluded by your playback settings.", style = MaterialTheme.typography.bodySmall)
-            LazyColumn(Modifier.weight(1f)) {
-                items(songs, key = { it.id }) { song ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NativeArtwork(song.artworkUri, song.id, Modifier.size(48.dp), 10)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(song.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(song.artist, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        val seconds = song.durationMs.coerceAtLeast(0) / 1000
-                        Text("%d:%02d".format(seconds / 60, seconds % 60), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+            item {
+                Text(item.title, Modifier.padding(top = 20.dp, end = 44.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(if (songs.size == 1) "1 matching song" else "${songs.size} matching songs",
+                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                SoundprintControlGroup(139.dp, 2, Modifier.padding(vertical = 18.dp), gap = 12.dp) {
+                    Button(enabled = canPlay && playing == null, modifier = Modifier.weight(1f).heightIn(min = 48.dp), onClick = {
+                        if (SoundprintIntelligenceStore.get(applicationContext, item.id) == item) {
+                            playing = item.id
+                            playback.playTracks(songs, replaceQueue = true)
+                        } else loadRecommendation(item.id)
+                    }) {
+                        SoundprintIcon(SoundprintIcons.Play, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Play")
                     }
+                    OutlinedButton(enabled = !current.saved && saving == null, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        onClick = { confirmSave = true }) {
+                        SoundprintIcon(if (current.saved) SoundprintIcons.Check else SoundprintIcons.Save, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(when { current.saved -> "Saved"; saving == item.id -> "Saving…"; else -> "Save" })
+                    }
+                }
+                if (!canPlay) Text("Short tracks are excluded by your playback settings.", style = MaterialTheme.typography.bodySmall)
+            }
+            items(songs, key = { it.id }) { song ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NativeArtwork(song.artworkUri, song.id, Modifier.size(48.dp), 10)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(song.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song.artist, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    val seconds = song.durationMs.coerceAtLeast(0) / 1000
+                    Text("%d:%02d".format(seconds / 60, seconds % 60), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
             }
         }

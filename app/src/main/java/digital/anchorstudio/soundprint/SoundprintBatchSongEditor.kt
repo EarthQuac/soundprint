@@ -934,123 +934,122 @@ private fun SoundprintRecycleBinPage(
     actionsEnabled: Boolean
 ) {
     val sortedItems = remember(items) { items.sortedByDescending { it.removedAt } }
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
-                    SoundprintIcon(SoundprintIcons.ArrowLeft, "Back")
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Recycle Bin", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                    Text("${sortedItems.size} ${if (sortedItems.size == 1) "song" else "songs"} · kept for 30 days",
-                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        Surface(
-            Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Row(Modifier.padding(15.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-                    SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
-                }
-                Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
-                    Text("Your deleted songs", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Restore songs to your library within 30 days. Original audio files on your device are never deleted.",
-                        Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.size(38.dp)) {
+                        SoundprintIcon(SoundprintIcons.ArrowLeft, "Back")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Recycle Bin", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+                        Text("${sortedItems.size} ${if (sortedItems.size == 1) "song" else "songs"} · kept for 30 days",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-        }
-        if (sortedItems.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Surface(
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
             ) {
-                OutlinedButton(
-                    onClick = onRestoreAll,
-                    enabled = actionsEnabled,
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
-                ) {
-                    SoundprintIcon(SoundprintIcons.ArchiveRestore, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Restore all", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.Top) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                        SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+                        Text("Your deleted songs", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Restore songs to your library within 30 days. Original audio files on your device are never deleted.",
+                            Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-                Button(
-                    onClick = onEmpty,
-                    enabled = actionsEnabled,
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                ) {
-                    SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Delete all", fontSize = 12.sp, maxLines = 1, softWrap = false)
+            }
+            if (sortedItems.isNotEmpty()) {
+                SoundprintControlGroup(132.dp, 2, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), gap = 10.dp) {
+                    OutlinedButton(
+                        onClick = onRestoreAll,
+                        enabled = actionsEnabled,
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
+                    ) {
+                        SoundprintIcon(SoundprintIcons.ArchiveRestore, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Restore all", fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = onEmpty,
+                        enabled = actionsEnabled,
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    ) {
+                        SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Delete all", fontSize = 12.sp)
+                    }
                 }
             }
         }
         if (sortedItems.isEmpty()) {
-            Column(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    Modifier.size(76.dp).clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-                    contentAlignment = Alignment.Center
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(34.dp), MaterialTheme.colorScheme.primary)
-                }
-                Text("Recycle Bin is empty", Modifier.padding(top = 18.dp),
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("Songs you remove from your library will show up here.",
-                    Modifier.padding(top = 6.dp), fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Button(
-                    onClick = onBack,
-                    modifier = Modifier.padding(top = 20.dp).heightIn(min = 46.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp)
-                ) {
-                    SoundprintIcon(SoundprintIcons.Music2, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Browse songs", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Box(
+                        Modifier.size(76.dp).clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SoundprintIcon(SoundprintIcons.Trash, null, Modifier.size(34.dp), MaterialTheme.colorScheme.primary)
+                    }
+                    Text("Recycle Bin is empty", Modifier.padding(top = 18.dp),
+                        fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Songs you remove from your library will show up here.",
+                        Modifier.padding(top = 6.dp), fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Button(
+                        onClick = onBack,
+                        modifier = Modifier.padding(top = 20.dp).heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp)
+                    ) {
+                        SoundprintIcon(SoundprintIcons.Music2, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Browse songs", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(sortedItems, key = { it.track.id }) { entry ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        NativeArtwork(entry.track.artworkUri, entry.track.id, Modifier.size(48.dp), 10)
-                        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                            Text(entry.track.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${entry.track.artist} · ${formatBatchDuration(entry.track.durationMs)}",
-                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${entry.reason} · ${batchDaysRemaining(entry.removedAt)} days left",
-                                Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        TextButton(onClick = { onRestore(entry) }, enabled = actionsEnabled) {
-                            SoundprintIcon(SoundprintIcons.ArchiveRestore, null, Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Restore", fontSize = 11.sp)
-                        }
+            items(sortedItems, key = { it.track.id }) { entry ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NativeArtwork(entry.track.artworkUri, entry.track.id, Modifier.size(48.dp), 10)
+                    Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                        Text(entry.track.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${entry.track.artist} · ${formatBatchDuration(entry.track.durationMs)}",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${entry.reason} · ${batchDaysRemaining(entry.removedAt)} days left",
+                            Modifier.padding(top = 3.dp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { onRestore(entry) }, enabled = actionsEnabled) {
+                        SoundprintIcon(SoundprintIcons.ArchiveRestore, null, Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Restore", fontSize = 11.sp)
                     }
                 }
             }

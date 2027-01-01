@@ -313,11 +313,7 @@ fun SoundprintPlaylistsScreen(
                         Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        SoundprintControlGroup(168.dp, 2) {
                             Column(Modifier.weight(1f, fill = true)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -328,10 +324,7 @@ fun SoundprintPlaylistsScreen(
                                         modifier = Modifier.weight(1f, fill = true),
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     ProFeatureBadge()
                                 }
@@ -339,15 +332,12 @@ fun SoundprintPlaylistsScreen(
                                     if (SoundprintListeningPreferences.automaticPlaylistsEnabled(androidx.compose.ui.platform.LocalContext.current)) "Auto-updating" else "Paused in Settings · rules saved",
                                     fontSize = 10.sp,
                                     lineHeight = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Button(
                                 onClick = { if (SoundprintProGate.require("Smart playlists")) { editingId = null; draft = freshSmartPlaylist(); editorOpen = true } },
-                                modifier = Modifier.height(36.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
@@ -357,7 +347,7 @@ fun SoundprintPlaylistsScreen(
                             ) {
                                 SoundprintIcon(SoundprintIcons.Plus, null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("New smart playlist", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                Text("New smart playlist", fontSize = 12.sp)
                             }
                         }
                         current?.smartPlaylists.orEmpty().forEach { rule ->
@@ -925,7 +915,7 @@ private fun PlaylistDetailNative(
             NativeArtwork(cover, selected.id, Modifier.size(160.dp).align(Alignment.CenterHorizontally), 24)
             Text(selected.name, Modifier.fillMaxWidth().padding(top = 13.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Text("${tracks.size} songs", Modifier.fillMaxWidth().padding(top = 3.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            SoundprintControlGroup(145.dp, 2, Modifier.padding(top = 16.dp), gap = 9.dp) {
                 Button(
                     onClick = {
                         if (preset.enabled && proAccess.entitled) {
@@ -1508,7 +1498,7 @@ private fun SmartPlaylistDetailNative(
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            SoundprintControlGroup(145.dp, 2, Modifier.padding(top = 16.dp), gap = 9.dp) {
                 Button(onClick = { if (preset.enabled && proAccess.entitled) playback.playTracks(tracks, shuffle = preset.shuffle, playlistPreset = preset, randomStart = preset.shuffle) else playback.playTracks(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f), shape = CircleShape) {
                     SoundprintIcon(SoundprintIcons.Play, null); Spacer(Modifier.width(5.dp)); Text("Play")
                 }

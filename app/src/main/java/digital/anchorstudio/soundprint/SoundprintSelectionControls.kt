@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ internal val LocalSongActions = staticCompositionLocalOf<SoundprintSongActions> 
     error("Song actions require the app scope")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SoundprintSelectionControls(
     selection: SoundprintSongSelection,
@@ -29,7 +31,7 @@ internal fun SoundprintSelectionControls(
     onChange: (SoundprintSongSelection) -> Unit
 ) {
     val hidden = remember(selection.ids, shown) { selection.ids.count { it !in shown } }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), itemVerticalAlignment = Alignment.CenterVertically) {
         TextButton(enabled = enabled && shown.isNotEmpty(), onClick = { onChange(selection.toggleShown(shown)) }) {
             Text(if (selection.allShown(shown)) "Deselect shown" else "Select all")
         }

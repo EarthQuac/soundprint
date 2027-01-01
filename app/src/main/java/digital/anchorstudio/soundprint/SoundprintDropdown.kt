@@ -44,7 +44,7 @@ internal fun SoundprintDropdownMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier.width(width),
+        modifier = modifier.width(width * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.5f)),
         shape = RoundedCornerShape(24.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 5.dp,

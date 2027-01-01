@@ -1,5 +1,6 @@
 package digital.anchorstudio.soundprint
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,107 +62,106 @@ internal fun SoundprintRediscoveryMixScreen(
     var saving by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().height(190.dp)) {
-            RediscoveryBackdrop(artworkUri, Modifier.matchParentSize())
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.86f)))
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Box(Modifier.fillMaxWidth().heightIn(min = 190.dp)) {
+                RediscoveryBackdrop(artworkUri, Modifier.matchParentSize())
+                Box(
+                    Modifier.matchParentSize().background(
+                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.86f)))
+                    )
                 )
-            )
-            IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp, top = 12.dp)) {
-                SoundprintIcon(SoundprintIcons.ChevronLeft, "Back", tint = Color.White)
+                IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp, top = 12.dp)) {
+                    SoundprintIcon(SoundprintIcons.ChevronLeft, "Back", tint = Color.White)
+                }
+                Column(
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, top = 60.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("REDISCOVER", fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.72f))
+                    Text("Haven't heard these in a while?", fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("${tracks.size} songs from across your music library", fontSize = 13.sp, color = Color.White.copy(alpha = 0.86f))
+                }
             }
+
             Column(
-                modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("REDISCOVER", fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.72f))
-                Text("Haven't heard these in a while?", fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Text("${tracks.size} songs from across your music library", fontSize = 13.sp, color = Color.White.copy(alpha = 0.86f))
-            }
-        }
-
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { onPlay(false) },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    SoundprintIcon(SoundprintIcons.Play, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Play", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                SoundprintControlGroup(115.dp, 2) {
+                    Button(
+                        onClick = { onPlay(false) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(28.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        SoundprintIcon(SoundprintIcons.Play, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Play", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = { onPlay(true) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(28.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        SoundprintIcon(SoundprintIcons.Shuffle, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Shuffle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
-                Button(
-                    onClick = { onPlay(true) },
-                    modifier = Modifier.weight(1f).height(48.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                ) {
-                    SoundprintIcon(SoundprintIcons.Shuffle, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Shuffle", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-            }
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        saving = true
-                        val name = "Rediscovery mix " +
-                            java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date())
-                        runCatching {
-                            withContext(Dispatchers.IO) { libraryManager.createPlaylist(name, tracks.map { it.id }) }
-                        }.onSuccess {
-                            saved = true
-                            SoundprintNotificationCenter.success("Saved as $name")
-                        }.onFailure {
-                            SoundprintNotificationCenter.error(it.message ?: "Could not save this playlist.")
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            saving = true
+                            val name = "Rediscovery mix " +
+                                java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date())
+                            runCatching {
+                                withContext(Dispatchers.IO) { libraryManager.createPlaylist(name, tracks.map { it.id }) }
+                            }.onSuccess {
+                                saved = true
+                                SoundprintNotificationCenter.success("Saved as $name")
+                            }.onFailure {
+                                SoundprintNotificationCenter.error(it.message ?: "Could not save this playlist.")
+                            }
+                            saving = false
                         }
-                        saving = false
-                    }
-                },
-                enabled = !saving && !saved,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(28.dp)
-            ) {
-                SoundprintIcon(if (saved) SoundprintIcons.Check else SoundprintIcons.Save, null, Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (saved) "Saved to your playlists" else "Save playlist", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    },
+                    enabled = !saving && !saved,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(28.dp)
+                ) {
+                    SoundprintIcon(if (saved) SoundprintIcons.Check else SoundprintIcons.Save, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (saved) "Saved to your playlists" else "Save playlist", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
-
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .clickable { playback.playTracks(tracks, index, replaceQueue = true, openNowPlayingIfSameTrackIsPlaying = true) }
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NativeArtwork(track.artworkUri, track.id, Modifier.size(42.dp), 9)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(track.title, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track.artist, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable { playback.playTracks(tracks, index, replaceQueue = true, openNowPlayingIfSameTrackIsPlaying = true) }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NativeArtwork(track.artworkUri, track.id, Modifier.size(42.dp), 9)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
