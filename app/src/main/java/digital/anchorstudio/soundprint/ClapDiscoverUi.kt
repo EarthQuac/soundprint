@@ -383,17 +383,19 @@ class ClapLibraryScanner(
         ) startScan() else pause()
     }
 
+    internal fun resumeWhenCharging(): Boolean =
+        isPausedByUser() && preferences.getBoolean(ClapMoodScanLifecycle.RESUME_CHARGING, false)
+
     @Synchronized
     fun startScan(
         retryFailedOnly: Boolean = false,
         scanDevice: Boolean = false,
-        chargingOnly: Boolean = false
+        chargingOnly: Boolean = resumeWhenCharging()
     ) {
         if (state.value.running || !SoundprintProGate.require("Discover music for your mood")) return
         val wasPaused = isPausedByUser()
-        val requireCharge = chargingOnly || (wasPaused && preferences.getBoolean(ClapMoodScanLifecycle.RESUME_CHARGING, false))
         ClapMoodScanLifecycle.resume(app)
-        enqueueScan(retryFailedOnly, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice, requireCharge)
+        enqueueScan(retryFailedOnly, if (wasPaused) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, scanDevice, chargingOnly)
     }
 
     /** Automatic triggers must never override a user's explicit pause. */
@@ -786,7 +788,7 @@ class ClapLibraryScanner(
         mutableState.value = ClapLibraryScanState()
     }
 
-    fun continueScan(chargingOnly: Boolean = false) {
+    fun continueScan(chargingOnly: Boolean = resumeWhenCharging()) {
         val current = state.value
         startScan(
             retryFailedOnly = current.retryOnContinue,

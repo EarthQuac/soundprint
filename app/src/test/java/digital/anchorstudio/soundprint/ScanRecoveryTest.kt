@@ -95,17 +95,19 @@ class ScanRecoveryTest {
         assertEquals(Data.EMPTY, checkpoint.restore("a"))
     }
 
-    @Test fun timeFormatUsesAndroidPreferenceAndWaitsHaveNoCompletionTime() {
-        android.provider.Settings.System.putString(app.contentResolver, android.provider.Settings.System.TIME_12_24, "24")
+    @Test fun etaUsesRemainingTimeWithoutPowerCommentary() {
         val deadline = android.os.SystemClock.elapsedRealtime() + 3_900_000
-        val label = app.scanTimingLabel(ScanProgressTime(deadline = deadline))
-        assertTrue(label.contains("Finishes around"))
-        assertFalse(label.contains("AM") || label.contains("PM"))
-        assertTrue(app.scanDuration(61_000).contains("2"))
-        assertTrue(app.scanDuration(3_900_000).contains("5"))
-        for (condition in ScanCondition.entries.filter { it.waiting }) {
-            assertFalse(app.scanTimingLabel(ScanProgressTime(condition, deadline)).contains("Finishes"))
+        val expected = "ETA: " + app.scanDuration(3_900_000)
+        for (condition in ScanCondition.entries) {
+            val label = app.scanTimingLabel(ScanProgressTime(condition, deadline))
+            if (condition.waiting) {
+                assertTrue(label.isNotBlank())
+                assertFalse(label.contains("ETA"))
+            } else assertEquals(expected, label)
         }
+        assertEquals("ETA: Calculating…", app.scanTimingLabel(ScanProgressTime()))
+        assertTrue(app.scanTimingLabel(ScanProgressTime(deadline = deadline, stageOnly = true)).contains("this stage"))
+        assertNotEquals(app.scanDuration(61_000), app.scanDuration(120_000))
     }
 
     @Test fun interruptedBasicScanRestoresIndexAndComparisonWithoutPublishingPartialMatches() = runBlocking {

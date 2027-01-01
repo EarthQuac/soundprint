@@ -366,6 +366,7 @@ internal fun TwinSenseDropdown(
     val cleanupCount = result?.cleanupCount ?: 0
 
     val revision by library.metadataRevision.collectAsState()
+    var whenCharging by androidx.compose.runtime.saveable.rememberSaveable(expanded, scanning) { mutableStateOf(false) }
     var preview by remember(expanded, scanning, pro.entitled, revision) { mutableStateOf<ScanPreview?>(null) }
     var estimating by remember(expanded, scanning, pro.entitled, revision, songsCount) { mutableStateOf(true) }
     LaunchedEffect(expanded, scanning, songsCount, pro.entitled, revision) {
@@ -466,7 +467,7 @@ internal fun TwinSenseDropdown(
                         }
                         val lengthy = preview?.lengthy == true
                         if (!scanning && songsCount >= 2 && !(lengthy && pro.entitled)) {
-                            ScanForecast(preview, false, { startScan(pro.entitled, it) }, ::closeResults)
+                            ScanForecast(preview, whenCharging, { whenCharging = it }, { startScan(pro.entitled, it) }, ::closeResults)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (!pro.entitled && !lengthy) {
@@ -474,7 +475,7 @@ internal fun TwinSenseDropdown(
                                     title = "Basic scan",
                                     modifier = Modifier.weight(1f),
                                     enabled = !busy && !estimating && songsCount >= 2,
-                                    onClick = { startScan(false) }
+                                    onClick = { startScan(false, whenCharging) }
                                 )
                             }
                             ProFeatureGate(
@@ -488,7 +489,7 @@ internal fun TwinSenseDropdown(
                                             ProFeatureBadge()
                                             Text("Advanced scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
-                                        ScanForecast(preview, false, { startScan(true, it) }, ::closeResults)
+                                        ScanForecast(preview, whenCharging, { whenCharging = it }, { startScan(true, it) }, ::closeResults)
                                     }
                                 } else TwinSenseScanButton(
                                     title = "Advanced scan",
@@ -496,14 +497,11 @@ internal fun TwinSenseDropdown(
                                     enabled = !busy && !estimating && songsCount >= 2,
                                     proFeature = true,
                                     onClick = {
-                                        if (pro.entitled) startScan(true)
+                                        if (pro.entitled) startScan(true, whenCharging)
                                         else SoundprintProGate.require("TwinSense Advanced Scan")
                                     }
                                 )
                             }
-                        }
-                        if (!busy && !estimating && songsCount >= 2 && preview?.lengthy != true) {
-                            TextButton(onClick = { startScan(pro.entitled, true) }) { Text(stringResource(R.string.scan_charging)) }
                         }
                         if (scanning || progress.comparisonFinished) {
                             TwinSenseScanProgressCard(progress = progress)

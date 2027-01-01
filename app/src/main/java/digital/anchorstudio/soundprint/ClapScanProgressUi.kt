@@ -37,7 +37,9 @@ internal fun ClapScanProgress(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    var whenCharging by remember { mutableStateOf(false) }
+    var whenCharging by androidx.compose.runtime.saveable.rememberSaveable(state.running) {
+        mutableStateOf(scanner.resumeWhenCharging())
+    }
     var dismissed by remember(state.running, state.preview) { mutableStateOf(false) }
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
         else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -134,19 +136,22 @@ internal fun ClapScanProgress(
             color = if (error) colors.error else colors.onSurfaceVariant)
         val preview = state.preview
         val offer = !state.running && !autoStarting && !state.ready && !dismissed && (preview?.count ?: 0) > 0
-        if (offer) ScanForecast(preview, true, ::start) { dismissed = true }
+        if (offer) {
+            ScanForecast(preview, whenCharging, { whenCharging = it }, ::start) { dismissed = true }
+        } else if (!state.running && !autoStarting && !dismissed) {
+            ScanChargingCheckbox(whenCharging) { whenCharging = it }
+        }
         if (state.running) {
             if (state.total > 0) Text(context.scanCounts(state.completed, state.total, state.percent),
                 fontSize = 12.sp, color = colors.onSurfaceVariant)
             if (!state.waitingForCharge) LiveScanTiming(state.timing)
         }
         if (!autoStarting && !(offer && preview?.lengthy == true)) {
-            SoundprintControlGroup(120.dp, 2) {
-                if (offer) TextButton(modifier = Modifier.weight(1f), onClick = { start(true) }) { Text(context.getString(R.string.scan_charging)) }
+            SoundprintControlGroup(120.dp, 1) {
                 TextButton(modifier = Modifier.weight(1f), onClick = {
                     if (state.running) scanner.pause(cancel = state.waitingForCharge)
                     else if (dismissed) dismissed = false
-                    else start(false)
+                    else start(whenCharging)
                 }) {
                     Text(when {
                         state.waitingForCharge -> "Cancel"
