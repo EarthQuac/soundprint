@@ -21,12 +21,12 @@ internal class ClapCacheVersions(
     modelSha: String = BuildConfig.CLAP_MODEL_SHA256,
     vocalSha: String = BuildConfig.CLAP_VOCAL_SHA,
     scoringSha: String = BuildConfig.CLAP_SCORING_SHA,
-    audioRevision: Int = 1,
+    audioRevision: Int = 2,
     evidenceRevision: Int = 1,
     scoringRevision: Int = 1
 ) {
     val audio = if (modelSha == V11_MODEL_SHA && audioRevision == 1) V11_AUDIO
-        else "$V11_AUDIO-a$audioRevision-$modelSha"
+        else "clap2-small-audioxl-s1b-int8-sampled-a$audioRevision-$modelSha"
     val evidence = if (audio == V11_AUDIO && vocalSha == V11_VOCAL_SHA && evidenceRevision == 1)
         CLAP_FULL_SONG_PROFILE else "$audio-e$evidenceRevision-$vocalSha"
     val scoring = "s$scoringRevision-$scoringSha"
@@ -38,7 +38,7 @@ internal class ClapCacheVersions(
 // rescoring updates. Its JSON records the exact profile including the score ID.
 internal fun clapEvidenceKey(profile: String) = profile.substringBefore("|scores=")
 // Distributed audio coverage has its own identity. Keep manual choices independent.
-private val clapVersions = ClapCacheVersions(audioRevision = 2)
+private val clapVersions = ClapCacheVersions()
 val CLAP_MODEL_VERSION = clapVersions.audio
 internal val CLAP_EVIDENCE_VERSION = clapVersions.evidence
 val CLAP_PROFILE_VERSION = clapVersions.profile

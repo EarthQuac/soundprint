@@ -527,10 +527,14 @@ class MusicLibraryDatabaseTest {
     }
 
 
-    @Test fun scoringRevisionsKeepFullSongEvidenceButNeverExposeStaleScores() {
+    @Test fun scoringRevisionsKeepSampledEvidenceButNeverExposeStaleScores() {
         val initial = ClapCacheVersions()
         val updated = ClapCacheVersions(scoringRevision = 2)
-        assertEquals(CLAP_FULL_SONG_PROFILE, initial.profile)
+        val full = ClapCacheVersions(audioRevision = 1)
+        assertEquals(CLAP_FULL_SONG_PROFILE, full.profile)
+        assertNotEquals(full.audio, initial.audio)
+        assertNotEquals(full.evidence, initial.evidence)
+        assertEquals(CLAP_PROFILE_VERSION, initial.profile)
         assertEquals(initial.audio, updated.audio)
         assertEquals(initial.evidence, updated.evidence)
         assertNotEquals(initial.profile, updated.profile)
