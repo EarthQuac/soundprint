@@ -36,6 +36,9 @@ internal fun JSONObject.importCutoffSeconds(): Int =
  * the request itself is stored on disk (WorkManager Data has a small size cap).
  */
 object SoundprintMusicImportQueue {
+    // WorkManager covers process restarts. This generation also catches imports that
+    // start and finish between two checkpoints of an already-running mood scan.
+    internal val generation = java.util.concurrent.atomic.AtomicLong()
     internal const val UNIQUE_WORK = "soundprint_music_import_queue"
     private const val INPUT_REQUEST_ID = "request_id"
 
@@ -189,6 +192,7 @@ class SoundprintMusicImportWorker(
 ) : CoroutineWorker(context, parameters) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        SoundprintMusicImportQueue.generation.incrementAndGet()
         val notifications = SoundprintImportNotifications(applicationContext, id)
         val gate = MusicImportControl.gate(applicationContext, id, notifications::paused, notifications::resuming)
         withContext(gate) { runImport(notifications, gate) }

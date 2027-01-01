@@ -12,6 +12,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import java.util.concurrent.atomic.AtomicBoolean
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.status.SessionStatus
 import android.Manifest
@@ -312,6 +313,47 @@ internal class SoundprintPlayerViewModel(application: Application) : AndroidView
     }
 }
 
+/** Retain confirmed selections through rotation until WorkManager owns each request. */
+internal class SoundprintImportViewModel(private val app: Application) : AndroidViewModel(app) {
+    var pending by mutableIntStateOf(0)
+        private set
+    var version by mutableIntStateOf(0)
+        private set
+    var libraryStatus by mutableStateOf("Checking your saved music locations…")
+
+    fun submit(label: String, verifyArtwork: Boolean, enqueue: (Application, Boolean) -> Unit) {
+        pending++
+        viewModelScope.launch {
+            try {
+                runCatchingSuspend {
+                    val enabled = SoundprintImportPreferences.prefs(app).getBoolean("custom_artwork_enabled", false)
+                    val useArtwork = if (verifyArtwork) authorizedArtwork() && enabled else enabled
+                    withContext(Dispatchers.IO) { enqueue(app, useArtwork) }
+                }.onSuccess {
+                    version++
+                    libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app."
+                }.onFailure {
+                    libraryStatus = "$label could not be queued. Check the selected file permissions and try again."
+                    SoundprintNotificationCenter.error("Could not queue import", libraryStatus)
+                }
+            } finally {
+                pending--
+            }
+        }
+    }
+
+    private suspend fun authorizedArtwork(): Boolean {
+        if (!SoundprintProAccess.hasSession()) return false
+        val status = runCatchingSuspend { SoundprintProAccess.refresh() }.getOrNull()
+        if (!SoundprintProAccess.hasSession()) return false
+        // Offline imports retain the current account's verified artwork choice.
+        if (status == null) return SoundprintProGate.hasVerifiedProAccess()
+        if (SoundprintProAccess.currentUserId() != status.accountId) return false
+        SoundprintProGate.updateEntitlement(status)
+        return status.hasPro
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private companion object {
         // Process-local only. A restored task also consumes the first entry without replaying it.
@@ -467,7 +509,8 @@ class MainActivity : ComponentActivity() {
             val libraryTrackCount = indexedTrackCount ?: 0
             val indexLock = remember(libraryManager) { Mutex() }
             var librarySources by remember { mutableStateOf(emptyList<MusicLibrarySource>()) }
-            var libraryStatus by remember { mutableStateOf("Checking your saved music locations…") }
+            val imports = remember { ViewModelProvider(this@MainActivity)[SoundprintImportViewModel::class.java] }
+            var libraryStatus by imports::libraryStatus
             var watchedFolderUri by remember { mutableStateOf(preferences.getString("watched_folder_uri", null)) }
             var watchedFolderName by remember { mutableStateOf(preferences.getString("watched_folder_name", null)) }
             var folderWatchEnabled by remember { mutableStateOf(preferences.getBoolean("folder_watch_enabled", false)) }
@@ -507,12 +550,11 @@ class MainActivity : ComponentActivity() {
                 homeProAccount?.let { preferences.edit().putBoolean("custom_artwork_offer_seen_$it", true).apply() }
                 customArtworkOfferOpen = false
             }
-            var queuingImports by remember { mutableIntStateOf(0) }
             // Wait for a fresh WorkManager snapshot after enqueue and on Activity recreation.
             // The worker may already be writing songs before its first progress event arrives.
-            var queueVersion by remember { mutableIntStateOf(0) }
+            val queueVersion = imports.version
             var observedQueueVersion by remember { mutableIntStateOf(-1) }
-            val preparingImport = queuingImports > 0 || (queueVersion > 0 && queueVersion != observedQueueVersion)
+            val preparingImport = imports.pending > 0 || (queueVersion > 0 && queueVersion != observedQueueVersion)
             val importingMusic = observedQueueVersion < 0 || preparingImport || importUiProgress?.finished == false ||
                 watchedProgress != null || recoveryProgress != null
             LaunchedEffect(homeProAccount, libraryTrackCount, importingMusic, artworkImportRevision) {
@@ -531,7 +573,7 @@ class MainActivity : ComponentActivity() {
                 ) libraryManager.repairMissingArtwork()
             }
             var linkImportText by remember { mutableStateOf("") }
-            var pendingUrlImport by remember { mutableStateOf<String?>(null) }
+            var pendingUrlImport by rememberSaveable { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
             // Serialize startup, worker completions and edits. Keep the last resolved
             // layout visible throughout refreshes, including refreshes of an empty library.
@@ -552,21 +594,11 @@ class MainActivity : ComponentActivity() {
                     initial = false
                 }
             }
-            fun enqueueMusicImport(label: String, enqueue: () -> Unit) {
-                queuingImports++
+            fun enqueueMusicImport(
+                label: String, verifyArtwork: Boolean = true, enqueue: (Application, Boolean) -> Unit
+            ) {
                 if (importUiProgress?.finished == true) importUiProgress = null
-                scope.launch {
-                    try {
-                        runCatchingSuspend { withContext(Dispatchers.IO) { enqueue() } }
-                            .onSuccess {
-                                queueVersion++
-                                libraryStatus = "$label queued. Soundprint will keep working if you rotate the phone or leave the app."
-                            }
-                            .onFailure { libraryStatus = "$label could not be queued. Check the selected file permissions and try again." }
-                    } finally {
-                        queuingImports--
-                    }
-                }
+                imports.submit(label, verifyArtwork, enqueue)
                 // The worker is independent of the permission result, even on dismissal.
                 requestImportNotifications()
             }
@@ -604,9 +636,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             fun startDeviceImport() {
-                val artwork = preferences.getBoolean("custom_artwork_enabled", false)
-                enqueueMusicImport("Device import") {
-                    SoundprintMusicImportQueue.enqueueDevice(applicationContext, artwork)
+                enqueueMusicImport("Device import", verifyArtwork = false) { app, artwork ->
+                    SoundprintMusicImportQueue.enqueueDevice(app, artwork)
                 }
             }
             val audioLibraryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -678,52 +709,20 @@ class MainActivity : ComponentActivity() {
                 if (cancelled) SoundprintNotificationCenter.info("Music import was cancelled.")
                 if (cancelled) -1 else imported
             }
-            fun enqueueAudioLinkImport(url: String, useArtwork: Boolean = false) {
-                val allowed = useArtwork && SoundprintProGate.hasVerifiedProAccess()
-                if (allowed) preferences.edit().putBoolean("custom_artwork_enabled", true).apply()
-                enqueueMusicImport("Link import") {
-                    SoundprintMusicImportQueue.enqueueUrl(applicationContext, url, allowed)
-                }
-            }
-            fun requestArtworkImport(enqueue: (Boolean) -> Unit) {
-                // Logged-out imports never show an artwork upsell or enable generated covers.
-                if (!SoundprintProAccess.hasSession()) {
-                    enqueue(false)
-                    return
-                }
-                // Verify the signed-in account for each import. The cached gate can still
-                // reflect a previous account/session while auth restoration is completing.
-                scope.launch {
-                    val status = runCatchingSuspend { SoundprintProAccess.refresh() }.getOrNull()
-                    if (!SoundprintProAccess.hasSession()) {
-                        enqueue(false)
-                    } else if (status != null) {
-                        if (SoundprintProAccess.currentUserId() != status.accountId) {
-                            enqueue(false)
-                            return@launch
-                        }
-                        SoundprintProGate.updateEntitlement(status)
-                        // Import immediately. Home offers missing covers after songs are indexed.
-                        enqueue(status.hasPro && preferences.getBoolean("custom_artwork_enabled", false))
-                    } else {
-                        // Offline or the server is unreachable: keep the last verified state and the
-                        // user's saved Custom artwork choice instead of revoking anything.
-                        val cachedPro = SoundprintProGate.isResolved && SoundprintProGate.hasPro
-                        enqueue(cachedPro && preferences.getBoolean("custom_artwork_enabled", false))
-                    }
+            fun enqueueAudioLinkImport(url: String) {
+                enqueueMusicImport("Link import") { app, artwork ->
+                    SoundprintMusicImportQueue.enqueueUrl(app, url, artwork)
                 }
             }
             val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 val url = pendingUrlImport
                 pendingUrlImport = null
-                if (granted && url != null) requestArtworkImport { useArtwork -> enqueueAudioLinkImport(url, useArtwork) }
+                if (granted && url != null) enqueueAudioLinkImport(url)
                 else if (url != null) libraryStatus = "Storage permission is needed to save linked audio on this Android version."
             }
             val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-                if (uri != null) requestArtworkImport { useArtwork ->
-                    enqueueMusicImport("Folder import") {
-                        SoundprintMusicImportQueue.enqueueFolder(applicationContext, uri, useArtwork)
-                    }
+                if (uri != null) enqueueMusicImport("Folder import") { app, artwork ->
+                    SoundprintMusicImportQueue.enqueueFolder(app, uri, artwork)
                 }
             }
             val watchedFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -747,17 +746,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val singleFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-                if (uri != null) requestArtworkImport { useArtwork ->
-                    enqueueMusicImport("File import") {
-                        SoundprintMusicImportQueue.enqueueFiles(applicationContext, listOf(uri), useArtwork)
-                    }
+                if (uri != null) enqueueMusicImport("File import") { app, artwork ->
+                    SoundprintMusicImportQueue.enqueueFiles(app, listOf(uri), artwork)
                 }
             }
             val filesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-                if (uris.isNotEmpty()) requestArtworkImport { useArtwork ->
-                    enqueueMusicImport("File import") {
-                        SoundprintMusicImportQueue.enqueueFiles(applicationContext, uris, useArtwork)
-                    }
+                if (uris.isNotEmpty()) enqueueMusicImport("File import") { app, artwork ->
+                    SoundprintMusicImportQueue.enqueueFiles(app, uris, artwork)
                 }
             }
             val backupSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -780,12 +775,12 @@ class MainActivity : ComponentActivity() {
                 WorkManager.getInstance(applicationContext)
                     .getWorkInfosForUniqueWorkFlow(SoundprintMusicImportQueue.UNIQUE_WORK)
                     .collect { workInfos ->
-                        observedQueueVersion = version
                         if (workInfos.isNotEmpty()) {
                             val active = workInfos.lastOrNull { it.state == WorkInfo.State.RUNNING }
                                 ?: workInfos.firstOrNull { it.state == WorkInfo.State.ENQUEUED }
                                 ?: workInfos.firstOrNull { !it.state.isFinished }
                             if (active != null) {
+                                observedQueueVersion = version
                                 val data = active.progress
                                 importUiProgress = SoundprintImportUiProgress(
                                     stage = data.getString(SoundprintMusicImportQueue.PROGRESS_STAGE)
@@ -803,16 +798,19 @@ class MainActivity : ComponentActivity() {
                                 )
                                 libraryStatus = "Music import is running in the background. You can safely leave Soundprint."
                             } else {
-                                if (importUiProgress?.finished != true) importUiProgress = null
                                 // WorkManager does not promise insertion order for unique work chains.
                                 val latest = workInfos.asReversed().maxByOrNull { work ->
                                     work.tags.firstOrNull { it.startsWith("import_time:") }
                                         ?.substringAfter(':')?.toLongOrNull() ?: 0L
                                 } ?: return@collect
                                 val seenBefore = preferences.getString("last_handled_import_work", null) == latest.id.toString()
+                                // Finish refreshing committed rows before releasing Discover, including
+                                // partial writes left by cancellation or a provider failure.
+                                if (!seenBefore || importUiProgress?.finished == false) refreshLibraryState()
+                                observedQueueVersion = version
+                                if (importUiProgress?.finished != true) importUiProgress = null
                                 if (!seenBefore) preferences.edit().putString("last_handled_import_work", latest.id.toString()).apply()
                                 if (!seenBefore && latest.outputData.getBoolean("cancelled", false)) {
-                                    refreshLibraryState()
                                     libraryStatus = "Music import was cancelled."
                                     return@collect
                                 }
@@ -820,13 +818,9 @@ class MainActivity : ComponentActivity() {
                                     artworkImportCompleted(latest.outputData.getInt("imported", 0))
                                 }
                                 // A tapped import has a persistent results card on Songs.
-                                if (latest.id == openedResultWorkId) {
-                                    refreshLibraryState()
-                                    return@collect
-                                }
+                                if (latest.id == openedResultWorkId) return@collect
                                 when (if (seenBefore) null else latest.state) {
                                     WorkInfo.State.SUCCEEDED -> {
-                                        refreshLibraryState()
                                         val output = latest.outputData
                                         libraryStatus = "Import complete: ${output.getInt("imported", 0)} added, ${output.getInt("updated", 0)} updated, ${output.getInt("skipped", 0)} skipped, ${output.getInt("errors", 0)} errors."
                                         importUiProgress = finishedImportProgress(output)
@@ -837,6 +831,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         } else {
+                            observedQueueVersion = version
                             importUiProgress = null
                         }
                     }
@@ -849,7 +844,7 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(Unit) {
                 val queuedImports = WorkManager.getInstance(applicationContext)
-                    .getWorkInfosForUniqueWorkFlow("soundprint_music_import_queue")
+                    .getWorkInfosForUniqueWorkFlow(SoundprintMusicImportQueue.UNIQUE_WORK)
                     .first()
                 if (queuedImports.any { !it.state.isFinished }) {
                     libraryStatus = "Music import is continuing in the background."
@@ -878,7 +873,7 @@ class MainActivity : ComponentActivity() {
                     if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) continue
                     if (!SoundprintListeningPreferences.backgroundActivityEnabled(applicationContext)) continue
                     val importsRunning = WorkManager.getInstance(applicationContext)
-                        .getWorkInfosForUniqueWorkFlow("soundprint_music_import_queue").first()
+                        .getWorkInfosForUniqueWorkFlow(SoundprintMusicImportQueue.UNIQUE_WORK).first()
                         .any { !it.state.isFinished }
                     if (importsRunning) continue
                     folderWatchMutex.withLock {
@@ -926,7 +921,7 @@ class MainActivity : ComponentActivity() {
                 if (!proEntitlementLoaded || !proEntitled) return
                 val raw = watchedFolderUri ?: return
                 val importsRunning = WorkManager.getInstance(applicationContext)
-                    .getWorkInfosForUniqueWorkFlow("soundprint_music_import_queue").first()
+                    .getWorkInfosForUniqueWorkFlow(SoundprintMusicImportQueue.UNIQUE_WORK).first()
                     .any { !it.state.isFinished }
                 if (importsRunning) {
                     libraryStatus = "A music import is still running. Folder scan will wait until it finishes."
@@ -1283,7 +1278,7 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     linkImportDialogOpen = false
                                     linkImportText = ""
-                                    requestArtworkImport { useArtwork -> enqueueAudioLinkImport(url, useArtwork) }
+                                    enqueueAudioLinkImport(url)
                                 }
                             }) { Text("Import", fontWeight = FontWeight.SemiBold) }
                         }

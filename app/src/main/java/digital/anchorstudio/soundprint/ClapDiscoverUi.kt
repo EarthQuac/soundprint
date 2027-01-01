@@ -128,7 +128,7 @@ class ClapLibraryScanner(
         if (importingMusic == active) return
         importingMusic = active
         if (active) {
-            summaryRequested = summaryJob?.isActive == true
+            summaryRequested = summaryJob?.isActive == true || state.value.preview != null
             summaryJob?.cancel()
             if (!state.value.running) mutableState.value = state.value.copy(preview = null)
         } else if (summaryRequested) {
@@ -146,6 +146,7 @@ class ClapLibraryScanner(
         var cursor: MusicTrack? = null
         while (true) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            resources?.checkImportGeneration()
             val page = if (queue == null) library.trackPage(cursor?.id) else database.clapTitlePage(cursor)
             if (page.isEmpty()) break
             cursor = page.last()
@@ -155,6 +156,8 @@ class ClapLibraryScanner(
             val stale = failed.keys.filter { it in cached }
             failures.remove(stale)
             val requested = unfinished.filter { (it.id in failed) == retry }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            resources?.checkImportGeneration()
             if (queue != null) requested.forEach { queue.add(it.id) }
             visit(requested, page.size, page.size - unfinished.size, failed.size - stale.size)
         }
@@ -203,29 +206,35 @@ class ClapLibraryScanner(
                     val work = if (retry) plan(true, forecast = true).work else summary.work
                     val device = DevicePerformanceManager.get(app)
                     val load = device.read()
+                    ensureActive()
                     val estimate = device.profile(ScanMode.MOOD).estimate(work, load, true)
                     Triple(summary, failures.page(0), ScanPreview(work.tracks, estimate, load.status))
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                val previous = mutableState.value
-                if (!previous.running) mutableState.compareAndSet(previous, previous.copy(
-                    stage = "Error", step = ClapScanStep.LIBRARY, message = "Could not read your library. Try again."
-                ))
+                synchronized(this@ClapLibraryScanner) {
+                    ensureActive()
+                    val previous = mutableState.value
+                    if (!previous.running) mutableState.compareAndSet(previous, previous.copy(
+                        stage = "Error", step = ClapScanStep.LIBRARY, message = "Could not read your library. Try again."
+                    ))
+                }
                 return@launch
             }
-            ensureActive()
-            val latest = mutableState.value
-            if (!latest.running) mutableState.compareAndSet(latest, latest.copy(
-                preview = preview,
-                stage = if (summary.requested > 0 && isPausedByUser() && latest.stage != "Error") "Paused" else latest.stage,
-                completed = summary.done, total = summary.total, failed = summary.failed,
-                pending = summary.requested,
-                lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
-                failureMessages = page,
-                lastScanAt = preferences.getLong("last_scan_at", 0L)
-            ))
+            synchronized(this@ClapLibraryScanner) {
+                ensureActive()
+                val latest = mutableState.value
+                if (!latest.running) mutableState.compareAndSet(latest, latest.copy(
+                    preview = preview,
+                    stage = if (summary.requested > 0 && isPausedByUser() && latest.stage != "Error") "Paused" else latest.stage,
+                    completed = summary.done, total = summary.total, failed = summary.failed,
+                    pending = summary.requested,
+                    lastCompletedTrackId = preferences.getString("last_scanned_track_id", null),
+                    failureMessages = page,
+                    lastScanAt = preferences.getLong("last_scan_at", 0L)
+                ))
+            }
         }
     }
 
@@ -497,6 +506,7 @@ class ClapLibraryScanner(
             val clock = ScanClock()
             deferred = false
             try {
+                resources?.checkImportQueue()
                 resources?.allowed()
                 mutableState.value = ClapLibraryScanState(
                     running = true, scanDevice = scanDevice, retryFailedOnly = retryFailedOnly,
@@ -593,6 +603,7 @@ class ClapLibraryScanner(
                     }
                     profile.record("model", (System.nanoTime() - modelStart) / 1e6)
                 }
+                resources?.checkImportGeneration()
                 mutableState.value = mutableState.value.copy(
                     timing = clock.update(profile.estimate(work, load, false), load.status),
                     step = ClapScanStep.ANALYSIS, stage = "Scanning your library",
@@ -666,6 +677,7 @@ class ClapLibraryScanner(
                         }
                         pending = (pending - 1).coerceAtLeast(0)
                         work.change(cost, -1)
+                        resources?.checkImportGeneration()
                         val latest = resources?.read() ?: device.read()
                         val estimate = profile.estimate(work, latest, false)
                         preferences.edit().putString("last_scanned_track_id", track.id).apply()
@@ -682,6 +694,7 @@ class ClapLibraryScanner(
                 // Reconcile with SQLite, including songs added or corrected while this run was active.
                 val settling = System.nanoTime()
                 val finalPlan = SoundprintLimits.withScanWorker { this@ClapLibraryScanner.plan(false) }
+                resources?.checkImportGeneration()
                 if (total > 0) profile.record("reconcile", (System.nanoTime() - settling) / 1e6 / total)
                 if (pending == 0 && failed == 0) profile.finished(predicted, (System.nanoTime() - began) / 1e6)
                 done = finalPlan.done

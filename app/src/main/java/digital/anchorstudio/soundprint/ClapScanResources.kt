@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformLatest
@@ -135,6 +136,22 @@ internal class ClapScanResources(private val app: Context, val workId: String) {
     val chargingOnly get() = prefs.getString(ClapChargeReceiver.KEY, null) == workId
 
     @Volatile var chargeReady = false
+    @Volatile private var importGeneration = SoundprintMusicImportQueue.generation.get()
+
+    // This worker can wake after a charging wait with no Activity attached.
+    suspend fun checkImportQueue() {
+        importGeneration = SoundprintMusicImportQueue.generation.get()
+        val work = WorkManager.getInstance(app)
+            .getWorkInfosForUniqueWorkFlow(SoundprintMusicImportQueue.UNIQUE_WORK).first()
+        if (work.any { !it.state.isFinished }) throw ClapDeferred(ScanCondition.QUEUED.name)
+        checkImportGeneration()
+    }
+
+    fun checkImportGeneration() {
+        if (importGeneration != SoundprintMusicImportQueue.generation.get()) {
+            throw ClapDeferred(ScanCondition.QUEUED.name)
+        }
+    }
 
     fun read(): ClapLoad {
         val load = device.read()
@@ -143,6 +160,7 @@ internal class ClapScanResources(private val app: Context, val workId: String) {
 
     fun allowed(): ClapLoad {
         if (chargingOnly && !chargeReady) throw ClapDeferred(ScanCondition.CHARGE.name)
+        checkImportGeneration()
         return read().also { load -> load.hold?.let { throw ClapDeferred(it) } }
     }
 }

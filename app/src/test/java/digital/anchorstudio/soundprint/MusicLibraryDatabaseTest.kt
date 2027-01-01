@@ -42,6 +42,35 @@ class MusicLibraryDatabaseTest {
         contentHash = "sha256-test", sourceUri = source
     )
 
+    @Test fun importInvalidatesThePreviewAndRebuildsItOnlyAfterTheLastPage() {
+        val db = MusicLibraryDatabase.getInstance(context)
+        val manager = MusicLibraryManager(context)
+        val count = SoundprintLimits.BATCH_SIZE + 3
+        ClapLibraryScanner(context, manager, false, initiallyImporting = true).use { scanner ->
+            db.upsert(track("content://music/first"))
+            scanner.refreshSummary()
+            scanner.startScanAutomatically()
+            assertNull(scanner.state.value.preview)
+            assertFalse(scanner.state.value.running)
+            scanner.setImporting(false)
+            runBlocking { withTimeout(10_000) { scanner.state.first { it.preview?.count == 1 } } }
+            scanner.setImporting(true)
+            assertNull(scanner.state.value.preview)
+            repeat(count - 1) { index ->
+                db.upsert(track("content://music/next/$index"))
+                if (index == 10) scanner.refreshSummary()
+            }
+            assertNull(scanner.state.value.preview)
+            scanner.setImporting(false)
+            val settled = runBlocking { withTimeout(10_000) { scanner.state.first { it.preview != null } } }
+            assertEquals(count, settled.total)
+            assertEquals(count, settled.pending)
+            assertEquals(count, settled.preview?.count)
+            assertFalse(settled.running)
+            assertFalse(scanner.autoScanEnabled())
+        }
+    }
+
     @Test fun shortLinkCommitsItsSourceAndReplaysAsAnUpdate() {
         val repo = MusicLibraryRepository(context)
         val uri = "content://media/external/audio/media/412"
