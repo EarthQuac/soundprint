@@ -2757,15 +2757,13 @@ private fun HomeScreen(
             refreshHomeContent()
         }
     ) {
-    val window = androidx.compose.ui.platform.LocalConfiguration.current
-    val compactHome = window.screenWidthDp < 380 * window.fontScale || window.screenHeightDp < 680 * window.fontScale
     Column(Modifier.fillMaxSize()) {
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 20.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Image(painterResource(R.drawable.soundprint_icon), "Soundprint", Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)))
                 Spacer(Modifier.width(10.dp))
                 Column {
@@ -2858,7 +2856,7 @@ private fun HomeScreen(
                     Text("Bring in the music you already love. Your files stay on this device, ready for albums, playlists and favourites.", fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(18.dp))
                     AddMusicMenuButton(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
                         onClick = onAddMusic
                     )
                     Spacer(Modifier.height(20.dp))
@@ -2870,37 +2868,43 @@ private fun HomeScreen(
                     }
                 }
             } else {
-                val addMusic: @Composable () -> Unit = {
-                    AddMusicMenuButton(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(bottom = 4.dp),
-                        secondary = true,
-                        onClick = onAddMusic
-                    )
-                }
-                if (compactHome) item { addMusic() }
                 item {
                     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SoundprintControlGroup(128.dp, 2, gap = 10.dp) {
-                            shortcutTiles.forEach { tile ->
-                                Row(
-                                    Modifier.weight(1f).heightIn(min = 56.dp)
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
-                                        .clickable {
-                                            if (tile.third >= 0) onOpenTab(tile.third) else selectedShortcut = tile.first
+                        repeat(4) { rowIndex ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                repeat(2) { columnIndex ->
+                                    val tileIndex = rowIndex * 2 + columnIndex
+                                    if (tileIndex < shortcutTiles.size) {
+                                        val tile = shortcutTiles[tileIndex]
+                                        Row(
+                                            Modifier.weight(1f).height(56.dp)
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f))
+                                                .clickable {
+                                                    if (tile.third >= 0) onOpenTab(tile.third) else selectedShortcut = tile.first
+                                                }
+                                                .padding(horizontal = 16.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            SoundprintIcon(tile.second, null, Modifier.size(if (tile.first == "Songs") 22.dp else 18.dp), tint = MaterialTheme.colorScheme.primary)
+                                            Spacer(Modifier.width(12.dp))
+                                            Text(tile.first, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
                                         }
-                                        .padding(horizontal = if (compactHome) 8.dp else 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    SoundprintIcon(tile.second, null, Modifier.size(if (tile.first == "Songs") 22.dp else 18.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(if (compactHome) 7.dp else 12.dp))
-                                    Text(tile.first, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                if (!compactHome) item { addMusic() }
+                item {
+                    AddMusicMenuButton(
+                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(bottom = 4.dp),
+                        secondary = true,
+                        onClick = onAddMusic
+                    )
+                }
                 if (recentlyPlayedTracks.isNotEmpty()) item {
                     Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         HomeSectionHeader("Recently played")
@@ -4506,20 +4510,23 @@ private fun SettingsScreen(
                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)).padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            SoundprintControlGroup(48.dp, 4, gap = 7.dp) {
-                                seekOptions.forEach { seconds ->
-                                    val selected = seekSeconds == seconds
-                                    Box(
-                                        Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(12.dp))
-                                            .background(if (seekSeconds == seconds) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface)
-                                            .clickable { seekSeconds = seconds; playbackPrefs.edit().putInt("double_tap_seek_seconds", seconds).apply() },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("$seconds s", fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                            seekOptions.chunked(4).forEach { rowOptions ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    rowOptions.forEach { seconds ->
+                                        val selected = seekSeconds == seconds
+                                        Box(
+                                            Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(12.dp))
+                                                .background(if (seekSeconds == seconds) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface)
+                                                .clickable { seekSeconds = seconds; playbackPrefs.edit().putInt("double_tap_seek_seconds", seconds).apply() },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("$seconds s", fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
+                                    repeat(4 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
                                 }
-                        }
+                            }
                         }
                         Text("Current: $seekSeconds seconds", modifier = Modifier.padding(top = 8.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -5152,7 +5159,7 @@ private fun SettingsDivider() {
 @Composable
 private fun ThemeChoice(modifier: Modifier, label: String, icon: Int?, selected: Boolean, onClick: () -> Unit) {
     Column(
-        modifier = modifier.heightIn(min = 76.dp).clip(RoundedCornerShape(16.dp))
+        modifier = modifier.height(76.dp).clip(RoundedCornerShape(16.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick).padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -5179,7 +5186,7 @@ private fun PaletteChoice(name: String, selected: Boolean, modifier: Modifier = 
     }
     ProFeatureGate(modifier = modifier, enabled = locked, featureKey = "custom_theme_palette") {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(RoundedCornerShape(16.dp))
+        modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(16.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically

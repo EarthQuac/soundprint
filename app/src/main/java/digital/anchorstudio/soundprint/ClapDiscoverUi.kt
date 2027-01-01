@@ -1202,15 +1202,17 @@ fun ClapDiscoverScreen(
             }
         }
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SoundprintControlGroup(92.dp, 3) {
-                discoverMainMoods.forEach { mood ->
-                    SoundprintMoodTile(
-                        title = mood.title,
-                        icon = discoverChoiceIcon(mood.id),
-                        selected = mood.id == selectedId,
-                        onClick = { selectChoice(mood.id) },
-                        modifier = Modifier.weight(1f)
-                    )
+            discoverMainMoods.chunked(3).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { mood ->
+                        SoundprintMoodTile(
+                            title = mood.title,
+                            icon = discoverChoiceIcon(mood.id),
+                            selected = mood.id == selectedId,
+                            onClick = { selectChoice(mood.id) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }

@@ -77,7 +77,8 @@ internal fun SoundprintMenuItem(
                 modifier = Modifier.weight(1f, fill = false),
                 color = tint,
                 fontSize = 14.sp,
-                lineHeight = 18.sp
+                lineHeight = 18.sp,
+                maxLines = 2
             )
             if (proKey != null && showProBadge) ProFeatureBadge()
         }

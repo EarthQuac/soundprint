@@ -39,7 +39,7 @@ internal fun SoundprintSearchField(
         SoundprintIcon(SoundprintIcons.Search, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, fontSize = if (compact) 12.sp else 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (value.isEmpty()) Text(placeholder, fontSize = if (compact) 12.sp else 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,

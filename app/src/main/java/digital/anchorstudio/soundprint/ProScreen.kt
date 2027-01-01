@@ -75,7 +75,7 @@ private val proGuides = listOf(
     ProGuide("Embed artwork in an audio file", "Song menu → Edit File Tags", listOf(
         "With Lifetime or Founder Access, open a song’s three-dot menu and choose Edit File Tags.",
         "Under Artwork to embed, keep the selected cover or choose a Soundprint cover or an image from your device.",
-        "Turn on Embed artwork in audio file and tap Save tags. You can save just the cover.",
+        "Turn on Embed artwork in audio file and tap Save audio tag changes. You can save just the cover.",
         "Choose Save as copy to keep the original intact, or Save original to replace its embedded cover."
     )),
     ProGuide("Discover: recommendations for your mood", "Discover", listOf("Open Discover from the app navigation.", "Choose a mood, genre, activity or recommendation category.", "Browse the suggested tracks and use the available play or queue action to try them.", "Use local mood matching to find tracks already in your own library when available.")),
@@ -256,7 +256,7 @@ private fun ProHero() {
 private fun ProSignInButton(onSignIn: () -> Unit) {
     OutlinedButton(
         onClick = onSignIn,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+        modifier = Modifier.fillMaxWidth().height(46.dp),
         shape = RoundedCornerShape(50.dp)
     ) {
         SoundprintIcon(SoundprintIcons.UserRound, null, modifier = Modifier.size(16.dp))

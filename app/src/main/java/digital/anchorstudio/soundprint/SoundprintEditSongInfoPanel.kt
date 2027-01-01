@@ -80,7 +80,7 @@ internal fun SoundprintEditSongInfoPanel(
 
     SoundprintTab(
         title = "Edit song info",
-        subtitle = "Changes appear only in your library",
+        subtitle = "Update the details shown in your music library",
         icon = SoundprintIcons.Pencil,
         context = SoundprintTabContext.LIBRARY,
         onDismissRequest = { if (!busy) onDismiss() },
@@ -156,39 +156,36 @@ internal fun SoundprintEditSongInfoPanel(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                             onClick = { if (!busy && SoundprintProGate.require("Custom artwork")) showArtworkPicker = true }
                         ) {
-                            SoundprintArtworkRow(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                cover = {
-                                    NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12)
-                                },
-                                details = {
-                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            if (artworkUri.isNullOrBlank()) "Choose artwork" else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint artwork selected" else "Custom artwork selected",
-                                            modifier = Modifier.fillMaxWidth(),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            "Choose from the catalogue or your device",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                },
-                                action = {
-                                    OutlinedButton(
-                                        enabled = !busy,
-                                        onClick = { if (SoundprintProGate.require("Custom artwork")) showArtworkPicker = true },
-                                        shape = RoundedCornerShape(50),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                                    ) {
-                                        ProFeatureBadge()
-                                        Text("Change", fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
-                                    }
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                NativeArtwork(artworkUri, track.id, Modifier.size(54.dp), 12)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        if (artworkUri.isNullOrBlank()) "Choose artwork" else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint artwork selected" else "Custom artwork selected",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "Choose from SoundPrint catalogue or your device",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            )
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = { if (SoundprintProGate.require("Custom artwork")) showArtworkPicker = true },
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    ProFeatureBadge()
+                                    Text("Change", fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                     artworkError?.let {

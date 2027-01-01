@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +25,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Shared actions grow beyond the standard minimum when their label wraps. */
+/**
+ * The shared Soundprint action button. Dialog actions use a fixed 52dp height,
+ * the same corner radius and typography, and a visible outline for secondary actions.
+ * Tonal buttons retain the accent on the label and can grow with the font scale.
+ */
 @Composable
 internal fun SoundprintButton(
     action: SoundprintTabAction,
@@ -50,7 +55,7 @@ internal fun SoundprintButton(
 
     Box(
         modifier = modifier
-            .heightIn(min = 52.dp)
+            .then(if (tonal) Modifier.heightIn(min = 52.dp) else Modifier.height(52.dp))
             .clip(shape)
             .background(fill.copy(alpha = fillAlpha))
             .border(1.dp, outline.copy(alpha = outlineAlpha), shape)
@@ -79,7 +84,8 @@ internal fun SoundprintButton(
                 fontSize = if (tonal) 14.sp else 12.sp,
                 lineHeight = if (tonal) 19.sp else 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                maxLines = if (tonal) Int.MAX_VALUE else 2
             )
         }
     }
