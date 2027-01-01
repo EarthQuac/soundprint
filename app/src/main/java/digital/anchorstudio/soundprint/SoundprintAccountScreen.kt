@@ -660,6 +660,12 @@ internal fun SoundprintAccountScreen(
         }
     }
 
+    var googlePrompt by remember { mutableStateOf<kotlinx.coroutines.CompletableDeferred<AccountChoices?>?>(null) }
+    googlePrompt?.let { pending ->
+        AccountConsentTab(false, { pending.complete(null) }) { pending.complete(it) }
+    }
+    var emailChoices by remember(mode, email) { mutableStateOf(AccountChoices()) }
+
     fun signInWithGoogle() {
         if (busy) return
         busy = true
@@ -690,6 +696,14 @@ internal fun SoundprintAccountScreen(
                 }
                 val googleCredential = GoogleIdTokenCredential.createFrom(result.credential.data)
 
+                if (!consentRequest("google", googleToken = googleCredential.idToken)) {
+                    message = null
+                    val pending = kotlinx.coroutines.CompletableDeferred<AccountChoices?>()
+                    googlePrompt = pending
+                    val choices = try { pending.await() } finally { googlePrompt = null }
+                    if (choices == null) return@launch
+                    check(consentRequest("google", googleToken = googleCredential.idToken, choices = choices))
+                }
                 SoundprintLimits.withNetwork {
                     supabase.auth.signInWith(IDToken) {
                         idToken = googleCredential.idToken
@@ -1148,7 +1162,7 @@ internal fun SoundprintAccountScreen(
                 }
                 if (emailPasswordExpanded && mode == "sign-in" && !usePassword && !otpRequested) {
                     Text(
-                        "No password needed. We'll email you a 6-digit code to sign in, and create your SoundPrint account if you're new.",
+                        "Enter your account email for a six-digit sign-in code. New here? Choose Create account below.",
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1171,7 +1185,7 @@ internal fun SoundprintAccountScreen(
                 if (emailPasswordExpanded && usePassword && (mode == "sign-up" || (mode == "sign-in" && !otpRequested))) OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (mode == "sign-up") "Create a SoundPrint password" else "SoundPrint password") }, leadingIcon = { SoundprintIcon(SoundprintIcons.ShieldCheck, null) }, visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { TextButton(onClick = { passwordVisible = !passwordVisible }) { Text(if (passwordVisible) "Hide" else "Show") } }, singleLine = true,
                     colors = soundprintOutlinedFieldColors()
                 )
-                if (emailPasswordExpanded && usePassword && mode == "sign-up") OutlinedTextField(confirmPassword, { confirmPassword = it }, Modifier.fillMaxWidth(), label = { Text("Confirm password") }, visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { TextButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) { Text(if (confirmPasswordVisible) "Hide" else "Show") } }, singleLine = true,
+                if (emailPasswordExpanded && usePassword && mode == "sign-up" && !otpRequested) OutlinedTextField(confirmPassword, { confirmPassword = it }, Modifier.fillMaxWidth(), label = { Text("Confirm password") }, visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = { TextButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) { Text(if (confirmPasswordVisible) "Hide" else "Show") } }, singleLine = true,
                     colors = soundprintOutlinedFieldColors()
                 )
                 if (otpRequested) {
@@ -1238,7 +1252,7 @@ internal fun SoundprintAccountScreen(
                                         otpIsSignup -> supabase.auth.resendEmail(OtpType.Email.SIGNUP, email.trim())
                                         else -> supabase.auth.signInWith(OTP) {
                                             this.email = email.trim()
-                                            createUser = true
+                                            createUser = false
                                         }
                                     }
                                     if (!otpIsRecovery && !otpIsSignup) startOtpCooldown(email)
@@ -1271,6 +1285,9 @@ internal fun SoundprintAccountScreen(
                             }
                         )
                     }
+                }
+                if (emailPasswordExpanded && mode == "sign-up" && !otpRequested) {
+                    AccountConfirmations(emailChoices) { if (!busy) emailChoices = it }
                 }
                 if (!otpRequested && (mode == "forgot" || emailPasswordExpanded)) Button(
                     onClick = {
@@ -1309,6 +1326,23 @@ internal fun SoundprintAccountScreen(
                                         message = emailError
                                         messageError = true
                                     }
+                                    !emailChoices.complete -> Unit
+                                    !usePassword -> perform {
+                                        supabase.auth.signInWith(OTP) {
+                                            this.email = email.trim()
+                                            createUser = true
+                                            data = kotlinx.serialization.json.buildJsonObject {
+                                                put("soundprint_consent", emailChoices.proof())
+                                            }
+                                        }
+                                        startOtpCooldown(email)
+                                        otpIsSignup = false
+                                        otpIsRecovery = false
+                                        otpRequested = true
+                                        otpCode = ""
+                                        message = "Check your email to continue."
+                                        messageError = false
+                                    }
                                     password.length < 8 || password != confirmPassword -> {
                                         message = "Use matching passwords with at least 8 characters."
                                         messageError = true
@@ -1318,6 +1352,9 @@ internal fun SoundprintAccountScreen(
                                             supabase.auth.signUpWith(Email, redirectUrl = SoundprintSupabase.AUTH_REDIRECT) {
                                                 this.email = email.trim()
                                                 this.password = password
+                                                data = kotlinx.serialization.json.buildJsonObject {
+                                                    put("soundprint_consent", emailChoices.proof())
+                                                }
                                             }
                                         } catch (e: Exception) {
                                             if (e is CancellationException || !registrationAcknowledgement(e)) throw e
@@ -1339,7 +1376,7 @@ internal fun SoundprintAccountScreen(
                                     try {
                                         supabase.auth.signInWith(OTP) {
                                             this.email = email.trim()
-                                            createUser = true
+                                            createUser = false
                                         }
                                         startOtpCooldown(email)
                                         otpIsSignup = false
@@ -1373,7 +1410,8 @@ internal fun SoundprintAccountScreen(
                             }
                         }
                     },
-                    enabled = !busy && email.isNotBlank() && (mode == "forgot" || (mode == "sign-in" && !usePassword && otpCooldownRemaining == 0) || password.isNotBlank()),
+                    enabled = !busy && email.isNotBlank() && (mode != "sign-up" || emailChoices.complete) &&
+                        (mode == "forgot" || if (usePassword) password.isNotBlank() else otpCooldownRemaining == 0),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1390,9 +1428,9 @@ internal fun SoundprintAccountScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(if (usePassword) "Email me a code instead" else "Use a SoundPrint password instead") }
                 if (emailPasswordExpanded && usePassword && mode != "forgot" && !otpRequested) TextButton(onClick = { mode = "forgot"; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Forgot password?") }
-                if (emailPasswordExpanded && usePassword && !otpRequested) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                if (emailPasswordExpanded && mode != "forgot" && !otpRequested) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Text(if (mode == "sign-up") "Already have an account?" else "New to SoundPrint?", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { mode = if (mode == "sign-up") "sign-in" else "sign-up"; message = null }) { Text(if (mode == "sign-up") "Sign in" else "Create account") }
+                    TextButton(enabled = !busy, onClick = { mode = if (mode == "sign-up") "sign-in" else "sign-up"; message = null }) { Text(if (mode == "sign-up") "Sign in" else "Create account") }
                 }
                 if (otpRequested) TextButton(enabled = !busy, onClick = { otpRequested = false; otpCode = ""; message = null }, modifier = Modifier.fillMaxWidth()) { Text("Back") }
                 if (mode == "forgot") TextButton(onClick = {

@@ -127,6 +127,8 @@ fun ProScreen(onBack: () -> Unit, entitled: Boolean = false, entitlementSource: 
                 ProHero()
                 if (focusFeature?.startsWith("TwinSense", ignoreCase = true) == true) TwinSenseAdvancedSpotlight()
                 if (!signedIn && onSignIn != null) ProSignInButton(onSignIn)
+                Text("Lifetime means for as long as we offer SoundPrint Pro. If we plan to end it, we will give at least 60 days’ notice where practical.",
+                    fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ProFounderOffer(onClaimFounder, founderRemaining, founderCapacity, founderOfferEnabled, founderMessage, signedIn, onSignIn, founderAvailabilityKnown, founderClaimPending)
                 ProPlans(signedIn, lifetimePrice, founderClaimPending, onSignIn, onLifetime, onRestorePurchase)
                 ProTutorialSection()
@@ -466,8 +468,8 @@ private fun ProActiveCard(entitlementSource: String?) {
             modifier = Modifier.padding(top = 16.dp), fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         Text(
             when (entitlementSource) {
-                "founder" -> "Thanks for being a founder. You have lifetime access to Soundprint Pro."
-                "lifetime" -> "You have Soundprint Pro for life on this account. No renewals or recurring payments."
+                "founder" -> "Thanks for being a founder. Lifetime means for as long as we offer SoundPrint Pro. If we plan to end it, we will give at least 60 days’ notice where practical."
+                "lifetime" -> "No renewals or recurring payments. Lifetime means for as long as we offer SoundPrint Pro. If we plan to end it, we will give at least 60 days’ notice where practical."
                 else -> "Your Soundprint Pro features are unlocked."
             },
             modifier = Modifier.padding(top = 8.dp), fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

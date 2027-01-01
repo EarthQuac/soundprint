@@ -19,3 +19,7 @@ verify_jwt = false
 # Validates an expiring single-use database challenge before contacting Play.
 [functions.play-refunds]
 verify_jwt = false
+
+# Validates Google ID tokens or an authenticated Supabase session in the handler.
+[functions.account-consent]
+verify_jwt = false

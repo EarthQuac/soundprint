@@ -56,6 +56,8 @@ Deno.serve(guarded(async (req, body, signal) => {
   }
   const denied = await authorize(admin, token, user.id, body.action);
   if (denied) return denied;
+  const consent = await admin.rpc("account_consent_current", { p_owner: user.id });
+  if (consent.error || consent.data !== true) return reply(403, { error: "confirmation_required" });
   if (body.action === "status") {
     const { data, error } = await admin.rpc("get_soundprint_pro_status", {
       p_user_id: user.id,

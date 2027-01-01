@@ -27,7 +27,15 @@ class SoundprintLegalPoliciesTest {
         val privacyText = documentsText("privacy")
 
         assertTrue(privacyText.contains("aged 13 and older"))
-        assertTrue(privacyText.contains("written consent"))
+        assertTrue(privacyText.contains("We aim to respond within 30 days."))
+        assertFalse(privacyText.contains("parental consent"))
+        for (id in listOf("terms", "privacy")) {
+            val text = documentsText(id)
+            assertTrue(text.contains("13 to 17 can play local music"))
+            assertTrue(text.contains("18 or older to create or use an account"))
+            assertTrue(text.contains("at least 60 days’ notice"))
+            assertTrue(text.contains("Your local music stays with you"))
+        }
         assertFalse(privacyText.contains("under 18, do not create"))
         assertFalse(privacyText.contains("draft", ignoreCase = true))
         assertTrue(privacyText.contains("purchase token"))

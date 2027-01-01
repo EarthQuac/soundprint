@@ -873,6 +873,7 @@ class LyricsLookupRepository(
     }
 
     private fun request(url: String, retryCount: Int = 0): String {
+        OnlineAccess.requireAdult()
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 12_000

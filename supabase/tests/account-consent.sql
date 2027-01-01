@@ -1,0 +1,50 @@
+-- Disposable database only. Simulate signed provider metadata in the Auth fixture.
+begin;
+do $$
+declare
+  who uuid := gen_random_uuid();
+  proof jsonb := jsonb_build_object('revision',private.policy_revision(),'adult',true,'agreement',true,'transfer',true);
+  bad jsonb;
+  original timestamptz;
+begin
+  foreach bad in array array[null::jsonb,proof-'adult',proof-'agreement',proof-'transfer',
+      proof||'{"adult":"true"}',proof||'{"agreement":false}',proof||'{"transfer":false}',proof||'{"revision":"old"}'] loop
+    begin
+      insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
+        values(who,'{"provider":"email"}',jsonb_build_object('soundprint_consent',bad));
+      raise exception 'invalid email proof accepted';
+    exception when insufficient_privilege then null; end;
+  end loop;
+  insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
+    values(who,'{"provider":"email"}',jsonb_build_object('soundprint_consent',proof));
+  if not public.account_consent_current(who) then raise exception 'missing receipt'; end if;
+  delete from private.account_consent where account_id=who;
+  if public.account_consent_current(who) then raise exception 'legacy account bypass'; end if;
+  perform public.accept_account_consent(who,proof);
+  update private.account_consent set terms_agreed_at=now()-interval '1 day' where account_id=who
+    returning terms_agreed_at into original;
+  perform public.accept_account_consent(who,proof);
+  if (select terms_agreed_at from private.account_consent where account_id=who) is distinct from original
+    then raise exception 'overwritten receipt'; end if;
+  delete from auth.users where id=who;
+  if public.account_consent_current(who) then raise exception 'orphan receipt'; end if;
+  if public.google_account_check('abc',null) then raise exception 'unexpected Google approval'; end if;
+  perform public.google_account_check('abc',proof);
+  insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
+    values(who,'{"provider":"google"}','{"sub":"abc"}');
+  if not public.account_consent_current(who) then raise exception 'missing Google receipt'; end if;
+  begin
+    insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
+      values(gen_random_uuid(),'{"provider":"google"}','{"sub":"abc"}');
+    raise exception 'reused approval';
+  exception when raise_exception then
+    if sqlerrm <> 'Google confirmations required' then raise; end if;
+  end;
+end $$;
+rollback;
+
+-- Other fixture suites insert ordinary, already-consenting email users.
+alter table auth.users alter column raw_app_meta_data set default '{"provider":"email"}';
+alter table auth.users alter column raw_user_meta_data set default
+  jsonb_build_object('soundprint_consent', jsonb_build_object('revision',private.policy_revision(),
+    'adult',true,'agreement',true,'transfer',true));

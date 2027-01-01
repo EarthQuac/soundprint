@@ -9,7 +9,7 @@ alter default privileges in schema public grant execute on functions to anon, au
 create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
 create table auth.users (
-  id uuid primary key, email text, raw_user_meta_data jsonb,
+  id uuid primary key, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb,
   email_confirmed_at timestamptz, banned_until timestamptz, deleted_at timestamptz, updated_at timestamptz
 );
 create table auth.sessions (
@@ -18,3 +18,4 @@ create table auth.sessions (
 create function auth.uid() returns uuid language sql stable set search_path = '' as $$
   select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
 $$;
+create table auth.identities(provider text, provider_id text);

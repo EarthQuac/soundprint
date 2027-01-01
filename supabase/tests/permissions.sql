@@ -13,7 +13,7 @@ begin
     for fn in select oid::regprocedure from pg_proc where pronamespace in ('public'::regnamespace,'private'::regnamespace)
     loop
       if has_function_privilege(r, fn, 'execute') and not
-         (r='authenticated' and fn='private.current_user_has_pro()'::regprocedure) then
+         (r='authenticated' and fn in ('private.current_user_has_pro()'::regprocedure,'private.my_consent_current()'::regprocedure)) then
         raise exception 'Unexpected execution privilege for % on %', r, fn;
       end if;
     end loop;

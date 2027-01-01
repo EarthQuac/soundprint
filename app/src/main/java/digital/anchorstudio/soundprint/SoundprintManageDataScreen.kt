@@ -28,7 +28,7 @@ internal fun SoundprintManageDataScreen(
     scanner: ClapLibraryScanner, playerInset: Dp, appScope: CoroutineScope,
     onBack: () -> Unit, onAccount: () -> Unit
 ) {
-    val session by SoundprintSupabase.client.auth.sessionStatus.collectAsState()
+    val session = if (OnlineAccess.adult) SoundprintSupabase.client.auth.sessionStatus.collectAsState().value else null
     val user = (session as? SessionStatus.Authenticated)?.session?.user
     // Never carry a code or selection to another account.
     key(user?.id, user?.email) {

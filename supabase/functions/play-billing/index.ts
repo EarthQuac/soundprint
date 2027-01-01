@@ -33,6 +33,8 @@ Deno.serve(guarded(async (req, body, signal) => {
     const user = data.user.id;
     const claims = JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     if (claims.sub !== user || !uuid.test(claims.session_id)) return denied();
+    const consent = await admin.rpc("account_consent_current", { p_owner: user });
+    if (consent.error || consent.data !== true) return reply(403, { error: "confirmation_required" });
     const account = await admin.rpc("soundprint_play_account", { p_user: user, p_session: claims.session_id });
     if (account.error) return account.error.code === "42501" ? denied() : unavailable();
     if (!account.data) return reply(429, { error: "rate_limited" });

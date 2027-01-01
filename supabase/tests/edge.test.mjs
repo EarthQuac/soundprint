@@ -27,6 +27,9 @@ globalThis.createMockClient = (_url, _key, opts) => {
 };
 registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === "npm:jose@6.1.3") {
+      return { shortCircuit: true, url: "data:text/javascript,export const createRemoteJWKSet=()=>({}),jwtVerify=async t=>t==='verified'?{payload:{sub:'real-sub',email_verified:true}}:null" };
+    }
     if (specifier === "npm:@supabase/supabase-js@2.120.1") {
       return { shortCircuit: true, url: "data:text/javascript,export const createClient = globalThis.createMockClient" };
     }
@@ -35,6 +38,8 @@ registerHooks({
 });
 await import("../functions/delete-account/index.ts");
 const remove = handler;
+await import("../functions/account-consent/index.ts");
+const consent = handler;
 await import("../functions/soundprint-pro/index.ts");
 const pro = handler;
 await import("../functions/request-password-reset/index.ts");
@@ -54,6 +59,7 @@ beforeEach(() => {
     rpc: async (fn, args) => {
       calls.push([fn, args]);
       switch (fn) {
+        case "account_consent_current": return { data: true };
         case "authorize_soundprint_action": return { data: "allowed" };
         case "get_soundprint_pro_status": return { data: snapshots };
         case "consume_password_reset_rate_limit": return { data: true };
@@ -105,7 +111,7 @@ test("public availability only exposes totals, authenticated status only exposes
 });
 
 test("invalid status is unavailable, never a fabricated free entitlement or empty offer", async () => {
-  sdk.rpc = async name => ({ data: name === "authorize_soundprint_action" ? "allowed" : {} });
+  sdk.rpc = async name => ({ data: name === "authorize_soundprint_action" ? "allowed" : name === "account_consent_current" ? true : {} });
   for (const action of ["status", "founder-availability", "claim-founder"]) {
     assert.equal((await send(pro, { action })).status, 503);
   }
@@ -326,7 +332,7 @@ test("public privacy policy exposes every topic with working section links", asy
   const response = await worker.fetch(new Request("https://soundprint.anchorstuds.com/privacy"), {});
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /Effective 29 December 2026/);
+  assert.match(html, /Effective 1 January 2027/);
   assert.doesNotMatch(html, /draft|under review/i);
   assert.match(html, /aged 13 and older/);
   assert.match(html, /purchase token/);
@@ -344,7 +350,7 @@ test("public terms use the chapter reader and distinguish Founder Access from Pl
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /Terms of Service/);
-  assert.match(html, /Effective 29 December 2026/);
+  assert.match(html, /Effective 1 January 2027/);
   assert.doesNotMatch(html, /draft|under review/i);
   assert.match(html, /Google Play Billing/);
   assert.match(html, /aged 13 or older/);
@@ -389,4 +395,36 @@ test("public homepage keeps recovery callbacks and policy links", async () => {
   assert.equal((await get("reset-password/")).headers.get("location"), "https://soundprint.anchorstuds.com/reset-password");
   assert.equal((await get("", "HEAD")).body, null);
   assert.equal((await get("", "POST")).status, 405);
+});
+
+test("consent uses verified identities, not supplied account ids", async () => {
+  sdk.rpc = async (name, args) => { calls.push([name, args]); return { data: true }; };
+  assert.equal((await send(consent, { action: "accept" }, null)).status, 401);
+  assert.equal((await send(consent, { action: "google", token: "invalid" }, null)).status, 401);
+  assert.deepEqual(calls, []);
+  const proof = { revision: "2027-01-01", adult: true, agreement: true, transfer: true };
+  assert.equal((await send(consent, { action: "google", token: "verified", sub: "other", proof }, null)).status, 200);
+  assert.deepEqual(calls.pop(), ["google_account_check", { p_subject: "real-sub", p_proof: proof }]);
+  assert.equal((await send(consent, { action: "accept", owner: "other", proof })).status, 200);
+  assert.deepEqual(calls.pop(), ["accept_account_consent", { p_owner: account, p_proof: proof }]);
+});
+
+test("legacy accounts cannot use Pro until confirmed", async () => {
+  sdk.rpc = async name => ({ data: name === "authorize_soundprint_action" ? "allowed" : false });
+  for (const action of ["status", "claim-founder"]) {
+    assert.equal((await send(pro, { action })).status, 403);
+  }
+});
+
+test("both public pages carry the same age, lifetime and closure terms", async () => {
+  for (const route of ["privacy", "terms"]) {
+    const html = await (await worker.fetch(new Request("https://soundprint.anchorstuds.com/" + route), {})).text();
+    assert.match(html, /13 to 17 can play local music without an account/);
+    assert.match(html, /18 or older to create or use an account/);
+    assert.doesNotMatch(html, /parental consent|legal guardian/i);
+    assert.match(html, /at least 60 days/);
+    assert.match(html, /Your statutory rights and refunds are unaffected/);
+    if (route === "privacy") assert.match(html, /We aim to respond within 30 days/);
+    else assert.match(html, /reasonable backups would have prevented the loss/);
+  }
 });

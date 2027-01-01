@@ -123,9 +123,9 @@ internal object SoundprintProAccess {
     private val statusRefreshMutex = Mutex()
     private val inFlightStatusRefreshes = mutableMapOf<String, CompletableDeferred<SoundprintProStatus>>()
 
-    fun hasSession(): Boolean = SoundprintSupabase.client.auth.currentAccessTokenOrNull() != null
+    fun hasSession(): Boolean = OnlineAccess.adult && SoundprintSupabase.client.auth.currentAccessTokenOrNull() != null
 
-    fun currentUserId(): String? = SoundprintSupabase.client.auth.currentUserOrNull()?.id
+    fun currentUserId(): String? = if (OnlineAccess.adult) SoundprintSupabase.client.auth.currentUserOrNull()?.id else null
 
     /**
      * Waits (bounded) for Supabase to finish restoring its stored session. Background workers call this

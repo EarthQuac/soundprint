@@ -32,6 +32,7 @@ internal object SoundprintSupabase {
     const val PASSWORD_RESET_REDIRECT = "https://soundprint.anchorstuds.com/reset-password"
     const val GOOGLE_WEB_CLIENT_ID = "7349252000-0goptimqt4c6o65b9fhht19fm4s7d3me.apps.googleusercontent.com"
 
+    @OptIn(io.github.jan.supabase.annotations.SupabaseInternal::class)
     val client by lazy {
         createSupabaseClient(
             supabaseUrl = SUPABASE_URL,
@@ -39,6 +40,11 @@ internal object SoundprintSupabase {
         ) {
             // Supabase 3.2.3 owns refresh-token rotation, retry on network/5xx failure,
             // and Android process stop/start. Never start a competing refresh timer.
+            httpConfig {
+                install(io.ktor.client.plugins.api.createClientPlugin("SoundprintAge") {
+                    onRequest { _, _ -> OnlineAccess.requireAdult() }
+                })
+            }
             defaultLogLevel = LogLevel.NONE
             requestTimeout = 10.seconds
             install(Auth) {
@@ -87,6 +93,9 @@ internal object SoundprintSupabase {
 
     private val edgeClient by lazy {
         HttpClient(Android) {
+            install(io.ktor.client.plugins.api.createClientPlugin("SoundprintEdgeAge") {
+                onRequest { _, _ -> OnlineAccess.requireAdult() }
+            })
             followRedirects = false
             install(HttpTimeout) {
                 connectTimeoutMillis = 15_000
@@ -135,7 +144,7 @@ internal object SoundprintSupabase {
         payload: String,
         expectedUserId: String? = null
     ): Pair<Int, String> = SoundprintLimits.withNetwork {
-        require(function in setOf("manage-data", "delete-account", "request-password-reset", "soundprint-pro", "play-billing"))
+        require(function in setOf("account-consent", "manage-data", "delete-account", "request-password-reset", "soundprint-pro", "play-billing"))
         require((function != "delete-account" && function != "manage-data" && function != "play-billing") || !expectedUserId.isNullOrBlank())
         val token = expectedUserId?.let { id ->
             client.auth.currentSessionOrNull()?.takeIf { it.user?.id == id }?.accessToken

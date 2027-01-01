@@ -14,6 +14,7 @@ globalThis.Deno = { env: { get: () => "test" }, serve: fn => { handler = fn; } }
 globalThis.mockSdk = () => ({
   auth: { getUser: async () => ({ data: { user: { id: user } } }) },
   rpc: async (name, args) => {
+    if (name === "account_consent_current") return { data: true };
     if (name === "soundprint_play_account") {
       assert.deepEqual(args, { p_user: user, p_session: session });
       return { data: playId };

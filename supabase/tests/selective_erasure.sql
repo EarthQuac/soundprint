@@ -5,8 +5,9 @@ declare
   mail text:=u::text||'@example.invalid'; receipt uuid; r jsonb;
 begin
   if has_function_privilege('authenticated','public.manage_soundprint_data(uuid,uuid,text,text[],uuid,text)','execute') then raise exception 'public RPC'; end if;
-  insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
-    (u,mail,now(),'{"username":"sample","keep":true}'),(v,v::text||'@example.invalid',now(),'{}');
+  insert into auth.users(id,email,email_confirmed_at) values
+    (u,mail,now()),(v,v::text||'@example.invalid',now());
+  update auth.users set raw_user_meta_data='{"username":"sample","keep":true}' where id=u;
   insert into auth.sessions(id,user_id) values(sid,u);
   insert into public.listening_history(id,user_id,track_id,event_type,"timestamp") values
     (gen_random_uuid(),u,'fixture','PLAY',1),(gen_random_uuid(),v,'fixture','PLAY',1);

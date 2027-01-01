@@ -153,6 +153,7 @@ internal class LinkAudioImport(
         var published = false
         try {
             val uri = checkpoint.read()?.uris?.single() ?: SoundprintLimits.withNetwork(600_000L) {
+                OnlineAccess.requireAdult()
                 downloadLink(url, open, { file ->
                     failure = "Could not save audio in Music/SoundPrint. Check storage and permissions."
                     val values = ContentValues().apply {
