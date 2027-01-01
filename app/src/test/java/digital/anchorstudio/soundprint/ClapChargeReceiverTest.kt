@@ -74,6 +74,55 @@ class ClapChargeReceiverTest {
         }
     }
 
+    @Test fun bothScannersCreditPowerBeforeSubscriptionAndForgetItOnUnplug() {
+        val app: Context = RuntimeEnvironment.getApplication()
+        val main = shadowOf(Looper.getMainLooper())
+        val power = scanPowerFlow(app)
+        fun signal(action: String) {
+            app.sendBroadcast(Intent(action))
+            main.idle()
+        }
+        main.idle()
+        signal(Intent.ACTION_POWER_DISCONNECTED)
+        signal(Intent.ACTION_POWER_CONNECTED)
+        main.idleFor(Duration.ofMinutes(3))
+        val jobs = listOf("mood", "twin").associateWith { id ->
+            val events = mutableListOf<ClapPower>()
+            val job = CoroutineScope(Dispatchers.Main.immediate).launch {
+                power.forChargingScan(id).collect { events.add(it) }
+            }
+            events to job
+        }
+        try {
+            main.idle()
+            jobs.values.forEach { assertEquals(2, it.first.last().minutesLeft) }
+            main.idleFor(Duration.ofSeconds(45))
+            signal(Intent.ACTION_POWER_CONNECTED)
+            ClapChargeReceiver().onReceive(app, Intent().putExtra(ClapChargeReceiver.KEY, "mood"))
+            main.idleFor(Duration.ofMillis(74_999))
+            jobs.forEach { (id, pair) -> assertTrue(pair.first.last().waiting(id)) }
+            main.idleFor(Duration.ofMillis(1))
+            jobs.forEach { (id, pair) -> assertFalse(pair.first.last().waiting(id)) }
+            val late = mutableListOf<ClapPower>()
+            val retry = CoroutineScope(Dispatchers.Main.immediate).launch {
+                power.forChargingScan("retry").collect { late.add(it) }
+            }
+            try {
+                main.idle()
+                assertFalse(late.last().waiting("retry"))
+                signal(Intent.ACTION_POWER_DISCONNECTED)
+                jobs.forEach { (id, pair) -> assertTrue(pair.first.last().waiting(id)) }
+                signal(Intent.ACTION_POWER_CONNECTED)
+                jobs.values.forEach { assertEquals(5, it.first.last().minutesLeft) }
+            } finally {
+                retry.cancel()
+            }
+        } finally {
+            jobs.values.forEach { it.second.cancel() }
+            main.idle()
+        }
+    }
+
     @Test fun staleNotificationCannotPauseADifferentScan() {
         val app: Context = RuntimeEnvironment.getApplication()
         val prefs = app.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)

@@ -282,7 +282,7 @@ class ClapMoodScanWorker(
             if (resources.chargingOnly) {
                 // The charging constraint wakes this same work request. Wait before opening
                 // any audio or model resources. Unplugging resets the shared monotonic timer.
-                val power = powerFlow.first { current ->
+                val power = powerFlow.forChargingScan(workId).first { current ->
                     if (!current.plugged || !current.waiting(workId)) return@first true
                     val waiting = ClapLibraryScanState().restoreCounts(checkpoint.restore(workId)).waitForCharge(current)
                     setProgress(ClapMoodScanWork.progressData(waiting))

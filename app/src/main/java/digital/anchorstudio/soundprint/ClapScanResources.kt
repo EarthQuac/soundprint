@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transformLatest
 
@@ -47,7 +48,12 @@ class ClapChargeReceiver : BroadcastReceiver() {
 
 internal const val CHARGE_DELAY_MS = 5 * 60_000L
 
-internal data class ClapPower(val plugged: Boolean, val scheduledId: String?, val minutesLeft: Int = 0) {
+internal data class ClapPower(
+    val plugged: Boolean,
+    val scheduledId: String?,
+    val minutesLeft: Int = 0,
+    val connectedAtMs: Long? = null
+) {
     fun waiting(id: String) = scheduledId == id && (!plugged || minutesLeft > 0)
     fun canCancel(id: String) = plugged || scheduledId == id
     fun action(id: String) = if (canCancel(id)) "Cancel" else "Continue while charging"
@@ -61,11 +67,15 @@ internal data class ClapPower(val plugged: Boolean, val scheduledId: String?, va
 internal fun chargeMinutesLeft(elapsed: Long): Int =
     ((CHARGE_DELAY_MS - elapsed.coerceIn(0L, CHARGE_DELAY_MS) + 59_999L) / 60_000L).toInt()
 
-// Each charging-only request counts continuous power independently of other scan IDs.
+// A worker may subscribe minutes after the cable was plugged in. Keep the observed
+// connection time across new jobs, retries and changes to the other scanner's ID.
+internal fun Flow<ClapPower>.forChargingScan(id: String): Flow<ClapPower> =
+    map { it.copy(scheduledId = id, minutesLeft = 0) }.withChargeCountdown()
+
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal fun Flow<ClapPower>.withChargeCountdown(): Flow<ClapPower> =
     this.distinctUntilChanged().transformLatest<ClapPower, ClapPower> { power ->
-        val start = SystemClock.elapsedRealtime()
+        val start = power.connectedAtMs ?: SystemClock.elapsedRealtime()
         while (true) {
             val elapsed = SystemClock.elapsedRealtime() - start
             val minutes = if (power.plugged && power.scheduledId != null) chargeMinutesLeft(elapsed) else 0
@@ -81,18 +91,22 @@ internal fun Flow<ClapPower>.withChargeCountdown(): Flow<ClapPower> =
 private val scanPower = ContextScopedSingleton { app ->
     val prefs = app.getSharedPreferences("soundprint_clap_scan", Context.MODE_PRIVATE)
     callbackFlow<ClapPower> {
-        var plugged = false
+        var connectedAtMs: Long? = null
         fun publish() {
-            trySend(ClapPower(plugged, prefs.getString(ClapChargeReceiver.KEY, null)))
+            trySend(ClapPower(connectedAtMs != null, prefs.getString(ClapChargeReceiver.KEY, null),
+                connectedAtMs = connectedAtMs))
+        }
+        fun observe(plugged: Boolean) {
+            connectedAtMs = if (plugged) connectedAtMs ?: SystemClock.elapsedRealtime() else null
+            publish()
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                plugged = when (intent.action) {
+                observe(when (intent.action) {
                     Intent.ACTION_POWER_CONNECTED -> true
                     Intent.ACTION_POWER_DISCONNECTED -> false
                     else -> intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-                }
-                publish()
+                })
             }
         }
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -103,15 +117,14 @@ private val scanPower = ContextScopedSingleton { app ->
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
         })
-        plugged = (sticky?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0 ||
-            app.getSystemService(BatteryManager::class.java)?.isCharging == true
-        publish()
+        observe(if (sticky != null) sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            else app.getSystemService(BatteryManager::class.java)?.isCharging == true)
         awaitClose {
             app.unregisterReceiver(receiver)
             prefs.unregisterOnSharedPreferenceChangeListener(listener)
         }
     }.withChargeCountdown().shareIn(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-        SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0), replay = 1)
+        SharingStarted.Eagerly, replay = 1)
 }
 
 internal fun scanPowerFlow(context: Context) = scanPower.get(context)

@@ -13,7 +13,6 @@ import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -212,8 +211,7 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
                 // disconnect cannot be missed between two fingerprint operations.
                 val ready = CompletableDeferred<Unit>()
                 val monitor = launch {
-                    scanPowerFlow(app).map { ClapPower(it.plugged, session) }
-                        .withChargeCountdown().collect { power ->
+                    scanPowerFlow(app).forChargingScan(session).collect { power ->
                             if (!power.plugged) throw ClapDeferred(ScanCondition.CHARGE.name)
                             if (power.minutesLeft == 0) {
                                 ready.complete(Unit)
