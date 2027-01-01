@@ -701,7 +701,10 @@ internal fun SoundprintAccountScreen(
                     val pending = kotlinx.coroutines.CompletableDeferred<AccountChoices?>()
                     googlePrompt = pending
                     val choices = try { pending.await() } finally { googlePrompt = null }
-                    if (choices == null) return@launch
+                    if (choices == null) {
+                        message = GOOGLE_POLICY_CANCELED
+                        return@launch
+                    }
                     check(consentRequest("google", googleToken = googleCredential.idToken, choices = choices))
                 }
                 SoundprintLimits.withNetwork {
@@ -726,7 +729,7 @@ internal fun SoundprintAccountScreen(
             } catch (error: GetCredentialException) {
                 message = when (error) {
                     is androidx.credentials.exceptions.GetCredentialCancellationException ->
-                        "Google sign-in was cancelled."
+                        "Google sign-in canceled."
                     else -> accountFriendlyError(error, googleSignIn = true)
                 }
                 messageError = true

@@ -8,12 +8,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONObject
 
+internal const val GOOGLE_POLICY_CANCELED = "Google sign-in canceled. Read and agree to the policies first."
 internal const val POLICY_REVISION = "2027-01-01"
 
 internal data class AccountChoices(
@@ -129,7 +131,36 @@ internal fun rememberAccountApproval(owner: String?, accountOpen: Boolean, close
             if (accountOpen) dismissed = false
             if (!dismissed && !approved && !busy && !prompt) verify()
         }
-        if (prompt) AccountConsentTab(busy, { dismissed = true; prompt = false; if (accountOpen) close() }) {
+        fun cancelApproval() {
+            if (busy) return
+            busy = true
+            dismissed = true
+            scope.launch {
+                try {
+                    // Drop only this device's unapproved session, even when offline.
+                    val auth = SoundprintSupabase.client.auth
+                    val user = auth.currentUserOrNull()
+                    if (user != null && user.id == owner) {
+                        val google = user.appMetadata?.get("provider") == kotlinx.serialization.json.JsonPrimitive("google")
+                        auth.clearSession()
+                        SoundprintNotificationCenter.info(
+                            if (google) GOOGLE_POLICY_CANCELED
+                            else "Account access canceled. Read and agree to the policies first."
+                        )
+                    }
+                    prompt = false
+                    if (accountOpen) close()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    dismissed = false
+                    SoundprintNotificationCenter.error("Could not sign out on this device", "Tap Cancel to retry.")
+                } finally {
+                    busy = false
+                }
+            }
+        }
+        if (prompt) AccountConsentTab(busy, ::cancelApproval) {
             scope.launch { verify(it) }
         }
         if (failed && accountOpen && !prompt && !busy) {
