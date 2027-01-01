@@ -29,14 +29,25 @@ class ResponsiveEditorDeviceTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val result = layouts.single()
-        assertFalse("Overflow in $label", result.hasVisualOverflow)
+        // Compare the actual line edges with the text node. Paragraph width may
+        // include unused layout space. Allow one physical pixel for rounding.
+        val bounds = node.fetchSemanticsNode().boundsInRoot
+        val info = "$label: node=$bounds size=${result.size} paragraph=${result.multiParagraph.width}x${result.multiParagraph.height}"
+        assertEquals(info, label.length, result.getLineEnd(result.lineCount - 1))
+        for (line in 0 until result.lineCount) {
+            val left = result.getLineLeft(line)
+            val right = result.getLineRight(line)
+            val bottom = result.getLineBottom(line)
+            assertFalse("Ellipsis in $info", result.isLineEllipsized(line))
+            assertTrue("Line $line edges $left..$right bottom=$bottom in $info",
+                left >= -1f && right <= result.size.width + 1f && bottom <= result.size.height + 1f)
+        }
         for (line in 1 until result.lineCount) {
             val offset = result.getLineStart(line)
             assertFalse("Broken word in $label at $offset",
                 offset in 1 until label.length && label[offset - 1].isLetterOrDigit() && label[offset].isLetterOrDigit())
         }
-        val bounds = node.fetchSemanticsNode().boundsInRoot
-        assertTrue("Clipped $label: $bounds vs ${result.size}",
+        assertTrue("Clipped $info",
             bounds.width + 2 >= result.size.width && bounds.height + 2 >= result.size.height)
     }
 

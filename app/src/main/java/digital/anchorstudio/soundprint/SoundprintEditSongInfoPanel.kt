@@ -165,6 +165,7 @@ internal fun SoundprintEditSongInfoPanel(
                                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             if (artworkUri.isNullOrBlank()) "Choose artwork" else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint artwork selected" else "Custom artwork selected",
+                                            modifier = Modifier.fillMaxWidth(),
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurface
@@ -184,7 +185,7 @@ internal fun SoundprintEditSongInfoPanel(
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                                     ) {
                                         ProFeatureBadge()
-                                        Text("Change", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Change", fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             )

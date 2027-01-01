@@ -503,7 +503,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                             },
                             details = {
                                 Column(Modifier.fillMaxWidth()) {
-                                    Text("Artwork to embed", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("Artwork to embed", Modifier.fillMaxWidth(), fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                                     Text(
                                         if (artworkUri.isNullOrBlank()) "Choose from the catalogue or your device"
                                         else if (SoundprintArtwork.isBundledUri(context, artworkUri)) "SoundPrint cover selected"
@@ -518,7 +518,7 @@ fun SoundprintTagEditorScreen(library: MusicLibraryManager, onBack: () -> Unit, 
                                     onClick = { showArtworkPicker = true },
                                     shape = RoundedCornerShape(50),
                                     contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
-                                ) { Text("Choose", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+                                ) { Text("Choose", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 17.sp) }
                             }
                         )
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
