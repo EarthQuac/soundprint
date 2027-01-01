@@ -1816,13 +1816,14 @@ private fun SmartPlaylistEditorDialog(
                                 ) {
                                     Row(
                                         Modifier.fillMaxWidth().clickable { advancedOpen = !advancedOpen }.padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f)) {
                                             Text("Advanced options", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                             Text("Combine groups, sort songs and set a limit", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
-                                        Text(if (advancedOpen) "Hide" else "Show", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                        SoundprintDropdownArrow(advancedOpen, description = if (advancedOpen) "Hide" else "Show")
                                     }
                                     if (advancedOpen) {
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
