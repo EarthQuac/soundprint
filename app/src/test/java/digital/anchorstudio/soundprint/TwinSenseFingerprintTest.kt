@@ -26,6 +26,27 @@ class TwinSenseFingerprintTest {
             value.toInt().coerceIn(0, 255).toByte()
         }
 
+    @Test fun sampledTimingRetainsRealDurationAndAlignsAnAddedIntro() {
+        val original = musicFeatures(7, 1000)
+        fun clips(duration: Long, intro: Int, source: ByteArray): TwinSensePreparedFingerprint {
+            val bytes = ByteArrayOutputStream()
+            for (section in ScanSampling.twin(duration).initial) {
+                val offset = (section.start.toInt() / 250 - intro) * 24
+                bytes.write(source, offset, 40 * 24)
+            }
+            val fp = twinFingerprint(track("sampled"), duration, bytes.toByteArray())
+            assertEquals(duration, fp.durationMs)
+            assertEquals(200, fp.frameCount)
+            assertEquals(null, TwinSenseFingerprintComparator.prepare(fp.copy(version = 4)))
+            return checkNotNull(TwinSenseFingerprintComparator.prepare(fp))
+        }
+        val base = clips(240_000, 0, original)
+        val edited = clips(248_000, 32, original)
+        val match = checkNotNull(TwinSenseFingerprintComparator.align(base, edited))
+        assertTrue(match.similarity >= .90 && match.changedIntro)
+        assertTrue((TwinSenseFingerprintComparator.compare(base, clips(240_000, 0, musicFeatures(14, 1000))) ?: 0.0) < .90)
+    }
+
     @Test fun preparedFingerprintCoarseFilterSeparatesDifferentAudioBeforeDetailedComparison() {
         val sameA = requireNotNull(TwinSenseFingerprintComparator.prepare(fingerprint("same-a", musicFeatures(3))))
         val sameB = requireNotNull(TwinSenseFingerprintComparator.prepare(fingerprint("same-b", musicFeatures(3))))

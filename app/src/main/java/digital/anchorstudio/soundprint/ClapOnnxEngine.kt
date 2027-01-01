@@ -1,11 +1,6 @@
 package digital.anchorstudio.soundprint
 
 import android.content.Context
-import android.media.AudioFormat
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
-import android.net.Uri
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -17,11 +12,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.coroutines.coroutineContext
-import kotlin.math.max
 
 data class ClapAnalysisResult(
     val scores: Map<String, Float>,
@@ -115,45 +107,53 @@ class ClapOnnxEngine(context: Context) : AutoCloseable {
         check(audioSession != null && moodEmbeddings.size == SoundprintMood.entries.size) {
             "The CLAP2 model has not been prepared."
         }
-        val trackContext = coroutineContext
         val aggregate = ClapTrackAccumulator()
+        var analyzed = 0
         var started = false
-        var index = 0
-        var start = SystemClock.elapsedRealtime()
-        var rest = 0L
-        // Suspend only after releasing the codec output. Never block a pooled
-        // coroutine thread or count the previous rest interval as work.
-        ClapPcmDecoder(app).decode(track, afterBuffer = {
-            if (rest > 0) {
-                delay(rest)
-                rest = 0L
-                start = SystemClock.elapsedRealtime()
-            }
-        }) { window ->
-            trackContext.ensureActive()
-            val load = resources?.allowed()
-            val current = index++
-            // Constant windows still advance the decoder and participate in pacing.
-            if (hasClapSignal(window)) {
-                val vector = cache.vector(current, window) {
-                    if (!started) {
-                        onInferenceStart()
-                        started = true
-                    }
-                    // Pad only the model input. Pool using the true sample count.
-                    encode(if (window.size < CLAP_SAMPLE_RATE) window.copyOf(CLAP_SAMPLE_RATE) else window)
+        return ScanAudioReader.useTrack(app, track) { reader ->
+            val plan = ScanSampling.mood(reader.durationMs)
+            suspend fun analyze(index: Int, section: ScanSection) {
+                coroutineContext.ensureActive()
+                resources?.allowed()
+                val start = SystemClock.elapsedRealtime()
+                var pcm: FloatArray? = null
+                val samples = ClapWindowSamples { buffer ->
+                    check(pcm == null)
+                    pcm = buffer
                 }
-                trackContext.ensureActive()
-                aggregate.add(vector, window.size, vibeCatalog.vocalContrast(vector))
+                reader.decode(section) { buffer, count, rate ->
+                    for (i in 0 until count) samples.add(buffer[i], rate)
+                    true
+                }
+                samples.finish()
+                val window = checkNotNull(pcm)
+                val load = resources?.allowed()
+                if (hasClapSignal(window)) {
+                    val vector = cache.vector(index, window) {
+                        if (!started) {
+                            onInferenceStart()
+                            started = true
+                        }
+                        encode(if (window.size < CLAP_SAMPLE_RATE) window.copyOf(CLAP_SAMPLE_RATE) else window)
+                    }
+                    coroutineContext.ensureActive()
+                    aggregate.add(vector, window.size, vibeCatalog.vocalContrast(vector))
+                    analyzed++
+                }
+                val rest = load?.restMillis(SystemClock.elapsedRealtime() - start) ?: 0L
+                if (rest > 0) delay(rest)
             }
-            rest += load?.restMillis(SystemClock.elapsedRealtime() - start) ?: 0L
-            start = SystemClock.elapsedRealtime()
+            plan.initial.forEachIndexed { i, section -> analyze(i, section) }
+            val provisional = if (analyzed == 0) null else classify(aggregate.embedding(), aggregate.evidence())
+            if (plan.extra.isNotEmpty() && (provisional == null ||
+                    ScanSampling.uncertainMood(provisional, analyzed < plan.initial.size))) {
+                plan.extra.forEachIndexed { i, section -> analyze(plan.initial.size + i, section) }
+                classify(aggregate.embedding(), aggregate.evidence())
+            } else requireNotNull(provisional) { "The sampled sections contain no varying audio." }
         }
-        trackContext.ensureActive()
-        return classify(aggregate.embedding(), aggregate.evidence())
     }
 
-    private fun encode(waveform: FloatArray): FloatArray {
+    internal fun encode(waveform: FloatArray): FloatArray {
         val session = audioSession ?: error("The CLAP2 audio model is not loaded.")
         require(waveform.size in CLAP_SAMPLE_RATE..CLAP_WINDOW_SIZE)
         OnnxTensor.createTensor(
@@ -303,117 +303,6 @@ internal object ClapMoodScoring {
         return matches.takeWhile { it.second >= midpoint }
             .associate { (id, similarity) -> id to ((similarity + 1f) / 2f) }
     }
-}
-
-/** Decode sequentially through codec EOS, even if the library duration is stale or unknown. */
-internal class ClapPcmDecoder(private val context: Context) {
-    suspend fun decode(track: MusicTrack, afterBuffer: suspend () -> Unit, consume: (FloatArray) -> Unit) {
-        val extractor = MediaExtractor()
-        var decoder: MediaCodec? = null
-        val samples = ClapWindowSamples(consume)
-        var sampleRate = track.sampleRate.takeIf { it > 0 } ?: 44_100
-        var channels = track.channelCount.takeIf { it > 0 } ?: 2
-        try {
-            extractor.setDataSource(context, Uri.parse(track.uri), null)
-            var format: MediaFormat? = null
-            var audioTrack = -1
-            for (index in 0 until extractor.trackCount) {
-                val candidate = extractor.getTrackFormat(index)
-                if (candidate.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")) {
-                    format = candidate
-                    audioTrack = index
-                    break
-                }
-            }
-            val audioFormat = format ?: error("Android could not find an audio stream in this file.")
-            val mime = audioFormat.getString(MediaFormat.KEY_MIME) ?: error("Audio decoder format is unavailable.")
-            if (audioFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) sampleRate = audioFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            if (audioFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) channels = audioFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            extractor.selectTrack(audioTrack)
-            decoder = MediaCodec.createDecoderByType(mime)
-            decoder.configure(audioFormat, null, null, 0)
-            decoder.start()
-            val info = MediaCodec.BufferInfo()
-            var inputEnded = false
-            var outputEnded = false
-            var encoding = AudioFormat.ENCODING_PCM_16BIT
-            var outputRate = sampleRate
-            var outputChannels = channels
-            while (!outputEnded) {
-                coroutineContext.ensureActive()
-                if (!inputEnded) {
-                    val inputIndex = decoder.dequeueInputBuffer(10_000)
-                    if (inputIndex >= 0) {
-                        val buffer = decoder.getInputBuffer(inputIndex) ?: error("Audio decoder input is unavailable.")
-                        buffer.clear()
-                        val size = extractor.readSampleData(buffer, 0)
-                        val time = extractor.sampleTime
-                        if (size < 0) {
-                            decoder.queueInputBuffer(inputIndex, 0, 0, max(0L, time), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputEnded = true
-                        } else {
-                            decoder.queueInputBuffer(inputIndex, 0, size, max(0L, time), 0)
-                            extractor.advance()
-                        }
-                    }
-                }
-                when (val outputIndex = decoder.dequeueOutputBuffer(info, 10_000)) {
-                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val out = decoder.outputFormat
-                        if (out.containsKey(MediaFormat.KEY_SAMPLE_RATE)) outputRate = out.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        if (out.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) outputChannels = out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                        if (out.containsKey(MediaFormat.KEY_PCM_ENCODING)) encoding = out.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                    }
-                    MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
-                    else -> if (outputIndex >= 0) {
-                        try {
-                            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                                val buffer = checkNotNull(decoder.getOutputBuffer(outputIndex))
-                                appendPcm(buffer, info, outputChannels, encoding, outputRate, samples)
-                            }
-                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputEnded = true
-                        } finally {
-                            decoder.releaseOutputBuffer(outputIndex, false)
-                        }
-                        afterBuffer()
-                    }
-                }
-            }
-            samples.finish()
-            afterBuffer()
-        } finally {
-            runCatching { decoder?.stop() }
-            runCatching { decoder?.release() }
-            runCatching { extractor.release() }
-        }
-    }
-
-    private fun appendPcm(
-        source: ByteBuffer, info: MediaCodec.BufferInfo, channels: Int, encoding: Int, rate: Int,
-        output: ClapWindowSamples
-    ) {
-        require(channels in 1..256 && rate > 0) { "Invalid decoded PCM format." }
-        val channelCount = channels
-        val bytes = when (encoding) { AudioFormat.ENCODING_PCM_FLOAT -> 4; AudioFormat.ENCODING_PCM_8BIT -> 1; else -> 2 }
-        val frameBytes = bytes * channelCount
-        require(info.size % frameBytes == 0)
-        val data = source.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-        data.position(info.offset)
-        data.limit(info.offset + info.size)
-        while (data.remaining() >= frameBytes) {
-            var sum = 0.0
-            repeat(channelCount) {
-                val value = when (encoding) {
-                    AudioFormat.ENCODING_PCM_FLOAT -> data.float.toDouble()
-                    AudioFormat.ENCODING_PCM_8BIT -> ((data.get().toInt() and 0xff) - 128) / 128.0
-                    else -> data.short.toDouble() / 32768.0
-                }
-                sum += value.coerceIn(-1.0, 1.0)
-            }
-            output.add((sum / channelCount).toFloat().coerceIn(-1f, 1f), rate)
-        }
-    }
-
 }
 
 // Keep one continuous resampling clock across codec buffers and inference boundaries.

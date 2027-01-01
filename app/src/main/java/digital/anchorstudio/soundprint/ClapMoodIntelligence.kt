@@ -37,7 +37,8 @@ internal class ClapCacheVersions(
 // A single cache row per source and evidence generation, even after multiple
 // rescoring updates. Its JSON records the exact profile including the score ID.
 internal fun clapEvidenceKey(profile: String) = profile.substringBefore("|scores=")
-private val clapVersions = ClapCacheVersions()
+// Distributed audio coverage has its own identity. Keep manual choices independent.
+private val clapVersions = ClapCacheVersions(audioRevision = 2)
 val CLAP_MODEL_VERSION = clapVersions.audio
 internal val CLAP_EVIDENCE_VERSION = clapVersions.evidence
 val CLAP_PROFILE_VERSION = clapVersions.profile

@@ -7,8 +7,8 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
- * Private, disposable cache for unfinished work. Replay the decoder from the start
- * to preserve codec priming and resampling phase. Only skip ONNX when the actual
+ * Private, disposable cache for unfinished work. Replay each planned section
+ * with its own codec preroll and resampling clock. Only skip ONNX when the actual
  * PCM, source, model and vector checksum match. Never persist waveform samples.
  */
 internal class ClapWindowCache(
