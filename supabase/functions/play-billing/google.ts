@@ -40,6 +40,25 @@ export async function play(signal: AbortSignal) {
   const headers = { Authorization: "Bearer " + await accessToken(signal), "Content-Type": "application/json" };
   const options = { signal, headers, redirect: "error" as const };
   return {
+    async order(id: string) {
+      const response = await fetch(publisher + "/orders/" + encodeURIComponent(id), options);
+      if (!response.ok) {
+        console.error("Play order lookup HTTP status", response.status);
+        throw Error("Order lookup unavailable");
+      }
+      return await response.json();
+    },
+    async voids(page?: string) {
+      const url = new URL(publisher + "/purchases/voidedpurchases");
+      // Defaults: full voids of one-time products, last 30 days, up to 1000 per page.
+      if (page) url.searchParams.set("token", page);
+      const response = await fetch(url, options);
+      if (!response.ok) {
+        console.error("Play void list HTTP status", response.status);
+        throw Error("Void list unavailable");
+      }
+      return await response.json();
+    },
     async read(token: string) {
       const response = await fetch(publisher + "/purchases/productsv2/tokens/" + encodeURIComponent(token), options);
       if (!response.ok) throw Error("Purchase lookup failed");

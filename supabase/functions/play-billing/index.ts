@@ -80,6 +80,11 @@ Deno.serve(guarded(async (req, body, signal) => {
   if (saved.data !== "recorded" || voided) {
     return push && saved.data === "unknown_account" ? done() : unavailable();
   }
+  if (typeof purchase.orderId === "string" && purchase.orderId) {
+    const tracked = await admin.rpc("remember_play_order", { p_hash: hash, p_order: purchase.orderId });
+    // Tracking is redundant with RTDN and the void list. Do not block acknowledgement.
+    if (tracked.error) console.error("Play order tracking unavailable");
+  }
   // Never consume lifetime access. Redelivery retries acknowledgement after a transient failure.
   if (ack === "ACKNOWLEDGEMENT_STATE_PENDING") await api.acknowledge(token);
   return done();

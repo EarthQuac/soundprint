@@ -19,6 +19,11 @@ globalThis.mockSdk = () => ({
       return { data: playId };
     }
     if (name === "get_soundprint_pro_status") return { data: { has_pro: active } };
+    if (name === "remember_play_order") {
+      assert.match(args.p_hash, /^[a-f0-9]{64}$/);
+      order.push(args.p_order);
+      return { error: null };
+    }
     assert.equal(name, "soundprint_play_receipt");
     assert.equal(args.p_play_id, playId);
     assert.match(args.p_hash, /^[a-f0-9]{64}$/);
@@ -89,4 +94,9 @@ test("a stale delivery cannot acknowledge an already voided token", async () => 
   grant = "voided";
   assert.equal((await (await send()).json()).voided, true);
   assert.deepEqual(order, ["lookup","grant"]);
+});
+test("only the Google-verified order reference enters automatic rechecks", async () => {
+  purchase.orderId = "GPA.11111111111";
+  assert.equal((await send({action:"verify", purchaseToken, orderId:"untrusted"})).status, 200);
+  assert.deepEqual(order, ["lookup","grant","GPA.11111111111","ack"]);
 });

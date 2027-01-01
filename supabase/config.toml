@@ -15,3 +15,7 @@ verify_jwt = true
 # Supabase user JWT or Google-signed Pub/Sub OIDC, validated in the handler.
 [functions.play-billing]
 verify_jwt = false
+
+# Validates an expiring single-use database challenge before contacting Play.
+[functions.play-refunds]
+verify_jwt = false
