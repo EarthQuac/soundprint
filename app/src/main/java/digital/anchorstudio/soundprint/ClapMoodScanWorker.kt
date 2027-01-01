@@ -130,6 +130,7 @@ internal class ClapMoodScanNotifications(context: Context) {
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle(title)
             .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
             .setAutoCancel(true)
             .setOngoing(false)
             .setOnlyAlertOnce(true)

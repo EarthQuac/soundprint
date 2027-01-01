@@ -40,7 +40,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +93,7 @@ internal object SoundprintToast {
     private var lastKey = ""
     private var lastShownAt = 0L
 
+    private var dismissAt = 0L
     private val dismissRunnable = Runnable { advanceQueue() }
 
     fun success(title: String, description: String? = null) =
@@ -210,6 +215,7 @@ internal object SoundprintToast {
     private fun display(message: SoundprintToastMessage?, requestedDurationMs: Long = -1L) {
         handler.removeCallbacks(dismissRunnable)
         // Clearing the final item is essential: otherwise the last toast remains visible forever.
+        dismissAt = 0L
         mutableMessage.value = message
         if (message == null) return
         val descriptionLength = message.title.length + message.description.orEmpty().length
@@ -219,7 +225,20 @@ internal object SoundprintToast {
             descriptionLength > 110 -> 6_500L
             else -> 4_500L
         }
-        if (duration > 0L) handler.postDelayed(dismissRunnable, duration)
+        if (duration > 0L) {
+            dismissAt = android.os.SystemClock.uptimeMillis() + duration
+            handler.postAtTime(dismissRunnable, dismissAt)
+        }
+    }
+
+    // Only extend this banner's timer. Loading and persistent recommendations have none.
+    fun allowReadingTime(id: Long, remainingMs: Long) {
+        if (mutableMessage.value?.id != id || dismissAt == 0L) return
+        val deadline = android.os.SystemClock.uptimeMillis() + remainingMs
+        if (deadline <= dismissAt) return
+        handler.removeCallbacks(dismissRunnable)
+        dismissAt = deadline
+        handler.postAtTime(dismissRunnable, dismissAt)
     }
 
     private const val ACTION_DURATION_MS = 8_000L
@@ -298,27 +317,8 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: Soundp
                                 )
                             }
                         }
-                        androidx.compose.foundation.layout.Column(
-                            Modifier.weight(1f)
-                        ) {
-                            Text(
-                                toast.title,
-                                color = scheme.onSurface,
-                                fontSize = if (compact) 12.sp else 14.sp,
-                                lineHeight = 19.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis
-                            )
-                            toast.description?.let {
-                                Text(
-                                    it,
-                                    modifier = Modifier.padding(top = 3.dp),
-                                    color = scheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                        androidx.compose.runtime.key(toast.id) {
+                            NotificationPages(toast, compact, Modifier.weight(1f))
                         }
                         if (toast.actionLabel != null && toast.onAction != null) {
                             Text(
@@ -351,6 +351,51 @@ internal fun SoundprintToastHost(modifier: Modifier = Modifier, fallback: Soundp
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+private const val PAGE_TIME_MS = 4_000L
+
+@Composable
+private fun NotificationPages(toast: SoundprintToastMessage, compact: Boolean, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val full = remember(toast.title, toast.description, compact, scheme) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = scheme.onSurface, fontSize = if (compact) 12.sp else 14.sp,
+                fontWeight = FontWeight.SemiBold)) { append(toast.title) }
+            toast.description?.takeIf { it.isNotBlank() }?.let { detail ->
+                append('\n')
+                withStyle(SpanStyle(color = scheme.onSurfaceVariant, fontSize = 12.sp)) { append(detail) }
+            }
+        }
+    }
+    // Use actual line breaks so font scaling, narrow screens and Undo buttons are respected.
+    var start by remember(toast.id, full) { mutableStateOf(0) }
+    var next by remember(toast.id, full, start) { mutableStateOf<Int?>(null) }
+    Text(
+        text = full.subSequence(start, full.length),
+        modifier = modifier.clearAndSetSemantics { contentDescription = full.text },
+        lineHeight = 19.sp,
+        minLines = if (start == 0) 1 else 2,
+        maxLines = 2,
+        onTextLayout = { layout ->
+            val end = start + layout.getLineEnd(layout.lineCount - 1)
+            next = if (layout.didOverflowHeight && end > start && end < full.length) end else null
+        }
+    )
+    LaunchedEffect(toast.id, full, start, next) {
+        val offset = next
+        if (offset != null) {
+            SoundprintToast.allowReadingTime(toast.id, PAGE_TIME_MS * 2)
+            delay(PAGE_TIME_MS)
+            start = offset
+        } else if (start > 0) {
+            SoundprintToast.allowReadingTime(toast.id, PAGE_TIME_MS)
+            if (compact || toast.kind == SoundprintToastKind.LOADING) {
+                delay(PAGE_TIME_MS)
+                start = 0
             }
         }
     }

@@ -101,6 +101,7 @@ class SoundprintImportNotifications(context: Context, private val workId: UUID? 
                 .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle(if (linkTitle != null) "Link import complete" else if (noMusicFound) "No music found" else "Music ready")
                 .setContentText(linkTitle ?: message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(linkTitle ?: message))
                 .setSubText(if (noMusicFound) "Choose audio files or a folder containing music." else if (result.skipped > 0) "${result.skipped} files skipped" else "Your library is up to date")
                 .setProgress(0, 0, false)
                 .setOngoing(false)
@@ -121,6 +122,7 @@ class SoundprintImportNotifications(context: Context, private val workId: UUID? 
                 .setColor(SoundprintNotificationCenter.accentColor(app))
                 .setContentTitle("Music import stopped")
                 .setContentText(message.ifBlank { "Soundprint couldn't finish importing your music." })
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message.ifBlank { "Soundprint couldn't finish importing your music." }))
                 .setAutoCancel(true)
                 .setOngoing(false)
                 .build(),
@@ -156,6 +158,7 @@ class SoundprintImportNotifications(context: Context, private val workId: UUID? 
             .setColor(SoundprintNotificationCenter.accentColor(app))
             .setContentTitle("Adding music")
             .setContentText(title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$title\n$summary"))
             .setSubText(summary)
             .setProgress(total.coerceAtLeast(0), completed.coerceAtLeast(0), indeterminate)
             .setOngoing(true)
