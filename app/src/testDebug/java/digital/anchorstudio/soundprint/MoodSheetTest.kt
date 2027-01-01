@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -20,9 +21,9 @@ class MoodSheetTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun assignmentShowsSavedTicksAndCommitsMultipleMoodsOnlyOnSave() {
-        var saved: Set<String>? = null
+        val saves = mutableListOf<Set<String>>()
         compose.setContent {
-            AssignMoodDialog("Test song", setOf("peaceful"), onDismiss = {}, onSave = { saved = it })
+            AssignMoodDialog("Test song", setOf("peaceful"), onDismiss = {}, onSave = { saves.add(it) })
         }
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Save").assertIsNotEnabled()
@@ -30,12 +31,31 @@ class MoodSheetTest {
         val sad = compose.onNodeWithText("Sad")
         sad.performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.onNodeWithText("Peaceful").assertIsOn()
-        compose.runOnIdle { assertEquals(null, saved) }
+        compose.runOnIdle { assertEquals(0, saves.size) }
         sad.performClick().assertIsOff()
         compose.onNodeWithText("Save").assertIsNotEnabled()
-        sad.performClick()
-        compose.onNodeWithText("Save").performClick()
-        compose.runOnIdle { assertEquals(setOf("peaceful", "sad_melancholy"), saved) }
+        sad.performClick().assertIsOn()
+        compose.onNodeWithText("Peaceful").assertIsOn()
+        val save = compose.onNodeWithText("Save").assertIsDisplayed().assertIsEnabled()
+        compose.runOnIdle { assertEquals(0, saves.size) }
+        save.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle { assertEquals(listOf(setOf("peaceful", "sad_melancholy")), saves) }
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h800dp")
+    fun tappingSaveAssignsSadToAnUnmatchedSong() {
+        val saves = mutableListOf<Set<String>>()
+        compose.setContent {
+            AssignMoodDialog("Unmatched song", emptySet(), onDismiss = {}, onSave = { saves.add(it) })
+        }
+        compose.mainClock.advanceTimeBy(500)
+        val sad = compose.onNodeWithText("Sad").performScrollTo().assertIsOff()
+        sad.performTouchInput { click() }
+        sad.assertIsOn()
+        compose.mainClock.advanceTimeBy(250)
+        compose.onNodeWithText("Save").assertIsDisplayed().assertIsEnabled().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf(setOf("sad_melancholy")), saves) }
     }
 
     @Test fun onlyDeliberateOutsideTapOrDownwardSwipeDismisses() {
