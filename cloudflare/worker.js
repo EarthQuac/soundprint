@@ -596,6 +596,23 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname === "/.well-known/assetlinks.json") {
+      if (!["GET", "HEAD"].includes(request.method)) {
+        return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+      }
+      const body = JSON.stringify([{
+        relation: ["delegate_permission/common.get_login_creds"],
+        target: {
+          namespace: "android_app",
+          package_name: "com.anchorstudios.soundprint",
+          sha256_cert_fingerprints: ["E5:A7:D9:56:F8:06:6C:C9:B7:7B:7E:0E:EF:86:4F:C0:2F:90:F3:01:EF:E2:18:7B:05:39:6E:B6:B5:B4:3C:E2"]
+        }
+      }]);
+      return new Response(request.method === "HEAD" ? null : body, {
+        headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" }
+      });
+    }
+
     if (url.pathname === "/") {
       if (["code", "token", "token_hash", "error", "type", "access_token"].some(k => url.searchParams.has(k))) {
         return redirect(new URL("/reset-password" + url.search, url).toString());
