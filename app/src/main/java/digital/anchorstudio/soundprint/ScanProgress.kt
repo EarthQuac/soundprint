@@ -32,16 +32,20 @@ import java.text.NumberFormat
 data class ScanProgressTime(
     val condition: ScanCondition = ScanCondition.NORMAL,
     val deadline: Long = 0L,
-    val stageOnly: Boolean = false
+    val stageOnly: Boolean = false,
+    val chargeMinutes: Int = 0
 ) {
     fun encode(data: Data): Data = Data.Builder().putAll(data)
         .putString("condition", condition.name)
         .putLong("deadline", if (condition.waiting) 0L else deadline)
+        .putInt("chargeMinutes", if (condition == ScanCondition.CHARGE) chargeMinutes else 0)
         .putBoolean("stageOnly", stageOnly).build()
 
     companion object {
         fun decode(data: Data): ScanProgressTime {
             val condition = ScanCondition.entries.find { it.name == data.getString("condition") } ?: ScanCondition.NORMAL
+            if (condition == ScanCondition.CHARGE) return ScanProgressTime(condition,
+                chargeMinutes = data.getInt("chargeMinutes", 0))
             return if (condition.waiting) ScanProgressTime(condition)
             else ScanProgressTime(condition, data.getLong("deadline", 0L), data.getBoolean("stageOnly", false))
         }
@@ -96,6 +100,9 @@ private fun Context.scanEta(millis: Long, stageOnly: Boolean): String =
     else getString(if (stageOnly) R.string.scan_stage_left else R.string.scan_left, scanDuration(millis))
 
 internal fun Context.scanTimingLabel(time: ScanProgressTime): String {
+    if (time.condition == ScanCondition.CHARGE && time.chargeMinutes > 0) {
+        return getString(R.string.scan_charge_countdown, scanDuration(time.chargeMinutes * 60_000L))
+    }
     if (time.condition.waiting) return scanCondition(time.condition)
     return scanEta(time.deadline - SystemClock.elapsedRealtime(), time.stageOnly)
 }

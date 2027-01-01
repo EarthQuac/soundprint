@@ -5,6 +5,9 @@ import android.os.BatteryManager
 import androidx.work.Data
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -51,6 +54,26 @@ class ScanRecoveryTest {
         assertEquals(4.5, device.profile(ScanMode.ADVANCED).mean("pair")!!, 0.0)
         ScanProfile.clear(app)
         assertNull(device.profile(ScanMode.ADVANCED).mean("pair"))
+    }
+
+    @Test fun twinSenseChargingRestartsOnReconnectAndPreservesProgress() = runBlocking {
+        val plugged = ClapPower(true, "twin")
+        val events = flowOf(plugged, plugged, plugged.copy(plugged = false), plugged)
+            .withChargeCountdown().take(3).toList()
+        assertEquals(listOf(5, 0, 5), events.map { it.minutesLeft })
+        assertTrue(events.all { it.waiting("twin") })
+        assertEquals(1, chargeMinutesLeft(299_999L))
+        assertEquals(0, chargeMinutesLeft(300_000L))
+        for (advanced in listOf(false, true)) {
+            val timing = ScanProgressTime(ScanCondition.CHARGE, chargeMinutes = 3)
+            val progress = TwinSenseScanProgress(advanced = advanced, scanTotal = 50,
+                scanCompleted = 27, timing = timing)
+            val restored = TwinSenseScanWork.decode(TwinSenseScanWork.encode(progress))
+            assertEquals(advanced, restored.advanced)
+            assertEquals(27, restored.scanCompleted)
+            assertEquals(timing, restored.timing)
+            assertTrue(app.scanTimingLabel(restored.timing).contains("3"))
+        }
     }
 
     @Test fun chargingChoiceSurvivesPauseButCannotEscapeACancelledSession() {

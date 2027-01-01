@@ -11,6 +11,9 @@ import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -158,7 +161,7 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
             it.keyValueMap.isNotEmpty()
         } ?: inputData).copy(
             advanced = inputData.getBoolean(TwinSenseScanWork.ADVANCED, false),
-            timing = ScanProgressTime(ScanCondition.QUEUED)
+            timing = ScanProgressTime(if (chargingOnly) ScanCondition.CHARGE else ScanCondition.QUEUED)
         )
         val latest = AtomicReference(initial)
         return try {
@@ -174,7 +177,7 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
                 }
             }
             val scanner = TwinSenseScanner(app, MusicLibraryManager.getInstance(app))
-            val result = coroutineScope {
+            suspend fun runScan() = coroutineScope {
                 // Coalesce decoder callbacks before crossing WorkManager's database and Binder.
                 val reporter = launch {
                     var previous: TwinSenseScanProgress? = null
@@ -202,6 +205,33 @@ class TwinSenseScanWorker(context: Context, parameters: WorkerParameters) : Coro
                     } else scanner.scan(false, session, chargingOnly, latest::set)
                 } finally {
                     reporter.cancelAndJoin()
+                }
+            }
+            val result = if (!chargingOnly) runScan() else coroutineScope {
+                // Wait outside the audio permit. Keep observing during the scan so a brief
+                // disconnect cannot be missed between two fingerprint operations.
+                val ready = CompletableDeferred<Unit>()
+                val monitor = launch {
+                    scanPowerFlow(app).map { ClapPower(it.plugged, session) }
+                        .withChargeCountdown().collect { power ->
+                            if (!power.plugged) throw ClapDeferred(ScanCondition.CHARGE.name)
+                            if (power.minutesLeft == 0) {
+                                ready.complete(Unit)
+                            } else {
+                                val waiting = initial.copy(timing = ScanProgressTime(
+                                    ScanCondition.CHARGE, chargeMinutes = power.minutesLeft))
+                                latest.set(waiting)
+                                setProgress(TwinSenseScanWork.encode(waiting))
+                                setForeground(notifications.foreground(waiting))
+                            }
+                        }
+                }
+                try {
+                    ready.await()
+                    latest.set(initial.copy(timing = ScanProgressTime(ScanCondition.QUEUED)))
+                    runScan()
+                } finally {
+                    monitor.cancelAndJoin()
                 }
             }
             currentCoroutineContext().ensureActive()

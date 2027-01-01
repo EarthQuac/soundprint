@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -60,6 +61,20 @@ internal data class ClapPower(val plugged: Boolean, val scheduledId: String?, va
 internal fun chargeMinutesLeft(elapsed: Long): Int =
     ((CHARGE_DELAY_MS - elapsed.coerceIn(0L, CHARGE_DELAY_MS) + 59_999L) / 60_000L).toInt()
 
+// Each charging-only request counts continuous power independently of other scan IDs.
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal fun Flow<ClapPower>.withChargeCountdown(): Flow<ClapPower> =
+    this.distinctUntilChanged().transformLatest<ClapPower, ClapPower> { power ->
+        val start = SystemClock.elapsedRealtime()
+        while (true) {
+            val elapsed = SystemClock.elapsedRealtime() - start
+            val minutes = if (power.plugged && power.scheduledId != null) chargeMinutesLeft(elapsed) else 0
+            emit(power.copy(minutesLeft = minutes))
+            if (minutes == 0) break
+            delay(60_000L - elapsed % 60_000L)
+        }
+    }
+
 // One monotonic clock shared by Discover and the worker. Battery-level broadcasts do
 // not reset it. Disconnecting cancels the countdown, even on a quick replug.
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -95,16 +110,7 @@ private val scanPower = ContextScopedSingleton { app ->
             app.unregisterReceiver(receiver)
             prefs.unregisterOnSharedPreferenceChangeListener(listener)
         }
-    }.distinctUntilChanged().transformLatest<ClapPower, ClapPower> { power ->
-        val start = SystemClock.elapsedRealtime()
-        while (true) {
-            val elapsed = SystemClock.elapsedRealtime() - start
-            val minutes = if (power.plugged && power.scheduledId != null) chargeMinutesLeft(elapsed) else 0
-            emit(power.copy(minutesLeft = minutes))
-            if (minutes == 0) break
-            delay(60_000L - elapsed % 60_000L)
-        }
-    }.shareIn(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    }.withChargeCountdown().shareIn(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         SharingStarted.WhileSubscribed(stopTimeoutMillis = 0, replayExpirationMillis = 0), replay = 1)
 }
 

@@ -1,6 +1,7 @@
 <resources>
     <string name="scan_cooling">Scanning paused. It will resume when your device cools down.</string>
     <string name="scan_battery">Scanning paused for low battery. Connect a charger to continue.</string>
+    <string name="scan_charge_countdown">Charging · Scan in %1$s</string>
     <string name="scan_plug">Waiting for charging</string>
     <string name="scan_busy">Waiting for the other audio scan</string>
     <string name="scan_paused">Scan paused</string>
