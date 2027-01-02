@@ -42,6 +42,25 @@ import org.json.JSONObject
 
 internal enum class GateStep { Welcome, Birthday, Policies, Guardian, Waiting, Local }
 
+internal enum class AccountNotice(val text: String) {
+    Policies("Read and accept both policies to continue."),
+    Guardian("Guardian approval required."),
+    LocalOnly("Accounts aren't available for your age yet."),
+    Pending("Guardian approval pending.")
+}
+
+internal fun GateStep.backNotice(): AccountNotice? = when (this) {
+    GateStep.Policies -> AccountNotice.Policies
+    GateStep.Guardian, GateStep.Waiting -> AccountNotice.Guardian
+    else -> null
+}
+
+internal fun GateStep.birthdayNotice(): AccountNotice? = when (this) {
+    GateStep.Guardian -> AccountNotice.Guardian
+    GateStep.Local -> AccountNotice.LocalOnly
+    else -> null
+}
+
 internal fun birthdayRoute(date: LocalDate, today: LocalDate): GateStep {
     require(!date.isAfter(today))
     return when {
@@ -134,10 +153,15 @@ internal fun AccountAgeGate(account: String, cancel: () -> Unit, local: () -> Un
         address = ""
         cooldown = 0
     }
+    fun playLocally() {
+        SoundprintNotificationCenter.accountFeedback(null)
+        local()
+    }
     fun back() {
         if (picker) { picker = false; return }
         if (handedOff) return
         val previous = step
+        SoundprintNotificationCenter.accountFeedback(previous.backNotice())
         abandon()
         choices = AccountChoices()
         date = null
@@ -177,8 +201,10 @@ internal fun AccountAgeGate(account: String, cancel: () -> Unit, local: () -> Un
             try {
                 val result = approval("send", id, account, address)
                 ensureActive()
-                if (result == "approved") step = GateStep.Policies
-                else {
+                if (result == "approved") {
+                    SoundprintNotificationCenter.accountFeedback(null)
+                    step = GateStep.Policies
+                } else {
                     check(result == "waiting")
                     cooldown = 60
                     step = GateStep.Waiting
@@ -193,14 +219,26 @@ internal fun AccountAgeGate(account: String, cancel: () -> Unit, local: () -> Un
     LaunchedEffect(step,request) {
         val id = request ?: return@LaunchedEffect
         if (step != GateStep.Waiting) return@LaunchedEffect
+        // A saved request may already have been approved while listening locally.
+        var announced = id != resume
+        if (announced) SoundprintNotificationCenter.accountFeedback(AccountNotice.Pending)
         while (isActive) {
             val result = try { approval("status", id) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { null }
             ensureActive()
             when (result) {
-                "approved" -> { step = GateStep.Policies; break }
+                "waiting" -> if (!announced) {
+                    SoundprintNotificationCenter.accountFeedback(AccountNotice.Pending)
+                    announced = true
+                }
+                "approved" -> {
+                    SoundprintNotificationCenter.accountFeedback(null)
+                    step = GateStep.Policies
+                    break
+                }
                 "expired" -> {
+                    SoundprintNotificationCenter.accountFeedback(null)
                     abandon()
                     step = GateStep.Guardian
                     SoundprintNotificationCenter.info("That link has expired. Send a new email.")
@@ -269,6 +307,7 @@ internal fun AccountAgeGate(account: String, cancel: () -> Unit, local: () -> Un
                 GateStep.Welcome -> step=GateStep.Birthday
                 GateStep.Birthday -> date?.let {
                     step=birthdayRoute(it,LocalDate.now())
+                    SoundprintNotificationCenter.accountFeedback(step.birthdayNotice())
                     date=null
                 }
                 GateStep.Policies -> if (choices.complete && !handedOff) {
@@ -280,9 +319,9 @@ internal fun AccountAgeGate(account: String, cancel: () -> Unit, local: () -> Un
                 GateStep.Waiting -> {
                     if (request != null) ListeningReturn.pending=account to requireNotNull(request)
                     handedOff=true
-                    local()
+                    playLocally()
                 }
-                GateStep.Local -> local()
+                GateStep.Local -> playLocally()
             }
         }
         val primary = when (step) {
@@ -302,7 +341,7 @@ internal fun AccountAgeGate(account: String, cancel: () -> Unit, local: () -> Un
             Modifier.fillMaxWidth(),adaptive=true)
         if (step==GateStep.Welcome || step==GateStep.Waiting) {
             val waiting=step==GateStep.Waiting
-            TextButton(onClick={ if (waiting) send() else local() },
+            TextButton(onClick={ if (waiting) send() else playLocally() },
                 enabled=!waiting || (valid && cooldown==0 && !sending),
                 modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) {
                 Text(if (!waiting) "Play without an account" else if (cooldown>0) "Resend in ${cooldown}s" else "Resend email")

@@ -139,5 +139,7 @@ jobs:
             grep -Fq 'OK (1 test)' player-recreation.log
             adb shell am instrument -w -e class digital.anchorstudio.soundprint.SongsFolderImportTest com.anchorstudios.soundprint.test/androidx.test.runner.AndroidJUnitRunner | tee folder-import.log
             grep -Fq 'OK (1 test)' folder-import.log
+            adb shell am instrument -w -e class digital.anchorstudio.soundprint.AccountNoticeDeviceTest com.anchorstudios.soundprint.test/androidx.test.runner.AndroidJUnitRunner | tee account-notices.log
+            grep -Fq 'OK (3 tests)' account-notices.log
             bash scripts/ci/scan_sampling.sh
             bash scripts/ci/responsive_editors.sh

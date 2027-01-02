@@ -170,10 +170,16 @@ internal object SoundprintNotificationCenter {
     /** One replaceable result for the current Discover mood, Moment or filter. */
     fun moodFeedback(title: String, description: String? = null, error: Boolean = false) =
         SoundprintToast.showSelection(
-            if (error) SoundprintToastKind.ERROR else SoundprintToastKind.INFO, title, description
+            FeedbackSlot.Mood, if (error) SoundprintToastKind.ERROR else SoundprintToastKind.INFO, title, description
         )
 
-    fun clearMoodFeedback() = SoundprintToast.clearSelection()
+    fun clearMoodFeedback() = SoundprintToast.clearSelection(FeedbackSlot.Mood)
+
+    // A new step replaces the previous prompt. Local playback clears only account feedback.
+    internal fun accountFeedback(notice: AccountNotice?) {
+        if (notice == null) SoundprintToast.clearSelection(FeedbackSlot.Account)
+        else SoundprintToast.showSelection(FeedbackSlot.Account, SoundprintToastKind.INFO, notice.text, null)
+    }
 
     fun infoWithAction(title: String, description: String?, actionLabel: String, action: () -> Unit) =
         SoundprintToast.infoWithAction(title, description, actionLabel, action)

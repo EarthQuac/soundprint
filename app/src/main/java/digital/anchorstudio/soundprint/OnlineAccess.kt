@@ -15,7 +15,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONObject
 
-internal const val GOOGLE_POLICY_CANCELED = "Google sign-in canceled. Read and agree to the policies first."
 internal const val POLICY_REVISION = "2027-01-02"
 
 internal data class AccountChoices(
@@ -144,12 +143,8 @@ internal fun rememberAccountApproval(owner: String?, accountOpen: Boolean, close
                     val auth = SoundprintSupabase.client.auth
                     val user = auth.currentUserOrNull()
                     if (user != null && user.id == owner) {
-                        val google = user.appMetadata?.get("provider") == kotlinx.serialization.json.JsonPrimitive("google")
                         auth.clearSession()
-                        SoundprintNotificationCenter.info(
-                            if (google) GOOGLE_POLICY_CANCELED
-                            else "Account access canceled. Read and agree to the policies first."
-                        )
+                        SoundprintNotificationCenter.accountFeedback(AccountNotice.Policies)
                     }
                     prompt = false
                     if (accountOpen) close()

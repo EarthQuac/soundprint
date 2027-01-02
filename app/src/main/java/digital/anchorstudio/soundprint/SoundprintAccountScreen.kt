@@ -746,10 +746,8 @@ internal fun SoundprintAccountScreen(
                     googleAddress = googleCredential.id
                     googlePrompt = pending
                     val choices = try { pending.await() } finally { googlePrompt = null }
-                    if (choices == null) {
-                        message = GOOGLE_POLICY_CANCELED
-                        return@launch
-                    }
+                    // The gate handles its own feedback, including silent local playback.
+                    if (choices == null) return@launch
                     // A parent may take longer than the five-minute Google proof window.
                     if (android.os.SystemClock.elapsedRealtime() - pickedAt > 240_000L) {
                         val refreshed = credentialManager.getCredential(context = activity, request = request)
