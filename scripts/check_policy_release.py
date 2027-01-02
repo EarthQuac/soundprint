@@ -13,7 +13,7 @@ date = parser.parse_args().publish_date
 web = (root / "cloudflare/worker.js").read_text()
 legal = (app / "SoundprintLegalPolicies.kt").read_text()
 access = (app / "OnlineAccess.kt").read_text()
-migration = (root / "supabase/migrations/20270102073000_guardian_policy.sql").read_text()
+migration = (root / "supabase/migrations/20270102072700_guardian_policy.sql").read_text()
 label = f"Effective {date.day} {date:%B %Y}"
 for source in (web, legal):
     dates = re.findall(r"Effective [0-9]+ [A-Za-z]+ [0-9]{4}", source)
