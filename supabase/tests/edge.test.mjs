@@ -478,6 +478,39 @@ test("guardian mail waits for an explicit decision and uses a separate link", as
     assert.deepEqual(await (await send(guardianHandler,{action:"approve",token:link},null)).json(),{state:"approved"});
   } finally {globalThis.fetch=originalFetch;}
 });
+test("missing guardian settings and rejected mail never report a successful send", async () => {
+  const body = { action: "send", request: crypto.randomUUID(),
+    child: "teen@example.invalid", guardian: "guardian@example.invalid" };
+  const originalGet = Deno.env.get;
+  const originalFetch = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async url => {
+    urls.push(url);
+    return url === "https://soundprint.anchorstuds.com/guardian"
+      ? new Response("/functions/v1/guardian")
+      : new Response("private provider detail", {status: 403});
+  };
+  async function expectFailure() {
+    const response = await send(guardianHandler, body, null);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {error: "mail_unavailable"});
+  }
+  try {
+    for (const missing of ["RESEND_API_KEY", "GUARDIAN_FROM"]) {
+      Deno.env.get = name => name === missing ? undefined : originalGet(name);
+      await expectFailure();
+    }
+    assert.deepEqual(urls, []);
+    assert.deepEqual(calls, []);
+    Deno.env.get = originalGet;
+    sdk.rpc = async () => ({data: "waiting"});
+    await expectFailure();
+    assert.deepEqual(urls, ["https://soundprint.anchorstuds.com/guardian", "https://api.resend.com/emails"]);
+  } finally {
+    Deno.env.get = originalGet;
+    globalThis.fetch = originalFetch;
+  }
+});
 test("status and back cancellation never send mail",async()=>{
   const request=crypto.randomUUID();
   sdk.rpc=async (fn,args)=>{

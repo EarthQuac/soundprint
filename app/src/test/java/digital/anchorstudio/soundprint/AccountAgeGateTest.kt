@@ -1,6 +1,7 @@
 package digital.anchorstudio.soundprint
 
 import java.time.LocalDate
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -14,6 +15,16 @@ class AccountAgeGateTest {
     }
     @Test(expected=IllegalArgumentException::class)
     fun noFutureDates() { birthdayRoute(today.plusDays(1),today) }
+    @Test fun everyTeenYearRequiresApproval() {
+        for (age in 0..19) {
+            val expected = when (age) {
+                in 0..12 -> GateStep.Local
+                in 13..17 -> GateStep.Guardian
+                else -> GateStep.Policies
+            }
+            assertEquals("Age $age", expected, birthdayRoute(today.minusYears(age.toLong()), today))
+        }
+    }
     @Test fun separateChoices() {
         assertFalse(AccountChoices().complete)
         assertFalse(AccountChoices(terms=true).complete)
@@ -21,6 +32,10 @@ class AccountAgeGateTest {
         val choices=AccountChoices(privacy=true,terms=true)
         assertTrue(choices.complete)
         assertFalse(choices.proof().containsKey("ageGate"))
-        assertTrue(choices.proof(signup=true).containsKey("ageGate"))
+        assertEquals(JsonPrimitive("adult"), choices.proof(signup=true)["ageGate"])
+        val request = java.util.UUID.randomUUID().toString()
+        val teen = choices.copy(approval = request)
+        assertEquals(JsonPrimitive(request), teen.proof(signup=true)["ageGate"])
+        assertEquals(choices.proof(), teen.proof())
     }
 }

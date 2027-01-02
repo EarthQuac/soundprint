@@ -135,6 +135,36 @@ begin
   assert public.accept_account_consent(owner_id,(proof-'ageGate')||jsonb_build_object('revision',private.policy_revision()));
   assert public.consent_for_policy(owner_id,private.policy_revision());
 end $$;
+-- Neither sign-up method may spend an approval after its deadline, even if
+-- the guardian clicked in time and the periodic cleanup has not run yet.
+do $$
+declare
+  h uuid := gen_random_uuid();
+  link uuid := gen_random_uuid();
+  mail text := 'late-signup@example.invalid';
+  gate text;
+  proof jsonb;
+begin
+  assert public.guardian_action('send',h,mail,'late-parent@example.invalid',link)='waiting';
+  assert (select expires_at-sent_at=interval '24 hours' from private.guardian_requests where id=h);
+  assert public.guardian_action('approve',link,'','',gen_random_uuid())='approved';
+  assert public.guardian_action('decline',link,'','',gen_random_uuid())='expired';
+  update private.guardian_requests set expires_at=now() where id=h;
+  assert public.guardian_action('status',h,'','',gen_random_uuid())='expired';
+  foreach gate in array array[h::text,'under13','teen',''] loop
+    proof := jsonb_build_object('privacy',true,'terms',true,'revision',private.policy_revision(),'ageGate',gate);
+    begin
+      insert into auth.users(id,email,raw_app_meta_data,raw_user_meta_data)
+        values(gen_random_uuid(),mail,'{"provider":"email"}',jsonb_build_object('soundprint_consent',proof));
+      raise exception 'invalid or expired email approval accepted';
+    exception when insufficient_privilege then null; end;
+    begin
+      perform public.google_signup_gate('late-google',mail,proof);
+      raise exception 'invalid or expired Google approval accepted';
+    exception when insufficient_privilege then null; end;
+  end loop;
+  assert not exists(select from private.google_consent where subject='late-google');
+end $$;
 rollback;
 
 -- Other fixture suites insert ordinary, already-consenting email users.
