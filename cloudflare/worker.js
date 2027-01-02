@@ -597,6 +597,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/guardian") {
       if (request.method !== "GET") return new Response(null,{status:405});
+      if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY?.startsWith("sb_publishable_")) {
+        return new Response("Approval temporarily unavailable", {status:503});
+      }
       const nonce = crypto.randomUUID();
       return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -635,7 +638,7 @@ document.getElementById("no").onclick=()=>decide("decline");
         target: {
           namespace: "android_app",
           package_name: "com.anchorstudios.soundprint",
-          sha256_cert_fingerprints: ["E5:A7:D9:56:F8:06:6C:C9:B7:7B:7E:0E:EF:86:4F:C0:2F:90:F3:01:EF:E2:18:7B:05:39:6E:B6:B5:B4:3C:E2"]
+          sha256_cert_fingerprints: ["E5:A7:D9:56:F8:06:6C:C9:B7:7B:7E:0E:EF:86:4F:C0:2F:90:F3:01:EF:E2:18:7B:05:39:6E:B6:B5:B4:3C:E2","50:11:32:2D:73:23:B4:F1:F6:63:CF:01:56:43:34:57:59:E2:A3:E9:67:6D:08:B7:34:67:A7:64:25:27:A5:40"]
         }
       }]);
       return new Response(request.method === "HEAD" ? null : body, {

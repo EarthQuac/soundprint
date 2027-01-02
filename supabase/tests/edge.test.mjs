@@ -489,7 +489,7 @@ test("status and back cancellation never send mail",async()=>{
 });
 test("guardian landing page is private and requires a deliberate decision",async()=>{
   const r=await worker.fetch(new Request("https://soundprint.anchorstuds.com/guardian"),
-    {SUPABASE_URL:"https://unit.invalid",SUPABASE_PUBLISHABLE_KEY:"test"});
+    {SUPABASE_URL:"https://unit.invalid",SUPABASE_PUBLISHABLE_KEY:"sb_publishable_test"});
   assert.equal(r.headers.get("Cache-Control"),"no-store");
   assert.equal(r.headers.get("Referrer-Policy"),"no-referrer");
   const html=await r.text();
@@ -509,4 +509,20 @@ test("a missing review page never sends a broken link", async () => {
     assert.deepEqual(urls,["https://soundprint.anchorstuds.com/guardian"]);
     assert.deepEqual(calls,[]);
   } finally { globalThis.fetch = original; }
+});
+
+test("guardian page never embeds server credentials",async()=>{
+  const r=await worker.fetch(new Request("https://soundprint.anchorstuds.com/guardian"),
+    {SUPABASE_URL:"https://unit.invalid",SUPABASE_PUBLISHABLE_KEY:"sb_secret_fake"});
+  assert.equal(r.status,503);
+  assert.doesNotMatch(await r.text(), /sb_secret/);
+});
+test("Worker preserves both published SoundPrint credential associations",async()=>{
+  const r=await worker.fetch(new Request("https://soundprint.anchorstuds.com/.well-known/assetlinks.json"),{});
+  const [entry]=await r.json();
+  assert.equal(entry.target.package_name,"com.anchorstudios.soundprint");
+  assert.deepEqual(entry.target.sha256_cert_fingerprints,[
+    "E5:A7:D9:56:F8:06:6C:C9:B7:7B:7E:0E:EF:86:4F:C0:2F:90:F3:01:EF:E2:18:7B:05:39:6E:B6:B5:B4:3C:E2",
+    "50:11:32:2D:73:23:B4:F1:F6:63:CF:01:56:43:34:57:59:E2:A3:E9:67:6D:08:B7:34:67:A7:64:25:27:A5:40"
+  ]);
 });
