@@ -51,7 +51,7 @@ begin
     then raise exception 'unexpected age receipt'; end if;
   if exists (select from private.account_consent where account_id=who and transfer_consented_at is not null)
     then raise exception 'unexpected transfer receipt'; end if;
-  perform private.validate_consent(jsonb_build_object('revision',private.policy_revision(),
+  perform private.validate_consent(jsonb_build_object('revision','2027-01-01',
     'agreement',true,'transfer',true,'adult',true));
   delete from private.account_consent where account_id=who;
   if public.account_consent_current(who) then raise exception 'legacy account bypass'; end if;
@@ -79,6 +79,61 @@ begin
   exception when raise_exception then
     if sqlerrm <> 'Google confirmations required' then raise; end if;
   end;
+end $$;
+-- Exercise the actual Auth triggers for both signup providers.
+do $$
+declare
+  provider text;
+  email_address text;
+  h uuid;
+  token uuid;
+  owner_id uuid;
+  proof jsonb;
+begin
+  foreach provider in array array['email','google'] loop
+    h:=gen_random_uuid(); token:=gen_random_uuid(); owner_id:=gen_random_uuid();
+    email_address:=provider||'-teen@example.invalid';
+    proof:=jsonb_build_object('terms',true,'privacy',true,'revision',private.policy_revision(),'ageGate',h);
+    assert public.guardian_action('send',h,email_address,provider||'-adult@example.invalid',token)='waiting';
+    begin
+      if provider='email' then
+        insert into auth.users(id,email,raw_app_meta_data,raw_user_meta_data)
+        values(owner_id,email_address,'{"provider":"email"}',jsonb_build_object('soundprint_consent',proof));
+      else
+        perform public.google_signup_gate('teen-google',email_address,proof);
+      end if;
+      raise exception 'pending guardian accepted';
+    exception when insufficient_privilege then null; end;
+    assert public.guardian_action('approve',token,'','',gen_random_uuid())='approved';
+    if provider='google' then
+      assert public.google_signup_gate('teen-google',email_address,proof);
+    end if;
+    insert into auth.users(id,email,raw_app_meta_data,raw_user_meta_data)
+      values(owner_id,email_address,jsonb_build_object('provider',provider),
+        case when provider='google' then '{"sub":"teen-google"}'::jsonb
+             else jsonb_build_object('soundprint_consent',proof) end);
+    assert public.consent_for_policy(owner_id,private.policy_revision());
+    assert not exists(select from private.guardian_requests where id=h);
+    assert not exists(select from auth.users where id=owner_id and raw_user_meta_data::text like '%'||h::text||'%');
+  end loop;
+  h:=gen_random_uuid(); token:=gen_random_uuid();
+  assert public.guardian_action('send',h,email_address,'decline@example.invalid',token)='waiting';
+  assert public.guardian_action('decline',token,'','',gen_random_uuid())='declined';
+  assert public.guardian_action('approve',token,'','',gen_random_uuid())='expired';
+  h:=gen_random_uuid(); token:=gen_random_uuid();
+  assert public.guardian_action('send',h,email_address,'expired@example.invalid',token)='waiting';
+  update private.guardian_requests set expires_at=now()-interval '1 second' where id=h;
+  assert public.guardian_action('approve',token,'','',gen_random_uuid())='expired';
+  perform private.expire_guardian();
+  assert not exists(select from private.guardian_requests where id=h);
+  owner_id:=gen_random_uuid();
+  proof:=jsonb_build_object('terms',true,'privacy',true,'revision','2027-01-01','ageGate','adult');
+  insert into auth.users(id,raw_app_meta_data,raw_user_meta_data)
+    values(owner_id,'{"provider":"email"}',jsonb_build_object('soundprint_consent',proof));
+  assert public.consent_for_policy(owner_id,'2027-01-01');
+  assert not public.consent_for_policy(owner_id,private.policy_revision());
+  assert public.accept_account_consent(owner_id,(proof-'ageGate')||jsonb_build_object('revision',private.policy_revision()));
+  assert public.consent_for_policy(owner_id,private.policy_revision());
 end $$;
 rollback;
 

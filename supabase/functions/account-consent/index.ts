@@ -31,6 +31,8 @@ Deno.serve(guarded(async (req, body, signal) => {
   if (body.action !== "accept" && body.action !== "status") return reply(400, { error: "invalid_action" });
   const result = body.action === "accept"
     ? await admin.rpc("accept_account_consent", { p_owner, p_proof: body.proof ?? null })
+    : typeof body.revision === "string"
+    ? await admin.rpc("consent_for_policy", { p_owner, p_revision: body.revision })
     : await admin.rpc("account_consent_current", { p_owner });
   if (result.error) return reply(403, { error: "confirmation_required" });
   return reply(200, { ready: result.data === true });

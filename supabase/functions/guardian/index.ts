@@ -4,6 +4,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const address = (s: unknown) => typeof s === "string" && s.length <= 254 &&
   /^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(s) ? s.trim().toLowerCase() : "";
 const allowMail = perMinute(20);
+const reviewPage = "https://soundprint.anchorstuds.com/guardian";
 
 Deno.serve(guarded(async (_req, body, signal) => {
   const bad = () => reply(400, { error: "invalid_request" });
@@ -18,6 +19,11 @@ Deno.serve(guarded(async (_req, body, signal) => {
     if (!child || !guardian || child === guardian) return bad();
     if (!key || !from) return reply(503,{error:"mail_unavailable"});
     if (!allowMail()) return reply(429,{error:"wait"});
+    // Check the public page before creating or replacing a one-use link.
+    const page = await fetch(reviewPage, { signal, redirect:"error", cache:"no-store" });
+    if (!page.ok || !(await page.text()).includes("/functions/v1/guardian")) {
+      return reply(503,{error:"review_unavailable"});
+    }
   }
   const admin = client(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,signal);
   const token = crypto.randomUUID();
@@ -31,7 +37,7 @@ Deno.serve(guarded(async (_req, body, signal) => {
       method:"POST",signal,redirect:"error",
       headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
       body:JSON.stringify({from,to:[guardian],subject:"Review a SoundPrint account request",
-        text:"Someone using "+child+" asked you to approve a SoundPrint account as their parent or guardian. Review the request within 24 hours. Opening the link does not approve it. If you don’t know them, ignore this email.\n\nhttps://soundprint.anchorstuds.com/guardian#"+token})
+        text:"Someone using "+child+" asked you to approve a SoundPrint account as their parent or guardian. Review the request within 24 hours. Opening the link does not approve it. If you don’t know them, ignore this email.\n\n"+reviewPage+"#"+token})
     });
     if (!response.ok) return reply(503,{error:"mail_unavailable"});
   }

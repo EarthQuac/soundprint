@@ -334,7 +334,7 @@ test("public privacy policy exposes every topic with working section links", asy
   const response = await worker.fetch(new Request("https://soundprint.anchorstuds.com/privacy"), {});
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /Effective 1 January 2027/);
+  assert.match(html, /Effective 2 January 2027/);
   assert.doesNotMatch(html, /draft|under review/i);
   assert.match(html, /aged 13 and older/);
   assert.match(html, /purchase token/);
@@ -352,7 +352,7 @@ test("public terms use the chapter reader and distinguish Founder Access from Pl
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /Terms of Service/);
-  assert.match(html, /Effective 1 January 2027/);
+  assert.match(html, /Effective 2 January 2027/);
   assert.doesNotMatch(html, /draft|under review/i);
   assert.match(html, /Google Play Billing/);
   assert.match(html, /aged 13 or older/);
@@ -404,7 +404,7 @@ test("consent uses verified identities, not supplied account ids", async () => {
   assert.equal((await send(consent, { action: "accept" }, null)).status, 401);
   assert.equal((await send(consent, { action: "google", token: "invalid" }, null)).status, 401);
   assert.deepEqual(calls, []);
-  const proof = { revision: "2027-01-01", privacy: true, terms: true };
+  const proof = { revision: "2027-01-02", privacy: true, terms: true };
   assert.equal((await send(consent, { action: "google", token: "verified", sub: "other", proof }, null)).status, 200);
   assert.deepEqual(calls.pop(), ["google_signup_gate", { p_subject: "real-sub", p_email: user.email, p_proof: proof }]);
   assert.equal((await send(consent, { action: "accept", owner: "other", proof })).status, 200);
@@ -420,7 +420,7 @@ test("legacy accounts cannot use Pro until confirmed", async () => {
 
 test("Android, public pages and server consent share the release revision", () => {
   const check = fileURLToPath(new URL("../../scripts/check_policy_release.py", import.meta.url));
-  execFileSync("python3", [check, "2027-01-01"]);
+  execFileSync("python3", [check, "2027-01-02"]);
 });
 
 test("both public pages carry the same account, lifetime and closure terms", async () => {
@@ -428,7 +428,9 @@ test("both public pages carry the same account, lifetime and closure terms", asy
     const html = await (await worker.fetch(new Request("https://soundprint.anchorstuds.com/" + route), {})).text();
     assert.doesNotMatch(html, /age range|adult confirmation/i);
     assert.doesNotMatch(html, /18 or older to create or use an account/);
-    assert.doesNotMatch(html, /parental consent|legal guardian/i);
+    assert.match(html, /13 to 17 need approval from a parent or legal guardian/);
+    assert.match(html, /Children under 13 cannot create accounts/);
+    assert.match(html, /24 hours/);
     assert.match(html, /Lifetime means for as long as we offer SoundPrint Pro/);
     assert.match(html, /at least 60 days/);
     assert.match(html, /reasonable notice where practical/);
@@ -461,6 +463,7 @@ test("guardian mail waits for an explicit decision and uses a separate link", as
     return {data:"approved"};
   };
   globalThis.fetch = async (_url, options) => {
+    if (_url === "https://soundprint.anchorstuds.com/guardian") return new Response("/functions/v1/guardian");
     mailed = JSON.parse(options.body);
     return new Response("{}");
   };
@@ -493,4 +496,17 @@ test("guardian landing page is private and requires a deliberate decision",async
   assert.match(html,/Approve account/);
   assert.match(html,/Decline/);
   assert.match(html,/onclick=.*decide\("approve"\)/);
+});
+
+test("a missing review page never sends a broken link", async () => {
+  const original = globalThis.fetch;
+  const urls = [];
+  globalThis.fetch = async url => { urls.push(url); return new Response("missing", {status:404}); };
+  try {
+    const r = await send(guardianHandler, {action:"send",request:crypto.randomUUID(),
+      child:"teen@example.invalid",guardian:"parent@example.invalid"},null);
+    assert.equal(r.status,503);
+    assert.deepEqual(urls,["https://soundprint.anchorstuds.com/guardian"]);
+    assert.deepEqual(calls,[]);
+  } finally { globalThis.fetch = original; }
 });

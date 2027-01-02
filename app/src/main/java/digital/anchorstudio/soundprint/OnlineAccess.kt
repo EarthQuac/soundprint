@@ -16,7 +16,7 @@ import kotlinx.serialization.json.put
 import org.json.JSONObject
 
 internal const val GOOGLE_POLICY_CANCELED = "Google sign-in canceled. Read and agree to the policies first."
-internal const val POLICY_REVISION = "2027-01-01"
+internal const val POLICY_REVISION = "2027-01-02"
 
 internal data class AccountChoices(
     val privacy: Boolean = false,
@@ -96,6 +96,7 @@ internal fun AccountConsentTab(busy: Boolean, cancel: () -> Unit, accept: (Accou
 internal suspend fun consentRequest(action: String, owner: String? = null,
     googleToken: String? = null, choices: AccountChoices? = null): Boolean {
     val body = JSONObject().put("action", action)
+    if (action == "status") body.put("revision", POLICY_REVISION)
     googleToken?.let { body.put("token", it) }
     choices?.let { body.put("proof", JSONObject(it.proof(action == "google").toString())) }
     val (code, result) = SoundprintSupabase.postFunction("account-consent", body.toString(), owner)
